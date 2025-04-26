@@ -65,7 +65,7 @@ export default function LoginPage() {
             variant="h4"
             sx={{ mb: 4, color: '#1e3c72', fontWeight: 'bold' }}
           >
-            AT Caralog
+            AT Catalog
           </Typography>
           <Typography component="h2" variant="h6" sx={{ mb: 3 }}>
             Вхід в систему
