@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Box,
   TextField,
@@ -14,6 +15,7 @@ import {
 import { Visibility, VisibilityOff } from '@mui/icons-material';
 
 export default function LoginPage() {
+  const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [formData, setFormData] = useState({
     phone: '',
@@ -22,8 +24,10 @@ export default function LoginPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    // Handle login logic here
+    // В реальному додатку тут була б перевірка credentials
     console.log('Login attempt:', formData);
+    // Перенаправляємо на сторінку каталогу
+    router.push('/catalog');
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -61,10 +65,10 @@ export default function LoginPage() {
             variant="h4"
             sx={{ mb: 4, color: '#1e3c72', fontWeight: 'bold' }}
           >
-            Baz on
+            AT Caralog
           </Typography>
           <Typography component="h2" variant="h6" sx={{ mb: 3 }}>
-            Вход в систему
+            Вхід в систему
           </Typography>
           <Box component="form" onSubmit={handleSubmit} sx={{ width: '100%' }}>
             <TextField
@@ -118,7 +122,7 @@ export default function LoginPage() {
                 },
               }}
             >
-              Войти
+              Увійти
             </Button>
             <Typography
               variant="body2"
@@ -131,7 +135,7 @@ export default function LoginPage() {
                 sx={{ textTransform: 'none' }}
                 onClick={() => console.log('Forgot password clicked')}
               >
-                Забыли пароль?
+                Забули пароль?
               </Button>
             </Typography>
           </Box>
@@ -142,7 +146,7 @@ export default function LoginPage() {
           align="center"
           sx={{ mt: 3, fontSize: '0.8rem' }}
         >
-          Возникли сложности? Свяжитесь со службой поддержки
+          Виникли труднощі? Зв'яжіться з службою підтримки
           <br />
           <Button
             sx={{
@@ -152,7 +156,7 @@ export default function LoginPage() {
               textTransform: 'none',
             }}
           >
-            8 800 100 15 15
+            0 000 000 00 00
           </Button>
         </Typography>
       </Box>
