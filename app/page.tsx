@@ -3,159 +3,135 @@
 import { useState } from 'react';
 import {
   Box,
-  TextField,
-  Button,
-  Typography,
   Container,
+  TextField,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Paper,
+  Typography,
   InputAdornment,
   IconButton,
-  Paper,
 } from '@mui/material';
-import { Visibility, VisibilityOff } from '@mui/icons-material';
+import SearchIcon from '@mui/icons-material/Search';
 
-export default function LoginPage() {
-  const [showPassword, setShowPassword] = useState(false);
-  const [formData, setFormData] = useState({
-    phone: '',
-    password: '',
-  });
+// Приклад даних для таблиці
+const initialParts = [
+  {
+    id: '47601',
+    image: '/parts/brake-disk.jpg',
+    name: 'Тормозной диск',
+    brand: 'Ford',
+    model: 'Edge',
+    year: '2020',
+    engine: '2.0L',
+    partNumber: '2589',
+    price: '120',
+    stock: '5',
+    manufacturer: 'Ford',
+    crossNumber: 'BY-123-456',
+  },
+  {
+    id: '47599',
+    name: 'Компрессор кондиционера',
+    brand: 'Audi',
+    model: 'A6',
+    year: '2011',
+    engine: '3.0L CWGC',
+    partNumber: '4F0-260-805-AF',
+    price: '250',
+    stock: '2',
+    manufacturer: 'Audi',
+    crossNumber: '4F0-260-805-AG',
+  },
+];
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    // Handle login logic here
-    console.log('Login attempt:', formData);
-  };
+export default function CatalogPage() {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [parts, setParts] = useState(initialParts);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    });
+  const handleSearch = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const term = event.target.value.toLowerCase();
+    setSearchTerm(term);
+    
+    if (!term) {
+      setParts(initialParts);
+      return;
+    }
+
+    const filtered = initialParts.filter(part => 
+      Object.values(part).some(value => 
+        value.toString().toLowerCase().includes(term)
+      )
+    );
+    setParts(filtered);
   };
 
   return (
-    <Container component="main" maxWidth="xs">
-      <Box
-        sx={{
-          minHeight: '100vh',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: 'linear-gradient(135deg, #1e3c72 0%, #2a5298 100%)',
-        }}
-      >
-        <Paper
-          elevation={3}
-          sx={{
-            p: 4,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            width: '100%',
-            borderRadius: 2,
-          }}
-        >
-          <Typography
-            component="h1"
-            variant="h4"
-            sx={{ mb: 4, color: '#1e3c72', fontWeight: 'bold' }}
-          >
-            Baz on
-          </Typography>
-          <Typography component="h2" variant="h6" sx={{ mb: 3 }}>
-            Вход в систему
-          </Typography>
-          <Box component="form" onSubmit={handleSubmit} sx={{ width: '100%' }}>
-            <TextField
-              margin="normal"
-              required
-              fullWidth
-              id="phone"
-              label="Телефон"
-              name="phone"
-              autoComplete="tel"
-              autoFocus
-              value={formData.phone}
-              onChange={handleChange}
-              sx={{ mb: 2 }}
-            />
-            <TextField
-              margin="normal"
-              required
-              fullWidth
-              name="password"
-              label="Пароль"
-              type={showPassword ? 'text' : 'password'}
-              id="password"
-              autoComplete="current-password"
-              value={formData.password}
-              onChange={handleChange}
-              InputProps={{
-                endAdornment: (
-                  <InputAdornment position="end">
-                    <IconButton
-                      aria-label="toggle password visibility"
-                      onClick={() => setShowPassword(!showPassword)}
-                      edge="end"
-                    >
-                      {showPassword ? <VisibilityOff /> : <Visibility />}
-                    </IconButton>
-                  </InputAdornment>
-                ),
-              }}
-            />
-            <Button
-              type="submit"
-              fullWidth
-              variant="contained"
-              sx={{
-                mt: 3,
-                mb: 2,
-                bgcolor: '#1976d2',
-                '&:hover': {
-                  bgcolor: '#1565c0',
-                },
-              }}
-            >
-              Войти
-            </Button>
-            <Typography
-              variant="body2"
-              color="text.secondary"
-              align="center"
-              sx={{ mt: 2 }}
-            >
-              <Button
-                color="primary"
-                sx={{ textTransform: 'none' }}
-                onClick={() => console.log('Forgot password clicked')}
-              >
-                Забыли пароль?
-              </Button>
-            </Typography>
-          </Box>
-        </Paper>
-        <Typography
-          variant="body2"
-          color="white"
-          align="center"
-          sx={{ mt: 3, fontSize: '0.8rem' }}
-        >
-          Возникли сложности? Свяжитесь со службой поддержки
-          <br />
-          <Button
-            sx={{
-              color: 'white',
-              textDecoration: 'underline',
-              fontSize: '0.8rem',
-              textTransform: 'none',
-            }}
-          >
-            8 800 100 15 15
-          </Button>
+    <Container maxWidth="xl" sx={{ py: 4 }}>
+      <Box sx={{ mb: 4 }}>
+        <Typography variant="h4" component="h1" gutterBottom>
+          Каталог запчастей
         </Typography>
+        <TextField
+          fullWidth
+          variant="outlined"
+          placeholder="Поиск по номеру, названию, марке..."
+          value={searchTerm}
+          onChange={handleSearch}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon />
+              </InputAdornment>
+            ),
+          }}
+          sx={{ mb: 2 }}
+        />
       </Box>
+
+      <TableContainer component={Paper}>
+        <Table sx={{ minWidth: 650 }} aria-label="parts table">
+          <TableHead>
+            <TableRow>
+              <TableCell>№</TableCell>
+              <TableCell>Название</TableCell>
+              <TableCell>Марка</TableCell>
+              <TableCell>Модель</TableCell>
+              <TableCell>Год</TableCell>
+              <TableCell>Двигатель</TableCell>
+              <TableCell>Номер</TableCell>
+              <TableCell>Цена</TableCell>
+              <TableCell>Наличие</TableCell>
+              <TableCell>Производитель</TableCell>
+              <TableCell>Кросс-номер</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {parts.map((part) => (
+              <TableRow
+                key={part.id}
+                sx={{ '&:last-child td, &:last-child th': { border: 0 } }}
+              >
+                <TableCell>{part.id}</TableCell>
+                <TableCell>{part.name}</TableCell>
+                <TableCell>{part.brand}</TableCell>
+                <TableCell>{part.model}</TableCell>
+                <TableCell>{part.year}</TableCell>
+                <TableCell>{part.engine}</TableCell>
+                <TableCell>{part.partNumber}</TableCell>
+                <TableCell>{part.price}</TableCell>
+                <TableCell>{part.stock}</TableCell>
+                <TableCell>{part.manufacturer}</TableCell>
+                <TableCell>{part.crossNumber}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
     </Container>
   );
 } 
