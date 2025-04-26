@@ -32,7 +32,8 @@ const initialParts = [
     price: '120',
     stock: '5',
     manufacturer: 'Ford',
-    crossNumber: 'BY-123-456',
+    oeNumber: 'BY-123-456',
+    crossNumber: 'BY-123-456, BY-321-456',
   },
   {
     id: '47599',
@@ -45,7 +46,8 @@ const initialParts = [
     price: '250',
     stock: '2',
     manufacturer: 'Audi',
-    crossNumber: '4F0-260-805-AG',
+    oeNumber: '4F0-260-805-AG',
+    crossNumber: '4F0-260-805-AG, 4F0-260-805-AF',
   },
 ];
 
@@ -74,12 +76,12 @@ export default function CatalogPage() {
     <Container maxWidth="xl" sx={{ py: 4 }}>
       <Box sx={{ mb: 4 }}>
         <Typography variant="h4" component="h1" gutterBottom>
-          Каталог запчастей
+          Каталог запчастин
         </Typography>
         <TextField
           fullWidth
           variant="outlined"
-          placeholder="Поиск по номеру, названию, марке..."
+          placeholder="Пошук по номеру, назві, марці..."
           value={searchTerm}
           onChange={handleSearch}
           InputProps={{
@@ -98,15 +100,16 @@ export default function CatalogPage() {
           <TableHead>
             <TableRow>
               <TableCell>№</TableCell>
-              <TableCell>Название</TableCell>
+              <TableCell>Назва</TableCell>
               <TableCell>Марка</TableCell>
               <TableCell>Модель</TableCell>
-              <TableCell>Год</TableCell>
-              <TableCell>Двигатель</TableCell>
+              <TableCell>Рік</TableCell>
+              <TableCell>Двигун</TableCell>
               <TableCell>Номер</TableCell>
-              <TableCell>Цена</TableCell>
-              <TableCell>Наличие</TableCell>
-              <TableCell>Производитель</TableCell>
+              <TableCell>Ціна</TableCell>
+              <TableCell>Наявність</TableCell>
+              <TableCell>Виробник</TableCell>
+              <TableCell>Номер виробника</TableCell>
               <TableCell>Кросс-номер</TableCell>
             </TableRow>
           </TableHead>
@@ -126,6 +129,7 @@ export default function CatalogPage() {
                 <TableCell>{part.price}</TableCell>
                 <TableCell>{part.stock}</TableCell>
                 <TableCell>{part.manufacturer}</TableCell>
+                <TableCell>{part.oeNumber}</TableCell>
                 <TableCell>{part.crossNumber}</TableCell>
               </TableRow>
             ))}
