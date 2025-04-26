@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Box,
   Container,
@@ -16,126 +16,194 @@ import {
   InputAdornment,
   IconButton,
 } from '@mui/material';
-import SearchIcon from '@mui/icons-material/Search';
+import FilterListIcon from '@mui/icons-material/FilterList';
+import AddBrandForm from '../components/AddBrandForm';
+import AddPartForm from '../components/AddPartForm';
 
-// Приклад даних для таблиці
-const initialParts = [
-  {
-    id: '47601',
-    image: '/parts/brake-disk.jpg',
-    name: 'Тормозной диск',
-    brand: 'Ford',
-    model: 'Edge',
-    year: '2020',
-    engine: '2.0L',
-    partNumber: '2589',
-    price: '120',
-    stock: '5',
-    manufacturer: 'Ford',
-    oeNumber: 'BY-123-456',
-    crossNumber: 'BY-123-456, BY-321-456',
-  },
-  {
-    id: '47599',
-    name: 'Компрессор кондиционера',
-    brand: 'Audi',
-    model: 'A6',
-    year: '2011',
-    engine: '3.0L CWGC',
-    partNumber: '4F0-260-805-AF',
-    price: '250',
-    stock: '2',
-    manufacturer: 'Audi',
-    oeNumber: '4F0-260-805-AG',
-    crossNumber: '4F0-260-805-AG, 4F0-260-805-AF',
-  },
-];
+interface Part {
+  _id: string;
+  name: string;
+  brand: {
+    _id: string;
+    name: string;
+  };
+  model: string;
+  year: number;
+  engine: string;
+  partNumber: string;
+  price: number;
+  stock: number;
+  manufacturer: string;
+  crossNumber: string;
+}
+
+interface Filters {
+  id: string;
+  name: string;
+  brand: string;
+  model: string;
+  year: string;
+  engine: string;
+  partNumber: string;
+  price: string;
+  stock: string;
+  manufacturer: string;
+  crossNumber: string;
+}
+
+const initialFilters: Filters = {
+  id: '',
+  name: '',
+  brand: '',
+  model: '',
+  year: '',
+  engine: '',
+  partNumber: '',
+  price: '',
+  stock: '',
+  manufacturer: '',
+  crossNumber: '',
+};
+
+// Функція для нормалізації номерів (видалення дефісів)
+const normalizeNumber = (number: string) => number.replace(/-/g, '');
 
 export default function CatalogPage() {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [parts, setParts] = useState(initialParts);
+  const [filters, setFilters] = useState<Filters>(initialFilters);
+  const [parts, setParts] = useState<Part[]>([]);
 
-  const handleSearch = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const term = event.target.value.toLowerCase();
-    setSearchTerm(term);
-    
-    if (!term) {
-      setParts(initialParts);
-      return;
+  const fetchParts = async () => {
+    try {
+      const response = await fetch('/api/parts');
+      if (response.ok) {
+        const data = await response.json();
+        setParts(data);
+      }
+    } catch (error) {
+      console.error('Помилка при отриманні запчастин:', error);
     }
-
-    const filtered = initialParts.filter(part => 
-      Object.values(part).some(value => 
-        value.toString().toLowerCase().includes(term)
-      )
-    );
-    setParts(filtered);
   };
+
+  useEffect(() => {
+    fetchParts();
+  }, []);
+
+  const filteredParts = parts.filter((part: Part) => {
+    return Object.keys(filters).every(key => {
+      const filterValue = filters[key as keyof Filters].toLowerCase();
+      if (!filterValue) return true;
+
+      let partValue = '';
+      
+      // Спеціальна обробка для номерів запчастин та кросс-номерів
+      if (key === 'partNumber' || key === 'crossNumber') {
+        const value = key === 'partNumber' ? part.partNumber : part.crossNumber;
+        return normalizeNumber(value.toLowerCase()).includes(normalizeNumber(filterValue));
+      }
+      
+      // Обробка інших полів
+      if (key === 'brand') {
+        partValue = part.brand.name.toLowerCase();
+      } else {
+        partValue = String(part[key as keyof Part] || '').toLowerCase();
+      }
+      
+      return partValue.includes(filterValue);
+    });
+  });
+
+  const handleFilterChange = (field: keyof Filters) => (event: React.ChangeEvent<HTMLInputElement>) => {
+    setFilters((prev: Filters) => ({
+      ...prev,
+      [field]: event.target.value
+    }));
+  };
+
+  const renderColumnHeader = (field: keyof Filters, label: string) => (
+    <TableCell sx={{ minWidth: 120 }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+        <Box sx={{ 
+          display: 'flex', 
+          alignItems: 'center', 
+          gap: 1,
+          color: filters[field] ? 'primary.main' : 'inherit'
+        }}>
+          <Typography variant="body2" component="span">
+            {label}
+          </Typography>
+          <FilterListIcon fontSize="small" />
+        </Box>
+        <TextField
+          size="small"
+          value={filters[field]}
+          onChange={handleFilterChange(field)}
+          placeholder={label}
+          variant="outlined"
+          fullWidth
+          sx={{
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+            },
+          }}
+        />
+      </Box>
+    </TableCell>
+  );
 
   return (
     <Container maxWidth="xl" sx={{ py: 4 }}>
-      <Box sx={{ mb: 4 }}>
-        <Typography variant="h4" component="h1" gutterBottom>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 3 }}>
+        <Typography variant="h4" component="h1">
           Каталог запчастин
         </Typography>
-        <TextField
-          fullWidth
-          variant="outlined"
-          placeholder="Пошук по номеру, назві, марці..."
-          value={searchTerm}
-          onChange={handleSearch}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon />
-              </InputAdornment>
-            ),
-          }}
-          sx={{ mb: 2 }}
-        />
+        <Box sx={{ display: 'flex', gap: 2 }}>
+          <AddBrandForm onAdd={fetchParts} />
+          <AddPartForm onAdd={fetchParts} />
+        </Box>
       </Box>
 
-      <TableContainer component={Paper}>
-        <Table sx={{ minWidth: 650 }} aria-label="parts table">
-          <TableHead>
-            <TableRow>
-              <TableCell>№</TableCell>
-              <TableCell>Назва</TableCell>
-              <TableCell>Марка</TableCell>
-              <TableCell>Модель</TableCell>
-              <TableCell>Рік</TableCell>
-              <TableCell>Двигун</TableCell>
-              <TableCell>Номер</TableCell>
-              <TableCell>Ціна</TableCell>
-              <TableCell>Наявність</TableCell>
-              <TableCell>Виробник</TableCell>
-              <TableCell>Номер виробника</TableCell>
-              <TableCell>Кросс-номер</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {parts.map((part) => (
-              <TableRow
-                key={part.id}
-                sx={{ '&:last-child td, &:last-child th': { border: 0 } }}
-              >
-                <TableCell>{part.id}</TableCell>
-                <TableCell>{part.name}</TableCell>
-                <TableCell>{part.brand}</TableCell>
-                <TableCell>{part.model}</TableCell>
-                <TableCell>{part.year}</TableCell>
-                <TableCell>{part.engine}</TableCell>
-                <TableCell>{part.partNumber}</TableCell>
-                <TableCell>{part.price}</TableCell>
-                <TableCell>{part.stock}</TableCell>
-                <TableCell>{part.manufacturer}</TableCell>
-                <TableCell>{part.oeNumber}</TableCell>
-                <TableCell>{part.crossNumber}</TableCell>
+      <Paper sx={{ width: '100%', overflow: 'hidden' }}>
+        <TableContainer sx={{ maxHeight: 'calc(100vh - 200px)' }}>
+          <Table stickyHeader>
+            <TableHead>
+              <TableRow>
+                {renderColumnHeader('id', '№')}
+                {renderColumnHeader('name', 'Назва')}
+                {renderColumnHeader('brand', 'Марка')}
+                {renderColumnHeader('model', 'Модель')}
+                {renderColumnHeader('year', 'Рік')}
+                {renderColumnHeader('engine', 'Двигун')}
+                {renderColumnHeader('partNumber', 'Номер')}
+                {renderColumnHeader('price', 'Ціна')}
+                {renderColumnHeader('stock', 'Наявність')}
+                {renderColumnHeader('manufacturer', 'Виробник')}
+                {renderColumnHeader('crossNumber', 'Кросс-номер')}
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
+            </TableHead>
+            <TableBody>
+              {filteredParts.map((part: Part) => (
+                <TableRow
+                  key={part._id}
+                  hover
+                  sx={{ '&:last-child td, &:last-child th': { border: 0 } }}
+                >
+                  <TableCell>{part._id}</TableCell>
+                  <TableCell>{part.name}</TableCell>
+                  <TableCell>{part.brand.name}</TableCell>
+                  <TableCell>{part.model}</TableCell>
+                  <TableCell>{part.year}</TableCell>
+                  <TableCell>{part.engine}</TableCell>
+                  <TableCell>{part.partNumber}</TableCell>
+                  <TableCell>{part.price}</TableCell>
+                  <TableCell>{part.stock}</TableCell>
+                  <TableCell>{part.manufacturer}</TableCell>
+                  <TableCell>{part.crossNumber}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </Paper>
     </Container>
   );
 } 
