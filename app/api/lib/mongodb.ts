@@ -31,29 +31,42 @@ async function connect() {
     const opts = {
       bufferCommands: false,
       maxPoolSize: 10,
-      serverSelectionTimeoutMS: 5000,
+      serverSelectionTimeoutMS: 10000,
       socketTimeoutMS: 45000,
-      family: 4
+      family: 4,
+      retryWrites: true
     };
 
-    console.log('Creating new connection...');
+    console.log('Creating new connection with options:', JSON.stringify(opts));
+    
     mongoose.set('strictQuery', false);
-    cached.promise = mongoose.connect(MONGODB_URI, opts).then((mongoose) => {
-      console.log('MongoDB connection established');
-      return mongoose;
-    });
+    mongoose.set('debug', true);  // Enable debug logging
+    
+    cached.promise = mongoose.connect(MONGODB_URI, opts)
+      .then((mongoose) => {
+        console.log('MongoDB connection established');
+        if (mongoose.connection.db) {
+          console.log('Connected to database:', mongoose.connection.db.databaseName);
+        }
+        console.log('Connection state:', mongoose.connection.readyState);
+        return mongoose;
+      })
+      .catch((error) => {
+        console.error('Failed to connect to MongoDB:', error);
+        console.error('Connection state:', mongoose.connection.readyState);
+        throw error;
+      });
   }
 
   try {
     cached.conn = await cached.promise;
     console.log('Successfully connected to MongoDB');
+    return cached.conn;
   } catch (e) {
     console.error('Error connecting to MongoDB:', e);
     cached.promise = null;
     throw e;
   }
-
-  return cached.conn;
 }
 
 export default connect; 
