@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server';
 import connectDB from '../lib/mongodb';
 import Part from '../models/Part';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 export async function GET(request: Request) {
   console.log('GET /api/parts - Start');
   try {
@@ -17,19 +20,30 @@ export async function GET(request: Request) {
     await connectDB();
     console.log('Connected to MongoDB');
     
-    console.log('Executing query:', query);
-    const parts = await Part.find(query).sort({ createdAt: -1 });
+    console.log('Executing query:', JSON.stringify(query));
+    const parts = await Part.find(query).lean().exec();
     
-    if (!parts || parts.length === 0) {
-      console.log('No parts found');
+    if (!parts) {
+      console.log('Query returned null');
       return NextResponse.json([]);
     }
     
     console.log(`Found ${parts.length} parts`);
-    return NextResponse.json(parts);
+    return new NextResponse(JSON.stringify(parts), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store, max-age=0'
+      }
+    });
   } catch (error) {
     console.error('Error in GET /api/parts:', error);
-    return NextResponse.json({ error: 'Помилка при отриманні запчастин' }, { status: 500 });
+    return new NextResponse(JSON.stringify({ error: 'Помилка при отриманні запчастин' }), {
+      status: 500,
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    });
   }
 }
 
@@ -37,7 +51,7 @@ export async function POST(request: Request) {
   console.log('POST /api/parts - Start');
   try {
     const body = await request.json();
-    console.log('Request body:', body);
+    console.log('Request body:', JSON.stringify(body));
     
     console.log('Connecting to MongoDB...');
     await connectDB();
@@ -45,11 +59,21 @@ export async function POST(request: Request) {
     
     console.log('Creating new part...');
     const part = await Part.create(body);
-    console.log('Part created:', part);
+    console.log('Part created:', JSON.stringify(part));
     
-    return NextResponse.json(part, { status: 201 });
+    return new NextResponse(JSON.stringify(part), {
+      status: 201,
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    });
   } catch (error) {
     console.error('Error in POST /api/parts:', error);
-    return NextResponse.json({ error: 'Помилка при створенні запчастини' }, { status: 500 });
+    return new NextResponse(JSON.stringify({ error: 'Помилка при створенні запчастини' }), {
+      status: 500,
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    });
   }
 } 

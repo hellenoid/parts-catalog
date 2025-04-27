@@ -57,13 +57,21 @@ interface Filters {
   name: string;
   brand: string;
   model: string;
-  year: string;
+  body: string;
+  kit: string;
   engine: string;
-  partNumber: string;
+  year: string;
+  position: string;
+  side: string;
+  'donor.number': string;
   price: string;
-  stock: string;
+  supply: string;
+  color: string;
   manufacturer: string;
-  crossNumber: string;
+  oenumber: string;
+  crossnumber: string;
+  condition: string;
+  quantity: string;
 }
 
 const initialFilters: Filters = {
@@ -71,13 +79,21 @@ const initialFilters: Filters = {
   name: '',
   brand: '',
   model: '',
-  year: '',
+  body: '',
+  kit: '',
   engine: '',
-  partNumber: '',
+  year: '',
+  position: '',
+  side: '',
+  'donor.number': '',
   price: '',
-  stock: '',
+  supply: '',
+  color: '',
   manufacturer: '',
-  crossNumber: '',
+  oenumber: '',
+  crossnumber: '',
+  condition: '',
+  quantity: ''
 };
 
 // Функція для нормалізації номерів (видалення дефісів)
@@ -186,13 +202,21 @@ export default function CatalogPage() {
                 {renderColumnHeader('name', 'Назва')}
                 {renderColumnHeader('brand', 'Марка')}
                 {renderColumnHeader('model', 'Модель')}
-                {renderColumnHeader('year', 'Рік')}
+                {renderColumnHeader('body', 'Кузов')}
+                {renderColumnHeader('kit', 'Комплект')}
                 {renderColumnHeader('engine', 'Двигун')}
-                {renderColumnHeader('partNumber', 'Номер')}
+                {renderColumnHeader('year', 'Рік')}
+                {renderColumnHeader('position', 'Позиція')}
+                {renderColumnHeader('side', 'Сторона')}
+                {renderColumnHeader('donor.number', 'Номер донора')}
                 {renderColumnHeader('price', 'Ціна')}
-                {renderColumnHeader('stock', 'Наявність')}
+                {renderColumnHeader('supply', 'Поставка')}
+                {renderColumnHeader('color', 'Колір')}
                 {renderColumnHeader('manufacturer', 'Виробник')}
-                {renderColumnHeader('crossNumber', 'Кросс-номер')}
+                {renderColumnHeader('oenumber', 'OE номер')}
+                {renderColumnHeader('crossnumber', 'Крос номер')}
+                {renderColumnHeader('condition', 'Стан')}
+                {renderColumnHeader('quantity', 'Кількість')}
               </TableRow>
             </TableHead>
             <TableBody>
@@ -206,13 +230,21 @@ export default function CatalogPage() {
                   <TableCell>{part.name}</TableCell>
                   <TableCell>{part['brand.name']}</TableCell>
                   <TableCell>{part.model}</TableCell>
-                  <TableCell>{part.year}</TableCell>
+                  <TableCell>{part.body}</TableCell>
+                  <TableCell>{part.kit}</TableCell>
                   <TableCell>{part.engine}</TableCell>
-                  <TableCell>{part['item.number']}</TableCell>
+                  <TableCell>{part.year}</TableCell>
+                  <TableCell>{part.position}</TableCell>
+                  <TableCell>{part.side}</TableCell>
+                  <TableCell>{part['donor.number']}</TableCell>
                   <TableCell>{part.price}</TableCell>
-                  <TableCell>{part.quantity}</TableCell>
+                  <TableCell>{part.supply}</TableCell>
+                  <TableCell>{part.color}</TableCell>
                   <TableCell>{part.manufacturer}</TableCell>
+                  <TableCell>{part.oenumber}</TableCell>
                   <TableCell>{part.crossnumber}</TableCell>
+                  <TableCell>{part.condition}</TableCell>
+                  <TableCell>{part.quantity}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
