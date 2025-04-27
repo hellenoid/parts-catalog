@@ -13,6 +13,7 @@ import {
   FormControl,
   InputLabel,
   Grid,
+  SelectChangeEvent,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 
@@ -83,14 +84,21 @@ export default function AddPartForm({ onAdd }: { onAdd: () => void }) {
     setSelectedBrand(null);
   };
 
-  const handleChange = (field: keyof PartFormData) => (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleTextChange = (field: keyof PartFormData) => (event: React.ChangeEvent<HTMLInputElement>) => {
     setFormData(prev => ({
       ...prev,
       [field]: event.target.value,
     }));
   };
 
-  const handleBrandChange = (event: any) => {
+  const handleSelectChange = (field: keyof PartFormData) => (event: SelectChangeEvent<string>) => {
+    setFormData(prev => ({
+      ...prev,
+      [field]: event.target.value,
+    }));
+  };
+
+  const handleBrandChange = (event: SelectChangeEvent<string>) => {
     const brandId = event.target.value;
     const brand = brands.find(b => b._id === brandId);
     setSelectedBrand(brand || null);
@@ -142,7 +150,7 @@ export default function AddPartForm({ onAdd }: { onAdd: () => void }) {
                 label="Назва запчастини"
                 fullWidth
                 value={formData.name}
-                onChange={handleChange('name')}
+                onChange={handleTextChange('name')}
               />
             </Grid>
             
@@ -168,7 +176,7 @@ export default function AddPartForm({ onAdd }: { onAdd: () => void }) {
                 <InputLabel>Модель</InputLabel>
                 <Select
                   value={formData.model}
-                  onChange={handleChange('model')}
+                  onChange={handleSelectChange('model')}
                   label="Модель"
                   disabled={!selectedBrand}
                 >
@@ -187,7 +195,7 @@ export default function AddPartForm({ onAdd }: { onAdd: () => void }) {
                 fullWidth
                 type="number"
                 value={formData.year}
-                onChange={handleChange('year')}
+                onChange={handleTextChange('year')}
               />
             </Grid>
 
@@ -196,7 +204,7 @@ export default function AddPartForm({ onAdd }: { onAdd: () => void }) {
                 label="Двигун"
                 fullWidth
                 value={formData.engine}
-                onChange={handleChange('engine')}
+                onChange={handleTextChange('engine')}
               />
             </Grid>
 
@@ -205,7 +213,7 @@ export default function AddPartForm({ onAdd }: { onAdd: () => void }) {
                 label="Номер запчастини"
                 fullWidth
                 value={formData.partNumber}
-                onChange={handleChange('partNumber')}
+                onChange={handleTextChange('partNumber')}
               />
             </Grid>
 
@@ -215,17 +223,17 @@ export default function AddPartForm({ onAdd }: { onAdd: () => void }) {
                 fullWidth
                 type="number"
                 value={formData.price}
-                onChange={handleChange('price')}
+                onChange={handleTextChange('price')}
               />
             </Grid>
 
             <Grid item xs={12} sm={6}>
               <TextField
-                label="Кількість"
+                label="Кількість на складі"
                 fullWidth
                 type="number"
                 value={formData.stock}
-                onChange={handleChange('stock')}
+                onChange={handleTextChange('stock')}
               />
             </Grid>
 
@@ -234,28 +242,24 @@ export default function AddPartForm({ onAdd }: { onAdd: () => void }) {
                 label="Виробник"
                 fullWidth
                 value={formData.manufacturer}
-                onChange={handleChange('manufacturer')}
+                onChange={handleTextChange('manufacturer')}
               />
             </Grid>
 
             <Grid item xs={12}>
               <TextField
-                label="Кросс-номер"
+                label="Крос номер"
                 fullWidth
                 value={formData.crossNumber}
-                onChange={handleChange('crossNumber')}
+                onChange={handleTextChange('crossNumber')}
               />
             </Grid>
           </Grid>
         </DialogContent>
         <DialogActions>
           <Button onClick={handleClose}>Скасувати</Button>
-          <Button
-            onClick={handleSubmit}
-            variant="contained"
-            disabled={!formData.name || !formData.brand || !formData.model}
-          >
-            Зберегти
+          <Button onClick={handleSubmit} variant="contained" color="primary">
+            Додати
           </Button>
         </DialogActions>
       </Dialog>
