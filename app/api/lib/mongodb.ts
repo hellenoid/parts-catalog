@@ -8,6 +8,8 @@ if (!MONGODB_URI) {
   );
 }
 
+console.log('MongoDB URI:', MONGODB_URI);
+
 interface Cached {
   conn: typeof mongoose | null;
   promise: Promise<typeof mongoose> | null;
@@ -21,6 +23,7 @@ if (!(global as any).mongoose) {
 
 async function connect() {
   if (cached.conn) {
+    console.log('Using cached connection');
     return cached.conn;
   }
 
@@ -29,12 +32,15 @@ async function connect() {
       bufferCommands: false,
     };
 
+    console.log('Creating new connection...');
     cached.promise = mongoose.connect(MONGODB_URI, opts);
   }
 
   try {
     cached.conn = await cached.promise;
+    console.log('Successfully connected to MongoDB');
   } catch (e) {
+    console.error('Error connecting to MongoDB:', e);
     cached.promise = null;
     throw e;
   }

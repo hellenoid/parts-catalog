@@ -22,19 +22,34 @@ import AddPartForm from '../components/AddPartForm';
 
 interface Part {
   _id: string;
+  'item.number': string;
+  preview: string[];
   name: string;
-  brand: {
-    _id: string;
-    name: string;
-  };
+  'brand.name': string;
   model: string;
-  year: number;
-  engine: string;
-  partNumber: string;
+  body?: string;
+  kit?: string;
+  engine?: string;
+  year?: number;
+  position?: string;
+  side?: string;
+  'donor.number'?: string;
   price: number;
-  stock: number;
-  manufacturer: string;
-  crossNumber: string;
+  supply?: string;
+  color?: string;
+  manufacturer?: string;
+  oenumber?: string;
+  crossnumber?: string;
+  comment?: string;
+  note?: string;
+  condition?: string;
+  marking?: string;
+  section?: string;
+  text?: string;
+  'record.date'?: Date;
+  quantity: number;
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 
 interface Filters {
@@ -97,13 +112,13 @@ export default function CatalogPage() {
       
       // Спеціальна обробка для номерів запчастин та кросс-номерів
       if (key === 'partNumber' || key === 'crossNumber') {
-        const value = key === 'partNumber' ? part.partNumber : part.crossNumber;
+        const value = key === 'partNumber' ? part['item.number'] || '' : part.crossnumber || '';
         return normalizeNumber(value.toLowerCase()).includes(normalizeNumber(filterValue));
       }
       
       // Обробка інших полів
       if (key === 'brand') {
-        partValue = part.brand.name.toLowerCase();
+        partValue = part['brand.name'].toLowerCase();
       } else {
         partValue = String(part[key as keyof Part] || '').toLowerCase();
       }
@@ -189,15 +204,15 @@ export default function CatalogPage() {
                 >
                   <TableCell>{part._id}</TableCell>
                   <TableCell>{part.name}</TableCell>
-                  <TableCell>{part.brand.name}</TableCell>
+                  <TableCell>{part['brand.name']}</TableCell>
                   <TableCell>{part.model}</TableCell>
                   <TableCell>{part.year}</TableCell>
                   <TableCell>{part.engine}</TableCell>
-                  <TableCell>{part.partNumber}</TableCell>
+                  <TableCell>{part['item.number']}</TableCell>
                   <TableCell>{part.price}</TableCell>
-                  <TableCell>{part.stock}</TableCell>
+                  <TableCell>{part.quantity}</TableCell>
                   <TableCell>{part.manufacturer}</TableCell>
-                  <TableCell>{part.crossNumber}</TableCell>
+                  <TableCell>{part.crossnumber}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
