@@ -153,17 +153,6 @@ export default function CatalogPage() {
   const renderColumnHeader = (field: keyof Filters, label: string) => (
     <TableCell sx={{ minWidth: 120 }}>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-        <Box sx={{ 
-          display: 'flex', 
-          alignItems: 'center', 
-          gap: 1,
-          color: filters[field] ? 'primary.main' : 'inherit'
-        }}>
-          <Typography variant="body2" component="span">
-            {label}
-          </Typography>
-          <FilterListIcon fontSize="small" />
-        </Box>
         <TextField
           size="small"
           value={filters[field]}
@@ -175,6 +164,18 @@ export default function CatalogPage() {
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
             },
+          }}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <FilterListIcon 
+                  fontSize="small" 
+                  sx={{ 
+                    color: filters[field] ? 'primary.main' : 'inherit'
+                  }} 
+                />
+              </InputAdornment>
+            ),
           }}
         />
       </Box>
