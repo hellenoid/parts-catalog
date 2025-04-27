@@ -1,10 +1,16 @@
 import mongoose from 'mongoose';
 
-if (!process.env.MONGODB_URI) {
-  throw new Error('Please define the MONGODB_URI environment variable inside .env.local');
+declare global {
+  var mongoose: { conn: null | typeof mongoose; promise: null | Promise<typeof mongoose> };
 }
 
-const MONGODB_URI = process.env.MONGODB_URI;
+const MONGODB_URI = process.env.MONGODB_URI!;
+
+if (!MONGODB_URI) {
+  throw new Error(
+    'Please define the MONGODB_URI environment variable inside .env.local'
+  );
+}
 
 let cached = global.mongoose;
 
@@ -12,7 +18,7 @@ if (!cached) {
   cached = global.mongoose = { conn: null, promise: null };
 }
 
-async function connectDB() {
+async function connect() {
   if (cached.conn) {
     return cached.conn;
   }
@@ -22,7 +28,7 @@ async function connectDB() {
       bufferCommands: false,
     };
 
-    cached.promise = mongoose.connect(MONGODB_URI!, opts).then((mongoose) => {
+    cached.promise = mongoose.connect(MONGODB_URI, opts).then((mongoose) => {
       return mongoose;
     });
   }
@@ -37,4 +43,4 @@ async function connectDB() {
   return cached.conn;
 }
 
-export default connectDB; 
+export default connect; 
