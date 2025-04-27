@@ -1,43 +1,42 @@
-name: Deploy to Vercel
-
-env:
-  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-  MONGODB_URI: ${{ secrets.MONGODB_URI }}
-  GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT }}
-  SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
+name: Auto Update and Deploy
 
 on:
   push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
+    branches: [ main ]
+  workflow_dispatch:  # Дозволяє запускати workflow вручну
 
 jobs:
-  Deploy-Production:
+  update-and-deploy:
     runs-on: ubuntu-latest
+    
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v3
         with:
           node-version: '18'
-          cache: 'npm'
-
+      
       - name: Install dependencies
-        run: npm ci
-
-      - name: Create service account file
+        run: npm install
+      
+      - name: Update text
         run: |
-          mkdir -p config
-          echo "${{ secrets.GOOGLE_SERVICE_ACCOUNT }}" > config/service-account.json
-
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          npm run update-text
+          git add .
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Auto-update text" && git push)
+      
       - name: Deploy to Vercel
-        uses: amondnet/vercel-action@v25
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
-          vercel-args: '--prod'
-          working-directory: ./ 
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          npm install --global vercel@latest
+          vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
+          vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
+          vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }} 
