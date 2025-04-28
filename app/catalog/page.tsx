@@ -144,6 +144,7 @@ export default function CatalogPage() {
   const [filterAnchorEl, setFilterAnchorEl] = useState<null | HTMLElement>(null);
   const [activeFilter, setActiveFilter] = useState<keyof Filters | null>(null);
   const [filterSearchValue, setFilterSearchValue] = useState('');
+  const [filteredValues, setFilteredValues] = useState<string[]>([]);
   
   const fetchParts = async (pageNum: number = 0) => {
     try {
@@ -180,6 +181,16 @@ export default function CatalogPage() {
     fetchParts(0);
     setPage(0);
   }, [filters]);
+
+  useEffect(() => {
+    const loadFilteredValues = async () => {
+      if (activeFilter) {
+        const values = await getFilteredUniqueValues(activeFilter);
+        setFilteredValues(values);
+      }
+    };
+    loadFilteredValues();
+  }, [activeFilter, filterSearchValue]);
 
   const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
     const { scrollTop, clientHeight, scrollHeight } = event.currentTarget;
@@ -577,72 +588,108 @@ export default function CatalogPage() {
     }));
   };
 
-  const renderMobileFilters = () => {
-    const [filteredValues, setFilteredValues] = useState<string[]>([]);
-
-    useEffect(() => {
-      const loadFilteredValues = async () => {
-        if (activeFilter) {
-          const values = await getFilteredUniqueValues(activeFilter);
-          setFilteredValues(values);
-        }
-      };
-      loadFilteredValues();
-    }, [activeFilter, filterSearchValue]);
-
-    return (
-      <Box sx={{ mb: 2 }}>
-        <Box sx={{ display: 'flex', gap: 1, mb: 2 }}>
+  const renderMobileFilters = () => (
+    <Box sx={{ mb: 2 }}>
+      <Box sx={{ display: 'flex', gap: 1, mb: 2 }}>
+        <TextField
+          fullWidth
+          size="small"
+          placeholder="Пошук за номером"
+          value={filters.partNumber}
+          onChange={async (e) => {
+            const value = e.target.value;
+            setFilters(prev => ({
+              ...prev,
+              partNumber: value
+            }));
+            // Оновлюємо дані при зміні пошуку
+            await fetchParts(0);
+          }}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <FilterListIcon />
+              </InputAdornment>
+            ),
+          }}
+        />
+        <Button
+          variant="outlined"
+          size="small"
+          onClick={(e) => setFilterAnchorEl(e.currentTarget)}
+          startIcon={<TuneIcon />}
+          sx={{ minWidth: 'auto', whiteSpace: 'nowrap' }}
+        >
+          Фільтри
+        </Button>
+      </Box>
+      {Object.entries(filters).some(([_, value]) => value) && (
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
+          {Object.entries(filters).map(([key, value]) => 
+            value ? (
+              <Chip
+                key={key}
+                label={`${columns.find(col => col.field === key)?.label || key}: ${value}`}
+                onDelete={async () => {
+                  clearFilter(key as keyof Filters);
+                  // Оновлюємо дані при видаленні фільтра
+                  await fetchParts(0);
+                }}
+                size="small"
+              />
+            ) : null
+          )}
+        </Box>
+      )}
+      <Menu
+        anchorEl={filterAnchorEl}
+        open={Boolean(filterAnchorEl)}
+        onClose={handleFilterClose}
+        PaperProps={{
+          sx: { width: '300px', maxHeight: '80vh' }
+        }}
+      >
+        <Box sx={{ p: 2 }}>
           <TextField
             fullWidth
             size="small"
-            placeholder="Пошук за номером"
-            value={filters.partNumber}
-            onChange={async (e) => {
-              const value = e.target.value;
-              setFilters(prev => ({
-                ...prev,
-                partNumber: value
-              }));
-              // Оновлюємо дані при зміні пошуку
-              await fetchParts(0);
-            }}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <FilterListIcon />
-                </InputAdornment>
-              ),
-            }}
+            placeholder="Пошук значень..."
+            value={filterSearchValue}
+            onChange={(e) => setFilterSearchValue(e.target.value)}
+            autoFocus
           />
-          <Button
-            variant="outlined"
-            size="small"
-            onClick={(e) => setFilterAnchorEl(e.currentTarget)}
-            startIcon={<TuneIcon />}
-            sx={{ minWidth: 'auto', whiteSpace: 'nowrap' }}
-          >
-            Фільтри
-          </Button>
         </Box>
-        {Object.entries(filters).some(([_, value]) => value) && (
-          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
-            {Object.entries(filters).map(([key, value]) => 
-              value ? (
-                <Chip
-                  key={key}
-                  label={`${columns.find(col => col.field === key)?.label || key}: ${value}`}
-                  onDelete={async () => {
-                    clearFilter(key as keyof Filters);
-                    // Оновлюємо дані при видаленні фільтра
-                    await fetchParts(0);
+        <Divider />
+        <Box sx={{ maxHeight: '50vh', overflow: 'auto' }}>
+          {columns.map((column) => (
+            <MenuItem 
+              key={column.field}
+              onClick={() => {
+                setActiveFilter(column.field as keyof Filters);
+                setFilterSearchValue('');
+              }}
+              sx={{ 
+                display: 'flex', 
+                justifyContent: 'space-between',
+                alignItems: 'center'
+              }}
+            >
+              <Typography>{column.label}</Typography>
+              {filters[column.field as keyof Filters] && (
+                <Chip 
+                  label={filters[column.field as keyof Filters]} 
+                  size="small" 
+                  onDelete={(e) => {
+                    e.stopPropagation();
+                    clearFilter(column.field as keyof Filters);
                   }}
-                  size="small"
                 />
-              ) : null
-            )}
-          </Box>
-        )}
+              )}
+            </MenuItem>
+          ))}
+        </Box>
+      </Menu>
+      {activeFilter && (
         <Menu
           anchorEl={filterAnchorEl}
           open={Boolean(filterAnchorEl)}
@@ -663,70 +710,20 @@ export default function CatalogPage() {
           </Box>
           <Divider />
           <Box sx={{ maxHeight: '50vh', overflow: 'auto' }}>
-            {columns.map((column) => (
+            {filteredValues.map((value: string) => (
               <MenuItem 
-                key={column.field}
-                onClick={() => {
-                  setActiveFilter(column.field as keyof Filters);
-                  setFilterSearchValue('');
-                }}
-                sx={{ 
-                  display: 'flex', 
-                  justifyContent: 'space-between',
-                  alignItems: 'center'
-                }}
+                key={value} 
+                onClick={() => handleFilterValueSelect(value)}
+                selected={filters[activeFilter] === value}
               >
-                <Typography>{column.label}</Typography>
-                {filters[column.field as keyof Filters] && (
-                  <Chip 
-                    label={filters[column.field as keyof Filters]} 
-                    size="small" 
-                    onDelete={(e) => {
-                      e.stopPropagation();
-                      clearFilter(column.field as keyof Filters);
-                    }}
-                  />
-                )}
+                {value}
               </MenuItem>
             ))}
           </Box>
         </Menu>
-        {activeFilter && (
-          <Menu
-            anchorEl={filterAnchorEl}
-            open={Boolean(filterAnchorEl)}
-            onClose={handleFilterClose}
-            PaperProps={{
-              sx: { width: '300px', maxHeight: '80vh' }
-            }}
-          >
-            <Box sx={{ p: 2 }}>
-              <TextField
-                fullWidth
-                size="small"
-                placeholder="Пошук значень..."
-                value={filterSearchValue}
-                onChange={(e) => setFilterSearchValue(e.target.value)}
-                autoFocus
-              />
-            </Box>
-            <Divider />
-            <Box sx={{ maxHeight: '50vh', overflow: 'auto' }}>
-              {filteredValues.map((value: string) => (
-                <MenuItem 
-                  key={value} 
-                  onClick={() => handleFilterValueSelect(value)}
-                  selected={filters[activeFilter] === value}
-                >
-                  {value}
-                </MenuItem>
-              ))}
-            </Box>
-          </Menu>
-        )}
-      </Box>
-    );
-  };
+      )}
+    </Box>
+  );
 
   return (
     <Container maxWidth={false} sx={{ py: 4 }}>
