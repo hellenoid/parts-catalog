@@ -629,7 +629,7 @@ export default function CatalogPage() {
         <Button
           variant="outlined"
           size="small"
-          onClick={() => { setNumberSearch(''); clearAllFilters(); }}
+          onClick={() => { setNumberSearch(''); clearAllFilters(); fetchParts(0); }}
           sx={{ minWidth: 'auto', whiteSpace: 'nowrap', color: 'red', borderColor: 'red' }}
         >
           Очистити все
@@ -644,6 +644,7 @@ export default function CatalogPage() {
                 label={`${columns.find(col => col.field === key)?.label || key}: ${value}`}
                 onDelete={async () => {
                   clearFilter(key as keyof Filters);
+                  await fetchParts(0);
                 }}
                 size="small"
               />
