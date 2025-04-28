@@ -790,7 +790,11 @@ export default function CatalogPage() {
                         <TableCell key={column.field} sx={{ p: 1 }}>
                           {column.field === 'position' 
                             ? `${part.position?.frontRear || ''} ${part.position?.leftRight || ''}`
-                            : part[column.field as keyof Part]}
+                            : column.field === 'availability'
+                              ? `${part.availability?.free ?? 0}/${part.availability?.reserved ?? 0}/${part.availability?.expected ?? 0}`
+                              : column.field === 'crossNumbers'
+                                ? part.crossNumbers?.join(', ')
+                                : part[column.field as keyof Part]}
                         </TableCell>
                       ))}
                     </TableRow>
