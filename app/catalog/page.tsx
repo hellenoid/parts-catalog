@@ -14,7 +14,6 @@ import {
   Paper,
   Typography,
   InputAdornment,
-  IconButton,
   TablePagination,
   useMediaQuery,
   useTheme,
@@ -24,8 +23,6 @@ import {
   Chip,
 } from '@mui/material';
 import FilterListIcon from '@mui/icons-material/FilterList';
-import MenuIcon from '@mui/icons-material/Menu';
-import { Resizable } from 're-resizable';
 import AddBrandForm from '../components/AddBrandForm';
 import AddPartForm from '../components/AddPartForm';
 
@@ -133,6 +130,7 @@ export default function CatalogPage() {
   const [loading, setLoading] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
   
+  // Фіксований розмір сторінки
   const rowsPerPage = isMobile ? 10 : 25;
 
   const fetchParts = async () => {
