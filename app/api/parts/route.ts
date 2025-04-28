@@ -30,10 +30,20 @@ export async function GET(request: Request) {
         query.partNumber = { $regex: normalized, $options: 'i' };
       }
     }
-    // Крос-номери (масив)
+    // Пошук по manufacturerNumber (нормалізуємо і шукаємо по підрядку)
+    if (searchParams.has('manufacturerNumber')) {
+      const value = searchParams.get('manufacturerNumber');
+      if (value) {
+        const normalized = value.replace(/[^a-zA-Z0-9]/g, '');
+        query.manufacturerNumber = { $regex: normalized, $options: 'i' };
+      }
+    }
+    // Пошук по crossNumbers (масив, підтримка часткового збігу)
     if (searchParams.has('crossNumbers')) {
       const value = searchParams.get('crossNumbers');
-      if (value) query.crossNumbers = { $in: [value] };
+      if (value) {
+        query.crossNumbers = { $elemMatch: { $regex: value, $options: 'i' } };
+      }
     }
     // Позиція (об'єкт)
     if (searchParams.has('position')) {
