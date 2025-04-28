@@ -579,12 +579,15 @@ export default function CatalogPage() {
           fullWidth
           size="small"
           placeholder="Пошук за номером"
-          value={filters.name}
+          value={filters.partNumber}
           onChange={(e) => {
             const value = e.target.value;
             setFilters(prev => ({
               ...prev,
+              //name: value,
               partNumber: value
+              //brand: value,
+              //model: value
             }));
           }}
           InputProps={{
