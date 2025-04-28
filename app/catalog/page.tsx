@@ -15,8 +15,18 @@ import {
   Typography,
   InputAdornment,
   IconButton,
+  TablePagination,
+  useMediaQuery,
+  useTheme,
+  Drawer,
+  List,
+  ListItem,
+  ListItemText,
+  Button,
 } from '@mui/material';
 import FilterListIcon from '@mui/icons-material/FilterList';
+import MenuIcon from '@mui/icons-material/Menu';
+import { Resizable } from 're-resizable';
 import AddBrandForm from '../components/AddBrandForm';
 import AddPartForm from '../components/AddPartForm';
 
@@ -97,24 +107,44 @@ const initialFilters: Filters = {
 const normalizeNumber = (number: string) => number.replace(/-/g, '');
 
 export default function CatalogPage() {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [filters, setFilters] = useState<Filters>(initialFilters);
   const [parts, setParts] = useState<Part[]>([]);
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(25);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [totalCount, setTotalCount] = useState(0);
 
   const fetchParts = async () => {
     try {
-      const response = await fetch('/api/parts');
+      setLoading(true);
+      const response = await fetch(`/api/parts?page=${page + 1}&limit=${rowsPerPage}`);
       if (response.ok) {
         const data = await response.json();
-        setParts(data);
+        setParts(data.parts);
+        setTotalCount(data.total);
       }
     } catch (error) {
       console.error('Помилка при отриманні запчастин:', error);
+    } finally {
+      setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchParts();
-  }, []);
+  }, [page, rowsPerPage]);
+
+  const handleChangePage = (event: unknown, newPage: number) => {
+    setPage(newPage);
+  };
+
+  const handleChangeRowsPerPage = (event: React.ChangeEvent<HTMLInputElement>) => {
+    setRowsPerPage(parseInt(event.target.value, 10));
+    setPage(0);
+  };
 
   const filteredParts = parts.filter((part: Part) => {
     return Object.keys(filters).every(key => {
@@ -146,90 +176,149 @@ export default function CatalogPage() {
     }));
   };
 
-  const renderColumnHeader = (field: keyof Filters, label: string) => (
-    <TableCell sx={{ minWidth: 120 }}>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-        <TextField
-          size="small"
-          value={filters[field]}
-          onChange={handleFilterChange(field)}
-          placeholder={label}
-          variant="outlined"
-          fullWidth
-          sx={{
-            '& .MuiOutlinedInput-root': {
-              backgroundColor: 'background.paper',
-            },
-          }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <FilterListIcon 
-                  fontSize="small" 
-                  sx={{ 
-                    color: filters[field] ? 'primary.main' : 'inherit'
-                  }} 
+  const columns = [
+    { field: 'partNumber', label: 'Номер', minWidth: 100 },
+    { field: 'name', label: 'Назва', minWidth: 200 },
+    { field: 'brand', label: 'Марка', minWidth: 100 },
+    { field: 'model', label: 'Модель', minWidth: 100 },
+    { field: 'body', label: 'Кузов', minWidth: 100 },
+    { field: 'equipment', label: 'Комплектація', minWidth: 150 },
+    { field: 'engine', label: 'Двигун', minWidth: 100 },
+    { field: 'year', label: 'Рік', minWidth: 80 },
+    { field: 'position', label: 'Позиція', minWidth: 120 },
+    { field: 'donorNumber', label: 'Номер донора', minWidth: 120 },
+    { field: 'price', label: 'Ціна', minWidth: 100 },
+    { field: 'delivery', label: 'Поставка', minWidth: 100 },
+    { field: 'color', label: 'Колір', minWidth: 100 },
+    { field: 'manufacturer', label: 'Виробник', minWidth: 120 },
+    { field: 'manufacturerNumber', label: 'Номер виробника', minWidth: 150 },
+    { field: 'condition', label: 'Стан', minWidth: 100 },
+  ] as const;
+
+  const renderColumnHeader = (column: typeof columns[number]) => (
+    <Resizable
+      key={column.field}
+      defaultSize={{ width: column.minWidth, height: 'auto' }}
+      minWidth={column.minWidth}
+      maxWidth={500}
+      enable={{ right: true }}
+    >
+      <TableCell>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+          <Typography variant="subtitle2">{column.label}</Typography>
+          <TextField
+            size="small"
+            value={filters[column.field as keyof Filters]}
+            onChange={handleFilterChange(column.field as keyof Filters)}
+            placeholder={`Фільтр...`}
+            variant="outlined"
+            fullWidth
+            sx={{
+              '& .MuiOutlinedInput-root': {
+                backgroundColor: 'background.paper',
+              },
+            }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <FilterListIcon 
+                    fontSize="small" 
+                    sx={{ 
+                      color: filters[column.field as keyof Filters] ? 'primary.main' : 'inherit'
+                    }} 
+                  />
+                </InputAdornment>
+              ),
+            }}
+          />
+        </Box>
+      </TableCell>
+    </Resizable>
+  );
+
+  const mobileDrawer = (
+    <Drawer
+      anchor="left"
+      open={drawerOpen}
+      onClose={() => setDrawerOpen(false)}
+    >
+      <List sx={{ width: 250 }}>
+        {columns.map((column) => (
+          <ListItem key={column.field}>
+            <ListItemText
+              primary={column.label}
+              secondary={
+                <TextField
+                  size="small"
+                  value={filters[column.field as keyof Filters]}
+                  onChange={handleFilterChange(column.field as keyof Filters)}
+                  placeholder="Фільтр..."
+                  fullWidth
                 />
-              </InputAdornment>
-            ),
-          }}
-        />
-      </Box>
-    </TableCell>
+              }
+            />
+          </ListItem>
+        ))}
+      </List>
+    </Drawer>
   );
 
   return (
-    <Container maxWidth="xl" sx={{ py: 4 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 3 }}>
+    <Container maxWidth={false} sx={{ py: 4 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 3, alignItems: 'center' }}>
         <Typography variant="h4" component="h1">
           Каталог запчастин
         </Typography>
         <Box sx={{ display: 'flex', gap: 2 }}>
+          {isMobile && (
+            <IconButton onClick={() => setDrawerOpen(true)}>
+              <MenuIcon />
+            </IconButton>
+          )}
           <AddBrandForm onAdd={fetchParts} />
           <AddPartForm onAdd={fetchParts} />
         </Box>
       </Box>
 
       <Paper sx={{ width: '100%', overflow: 'hidden' }}>
-        <TableContainer sx={{ maxHeight: 'calc(100vh - 200px)' }}>
+        <TableContainer sx={{ maxHeight: 'calc(100vh - 250px)' }}>
           <Table stickyHeader>
             <TableHead>
               <TableRow>
-                {renderColumnHeader('partNumber', 'Номер')}
-                {renderColumnHeader('name', 'Назва')}
-                {renderColumnHeader('brand', 'Марка')}
-                {renderColumnHeader('model', 'Модель')}
-                {renderColumnHeader('body', 'Кузов')}
-                {renderColumnHeader('equipment', 'Комплектація')}
-                {renderColumnHeader('engine', 'Двигун')}
-                {renderColumnHeader('year', 'Рік')}
-                {renderColumnHeader('position', 'Позиція')}
-                {renderColumnHeader('price', 'Ціна')}
-                {renderColumnHeader('condition', 'Стан')}
+                {!isMobile && columns.map(renderColumnHeader)}
               </TableRow>
             </TableHead>
             <TableBody>
-              {filteredParts.map((part) => (
-                <TableRow key={part._id}>
-                  <TableCell>{part.partNumber}</TableCell>
-                  <TableCell>{part.name}</TableCell>
-                  <TableCell>{part.brand}</TableCell>
-                  <TableCell>{part.model}</TableCell>
-                  <TableCell>{part.body}</TableCell>
-                  <TableCell>{part.equipment}</TableCell>
-                  <TableCell>{part.engine}</TableCell>
-                  <TableCell>{part.year}</TableCell>
-                  <TableCell>
-                    {part.position?.frontRear} {part.position?.leftRight}
-                  </TableCell>
-                  <TableCell>{part.price}</TableCell>
-                  <TableCell>{part.condition}</TableCell>
-                </TableRow>
-              ))}
+              {(loading ? Array(rowsPerPage).fill({}) : filteredParts)
+                .map((part, index) => (
+                  <TableRow key={part._id || index}>
+                    {!isMobile && columns.map(column => (
+                      <TableCell key={column.field}>
+                        {column.field === 'position' 
+                          ? `${part.position?.frontRear || ''} ${part.position?.leftRight || ''}`
+                          : part[column.field as keyof Part]}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePagination
+          rowsPerPageOptions={[25, 50, 100]}
+          component="div"
+          count={totalCount}
+          rowsPerPage={rowsPerPage}
+          page={page}
+          onPageChange={handleChangePage}
+          onRowsPerPageChange={handleChangeRowsPerPage}
+          labelRowsPerPage="Рядків на сторінці:"
+          labelDisplayedRows={({ from, to, count }) => 
+            `${from}-${to} з ${count !== -1 ? count : `більше ніж ${to}`}`
+          }
+        />
       </Paper>
+      {mobileDrawer}
     </Container>
   );
 } 
