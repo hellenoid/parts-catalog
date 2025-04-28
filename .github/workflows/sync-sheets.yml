@@ -18,45 +18,66 @@ jobs:
           node-version: '18'
           cache: 'npm'
           
+      - name: Create logs directory
+        run: mkdir -p logs
+          
       - name: Check environment
         run: |
-          echo "Workspace directory:"
-          pwd
-          echo "\nDirectory contents:"
-          ls -la
-          echo "\nNode.js version:"
-          node --version
-          echo "\nnpm version:"
-          npm --version
-        continue-on-error: true
+          {
+            echo "=== Environment Check ==="
+            echo "Workspace directory:"
+            pwd
+            echo -e "\nDirectory contents:"
+            ls -la
+            echo -e "\nNode.js version:"
+            node --version
+            echo -e "\nnpm version:"
+            npm --version
+          } 2>&1 | tee logs/environment.log
           
       - name: Install dependencies
         run: |
-          echo "Installing dependencies..."
-          npm install
-          echo "\nChecking critical packages:"
-          npm list googleapis ts-node
-        continue-on-error: true
+          {
+            echo "=== Installing Dependencies ==="
+            npm install
+            echo -e "\nInstalled packages:"
+            npm list
+          } 2>&1 | tee logs/install.log
           
       - name: Check config
         run: |
-          echo "Config directory contents:"
-          ls -la config/ || echo "Config directory not found"
-          echo "\nService account file:"
-          if [ -f "config/service-account.json" ]; then
-            echo "service-account.json exists"
-          else
-            echo "service-account.json not found"
-            exit 1
-          fi
-        continue-on-error: true
+          {
+            echo "=== Config Check ==="
+            echo "Config directory contents:"
+            ls -la config/ || echo "Config directory not found"
+            echo -e "\nService account file status:"
+            if [ -f "config/service-account.json" ]; then
+              echo "service-account.json exists"
+              echo "File permissions:"
+              ls -l config/service-account.json
+            else
+              echo "service-account.json not found"
+              echo "Current directory structure:"
+              find . -type f -name "service-account.json"
+            fi
+          } 2>&1 | tee logs/config.log
           
       - name: Run sync script
         run: |
-          echo "Running sync script..."
-          npm run sync
+          {
+            echo "=== Running Sync Script ==="
+            NODE_OPTIONS="--trace-warnings" npm run sync
+          } 2>&1 | tee logs/sync.log
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           NODE_ENV: production
-          DEBUG: "*" 
+          DEBUG: "*"
+          
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: execution-logs
+          path: logs/
+          retention-days: 5 
