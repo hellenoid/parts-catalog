@@ -32,7 +32,4 @@ jobs:
         with:
           name: backup-files
           path: backups/
-          retention-days: 7
-
-const SPREADSHEET_ID = process.env.GOOGLE_SHEET_ID;
-const RANGE = 'Catalog!A2:AE'; 
+          retention-days: 7 

@@ -13,6 +13,7 @@ import {
   Paper,
 } from '@mui/material';
 import { Visibility, VisibilityOff } from '@mui/icons-material';
+import AutoSync from './components/AutoSync';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -160,6 +161,7 @@ export default function LoginPage() {
           </Button>
         </Typography>
       </Box>
+      <AutoSync />
     </Container>
   );
 } 

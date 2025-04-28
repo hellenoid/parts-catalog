@@ -8,13 +8,11 @@ const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://hellenoid:a8zsCDF2
 const SPREADSHEET_ID = process.env.GOOGLE_SHEET_ID;
 const RANGE = 'Catalog!A2:AE';
 const BACKUP_DIR = path.join(process.cwd(), 'backups');
+const SERVICE_ACCOUNT_PATH = path.join(process.cwd(), 'config', 'service-account.json');
 
 // Ініціалізація Google Sheets API
 const auth = new google.auth.GoogleAuth({
-  credentials: {
-    client_email: process.env.GOOGLE_CLIENT_EMAIL,
-    private_key: process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, '\n'),
-  },
+  keyFile: SERVICE_ACCOUNT_PATH,
   scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
 });
 
@@ -170,7 +168,7 @@ async function syncData() {
       logPath
     };
 
-  } catch (error) {
+  } catch (error: any) {
     console.error('Помилка під час синхронізації:', error);
     return {
       success: false,

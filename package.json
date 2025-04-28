@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "sync": "ts-node scripts/improved-sync.ts",
+    "check": "ts-node scripts/check-sync.ts",
     "postinstall": "prisma generate --schema=./prisma/schema.prisma"
   },
   "dependencies": {
