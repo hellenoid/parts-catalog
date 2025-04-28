@@ -32,6 +32,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="ru">
+      <head>
+        <link rel="icon" href="/favicon.ico" />
+      </head>
       <body>
         <ThemeProvider theme={theme}>
           <CssBaseline />
