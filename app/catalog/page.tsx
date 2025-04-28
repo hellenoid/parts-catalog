@@ -14,15 +14,21 @@ import {
   Paper,
   Typography,
   InputAdornment,
-  TablePagination,
   useMediaQuery,
   useTheme,
   Card,
   CardContent,
   Grid,
   Chip,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  IconButton,
+  ImageList,
+  ImageListItem,
 } from '@mui/material';
 import FilterListIcon from '@mui/icons-material/FilterList';
+import CloseIcon from '@mui/icons-material/Close';
 import AddBrandForm from '../components/AddBrandForm';
 import AddPartForm from '../components/AddPartForm';
 
@@ -62,41 +68,33 @@ interface Part {
 }
 
 interface Filters {
-  partNumber: string;
   name: string;
   brand: string;
   model: string;
+  year: string;
+  condition: string;
+  partNumber: string;
   body: string;
   equipment: string;
   engine: string;
-  year: string;
-  position: string;
-  donorNumber: string;
   price: string;
   delivery: string;
-  color: string;
-  manufacturer: string;
-  manufacturerNumber: string;
-  condition: string;
+  description: string;
 }
 
 const initialFilters: Filters = {
-  partNumber: '',
   name: '',
   brand: '',
   model: '',
+  year: '',
+  condition: '',
+  partNumber: '',
   body: '',
   equipment: '',
   engine: '',
-  year: '',
-  position: '',
-  donorNumber: '',
   price: '',
   delivery: '',
-  color: '',
-  manufacturer: '',
-  manufacturerNumber: '',
-  condition: ''
+  description: ''
 };
 
 // Функція для нормалізації номерів (видалення дефісів)
@@ -124,23 +122,31 @@ const columns = [
 export default function CatalogPage() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
-  const [filters, setFilters] = useState<Filters>(initialFilters);
+  const [selectedPart, setSelectedPart] = useState<Part | null>(null);
+  const [filters, setFilters] = useState<Filters>({
+    name: '',
+    brand: '',
+    model: '',
+    year: '',
+    condition: '',
+    partNumber: '',
+    body: '',
+    equipment: '',
+    engine: '',
+    price: '',
+    delivery: '',
+    description: ''
+  });
   const [parts, setParts] = useState<Part[]>([]);
-  const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [totalCount, setTotalCount] = useState(0);
   
-  // Фіксований розмір сторінки
-  const rowsPerPage = isMobile ? 10 : 25;
-
   const fetchParts = async () => {
     try {
       setLoading(true);
-      const response = await fetch(`/api/parts?page=${page + 1}&limit=${rowsPerPage}`);
+      const response = await fetch('/api/parts');
       if (response.ok) {
         const data = await response.json();
         setParts(data.parts);
-        setTotalCount(data.total);
       }
     } catch (error) {
       console.error('Помилка при отриманні запчастин:', error);
@@ -151,10 +157,21 @@ export default function CatalogPage() {
 
   useEffect(() => {
     fetchParts();
-  }, [page, rowsPerPage]);
+  }, []);
 
-  const handleChangePage = (event: unknown, newPage: number) => {
-    setPage(newPage);
+  const handleFilterChange = (field: keyof Filters) => (event: React.ChangeEvent<HTMLInputElement>) => {
+    setFilters(prev => ({
+      ...prev,
+      [field]: event.target.value
+    }));
+  };
+
+  const handleRowClick = (part: Part) => {
+    setSelectedPart(part);
+  };
+
+  const handleCloseDialog = () => {
+    setSelectedPart(null);
   };
 
   const filteredParts = parts.filter((part: Part) => {
@@ -180,48 +197,191 @@ export default function CatalogPage() {
     });
   });
 
-  const handleFilterChange = (field: keyof Filters) => (event: React.ChangeEvent<HTMLInputElement>) => {
-    setFilters((prev: Filters) => ({
-      ...prev,
-      [field]: event.target.value
-    }));
-  };
-
   const renderColumnHeader = (column: typeof columns[number]) => (
     <TableCell key={column.field} sx={{ minWidth: column.minWidth, p: 1 }}>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-        <Typography variant="subtitle2">{column.label}</Typography>
-        <TextField
-          size="small"
-          value={filters[column.field as keyof Filters]}
-          onChange={handleFilterChange(column.field as keyof Filters)}
-          placeholder={`Фільтр...`}
-          variant="outlined"
-          fullWidth
-          sx={{
-            '& .MuiOutlinedInput-root': {
-              backgroundColor: 'background.paper',
-            },
-          }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <FilterListIcon 
-                  fontSize="small" 
-                  sx={{ 
-                    color: filters[column.field as keyof Filters] ? 'primary.main' : 'inherit'
-                  }} 
-                />
-              </InputAdornment>
-            ),
-          }}
-        />
-      </Box>
+      <Typography variant="subtitle2">{column.label}</Typography>
     </TableCell>
   );
 
+  const renderFilterRow = (column: typeof columns[number]) => (
+    <TableCell key={column.field} sx={{ minWidth: column.minWidth, p: 1 }}>
+      <TextField
+        size="small"
+        value={filters[column.field as keyof Filters]}
+        onChange={handleFilterChange(column.field as keyof Filters)}
+        placeholder={`Фільтр...`}
+        variant="outlined"
+        fullWidth
+        sx={{
+          '& .MuiOutlinedInput-root': {
+            backgroundColor: 'background.paper',
+          },
+        }}
+        InputProps={{
+          startAdornment: (
+            <InputAdornment position="start">
+              <FilterListIcon 
+                fontSize="small" 
+                sx={{ 
+                  color: filters[column.field as keyof Filters] ? 'primary.main' : 'inherit'
+                }} 
+              />
+            </InputAdornment>
+          ),
+        }}
+      />
+    </TableCell>
+  );
+
+  const renderPartDialog = () => (
+    <Dialog
+      open={!!selectedPart}
+      onClose={handleCloseDialog}
+      maxWidth="md"
+      fullWidth
+    >
+      {selectedPart && (
+        <>
+          <DialogTitle>
+            <Box display="flex" justifyContent="space-between" alignItems="center">
+              <Typography variant="h6">{selectedPart.name}</Typography>
+              <IconButton onClick={handleCloseDialog} size="small">
+                <CloseIcon />
+              </IconButton>
+            </Box>
+          </DialogTitle>
+          <DialogContent>
+            <Grid container spacing={2}>
+              <Grid item xs={12} md={6}>
+                {selectedPart.images && selectedPart.images.length > 0 && (
+                  <ImageList cols={1} gap={8}>
+                    {selectedPart.images.map((image, index) => (
+                      <ImageListItem key={index}>
+                        <img
+                          src={image}
+                          alt={`${selectedPart.name} - фото ${index + 1}`}
+                          loading="lazy"
+                          style={{ width: '100%', height: 'auto' }}
+                        />
+                      </ImageListItem>
+                    ))}
+                  </ImageList>
+                )}
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Номер товару
+                  </Typography>
+                  <Typography variant="body1">{selectedPart.partNumber}</Typography>
+                </Box>
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Виробник
+                  </Typography>
+                  <Typography variant="body1">{selectedPart.manufacturer}</Typography>
+                </Box>
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Номер виробника
+                  </Typography>
+                  <Typography variant="body1">{selectedPart.manufacturerNumber}</Typography>
+                </Box>
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Автомобіль
+                  </Typography>
+                  <Typography variant="body1">
+                    {selectedPart.brand} {selectedPart.model} {selectedPart.year}
+                  </Typography>
+                </Box>
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Двигун
+                  </Typography>
+                  <Typography variant="body1">{selectedPart.engine}</Typography>
+                </Box>
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Кузов
+                  </Typography>
+                  <Typography variant="body1">{selectedPart.body}</Typography>
+                </Box>
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Комплектація
+                  </Typography>
+                  <Typography variant="body1">{selectedPart.equipment}</Typography>
+                </Box>
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Позиція
+                  </Typography>
+                  <Typography variant="body1">
+                    {selectedPart.position?.frontRear} {selectedPart.position?.leftRight}
+                  </Typography>
+                </Box>
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Номер донора
+                  </Typography>
+                  <Typography variant="body1">{selectedPart.donorNumber}</Typography>
+                </Box>
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Крос-номери
+                  </Typography>
+                  <Typography variant="body1">
+                    {selectedPart.crossNumbers?.join(', ')}
+                  </Typography>
+                </Box>
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Коментар
+                  </Typography>
+                  <Typography variant="body1">{selectedPart.comment}</Typography>
+                </Box>
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Примітка
+                  </Typography>
+                  <Typography variant="body1">{selectedPart.note}</Typography>
+                </Box>
+                <Box sx={{ display: 'flex', gap: 1, mt: 3 }}>
+                  <Chip 
+                    label={`${selectedPart.price} грн`}
+                    color="primary"
+                    size="medium"
+                  />
+                  {selectedPart.condition && (
+                    <Chip 
+                      label={selectedPart.condition}
+                      color="secondary"
+                      size="medium"
+                    />
+                  )}
+                  {selectedPart.delivery && (
+                    <Chip 
+                      label={selectedPart.delivery}
+                      variant="outlined"
+                      size="medium"
+                    />
+                  )}
+                </Box>
+              </Grid>
+            </Grid>
+          </DialogContent>
+        </>
+      )}
+    </Dialog>
+  );
+
   const renderMobileCard = (part: Part) => (
-    <Card key={part._id} sx={{ mb: 2, p: 1 }}>
+    <Card 
+      key={part._id} 
+      sx={{ mb: 2, p: 1, cursor: 'pointer' }}
+      onClick={() => handleRowClick(part)}
+    >
       <CardContent>
         <Grid container spacing={1}>
           <Grid item xs={12}>
@@ -316,7 +476,7 @@ export default function CatalogPage() {
             />
           </Box>
           <Box>
-            {(loading ? Array(rowsPerPage).fill({}) : filteredParts)
+            {(loading ? Array(10).fill({}) : filteredParts)
               .map((part, index) => part._id ? renderMobileCard(part) : (
                 <Card key={index} sx={{ mb: 2, height: '140px' }}>
                   <CardContent>
@@ -336,17 +496,22 @@ export default function CatalogPage() {
                 <TableRow>
                   {columns.map(renderColumnHeader)}
                 </TableRow>
+                <TableRow>
+                  {columns.map(renderFilterRow)}
+                </TableRow>
               </TableHead>
               <TableBody>
-                {(loading ? Array(rowsPerPage).fill({}) : filteredParts)
+                {(loading ? Array(25).fill({}) : filteredParts)
                   .map((part, index) => (
                     <TableRow 
                       key={part._id || index}
                       hover
+                      onClick={() => part._id && handleRowClick(part)}
                       sx={{
                         '&:nth-of-type(odd)': {
                           backgroundColor: theme.palette.action.hover,
                         },
+                        cursor: 'pointer'
                       }}
                     >
                       {columns.map(column => (
@@ -361,19 +526,9 @@ export default function CatalogPage() {
               </TableBody>
             </Table>
           </TableContainer>
-          <TablePagination
-            component="div"
-            count={totalCount}
-            rowsPerPage={rowsPerPage}
-            page={page}
-            onPageChange={handleChangePage}
-            rowsPerPageOptions={[rowsPerPage]}
-            labelDisplayedRows={({ from, to, count }) => 
-              `${from}-${to} з ${count !== -1 ? count : `більше ніж ${to}`}`
-            }
-          />
         </Paper>
       )}
+      {renderPartDialog()}
     </Container>
   );
 } 

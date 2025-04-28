@@ -35,4 +35,14 @@ next-env.d.ts
 # Config files with sensitive data
 /config/
 credentials.json
-service-account.json 
+service-account.json
+
+# IDE
+.idea/
+.vscode/
+
+# Environment variables
+.env
+.env.development.local
+.env.test.local
+.env.production.local 
