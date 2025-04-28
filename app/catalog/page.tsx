@@ -85,6 +85,8 @@ interface Filters {
   price: string;
   delivery: string;
   manufacturer: string;
+  manufacturerNumber: string;
+  crossNumbers: string;
   position: string;
 }
 
@@ -101,6 +103,8 @@ const initialFilters: Filters = {
   price: '',
   delivery: '',
   manufacturer: '',
+  manufacturerNumber: '',
+  crossNumbers: '',
   position: ''
 };
 
@@ -121,8 +125,10 @@ const columns = [
   { field: 'price', label: 'Ціна', minWidth: 100 },
   { field: 'delivery', label: 'Поставка', minWidth: 100 },
   { field: 'color', label: 'Колір', minWidth: 100 },
-  { field: 'manufacturer', label: 'Виробник', minWidth: 120 },
   { field: 'manufacturerNumber', label: 'Номер виробника', minWidth: 150 },
+  { field: 'crossNumbers', label: 'Крос-номери', minWidth: 150 },
+  { field: 'availability', label: 'Наявність', minWidth: 100 },
+  { field: 'manufacturer', label: 'Виробник', minWidth: 120 },
   { field: 'condition', label: 'Стан', minWidth: 100 },
 ] as const;
 
@@ -578,8 +584,8 @@ export default function CatalogPage() {
             const value = e.target.value;
             setFilters(prev => ({
               ...prev,
-              name: value,
-              //partNumber: value,
+              //name: value,
+              partNumber: value,
               //brand: value,
               //model: value
             }));
