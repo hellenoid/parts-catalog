@@ -389,79 +389,97 @@ export default function CatalogPage() {
   const renderMobileCard = (part: Part) => (
     <Card 
       key={part._id} 
-      sx={{ mb: 2, p: 1, cursor: 'pointer' }}
+      sx={{ mb: 2, cursor: 'pointer' }}
       onClick={() => handleRowClick(part)}
     >
       <CardContent>
-        <Grid container spacing={1}>
-          <Grid item xs={12}>
-            <Typography variant="subtitle1" component="div" sx={{ fontWeight: 'bold' }}>
-              {part.name}
-            </Typography>
-          </Grid>
-          <Grid item xs={12}>
-            <Typography variant="body2" color="text.secondary">
-              #{part.partNumber}
-            </Typography>
-          </Grid>
-          <Grid item xs={12}>
-            <Typography variant="body2" color="text.secondary">
-              Виробник: {part.manufacturer || 'Не вказано'}
-            </Typography>
-          </Grid>
-          <Grid item xs={12}>
-            <Typography variant="body2">
-              {part.brand} {part.model} {part.year}
-            </Typography>
-          </Grid>
-          <Grid item xs={12}>
-            <Typography variant="body2">
-              {part.body} {part.engine}
-            </Typography>
-          </Grid>
-          {part.equipment && (
-            <Grid item xs={12}>
-              <Typography variant="body2">
-                Комплектація: {part.equipment}
-              </Typography>
-            </Grid>
-          )}
-          {(part.position?.frontRear || part.position?.leftRight) && (
-            <Grid item xs={12}>
-              <Typography variant="body2">
-                Позиція: {part.position.frontRear} {part.position.leftRight}
-              </Typography>
-            </Grid>
-          )}
-          {part.donorNumber && (
-            <Grid item xs={12}>
-              <Typography variant="body2">
-                Донор: {part.donorNumber}
-              </Typography>
-            </Grid>
-          )}
-          <Grid item xs={12} sx={{ mt: 1 }}>
-            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-              <Chip 
-                label={`$${part.price}`}
-                color="primary"
-                size="small"
+        <Grid container spacing={2}>
+          {part.images && part.images.length > 0 && (
+            <Grid item xs={4}>
+              <Box
+                component="img"
+                src={part.images[0]}
+                alt={part.name}
+                sx={{
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  borderRadius: 1,
+                  maxHeight: '120px'
+                }}
               />
-              {part.condition && (
-                <Chip 
-                  label={part.condition}
-                  color="secondary"
-                  size="small"
-                />
+            </Grid>
+          )}
+          <Grid item xs={part.images && part.images.length > 0 ? 8 : 12}>
+            <Grid container spacing={1}>
+              <Grid item xs={12}>
+                <Typography variant="subtitle1" component="div" sx={{ fontWeight: 'bold' }}>
+                  {part.name}
+                </Typography>
+              </Grid>
+              <Grid item xs={12}>
+                <Typography variant="body2" color="text.secondary">
+                  #{part.partNumber}
+                </Typography>
+              </Grid>
+              <Grid item xs={12}>
+                <Typography variant="body2" color="text.secondary">
+                  Виробник: {part.manufacturer || 'Не вказано'}
+                </Typography>
+              </Grid>
+              <Grid item xs={12}>
+                <Typography variant="body2">
+                  {part.brand} {part.model} {part.year}
+                </Typography>
+              </Grid>
+              <Grid item xs={12}>
+                <Typography variant="body2">
+                  {part.body} {part.engine}
+                </Typography>
+              </Grid>
+              {part.equipment && (
+                <Grid item xs={12}>
+                  <Typography variant="body2">
+                    Комплектація: {part.equipment}
+                  </Typography>
+                </Grid>
               )}
-              {part.delivery && (
-                <Chip 
-                  label={part.delivery}
-                  variant="outlined"
-                  size="small"
-                />
+              <Grid item xs={12}>
+                <Typography variant="body2">
+                  Розташування: {part.position?.frontRear || ''} {part.position?.leftRight || 'Не вказано'}
+                </Typography>
+              </Grid>
+              {part.donorNumber && (
+                <Grid item xs={12}>
+                  <Typography variant="body2">
+                    Донор: {part.donorNumber}
+                  </Typography>
+                </Grid>
               )}
-            </Box>
+              <Grid item xs={12}>
+                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                  <Chip 
+                    label={`$${part.price}`}
+                    color="primary"
+                    size="small"
+                  />
+                  {part.condition && (
+                    <Chip 
+                      label={part.condition}
+                      color="secondary"
+                      size="small"
+                    />
+                  )}
+                  {part.delivery && (
+                    <Chip 
+                      label={part.delivery}
+                      variant="outlined"
+                      size="small"
+                    />
+                  )}
+                </Box>
+              </Grid>
+            </Grid>
           </Grid>
         </Grid>
       </CardContent>
@@ -503,8 +521,8 @@ export default function CatalogPage() {
             />
           </Box>
           <Box>
-            {(loading ? Array(10).fill({}) : filteredParts)
-              .map((part, index) => part._id ? renderMobileCard(part) : (
+            {loading ? (
+              Array(10).fill(null).map((_, index) => (
                 <Card key={index} sx={{ mb: 2, height: '200px' }}>
                   <CardContent>
                     <Box sx={{ display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center' }}>
@@ -512,7 +530,10 @@ export default function CatalogPage() {
                     </Box>
                   </CardContent>
                 </Card>
-              ))}
+              ))
+            ) : (
+              filteredParts.map(part => renderMobileCard(part))
+            )}
           </Box>
         </>
       ) : (
