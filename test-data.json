@@ -1,0 +1,32 @@
+{
+  "brands": [
+    {
+      "name": "Toyota",
+      "models": ["Camry", "Corolla", "RAV4"]
+    },
+    {
+      "name": "Honda",
+      "models": ["Civic", "Accord", "CR-V"]
+    }
+  ],
+  "parts": [
+    {
+      "name": "Масляний фільтр",
+      "brand": "Toyota",
+      "model": "Camry",
+      "year": "2020",
+      "price": 250,
+      "description": "Оригінальний масляний фільтр Toyota",
+      "category": "Фільтри"
+    },
+    {
+      "name": "Гальмівні колодки",
+      "brand": "Honda",
+      "model": "Civic",
+      "year": "2021",
+      "price": 800,
+      "description": "Передні гальмівні колодки Honda",
+      "category": "Гальмівна система"
+    }
+  ]
+} 

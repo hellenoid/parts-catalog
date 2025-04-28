@@ -1,47 +1,48 @@
 import mongoose from 'mongoose';
 
 const partSchema = new mongoose.Schema({
-  'item.number': String,        // Номер товара (A)
-  preview: [String],           // URLs через кому (B)
+  partNumber: String,
   name: { 
     type: String, 
     required: true 
-  },                          // Назва запчастини (C)
-  'brand.name': { 
+  },
+  brand: { 
     type: String, 
     required: true 
-  },                          // Бренд (D)
+  },
   model: { 
     type: String, 
     required: true 
-  },                          // Модель (E)
-  body: String,               // Кузов (F)
-  kit: String,                // Комплект (G)
-  engine: String,             // Двигатель (H)
-  year: Number,               // Рік випуску (I)
-  position: String,           // Позиція (J)
-  side: String,               // Сторона (K)
-  'donor.number': String,      // Номер донора (L)
+  },
+  body: String,
+  equipment: String,
+  engine: String,
+  year: String,
+  position: {
+    frontRear: String,
+    leftRight: String
+  },
+  donorNumber: String,
   price: { 
     type: Number, 
     default: 0 
-  },                          // Ціна (M)
-  supply: String,             // Поставка (N)
-  color: String,              // Колір (O)
-  manufacturer: String,        // Виробник (P)
-  oenumber: String,           // OE номер (Q)
-  crossnumber: String,        // Крос номер (R)
-  comment: String,            // Коментар (S)
-  note: String,               // Примітка (T)
-  condition: String,          // Стан (U)
-  marking: String,            // Маркування (V)
-  section: String,            // Секція (W)
-  text: String,               // Текст (X)
-  'record.date': Date,        // Дата запису (Y)
-  quantity: { 
-    type: Number, 
-    default: 1 
-  }                           // Кількість (Z)
+  },
+  delivery: String,
+  color: String,
+  manufacturer: String,
+  manufacturerNumber: String,
+  crossNumbers: [String],
+  comment: String,
+  note: String,
+  condition: String,
+  marking: String,
+  images: [String],
+  availability: {
+    free: { type: Number, default: 0 },
+    reserved: { type: Number, default: 0 },
+    expected: { type: Number, default: 0 }
+  },
+  createdAt: Date
 }, {
   timestamps: true
 });
@@ -49,12 +50,10 @@ const partSchema = new mongoose.Schema({
 // Створюємо індекси для пошуку
 partSchema.index({ 
   name: 'text', 
-  'brand.name': 'text', 
+  brand: 'text', 
   model: 'text', 
-  oenumber: 'text', 
-  crossnumber: 'text',
-  'item.number': 'text',
-  text: 'text'
+  manufacturerNumber: 'text', 
+  crossNumbers: 'text'
 });
 
 const Part = mongoose.models.Part || mongoose.model('Part', partSchema);
