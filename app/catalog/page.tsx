@@ -572,16 +572,16 @@ export default function CatalogPage() {
         <TextField
           fullWidth
           size="small"
-          placeholder="Пошук за назвою, номером чи моделлю..."
+          placeholder="Пошук за номером"
           value={filters.name}
           onChange={(e) => {
             const value = e.target.value;
             setFilters(prev => ({
               ...prev,
               name: value,
-              partNumber: value,
-              brand: value,
-              model: value
+              //partNumber: value,
+              //brand: value,
+              //model: value
             }));
           }}
           InputProps={{
