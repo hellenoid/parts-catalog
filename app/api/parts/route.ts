@@ -65,6 +65,18 @@ export async function GET(request: Request) {
     const limit = parseInt(searchParams.get('limit') || '20');
     const skip = parseInt(searchParams.get('skip') || '0');
     
+    // --- УНІВЕРСАЛЬНИЙ ПОШУК ПО manufacturerNumber + crossNumbers ---
+    if (searchParams.has('numberSearch')) {
+      const value = searchParams.get('numberSearch');
+      if (value) {
+        const normalized = value.replace(/[^a-zA-Z0-9]/g, '');
+        query['$or'] = [
+          { manufacturerNumber: { $regex: normalized, $options: 'i' } },
+          { crossNumbers: { $elemMatch: { $regex: value, $options: 'i' } } }
+        ];
+      }
+    }
+    
     console.log('Connecting to MongoDB...');
     await connectDB();
     console.log('Connected to MongoDB');
