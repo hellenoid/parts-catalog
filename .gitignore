@@ -24,6 +24,7 @@ yarn-error.log*
 
 # Local env files
 .env*.local
+.env
 
 # Vercel
 .vercel
@@ -32,17 +33,17 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
 # Config files with sensitive data
 /config/
 credentials.json
 service-account.json
 
-# IDE
-.idea/
-.vscode/
-
-# Environment variables
-.env
-.env.development.local
-.env.test.local
-.env.production.local 
+# Prisma
+/prisma/migrations/
+/prisma/dev.db 

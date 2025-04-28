@@ -1,5 +1,5 @@
 {
-  "name": "parts-catalog",
+  "name": "catalog",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -7,8 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "check-data": "ts-node scripts/check-data.ts",
-    "check-missing": "ts-node scripts/check-missing.ts"
+    "sync": "ts-node scripts/sync-db.ts"
   },
   "dependencies": {
     "@emotion/react": "^11.11.3",
@@ -18,21 +17,26 @@
     "csv-parser": "^3.2.0",
     "mongodb": "^6.3.0",
     "mongoose": "^8.1.3",
-    "next": "14.1.0",
-    "node-fetch": "^2.7.0",
+    "next": "14.0.0",
+    "node-fetch": "^2.6.9",
     "re-resizable": "^6.11.2",
-    "react": "^18",
-    "react-dom": "^18"
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "@prisma/client": "^5.0.0",
+    "node-cron": "^3.0.2"
   },
   "devDependencies": {
     "@types/google-spreadsheet": "^3.3.2",
-    "@types/node": "^20.17.31",
-    "@types/react": "^18",
-    "@types/react-dom": "^18",
+    "@types/node": "^20.0.0",
+    "@types/node-cron": "^3.0.8",
+    "@types/node-fetch": "^2.6.9",
+    "@types/react": "^18.2.0",
+    "@types/react-dom": "^18.2.0",
     "eslint": "^8",
     "eslint-config-next": "14.1.0",
-    "googleapis": "^148.0.0",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.8.3"
+    "googleapis": "^120.0.0",
+    "prisma": "^5.0.0",
+    "ts-node": "^10.9.0",
+    "typescript": "^5.0.0"
   }
 }
