@@ -23,11 +23,4 @@ jobs:
         run: npm run sync
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
-          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
-          
-      - name: Upload backup files
-        uses: actions/upload-artifact@v3
-        with:
-          name: backup-files
-          path: backups/
-          retention-days: 7 
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }} 
