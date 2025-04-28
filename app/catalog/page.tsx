@@ -535,24 +535,13 @@ export default function CatalogPage() {
   };
 
   // Фільтрація унікальних значень на основі пошуку
-  const getFilteredUniqueValues = (field: keyof Filters) => {
+  const getFilteredUniqueValues = (field: keyof Filters | null) => {
+    if (!field) return [];
     const uniqueValues = getUniqueValues(field);
     if (!filterSearchValue) return uniqueValues;
     return uniqueValues.filter(value => 
       value.toLowerCase().includes(filterSearchValue.toLowerCase())
     );
-  };
-
-  const handleFilterClick = (event: React.MouseEvent<HTMLElement>, field: keyof Filters) => {
-    setFilterAnchorEl(event.currentTarget);
-    setActiveFilter(field);
-    setFilterSearchValue('');
-  };
-
-  const handleFilterClose = () => {
-    setFilterAnchorEl(null);
-    setActiveFilter(null);
-    setFilterSearchValue('');
   };
 
   const handleFilterValueSelect = (value: string) => {
@@ -563,6 +552,12 @@ export default function CatalogPage() {
       }));
       handleFilterClose();
     }
+  };
+
+  const handleFilterClose = () => {
+    setFilterAnchorEl(null);
+    setActiveFilter(null);
+    setFilterSearchValue('');
   };
 
   const clearFilter = (field: keyof Filters) => {
@@ -578,16 +573,16 @@ export default function CatalogPage() {
         <TextField
           fullWidth
           size="small"
-          placeholder="Пошук за номером"
-          value={filters.partNumber}
+          placeholder="Пошук за назвою, номером чи моделлю..."
+          value={filters.name}
           onChange={(e) => {
             const value = e.target.value;
             setFilters(prev => ({
               ...prev,
-              //name: value,
-              partNumber: value
-              //brand: value,
-              //model: value
+              name: value,
+              partNumber: value,
+              brand: value,
+              model: value
             }));
           }}
           InputProps={{
@@ -601,7 +596,7 @@ export default function CatalogPage() {
         <Button
           variant="outlined"
           size="small"
-          onClick={(e) => handleFilterClick(e, 'brand')}
+          onClick={(e) => setFilterAnchorEl(e.currentTarget)}
           startIcon={<TuneIcon />}
           sx={{ minWidth: 'auto', whiteSpace: 'nowrap' }}
         >
@@ -630,33 +625,79 @@ export default function CatalogPage() {
           sx: { width: '300px', maxHeight: '80vh' }
         }}
       >
-        {activeFilter && (
-          <>
-            <Box sx={{ p: 2 }}>
-              <TextField
-                fullWidth
-                size="small"
-                placeholder="Пошук значень..."
-                value={filterSearchValue}
-                onChange={(e) => setFilterSearchValue(e.target.value)}
-                autoFocus
-              />
-            </Box>
-            <Divider />
-            <Box sx={{ maxHeight: '50vh', overflow: 'auto' }}>
-              {getFilteredUniqueValues(activeFilter).map((value) => (
-                <MenuItem 
-                  key={value} 
-                  onClick={() => handleFilterValueSelect(value)}
-                  selected={filters[activeFilter] === value}
-                >
-                  {value}
-                </MenuItem>
-              ))}
-            </Box>
-          </>
-        )}
+        <Box sx={{ p: 2 }}>
+          <TextField
+            fullWidth
+            size="small"
+            placeholder="Пошук значень..."
+            value={filterSearchValue}
+            onChange={(e) => setFilterSearchValue(e.target.value)}
+            autoFocus
+          />
+        </Box>
+        <Divider />
+        <Box sx={{ maxHeight: '50vh', overflow: 'auto' }}>
+          {columns.map((column) => (
+            <MenuItem 
+              key={column.field}
+              onClick={() => {
+                setActiveFilter(column.field as keyof Filters);
+                setFilterSearchValue('');
+              }}
+              sx={{ 
+                display: 'flex', 
+                justifyContent: 'space-between',
+                alignItems: 'center'
+              }}
+            >
+              <Typography>{column.label}</Typography>
+              {filters[column.field as keyof Filters] && (
+                <Chip 
+                  label={filters[column.field as keyof Filters]} 
+                  size="small" 
+                  onDelete={(e) => {
+                    e.stopPropagation();
+                    clearFilter(column.field as keyof Filters);
+                  }}
+                />
+              )}
+            </MenuItem>
+          ))}
+        </Box>
       </Menu>
+      {activeFilter && (
+        <Menu
+          anchorEl={filterAnchorEl}
+          open={Boolean(filterAnchorEl)}
+          onClose={handleFilterClose}
+          PaperProps={{
+            sx: { width: '300px', maxHeight: '80vh' }
+          }}
+        >
+          <Box sx={{ p: 2 }}>
+            <TextField
+              fullWidth
+              size="small"
+              placeholder="Пошук значень..."
+              value={filterSearchValue}
+              onChange={(e) => setFilterSearchValue(e.target.value)}
+              autoFocus
+            />
+          </Box>
+          <Divider />
+          <Box sx={{ maxHeight: '50vh', overflow: 'auto' }}>
+            {getFilteredUniqueValues(activeFilter).map((value) => (
+              <MenuItem 
+                key={value} 
+                onClick={() => handleFilterValueSelect(value)}
+                selected={filters[activeFilter] === value}
+              >
+                {value}
+              </MenuItem>
+            ))}
+          </Box>
+        </Menu>
+      )}
     </Box>
   );
 
