@@ -1,10 +1,11 @@
 import cron from 'node-cron';
 import fetch from 'node-fetch';
 
-const SYNC_URL = process.env.NEXT_PUBLIC_API_URL + '/api/sync';
+// Використовуємо повний URL для синхронізації
+const SYNC_URL = 'http://localhost:3000/api/sync';
 
-// Запускаємо синхронізацію кожну хвилину
-cron.schedule('* * * * *', async () => {
+// Запускаємо синхронізацію кожні 30 хвилин
+cron.schedule('*/30 * * * *', async () => {
   try {
     console.log('Starting database sync...');
     const response = await fetch(SYNC_URL);
@@ -20,4 +21,4 @@ cron.schedule('* * * * *', async () => {
   }
 });
 
-console.log('Database sync service started. Will run every minute.'); 
+console.log('Database sync service started. Will run every 30 minutes.'); 
