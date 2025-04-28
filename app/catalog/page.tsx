@@ -236,6 +236,16 @@ export default function CatalogPage() {
       let partValue = '';
       const isExactMatch = filterValue.startsWith('"') && filterValue.endsWith('"');
       const searchValue = isExactMatch ? filterValue.slice(1, -1) : filterValue;
+      if (key === 'manufacturerNumber') {
+        // Порівнюємо без дефісів і пробілів
+        const normalizedFilter = normalizeNumber(searchValue);
+        const normalizedPart = normalizeNumber(String(part.manufacturerNumber || '').toLowerCase());
+        return normalizedPart.includes(normalizedFilter);
+      }
+      if (key === 'crossNumbers') {
+        if (!Array.isArray(part.crossNumbers)) return false;
+        return part.crossNumbers.some(num => num.toLowerCase().includes(searchValue));
+      }
       if (key === 'partNumber') {
         const partNumber = String(part.partNumber || '').toLowerCase();
         return isExactMatch || filterValue.startsWith('"') 
