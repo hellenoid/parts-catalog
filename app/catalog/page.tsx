@@ -145,6 +145,7 @@ export default function CatalogPage() {
   const [activeFilter, setActiveFilter] = useState<keyof Filters | null>(null);
   const [filterSearchValue, setFilterSearchValue] = useState('');
   const [filteredValues, setFilteredValues] = useState<string[]>([]);
+  const [numberSearch, setNumberSearch] = useState('');
   
   const fetchParts = async (pageNum: number = 0) => {
     try {
@@ -217,25 +218,21 @@ export default function CatalogPage() {
   };
 
   const filteredParts = parts.filter((part: Part) => {
+    if (numberSearch.trim()) {
+      const search = numberSearch.trim().toLowerCase();
+      const normalizedSearch = normalizeNumber(search);
+      const manufacturerMatch = normalizeNumber(String(part.manufacturerNumber || '').toLowerCase()).includes(normalizedSearch);
+      const crossMatch = Array.isArray(part.crossNumbers)
+        ? part.crossNumbers.some(num => num.toLowerCase().includes(search))
+        : false;
+      if (!manufacturerMatch && !crossMatch) return false;
+    }
     return Object.keys(filters).every(key => {
       const filterValue = filters[key as keyof Filters].toLowerCase().trim();
       if (!filterValue) return true;
-
       let partValue = '';
       const isExactMatch = filterValue.startsWith('"') && filterValue.endsWith('"');
       const searchValue = isExactMatch ? filterValue.slice(1, -1) : filterValue;
-
-      if (key === 'manufacturerNumber') {
-        // Порівнюємо без дефісів і пробілів
-        const normalizedFilter = normalizeNumber(searchValue);
-        const normalizedPart = normalizeNumber(String(part.manufacturerNumber || '').toLowerCase());
-        return normalizedPart.includes(normalizedFilter);
-      }
-      if (key === 'crossNumbers') {
-        // Кожен crossNumber — окремий номер, шукаємо частковий збіг з урахуванням символів
-        if (!Array.isArray(part.crossNumbers)) return false;
-        return part.crossNumbers.some(num => num.toLowerCase().includes(searchValue));
-      }
       if (key === 'partNumber') {
         const partNumber = String(part.partNumber || '').toLowerCase();
         return isExactMatch || filterValue.startsWith('"') 
@@ -604,56 +601,10 @@ export default function CatalogPage() {
         <TextField
           fullWidth
           size="small"
-          placeholder="Пошук за номером виробника"
-          value={filters.manufacturerNumber}
+          placeholder="Пошук за номером (виробника або крос)"
+          value={numberSearch}
           onChange={async (e) => {
-            const value = e.target.value;
-            setFilters(prev => ({
-              ...prev,
-              manufacturerNumber: value
-            }));
-            await fetchParts(0);
-          }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <FilterListIcon />
-              </InputAdornment>
-            ),
-          }}
-        />
-        <TextField
-          fullWidth
-          size="small"
-          placeholder="Пошук за крос-номером"
-          value={filters.crossNumbers}
-          onChange={async (e) => {
-            const value = e.target.value;
-            setFilters(prev => ({
-              ...prev,
-              crossNumbers: value
-            }));
-            await fetchParts(0);
-          }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <FilterListIcon />
-              </InputAdornment>
-            ),
-          }}
-        />
-        <TextField
-          fullWidth
-          size="small"
-          placeholder="Пошук за номером деталі"
-          value={filters.partNumber}
-          onChange={async (e) => {
-            const value = e.target.value;
-            setFilters(prev => ({
-              ...prev,
-              partNumber: value
-            }));
+            setNumberSearch(e.target.value);
             await fetchParts(0);
           }}
           InputProps={{
@@ -667,7 +618,7 @@ export default function CatalogPage() {
         <Button
           variant="outlined"
           size="small"
-          onClick={clearAllFilters}
+          onClick={() => { setNumberSearch(''); clearAllFilters(); fetchParts(0); }}
           sx={{ minWidth: 'auto', whiteSpace: 'nowrap', color: 'red', borderColor: 'red' }}
         >
           Очистити все
