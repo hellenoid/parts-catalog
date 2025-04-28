@@ -34,6 +34,7 @@ import {
 import FilterListIcon from '@mui/icons-material/FilterList';
 import CloseIcon from '@mui/icons-material/Close';
 import TuneIcon from '@mui/icons-material/Tune';
+import SearchIcon from '@mui/icons-material/Search';
 import AddBrandForm from '../components/AddBrandForm';
 import AddPartForm from '../components/AddPartForm';
 
@@ -170,6 +171,7 @@ export default function CatalogPage() {
   const [filterSearchValue, setFilterSearchValue] = useState('');
   const [filteredValues, setFilteredValues] = useState<string[]>([]);
   const [numberSearch, setNumberSearch] = useState('');
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   
   const fetchParts = async (pageNum: number = 0) => {
     try {
@@ -499,6 +501,9 @@ export default function CatalogPage() {
               <Grid item xs={12}>
                 <Typography variant="subtitle1" component="div" sx={{ fontWeight: 'bold' }}>
                   {part.name}
+                  {(part.position && (part.position.frontRear || part.position.leftRight)) && (
+                    <> ({[part.position.frontRear, part.position.leftRight].filter(Boolean).join(' ')})</>
+                  )}
                 </Typography>
               </Grid>
               <Grid item xs={12}>
@@ -521,23 +526,13 @@ export default function CatalogPage() {
                 </Grid>
               )}
               <Grid item xs={12}>
-                <Typography variant="body2" color="text.secondary">
-                  Виробник: {part.manufacturer || 'Не вказано'}
+                <Typography variant="body2">
+                  {part.brand} {part.model} {part.body}
                 </Typography>
               </Grid>
               <Grid item xs={12}>
                 <Typography variant="body2">
-                  {part.brand} {part.model} {part.year}
-                </Typography>
-              </Grid>
-              <Grid item xs={12}>
-                <Typography variant="body2">
-                  {part.body} {part.engine}
-                </Typography>
-              </Grid>
-              <Grid item xs={12}>
-                <Typography variant="body2">
-                  Розташування: {part.position?.frontRear || ''} {part.position?.leftRight || 'Не вказано'}
+                  {part.year} {part.engine}
                 </Typography>
               </Grid>
               <Grid item xs={12}>
@@ -647,13 +642,13 @@ export default function CatalogPage() {
         <TextField
           fullWidth
           size="small"
-          placeholder="Номером запчастини"
+          placeholder="OE номер"
           value={numberSearch}
           onChange={(e) => setNumberSearch(e.target.value)}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
-                <FilterListIcon />
+                <SearchIcon />
               </InputAdornment>
             ),
           }}
@@ -665,6 +660,13 @@ export default function CatalogPage() {
           sx={{ minWidth: 'auto', whiteSpace: 'nowrap', color: 'red', borderColor: 'red' }}
         >
           Очистити все
+        </Button>
+        <Button
+          variant="outlined"
+          size="small"
+          onClick={() => setMobileFilterOpen(true)}
+        >
+          Фільтр
         </Button>
       </Box>
       {Object.entries(filters).some(([_, value]) => value) && (
@@ -684,6 +686,34 @@ export default function CatalogPage() {
           )}
         </Box>
       )}
+      <Dialog open={mobileFilterOpen} onClose={() => setMobileFilterOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>Фільтри</span>
+          <IconButton onClick={() => setMobileFilterOpen(false)} size="small"><CloseIcon /></IconButton>
+        </DialogTitle>
+        <DialogContent>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {columns.filter(col => col.field !== 'availability').map(col => (
+              <TextField
+                key={col.field}
+                label={col.label}
+                size="small"
+                value={filters[col.field as keyof Filters]}
+                onChange={handleFilterChange(col.field as keyof Filters)}
+                variant="outlined"
+                fullWidth
+              />
+            ))}
+            <Button
+              variant="outlined"
+              color="secondary"
+              onClick={() => { clearAllFilters(); fetchParts(0); }}
+            >
+              Очистити фільтри
+            </Button>
+          </Box>
+        </DialogContent>
+      </Dialog>
     </Box>
   );
 
