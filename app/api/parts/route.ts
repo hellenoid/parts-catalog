@@ -9,10 +9,6 @@ export async function GET(request: Request) {
   console.log('GET /api/parts - Start');
   try {
     const { searchParams } = new URL(request.url);
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '25');
-    const skip = (page - 1) * limit;
-    
     const query: any = {};
     
     // Додаємо фільтри з параметрів запиту
@@ -25,25 +21,19 @@ export async function GET(request: Request) {
     console.log('Connected to MongoDB');
     
     console.log('Executing query:', JSON.stringify(query));
-    console.log('Page:', page, 'Limit:', limit, 'Skip:', skip);
     
-    // Отримуємо загальну кількість документів
-    const total = await Part.countDocuments(query);
-    
-    // Отримуємо частину документів з пагінацією
+    // Отримуємо всі документи без пагінації
     const parts = await Part.find(query)
-      .skip(skip)
-      .limit(limit)
       .lean()
       .exec();
     
     if (!parts) {
       console.log('Query returned null');
-      return NextResponse.json({ parts: [], total: 0 });
+      return NextResponse.json({ parts: [] });
     }
     
-    console.log(`Found ${parts.length} parts, total: ${total}`);
-    return new NextResponse(JSON.stringify({ parts, total }), {
+    console.log(`Found ${parts.length} parts`);
+    return new NextResponse(JSON.stringify({ parts }), {
       status: 200,
       headers: {
         'Content-Type': 'application/json',

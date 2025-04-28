@@ -26,9 +26,14 @@ import {
   IconButton,
   ImageList,
   ImageListItem,
+  Button,
+  Menu,
+  MenuItem,
+  Divider,
 } from '@mui/material';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import CloseIcon from '@mui/icons-material/Close';
+import TuneIcon from '@mui/icons-material/Tune';
 import AddBrandForm from '../components/AddBrandForm';
 import AddPartForm from '../components/AddPartForm';
 
@@ -123,22 +128,12 @@ export default function CatalogPage() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [selectedPart, setSelectedPart] = useState<Part | null>(null);
-  const [filters, setFilters] = useState<Filters>({
-    name: '',
-    brand: '',
-    model: '',
-    year: '',
-    condition: '',
-    partNumber: '',
-    body: '',
-    equipment: '',
-    engine: '',
-    price: '',
-    delivery: '',
-    description: ''
-  });
+  const [filters, setFilters] = useState<Filters>(initialFilters);
   const [parts, setParts] = useState<Part[]>([]);
   const [loading, setLoading] = useState(false);
+  const [filterAnchorEl, setFilterAnchorEl] = useState<null | HTMLElement>(null);
+  const [activeFilter, setActiveFilter] = useState<keyof Filters | null>(null);
+  const [filterSearchValue, setFilterSearchValue] = useState('');
   
   const fetchParts = async () => {
     try {
@@ -486,6 +481,141 @@ export default function CatalogPage() {
     </Card>
   );
 
+  // Функція для отримання унікальних значень для кожного поля
+  const getUniqueValues = (field: keyof Filters) => {
+    const values = parts.map(part => {
+      if (field === 'position') {
+        return `${part.position?.frontRear || ''} ${part.position?.leftRight || ''}`.trim();
+      }
+      return String(part[field] || '');
+    });
+    return Array.from(new Set(values))
+      .filter(value => value)
+      .sort();
+  };
+
+  // Фільтрація унікальних значень на основі пошуку
+  const getFilteredUniqueValues = (field: keyof Filters) => {
+    const uniqueValues = getUniqueValues(field);
+    if (!filterSearchValue) return uniqueValues;
+    return uniqueValues.filter(value => 
+      value.toLowerCase().includes(filterSearchValue.toLowerCase())
+    );
+  };
+
+  const handleFilterClick = (event: React.MouseEvent<HTMLElement>, field: keyof Filters) => {
+    setFilterAnchorEl(event.currentTarget);
+    setActiveFilter(field);
+    setFilterSearchValue('');
+  };
+
+  const handleFilterClose = () => {
+    setFilterAnchorEl(null);
+    setActiveFilter(null);
+    setFilterSearchValue('');
+  };
+
+  const handleFilterValueSelect = (value: string) => {
+    if (activeFilter) {
+      setFilters(prev => ({
+        ...prev,
+        [activeFilter]: value
+      }));
+      handleFilterClose();
+    }
+  };
+
+  const clearFilter = (field: keyof Filters) => {
+    setFilters(prev => ({
+      ...prev,
+      [field]: ''
+    }));
+  };
+
+  const renderMobileFilters = () => (
+    <Box sx={{ mb: 2 }}>
+      <Box sx={{ display: 'flex', gap: 1, mb: 2 }}>
+        <TextField
+          fullWidth
+          size="small"
+          placeholder="Пошук за назвою, номером чи моделлю..."
+          value={filters.name}
+          onChange={(e) => {
+            const value = e.target.value;
+            setFilters(prev => ({
+              ...prev,
+              name: value,
+              partNumber: value,
+              brand: value,
+              model: value
+            }));
+          }}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <FilterListIcon />
+              </InputAdornment>
+            ),
+          }}
+        />
+        <Button
+          variant="outlined"
+          onClick={(e) => handleFilterClick(e, 'brand')}
+          startIcon={<TuneIcon />}
+        >
+          Фільтри
+        </Button>
+      </Box>
+      {Object.entries(filters).some(([_, value]) => value) && (
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          {Object.entries(filters).map(([key, value]) => 
+            value ? (
+              <Chip
+                key={key}
+                label={`${columns.find(col => col.field === key)?.label}: ${value}`}
+                onDelete={() => clearFilter(key as keyof Filters)}
+                size="small"
+              />
+            ) : null
+          )}
+        </Box>
+      )}
+      <Menu
+        anchorEl={filterAnchorEl}
+        open={Boolean(filterAnchorEl)}
+        onClose={handleFilterClose}
+        PaperProps={{
+          sx: { width: '300px', maxHeight: '80vh' }
+        }}
+      >
+        {activeFilter && (
+          <>
+            <Box sx={{ p: 2 }}>
+              <TextField
+                fullWidth
+                size="small"
+                placeholder="Пошук значень..."
+                value={filterSearchValue}
+                onChange={(e) => setFilterSearchValue(e.target.value)}
+                autoFocus
+              />
+            </Box>
+            <Divider />
+            {getFilteredUniqueValues(activeFilter).map((value) => (
+              <MenuItem 
+                key={value} 
+                onClick={() => handleFilterValueSelect(value)}
+                selected={filters[activeFilter] === value}
+              >
+                {value}
+              </MenuItem>
+            ))}
+          </>
+        )}
+      </Menu>
+    </Box>
+  );
+
   return (
     <Container maxWidth={false} sx={{ py: 4 }}>
       <Box sx={{ mb: 3 }}>
@@ -496,30 +626,7 @@ export default function CatalogPage() {
 
       {isMobile ? (
         <>
-          <Box sx={{ mb: 2 }}>
-            <TextField
-              fullWidth
-              size="small"
-              placeholder="Пошук за назвою, номером чи моделлю..."
-              onChange={(e) => {
-                const value = e.target.value;
-                setFilters(prev => ({
-                  ...prev,
-                  name: value,
-                  partNumber: value,
-                  brand: value,
-                  model: value
-                }));
-              }}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <FilterListIcon />
-                  </InputAdornment>
-                ),
-              }}
-            />
-          </Box>
+          {renderMobileFilters()}
           <Box>
             {loading ? (
               Array(10).fill(null).map((_, index) => (
