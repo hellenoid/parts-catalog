@@ -84,7 +84,8 @@ interface Filters {
   engine: string;
   price: string;
   delivery: string;
-  description: string;
+  manufacturer: string;
+  position: string;
 }
 
 const initialFilters: Filters = {
@@ -99,7 +100,8 @@ const initialFilters: Filters = {
   engine: '',
   price: '',
   delivery: '',
-  description: ''
+  manufacturer: '',
+  position: ''
 };
 
 // Функція для нормалізації номерів (видалення дефісів)
@@ -484,10 +486,14 @@ export default function CatalogPage() {
   // Функція для отримання унікальних значень для кожного поля
   const getUniqueValues = (field: keyof Filters) => {
     const values = parts.map(part => {
-      if (field === 'position') {
-        return `${part.position?.frontRear || ''} ${part.position?.leftRight || ''}`.trim();
+      switch(field) {
+        case 'position':
+          return `${part.position?.frontRear || ''} ${part.position?.leftRight || ''}`.trim();
+        case 'price':
+          return String(part.price || '');
+        default:
+          return String(part[field as keyof Part] || '');
       }
-      return String(part[field] || '');
     });
     return Array.from(new Set(values))
       .filter(value => value)
@@ -560,19 +566,21 @@ export default function CatalogPage() {
         />
         <Button
           variant="outlined"
+          size="small"
           onClick={(e) => handleFilterClick(e, 'brand')}
           startIcon={<TuneIcon />}
+          sx={{ minWidth: 'auto', whiteSpace: 'nowrap' }}
         >
           Фільтри
         </Button>
       </Box>
       {Object.entries(filters).some(([_, value]) => value) && (
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
           {Object.entries(filters).map(([key, value]) => 
             value ? (
               <Chip
                 key={key}
-                label={`${columns.find(col => col.field === key)?.label}: ${value}`}
+                label={`${columns.find(col => col.field === key)?.label || key}: ${value}`}
                 onDelete={() => clearFilter(key as keyof Filters)}
                 size="small"
               />
@@ -601,15 +609,17 @@ export default function CatalogPage() {
               />
             </Box>
             <Divider />
-            {getFilteredUniqueValues(activeFilter).map((value) => (
-              <MenuItem 
-                key={value} 
-                onClick={() => handleFilterValueSelect(value)}
-                selected={filters[activeFilter] === value}
-              >
-                {value}
-              </MenuItem>
-            ))}
+            <Box sx={{ maxHeight: '50vh', overflow: 'auto' }}>
+              {getFilteredUniqueValues(activeFilter).map((value) => (
+                <MenuItem 
+                  key={value} 
+                  onClick={() => handleFilterValueSelect(value)}
+                  selected={filters[activeFilter] === value}
+                >
+                  {value}
+                </MenuItem>
+              ))}
+            </Box>
           </>
         )}
       </Menu>

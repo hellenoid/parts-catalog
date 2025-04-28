@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     
     console.log('Executing query:', JSON.stringify(query));
     
-    // Отримуємо всі документи без пагінації
+    // Отримуємо всі документи без обмежень
     const parts = await Part.find(query)
       .lean()
       .exec();
@@ -33,6 +33,13 @@ export async function GET(request: Request) {
     }
     
     console.log(`Found ${parts.length} parts`);
+    
+    // Додаємо додаткове логування для перевірки кількості записів
+    if (parts.length > 0) {
+      console.log('First part:', JSON.stringify(parts[0]));
+      console.log('Last part:', JSON.stringify(parts[parts.length - 1]));
+    }
+    
     return new NextResponse(JSON.stringify({ parts }), {
       status: 200,
       headers: {
