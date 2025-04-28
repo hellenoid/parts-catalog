@@ -157,6 +157,9 @@ export default function CatalogPage() {
         if (value) queryParams.append(key, value);
       });
       
+      // Додаємо пошук по номеру (універсальний)
+      if (numberSearch.trim()) queryParams.append('numberSearch', numberSearch.trim());
+      
       // Додаємо параметри пагінації
       queryParams.append('limit', '20');
       queryParams.append('skip', (pageNum * 20).toString());
@@ -181,7 +184,7 @@ export default function CatalogPage() {
   useEffect(() => {
     fetchParts(0);
     setPage(0);
-  }, [filters]);
+  }, [filters, numberSearch]);
 
   useEffect(() => {
     const loadFilteredValues = async () => {
@@ -603,9 +606,8 @@ export default function CatalogPage() {
           size="small"
           placeholder="Пошук за номером (виробника або крос)"
           value={numberSearch}
-          onChange={async (e) => {
+          onChange={(e) => {
             setNumberSearch(e.target.value);
-            await fetchParts(0);
           }}
           InputProps={{
             startAdornment: (
