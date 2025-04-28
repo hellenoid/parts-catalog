@@ -150,8 +150,8 @@ function DollarRateWidget() {
   }, []);
 
   return (
-    <Box sx={{ position: 'absolute', top: 8, left: 16, fontSize: 12, color: '#888' }}>
-      {rate ? `Курс $: ${rate}` : 'Курс $: ...'}
+    <Box sx={{ position: 'absolute', top: 8, left: 16, fontSize: 12 }}>
+      <Chip label={rate ? `Курс $: ${rate}` : 'Курс $: ...'} sx={{ bgcolor: '#FFD600', color: '#333', fontWeight: 600 }} size="small" />
     </Box>
   );
 }
@@ -359,13 +359,22 @@ export default function CatalogPage() {
                   </Typography>
                   <Typography variant="body1">
                     {selectedPart.partNumber}
-                    {selectedPart.manufacturerNumber && (
-                      <> | Номер запчастини: {selectedPart.manufacturerNumber}</>
-                    )}
-                    {selectedPart.crossNumbers && selectedPart.crossNumbers.length > 0 && (
-                      <> | Крос-номери: {selectedPart.crossNumbers.join(', ')}</>
-                    )}
                   </Typography>
+                  {selectedPart.manufacturerNumber && (
+                    <Typography variant="body2" color="text.secondary">
+                      Номер запчастини: {selectedPart.manufacturerNumber}
+                    </Typography>
+                  )}
+                  {selectedPart.crossNumbers && selectedPart.crossNumbers.length > 0 && (
+                    <Box sx={{ mt: 1 }}>
+                      <Typography variant="subtitle2" color="text.secondary">
+                        Крос-номери
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {selectedPart.crossNumbers.join(', ')}
+                      </Typography>
+                    </Box>
+                  )}
                 </Box>
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" color="text.secondary">
@@ -413,16 +422,6 @@ export default function CatalogPage() {
                   </Typography>
                   <Typography variant="body1">{selectedPart.donorNumber}</Typography>
                 </Box>
-                {selectedPart.crossNumbers && selectedPart.crossNumbers.length > 0 && (
-                  <Box sx={{ mb: 2 }}>
-                    <Typography variant="subtitle2" color="text.secondary">
-                      Крос-номери
-                    </Typography>
-                    <Typography variant="body1">
-                      {selectedPart.crossNumbers.join(', ')}
-                    </Typography>
-                  </Box>
-                )}
                 {selectedPart.comment && (
                   <Box sx={{ mb: 2 }}>
                     <Typography variant="subtitle2" color="text.secondary">
@@ -439,7 +438,15 @@ export default function CatalogPage() {
                     <Typography variant="body1">{selectedPart.note}</Typography>
                   </Box>
                 )}
-                <Box sx={{ display: 'flex', gap: 1, mt: 3 }}>
+                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 3 }}>
+                  <Chip 
+                    label={`$${selectedPart.price}`}
+                    color="primary"
+                    size="medium"
+                  />
+                  <GrnPrice price={selectedPart.price} size="medium" />
+                </Box>
+                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
                   {selectedPart.condition && (
                     <Chip 
                       label={selectedPart.condition}
@@ -496,15 +503,23 @@ export default function CatalogPage() {
               </Grid>
               <Grid item xs={12}>
                 <Typography variant="body2" color="text.secondary">
-                  #{part.partNumber}
-                  {part.manufacturerNumber && (
-                    <> | Номер запчастини: {part.manufacturerNumber}</>
-                  )}
-                  {part.crossNumbers && part.crossNumbers.length > 0 && (
-                    <> | Крос-номери: {part.crossNumbers.join(', ')}</>
-                  )}
+                  №{part.partNumber}
                 </Typography>
               </Grid>
+              {part.manufacturerNumber && (
+                <Grid item xs={12}>
+                  <Typography variant="body2" color="text.secondary">
+                    Номер запчастини: {part.manufacturerNumber}
+                  </Typography>
+                </Grid>
+              )}
+              {part.crossNumbers && part.crossNumbers.length > 0 && (
+                <Grid item xs={12}>
+                  <Typography variant="body2" color="text.secondary">
+                    Крос-номери: {part.crossNumbers.join(', ')}
+                  </Typography>
+                </Grid>
+              )}
               <Grid item xs={12}>
                 <Typography variant="body2" color="text.secondary">
                   Виробник: {part.manufacturer || 'Не вказано'}
@@ -530,28 +545,29 @@ export default function CatalogPage() {
                   Донор: {part.donorNumber}
                 </Typography>
               </Grid>
-              <Grid item xs={12}>
-                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+              <Grid item xs={12} sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
+                <Chip 
+                  label={`$${part.price}`}
+                  color="primary"
+                  size="small"
+                />
+                <GrnPrice price={part.price} size="small" />
+              </Grid>
+              <Grid item xs={12} sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
+                {part.condition && (
                   <Chip 
-                    label={`$${part.price}`}
-                    color="primary"
+                    label={part.condition}
+                    color="secondary"
                     size="small"
                   />
-                  {part.condition && (
-                    <Chip 
-                      label={part.condition}
-                      color="secondary"
-                      size="small"
-                    />
-                  )}
-                  {part.delivery && (
-                    <Chip 
-                      label={part.delivery}
-                      variant="outlined"
-                      size="small"
-                    />
-                  )}
-                </Box>
+                )}
+                {part.delivery && (
+                  <Chip 
+                    label={part.delivery}
+                    variant="outlined"
+                    size="small"
+                  />
+                )}
               </Grid>
             </Grid>
           </Grid>
@@ -672,7 +688,7 @@ export default function CatalogPage() {
   );
 
   // Додаю компонент для гривневої ціни
-  function GrnPrice({ price }: { price: number }) {
+  function GrnPrice({ price, size }: { price: number; size: 'small' | 'medium' }) {
     const [rate, setRate] = useState<number | null>(null);
     useEffect(() => {
       async function fetchRate() {
@@ -692,7 +708,7 @@ export default function CatalogPage() {
       <Chip
         label={`${grn} грн`}
         color="success"
-        size="medium"
+        size={size}
         sx={{ border: '2px solid #4caf50', fontWeight: 600 }}
       />
     );
