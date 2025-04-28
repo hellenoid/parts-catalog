@@ -22,78 +22,75 @@ import AddPartForm from '../components/AddPartForm';
 
 interface Part {
   _id: string;
-  'item.number': string;
-  preview: string[];
+  partNumber: string;
   name: string;
-  'brand.name': string;
+  brand: string;
   model: string;
   body?: string;
-  kit?: string;
+  equipment?: string;
   engine?: string;
-  year?: number;
-  position?: string;
-  side?: string;
-  'donor.number'?: string;
+  year?: string;
+  position?: {
+    frontRear?: string;
+    leftRight?: string;
+  };
+  donorNumber?: string;
   price: number;
-  supply?: string;
+  delivery?: string;
   color?: string;
   manufacturer?: string;
-  oenumber?: string;
-  crossnumber?: string;
+  manufacturerNumber?: string;
+  crossNumbers?: string[];
   comment?: string;
   note?: string;
   condition?: string;
   marking?: string;
-  section?: string;
-  text?: string;
-  'record.date'?: Date;
-  quantity: number;
+  images?: string[];
+  availability?: {
+    free: number;
+    reserved: number;
+    expected: number;
+  };
   createdAt?: Date;
   updatedAt?: Date;
 }
 
 interface Filters {
-  id: string;
+  partNumber: string;
   name: string;
   brand: string;
   model: string;
   body: string;
-  kit: string;
+  equipment: string;
   engine: string;
   year: string;
   position: string;
-  side: string;
-  'donor.number': string;
+  donorNumber: string;
   price: string;
-  supply: string;
+  delivery: string;
   color: string;
   manufacturer: string;
-  oenumber: string;
-  crossnumber: string;
+  manufacturerNumber: string;
   condition: string;
-  quantity: string;
 }
 
 const initialFilters: Filters = {
-  id: '',
+  partNumber: '',
   name: '',
   brand: '',
   model: '',
   body: '',
-  kit: '',
+  equipment: '',
   engine: '',
   year: '',
   position: '',
-  side: '',
-  'donor.number': '',
+  donorNumber: '',
   price: '',
-  supply: '',
+  delivery: '',
   color: '',
   manufacturer: '',
-  oenumber: '',
-  crossnumber: '',
-  condition: '',
-  quantity: ''
+  manufacturerNumber: '',
+  condition: ''
 };
 
 // Функція для нормалізації номерів (видалення дефісів)
@@ -127,18 +124,17 @@ export default function CatalogPage() {
       let partValue = '';
       
       // Спеціальна обробка для номерів запчастин та кросс-номерів
-      if (key === 'partNumber' || key === 'crossNumber') {
-        const value = key === 'partNumber' ? part['item.number'] || '' : part.crossnumber || '';
-        return normalizeNumber(value.toLowerCase()).includes(normalizeNumber(filterValue));
+      if (key === 'partNumber') {
+        return part.partNumber?.toLowerCase().includes(filterValue);
       }
       
+      if (key === 'position') {
+        const posStr = `${part.position?.frontRear || ''} ${part.position?.leftRight || ''}`.toLowerCase();
+        return posStr.includes(filterValue);
+      }
+
       // Обробка інших полів
-      if (key === 'brand') {
-        partValue = part['brand.name'].toLowerCase();
-      } else {
-        partValue = String(part[key as keyof Part] || '').toLowerCase();
-      }
-      
+      partValue = String(part[key as keyof Part] || '').toLowerCase();
       return partValue.includes(filterValue);
     });
   });
@@ -199,53 +195,35 @@ export default function CatalogPage() {
           <Table stickyHeader>
             <TableHead>
               <TableRow>
-                {renderColumnHeader('id', '№')}
+                {renderColumnHeader('partNumber', 'Номер')}
                 {renderColumnHeader('name', 'Назва')}
                 {renderColumnHeader('brand', 'Марка')}
                 {renderColumnHeader('model', 'Модель')}
                 {renderColumnHeader('body', 'Кузов')}
-                {renderColumnHeader('kit', 'Комплект')}
+                {renderColumnHeader('equipment', 'Комплектація')}
                 {renderColumnHeader('engine', 'Двигун')}
                 {renderColumnHeader('year', 'Рік')}
                 {renderColumnHeader('position', 'Позиція')}
-                {renderColumnHeader('side', 'Сторона')}
-                {renderColumnHeader('donor.number', 'Номер донора')}
                 {renderColumnHeader('price', 'Ціна')}
-                {renderColumnHeader('supply', 'Поставка')}
-                {renderColumnHeader('color', 'Колір')}
-                {renderColumnHeader('manufacturer', 'Виробник')}
-                {renderColumnHeader('oenumber', 'OE номер')}
-                {renderColumnHeader('crossnumber', 'Крос номер')}
                 {renderColumnHeader('condition', 'Стан')}
-                {renderColumnHeader('quantity', 'Кількість')}
               </TableRow>
             </TableHead>
             <TableBody>
-              {filteredParts.map((part: Part) => (
-                <TableRow
-                  key={part._id}
-                  hover
-                  sx={{ '&:last-child td, &:last-child th': { border: 0 } }}
-                >
-                  <TableCell>{part._id}</TableCell>
+              {filteredParts.map((part) => (
+                <TableRow key={part._id}>
+                  <TableCell>{part.partNumber}</TableCell>
                   <TableCell>{part.name}</TableCell>
-                  <TableCell>{part['brand.name']}</TableCell>
+                  <TableCell>{part.brand}</TableCell>
                   <TableCell>{part.model}</TableCell>
                   <TableCell>{part.body}</TableCell>
-                  <TableCell>{part.kit}</TableCell>
+                  <TableCell>{part.equipment}</TableCell>
                   <TableCell>{part.engine}</TableCell>
                   <TableCell>{part.year}</TableCell>
-                  <TableCell>{part.position}</TableCell>
-                  <TableCell>{part.side}</TableCell>
-                  <TableCell>{part['donor.number']}</TableCell>
+                  <TableCell>
+                    {part.position?.frontRear} {part.position?.leftRight}
+                  </TableCell>
                   <TableCell>{part.price}</TableCell>
-                  <TableCell>{part.supply}</TableCell>
-                  <TableCell>{part.color}</TableCell>
-                  <TableCell>{part.manufacturer}</TableCell>
-                  <TableCell>{part.oenumber}</TableCell>
-                  <TableCell>{part.crossnumber}</TableCell>
                   <TableCell>{part.condition}</TableCell>
-                  <TableCell>{part.quantity}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
