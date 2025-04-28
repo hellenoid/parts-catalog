@@ -584,10 +584,7 @@ export default function CatalogPage() {
             const value = e.target.value;
             setFilters(prev => ({
               ...prev,
-              //name: value,
-              partNumber: value,
-              //brand: value,
-              //model: value
+              partNumber: value
             }));
           }}
           InputProps={{
