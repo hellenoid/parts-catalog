@@ -1,72 +1,31 @@
 import { NextResponse } from 'next/server';
-import { google } from 'googleapis';
-import { db } from '@/lib/db';
+import { exec } from 'child_process';
+import { promisify } from 'util';
 
-const SPREADSHEET_ID = process.env.GOOGLE_SHEET_ID;
-const RANGE = 'Catalog!A2:AE'; // Діапазон колонок для читання
+const execAsync = promisify(exec);
 
 export async function GET() {
   try {
-    // Ініціалізація Google Sheets API
-    const auth = new google.auth.GoogleAuth({
-      credentials: {
-        client_email: process.env.GOOGLE_CLIENT_EMAIL,
-        private_key: process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, '\n'),
-      },
-      scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
-    });
-
-    const sheets = google.sheets({ version: 'v4', auth });
+    // Запускаємо скрипт синхронізації
+    const { stdout, stderr } = await execAsync('npm run sync');
     
-    // Отримання даних з таблиці
-    const response = await sheets.spreadsheets.values.get({
-      spreadsheetId: SPREADSHEET_ID,
-      range: RANGE,
-    });
-
-    const rows = response.data.values;
-    if (!rows || rows.length === 0) {
-      return NextResponse.json({ error: 'No data found' }, { status: 404 });
+    if (stderr) {
+      console.error('Помилка синхронізації:', stderr);
+      return NextResponse.json({ 
+        error: 'Помилка під час синхронізації',
+        details: stderr
+      }, { status: 500 });
     }
 
-    // Отримання заголовків
-    const headers = rows[0];
-    
-    // Конвертація даних в об'єкти
-    const parts = rows.slice(1).map(row => {
-      const part: any = {};
-      headers.forEach((header: string, index: number) => {
-        part[header.toLowerCase()] = row[index] || '';
-      });
-      return part;
-    });
-
-    // Оновлення бази даних
-    await db.part.deleteMany({}); // Видалення старих даних
-    await db.part.createMany({
-      data: parts.map(part => ({
-        ...part,
-        price: parseFloat(part.price) || 0,
-        availability: {
-          free: parseInt(part.free) || 0,
-          reserved: parseInt(part.reserved) || 0,
-          expected: parseInt(part.expected) || 0,
-        },
-        position: {
-          frontRear: part.frontRear || '',
-          leftRight: part.leftRight || '',
-        },
-      })),
-    });
-
     return NextResponse.json({ 
-      message: 'Database updated successfully',
-      updatedParts: parts.length 
+      message: 'Синхронізація успішно завершена',
+      output: stdout
     });
   } catch (error) {
-    console.error('Error syncing with Google Sheet:', error);
+    console.error('Помилка під час виконання синхронізації:', error);
     return NextResponse.json({ 
-      error: 'Failed to sync with Google Sheet' 
+      error: 'Помилка під час виконання синхронізації',
+      details: error.message
     }, { status: 500 });
   }
 } 

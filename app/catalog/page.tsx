@@ -121,7 +121,7 @@ const columns = [
   { field: 'equipment', label: 'Комплектація', minWidth: 150 },
   { field: 'engine', label: 'Двигун', minWidth: 100 },
   { field: 'year', label: 'Рік', minWidth: 80 },
-  { field: 'position', label: 'Позиція', minWidth: 120 },
+  { field: 'position', label: 'Сторона монтажу', minWidth: 120 },
   { field: 'donorNumber', label: 'Номер донора', minWidth: 120 },
   { field: 'price', label: 'Ціна', minWidth: 100 },
   { field: 'delivery', label: 'Поставка', minWidth: 100 },
@@ -386,7 +386,7 @@ export default function CatalogPage() {
                 </Box>
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" color="text.secondary">
-                    Розташування
+                    Сторона монтажу
                   </Typography>
                   <Typography variant="body1">
                     {selectedPart.position?.frontRear} {selectedPart.position?.leftRight}
@@ -808,7 +808,7 @@ export default function CatalogPage() {
                           {column.field === 'position' 
                             ? `${part.position?.frontRear || ''} ${part.position?.leftRight || ''}`
                             : column.field === 'availability'
-                              ? `${part.availability?.free ?? 0}/${part.availability?.reserved ?? 0}/${part.availability?.expected ?? 0}`
+                              ? `${part.availability?.free ?? 0}`
                               : column.field === 'crossNumbers'
                                 ? part.crossNumbers?.join(', ')
                                 : part[column.field as keyof Part]}
