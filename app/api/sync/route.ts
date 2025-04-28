@@ -3,7 +3,7 @@ import { google } from 'googleapis';
 import { db } from '@/lib/db';
 
 const SPREADSHEET_ID = process.env.GOOGLE_SHEET_ID;
-const RANGE = 'A:Z'; // Діапазон колонок для читання
+const RANGE = 'Catalog!A2:AE'; // Діапазон колонок для читання
 
 export async function GET() {
   try {

@@ -615,7 +615,7 @@ export default function CatalogPage() {
         <TextField
           fullWidth
           size="small"
-          placeholder="Пошук за номером (виробника або крос)"
+          placeholder="Номером запчастини"
           value={numberSearch}
           onChange={(e) => setNumberSearch(e.target.value)}
           InputProps={{
