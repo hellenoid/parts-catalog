@@ -1,0 +1,47 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+model Part {
+  id                String   @id @default(auto()) @map("_id") @db.ObjectId
+  partNumber        String
+  name             String
+  brand            String
+  model            String
+  body             String?
+  equipment        String?
+  engine           String?
+  year             String?
+  position         Position?
+  donorNumber      String?
+  price            Float
+  delivery         String?
+  color            String?
+  manufacturer     String?
+  manufacturerNumber String?
+  crossNumbers     String[]
+  comment          String?
+  note             String?
+  condition        String?
+  marking          String?
+  images           String[]
+  availability     Availability
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model Position {
+  frontRear String?
+  leftRight String?
+}
+
+model Availability {
+  free     Int
+  reserved Int
+  expected Int
+} 

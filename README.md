@@ -1,46 +1,79 @@
-# Parts Catalog
+# Каталог запчастин
 
-A web application for managing and displaying auto parts catalog with user authentication.
+Веб-додаток для управління каталогом запчастин з автоматичною синхронізацією з Google таблицею.
 
-## Features
+## Налаштування
 
-- User authentication
-- Responsive design
-- Auto parts catalog with detailed information
-- Search and filter functionality
+1. Клонуйте репозиторій:
+```bash
+git clone https://github.com/your-username/catalog.git
+cd catalog
+```
 
-## Prerequisites
-
-- Node.js 18.x or higher
-- npm or yarn package manager
-
-## Getting Started
-
-1. Install dependencies:
+2. Встановіть залежності:
 ```bash
 npm install
-# or
-yarn install
 ```
 
-2. Run the development server:
+3. Створіть файл `.env.local` з наступними змінними:
+```
+# MongoDB Atlas
+DATABASE_URL="mongodb+srv://your-username:your-password@your-cluster.mongodb.net/catalog?retryWrites=true&w=majority"
+
+# Google Sheets API
+GOOGLE_SHEET_ID="your-spreadsheet-id"
+GOOGLE_CLIENT_EMAIL="your-client-email"
+GOOGLE_PRIVATE_KEY="your-private-key"
+
+# API
+NEXT_PUBLIC_API_URL="https://your-domain.com"
+```
+
+4. Налаштуйте Google Sheets API:
+   - Створіть проект у Google Cloud Console
+   - Увімкніть Google Sheets API
+   - Створіть сервісний акаунт
+   - Завантажте ключ сервісного акаунта
+   - Надайте доступ до таблиці сервісному акаунту
+
+5. Налаштуйте MongoDB Atlas:
+   - Створіть кластер
+   - Налаштуйте доступ
+   - Отримайте URL підключення
+
+6. Запустіть сервіс синхронізації:
 ```bash
-npm run dev
-# or
-yarn dev
+npm run sync
 ```
 
-3. Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Розробка
 
-## Project Structure
+```bash
+# Запуск в режимі розробки
+npm run dev
 
-- `/app` - Next.js application pages and components
-- `/public` - Static assets
-- `/styles` - Global styles and theme configuration
+# Збірка для продакшена
+npm run build
 
-## Technologies Used
+# Запуск продакшена
+npm run start
+```
 
-- Next.js 14
-- React 18
-- Material-UI
-- TypeScript 
+## Синхронізація
+
+Синхронізація з Google таблицею відбувається автоматично кожні 5 хвилин. Ви також можете запустити її вручну:
+
+```bash
+npm run sync
+```
+
+## Безпека
+
+- Не зберігайте конфіденційні дані в репозиторії
+- Використовуйте `.env.local` для локальних змінних середовища
+- Налаштуйте правильні права доступу в MongoDB Atlas
+- Обмежте доступ до Google таблиці
+
+## Ліцензія
+
+MIT 
