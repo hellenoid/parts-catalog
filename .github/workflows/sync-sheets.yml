@@ -18,29 +18,45 @@ jobs:
           node-version: '18'
           cache: 'npm'
           
-      - name: Check Node.js and npm versions
+      - name: Check environment
         run: |
-          node --version
-          npm --version
-          
-      - name: List workspace contents
-        run: |
+          echo "Workspace directory:"
           pwd
+          echo "\nDirectory contents:"
           ls -la
+          echo "\nNode.js version:"
+          node --version
+          echo "\nnpm version:"
+          npm --version
+        continue-on-error: true
           
       - name: Install dependencies
         run: |
+          echo "Installing dependencies..."
           npm install
+          echo "\nChecking critical packages:"
           npm list googleapis ts-node
+        continue-on-error: true
           
-      - name: List config directory
+      - name: Check config
         run: |
-          ls -la config/
-          cat config/service-account.json || echo "service-account.json not found"
+          echo "Config directory contents:"
+          ls -la config/ || echo "Config directory not found"
+          echo "\nService account file:"
+          if [ -f "config/service-account.json" ]; then
+            echo "service-account.json exists"
+          else
+            echo "service-account.json not found"
+            exit 1
+          fi
+        continue-on-error: true
           
       - name: Run sync script
-        run: npm run sync
+        run: |
+          echo "Running sync script..."
+          npm run sync
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
-          NODE_ENV: production 
+          NODE_ENV: production
+          DEBUG: "*" 
