@@ -16,10 +16,6 @@ jobs:
         with:
           node-version: '18'
           
-      - name: Create service account file
-        run: |
-          echo '${{ secrets.GOOGLE_SERVICE_ACCOUNT }}' > config/service-account.json
-          
       - name: Install dependencies
         run: npm install
         
