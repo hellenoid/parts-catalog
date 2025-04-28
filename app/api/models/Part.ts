@@ -1,19 +1,10 @@
 import mongoose from 'mongoose';
 
 const partSchema = new mongoose.Schema({
-  partNumber: String,
-  name: { 
-    type: String, 
-    required: true 
-  },
-  brand: { 
-    type: String, 
-    required: true 
-  },
-  model: { 
-    type: String, 
-    required: true 
-  },
+  partNumber: { type: String, required: true },
+  name: { type: String, required: true },
+  brand: { type: String, required: true },
+  model: { type: String, required: true },
   body: String,
   equipment: String,
   engine: String,
@@ -23,10 +14,7 @@ const partSchema = new mongoose.Schema({
     leftRight: String
   },
   donorNumber: String,
-  price: { 
-    type: Number, 
-    default: 0 
-  },
+  price: { type: Number, required: true },
   delivery: String,
   color: String,
   manufacturer: String,
@@ -48,14 +36,13 @@ const partSchema = new mongoose.Schema({
 });
 
 // Створюємо індекси для пошуку
-partSchema.index({ 
-  name: 'text', 
-  brand: 'text', 
-  model: 'text', 
-  manufacturerNumber: 'text', 
-  crossNumbers: 'text'
-});
+partSchema.index({ partNumber: 1 });
+partSchema.index({ name: 'text', brand: 'text', model: 'text' });
+partSchema.index({ brand: 1, model: 1 });
+partSchema.index({ year: 1 });
+partSchema.index({ manufacturerNumber: 1 });
 
+// Перевіряємо чи модель вже існує
 const Part = mongoose.models.Part || mongoose.model('Part', partSchema);
 
 export default Part; 
