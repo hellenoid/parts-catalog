@@ -400,29 +400,48 @@ export default function CatalogPage() {
             </Typography>
           </Grid>
           <Grid item xs={12}>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+            <Typography variant="body2" color="text.secondary">
               #{part.partNumber}
             </Typography>
           </Grid>
-          <Grid item xs={6}>
+          <Grid item xs={12}>
+            <Typography variant="body2" color="text.secondary">
+              Виробник: {part.manufacturer || 'Не вказано'}
+            </Typography>
+          </Grid>
+          <Grid item xs={12}>
             <Typography variant="body2">
-              {part.brand} {part.model}
+              {part.brand} {part.model} {part.year}
             </Typography>
           </Grid>
-          <Grid item xs={6}>
-            <Typography variant="body2" align="right">
-              {part.year} {part.engine}
+          <Grid item xs={12}>
+            <Typography variant="body2">
+              {part.body} {part.engine}
             </Typography>
           </Grid>
+          {part.equipment && (
+            <Grid item xs={12}>
+              <Typography variant="body2">
+                Комплектація: {part.equipment}
+              </Typography>
+            </Grid>
+          )}
           {(part.position?.frontRear || part.position?.leftRight) && (
             <Grid item xs={12}>
-              <Typography variant="body2" sx={{ mt: 1 }}>
+              <Typography variant="body2">
                 Позиція: {part.position.frontRear} {part.position.leftRight}
               </Typography>
             </Grid>
           )}
+          {part.donorNumber && (
+            <Grid item xs={12}>
+              <Typography variant="body2">
+                Донор: {part.donorNumber}
+              </Typography>
+            </Grid>
+          )}
           <Grid item xs={12} sx={{ mt: 1 }}>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
               <Chip 
                 label={`$${part.price}`}
                 color="primary"
@@ -451,14 +470,10 @@ export default function CatalogPage() {
 
   return (
     <Container maxWidth={false} sx={{ py: 4 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 3, alignItems: 'center' }}>
+      <Box sx={{ mb: 3 }}>
         <Typography variant="h4" component="h1">
           Каталог запчастин
         </Typography>
-        <Box sx={{ display: 'flex', gap: 2 }}>
-          <AddBrandForm onAdd={fetchParts} />
-          <AddPartForm onAdd={fetchParts} />
-        </Box>
       </Box>
 
       {isMobile ? (
@@ -467,13 +482,15 @@ export default function CatalogPage() {
             <TextField
               fullWidth
               size="small"
-              placeholder="Пошук за назвою, маркою чи моделлю..."
+              placeholder="Пошук за назвою, номером чи моделлю..."
               onChange={(e) => {
+                const value = e.target.value;
                 setFilters(prev => ({
                   ...prev,
-                  name: e.target.value,
-                  brand: e.target.value,
-                  model: e.target.value
+                  name: value,
+                  partNumber: value,
+                  brand: value,
+                  model: value
                 }));
               }}
               InputProps={{
@@ -488,7 +505,7 @@ export default function CatalogPage() {
           <Box>
             {(loading ? Array(10).fill({}) : filteredParts)
               .map((part, index) => part._id ? renderMobileCard(part) : (
-                <Card key={index} sx={{ mb: 2, height: '140px' }}>
+                <Card key={index} sx={{ mb: 2, height: '200px' }}>
                   <CardContent>
                     <Box sx={{ display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center' }}>
                       <Typography color="text.secondary">Завантаження...</Typography>
