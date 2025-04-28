@@ -132,6 +132,30 @@ const columns = [
   { field: 'condition', label: 'Стан', minWidth: 100 },
 ] as const;
 
+// Додаю компонент для курсу долара
+function DollarRateWidget() {
+  const [rate, setRate] = useState<number | null>(null);
+
+  useEffect(() => {
+    async function fetchRate() {
+      try {
+        const res = await fetch('/api/dollar-rate');
+        const data = await res.json();
+        setRate(data.rate);
+      } catch (e) {
+        setRate(null);
+      }
+    }
+    fetchRate();
+  }, []);
+
+  return (
+    <Box sx={{ position: 'absolute', top: 8, left: 16, fontSize: 12, color: '#888' }}>
+      {rate ? `Курс $: ${rate}` : 'Курс $: ...'}
+    </Box>
+  );
+}
+
 export default function CatalogPage() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
@@ -331,14 +355,6 @@ export default function CatalogPage() {
               <Grid item xs={12} md={6}>
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" color="text.secondary">
-                    Ціна
-                  </Typography>
-                  <Typography variant="h6" color="primary.main">
-                    ${selectedPart.price}
-                  </Typography>
-                </Box>
-                <Box sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2" color="text.secondary">
                     Номер товару
                   </Typography>
                   <Typography variant="body1">{selectedPart.partNumber}</Typography>
@@ -416,11 +432,6 @@ export default function CatalogPage() {
                   </Box>
                 )}
                 <Box sx={{ display: 'flex', gap: 1, mt: 3 }}>
-                  <Chip 
-                    label={`$${selectedPart.price}`}
-                    color="primary"
-                    size="medium"
-                  />
                   {selectedPart.condition && (
                     <Chip 
                       label={selectedPart.condition}
@@ -655,8 +666,36 @@ export default function CatalogPage() {
     </Box>
   );
 
+  // Додаю компонент для гривневої ціни
+  function GrnPrice({ price }: { price: number }) {
+    const [rate, setRate] = useState<number | null>(null);
+    useEffect(() => {
+      async function fetchRate() {
+        try {
+          const res = await fetch('/api/dollar-rate');
+          const data = await res.json();
+          setRate(data.rate);
+        } catch (e) {
+          setRate(null);
+        }
+      }
+      fetchRate();
+    }, []);
+    if (!rate) return null;
+    const grn = Math.ceil((rate + 0.5) * price / 10) * 10;
+    return (
+      <Chip
+        label={`${grn} грн`}
+        color="success"
+        size="medium"
+        sx={{ border: '2px solid #4caf50', fontWeight: 600 }}
+      />
+    );
+  }
+
   return (
-    <Container maxWidth={false} sx={{ py: 4 }}>
+    <Container maxWidth={false} sx={{ py: 4, position: 'relative' }}>
+      <DollarRateWidget />
       <Box sx={{ mb: 3 }}>
         <Typography variant="h4" component="h1">
           Каталог запчастин
