@@ -6,7 +6,7 @@ import path from 'path';
 const MONGODB_URI = process.env.MONGODB_URI || '';
 const SPREADSHEET_ID = process.env.GOOGLE_SHEET_ID;
 const RANGE = 'Catalog!A2:AE';
-const SERVICE_ACCOUNT_PATH = path.join(process.cwd(), 'config', 'service-account.json');
+const SERVICE_ACCOUNT_PATH = path.resolve('./config/service-account.json');
 
 // Ініціалізація Google Sheets API
 const auth = new google.auth.GoogleAuth({

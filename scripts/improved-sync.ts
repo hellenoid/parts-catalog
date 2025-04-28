@@ -8,7 +8,7 @@ const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://hellenoid:a8zsCDF2
 const SPREADSHEET_ID = process.env.GOOGLE_SHEET_ID;
 const RANGE = 'Catalog!A2:AE';
 const BACKUP_DIR = path.join(process.cwd(), 'backups');
-const SERVICE_ACCOUNT_PATH = path.join(process.cwd(), 'config', 'service-account.json');
+const SERVICE_ACCOUNT_PATH = path.resolve('./config/service-account.json');
 
 // Ініціалізація Google Sheets API
 const auth = new google.auth.GoogleAuth({
