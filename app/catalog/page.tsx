@@ -221,7 +221,8 @@ export default function CatalogPage() {
   };
 
   const filteredParts = parts.filter((part: Part) => {
-    if (numberSearch.trim()) {
+    // Мобільний універсальний пошук (тільки локально)
+    if (isMobile && numberSearch.trim()) {
       const search = numberSearch.trim().toLowerCase();
       const normalizedSearch = normalizeNumber(search);
       const manufacturerMatch = normalizeNumber(String(part.manufacturerNumber || '').toLowerCase()).includes(normalizedSearch);
@@ -230,6 +231,7 @@ export default function CatalogPage() {
         : false;
       if (!manufacturerMatch && !crossMatch) return false;
     }
+    // Далі стандартна перевірка по іншим фільтрам
     return Object.keys(filters).every(key => {
       const filterValue = filters[key as keyof Filters].toLowerCase().trim();
       if (!filterValue) return true;
@@ -237,7 +239,6 @@ export default function CatalogPage() {
       const isExactMatch = filterValue.startsWith('"') && filterValue.endsWith('"');
       const searchValue = isExactMatch ? filterValue.slice(1, -1) : filterValue;
       if (key === 'manufacturerNumber') {
-        // Порівнюємо без дефісів і пробілів
         const normalizedFilter = normalizeNumber(searchValue);
         const normalizedPart = normalizeNumber(String(part.manufacturerNumber || '').toLowerCase());
         return normalizedPart.includes(normalizedFilter);
@@ -616,9 +617,7 @@ export default function CatalogPage() {
           size="small"
           placeholder="Пошук за номером (виробника або крос)"
           value={numberSearch}
-          onChange={(e) => {
-            setNumberSearch(e.target.value);
-          }}
+          onChange={(e) => setNumberSearch(e.target.value)}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -630,19 +629,10 @@ export default function CatalogPage() {
         <Button
           variant="outlined"
           size="small"
-          onClick={() => { setNumberSearch(''); clearAllFilters(); fetchParts(0); }}
+          onClick={() => { setNumberSearch(''); clearAllFilters(); }}
           sx={{ minWidth: 'auto', whiteSpace: 'nowrap', color: 'red', borderColor: 'red' }}
         >
           Очистити все
-        </Button>
-        <Button
-          variant="outlined"
-          size="small"
-          onClick={(e) => setFilterAnchorEl(e.currentTarget)}
-          startIcon={<TuneIcon />}
-          sx={{ minWidth: 'auto', whiteSpace: 'nowrap' }}
-        >
-          Фільтри
         </Button>
       </Box>
       {Object.entries(filters).some(([_, value]) => value) && (
@@ -654,95 +644,12 @@ export default function CatalogPage() {
                 label={`${columns.find(col => col.field === key)?.label || key}: ${value}`}
                 onDelete={async () => {
                   clearFilter(key as keyof Filters);
-                  // Оновлюємо дані при видаленні фільтра
-                  await fetchParts(0);
                 }}
                 size="small"
               />
             ) : null
           )}
         </Box>
-      )}
-      <Menu
-        anchorEl={filterAnchorEl}
-        open={Boolean(filterAnchorEl)}
-        onClose={handleFilterClose}
-        PaperProps={{
-          sx: { width: '300px', maxHeight: '80vh' }
-        }}
-      >
-        <Box sx={{ p: 2 }}>
-          <TextField
-            fullWidth
-            size="small"
-            placeholder="Пошук значень..."
-            value={filterSearchValue}
-            onChange={(e) => setFilterSearchValue(e.target.value)}
-            autoFocus
-          />
-        </Box>
-        <Divider />
-        <Box sx={{ maxHeight: '50vh', overflow: 'auto' }}>
-          {columns.map((column) => (
-            <MenuItem 
-              key={column.field}
-              onClick={() => {
-                setActiveFilter(column.field as keyof Filters);
-                setFilterSearchValue('');
-              }}
-              sx={{ 
-                display: 'flex', 
-                justifyContent: 'space-between',
-                alignItems: 'center'
-              }}
-            >
-              <Typography>{column.label}</Typography>
-              {filters[column.field as keyof Filters] && (
-                <Chip 
-                  label={filters[column.field as keyof Filters]} 
-                  size="small" 
-                  onDelete={(e) => {
-                    e.stopPropagation();
-                    clearFilter(column.field as keyof Filters);
-                  }}
-                />
-              )}
-            </MenuItem>
-          ))}
-        </Box>
-      </Menu>
-      {activeFilter && (
-        <Menu
-          anchorEl={filterAnchorEl}
-          open={Boolean(filterAnchorEl)}
-          onClose={handleFilterClose}
-          PaperProps={{
-            sx: { width: '300px', maxHeight: '80vh' }
-          }}
-        >
-          <Box sx={{ p: 2 }}>
-            <TextField
-              fullWidth
-              size="small"
-              placeholder="Пошук значень..."
-              value={filterSearchValue}
-              onChange={(e) => setFilterSearchValue(e.target.value)}
-              autoFocus
-            />
-          </Box>
-          <Divider />
-          <Box sx={{ maxHeight: '50vh', overflow: 'auto' }}>
-            {filteredValues.map((value: string) => (
-              <MenuItem 
-                key={value} 
-                onClick={() => handleFilterValueSelect(value)}
-                selected={filters[activeFilter] === value}
-              >
-                {value}
-              </MenuItem>
-            ))}
-          </Box>
-        </Menu>
       )}
     </Box>
   );
@@ -782,7 +689,7 @@ export default function CatalogPage() {
       ) : (
         <Paper sx={{ width: '100%', overflow: 'hidden' }}>
           <TableContainer 
-            sx={{ maxHeight: 'calc(100vh - 250px)' }}
+            sx={{ maxHeight: 'calc(100vh - 100px)' }}
             onScroll={handleScroll}
           >
             <Table stickyHeader size="small">
