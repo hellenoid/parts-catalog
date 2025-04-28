@@ -9,18 +9,38 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - name: Checkout repository
+        uses: actions/checkout@v3
       
       - name: Setup Node.js
         uses: actions/setup-node@v3
         with:
           node-version: '18'
+          cache: 'npm'
+          
+      - name: Check Node.js and npm versions
+        run: |
+          node --version
+          npm --version
+          
+      - name: List workspace contents
+        run: |
+          pwd
+          ls -la
           
       - name: Install dependencies
-        run: npm install
-        
+        run: |
+          npm install
+          npm list googleapis ts-node
+          
+      - name: List config directory
+        run: |
+          ls -la config/
+          cat config/service-account.json || echo "service-account.json not found"
+          
       - name: Run sync script
         run: npm run sync
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
-          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }} 
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          NODE_ENV: production 
