@@ -10,37 +10,39 @@ datasource db {
 model Part {
   id                String   @id @default(auto()) @map("_id") @db.ObjectId
   partNumber        String
-  name             String
-  brand            String
-  model            String
-  body             String?
-  equipment        String?
-  engine           String?
-  year             String?
-  position         Position?
-  donorNumber      String?
-  price            Float
-  delivery         String?
-  color            String?
-  manufacturer     String?
+  name              String
+  brand             String
+  model             String
+  body              String?
+  equipment         String?
+  engine            String?
+  year              String?
+  positionId        String?  // ObjectId як рядок
+  donorNumber       String?
+  price             Float
+  delivery          String?
+  color             String?
+  manufacturer      String?
   manufacturerNumber String?
-  crossNumbers     String[]
-  comment          String?
-  note             String?
-  condition        String?
-  marking          String?
-  images           String[]
-  availability     Availability
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  crossNumbers      String[]
+  comment           String?
+  note              String?
+  condition         String?
+  marking           String?
+  images            String[]
+  availabilityId    String?  // ObjectId як рядок
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 }
 
 model Position {
+  id        String @id @default(auto()) @map("_id") @db.ObjectId
   frontRear String?
   leftRight String?
 }
 
 model Availability {
+  id       String @id @default(auto()) @map("_id") @db.ObjectId
   free     Int
   reserved Int
   expected Int
