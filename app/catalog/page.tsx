@@ -222,25 +222,30 @@ export default function CatalogPage() {
       if (!filterValue) return true;
 
       let partValue = '';
-      
-      // Перевірка на точний пошук (текст в лапках)
       const isExactMatch = filterValue.startsWith('"') && filterValue.endsWith('"');
       const searchValue = isExactMatch ? filterValue.slice(1, -1) : filterValue;
-      
-      // Спеціальна обробка для номерів запчастин
+
+      if (key === 'manufacturerNumber') {
+        // Порівнюємо без дефісів і пробілів
+        const normalizedFilter = normalizeNumber(searchValue);
+        const normalizedPart = normalizeNumber(String(part.manufacturerNumber || '').toLowerCase());
+        return normalizedPart.includes(normalizedFilter);
+      }
+      if (key === 'crossNumbers') {
+        // Кожен crossNumber — окремий номер, шукаємо частковий збіг з урахуванням символів
+        if (!Array.isArray(part.crossNumbers)) return false;
+        return part.crossNumbers.some(num => num.toLowerCase().includes(searchValue));
+      }
       if (key === 'partNumber') {
         const partNumber = String(part.partNumber || '').toLowerCase();
         return isExactMatch || filterValue.startsWith('"') 
           ? partNumber === searchValue
           : partNumber.includes(searchValue);
       }
-      
       if (key === 'position') {
         const posStr = `${part.position?.frontRear || ''} ${part.position?.leftRight || ''}`.toLowerCase();
         return isExactMatch ? posStr === searchValue : posStr.includes(searchValue);
       }
-
-      // Обробка інших полів
       partValue = String(part[key as keyof Part] || '').toLowerCase();
       return isExactMatch ? partValue === searchValue : partValue.includes(searchValue);
     });
@@ -588,21 +593,25 @@ export default function CatalogPage() {
     }));
   };
 
+  // Додаю функцію для очищення всіх фільтрів
+  const clearAllFilters = () => {
+    setFilters(initialFilters);
+  };
+
   const renderMobileFilters = () => (
     <Box sx={{ mb: 2 }}>
       <Box sx={{ display: 'flex', gap: 1, mb: 2 }}>
         <TextField
           fullWidth
           size="small"
-          placeholder="Пошук за номером"
-          value={filters.partNumber}
+          placeholder="Пошук за номером виробника"
+          value={filters.manufacturerNumber}
           onChange={async (e) => {
             const value = e.target.value;
             setFilters(prev => ({
               ...prev,
-              partNumber: value
+              manufacturerNumber: value
             }));
-            // Оновлюємо дані при зміні пошуку
             await fetchParts(0);
           }}
           InputProps={{
@@ -613,6 +622,56 @@ export default function CatalogPage() {
             ),
           }}
         />
+        <TextField
+          fullWidth
+          size="small"
+          placeholder="Пошук за крос-номером"
+          value={filters.crossNumbers}
+          onChange={async (e) => {
+            const value = e.target.value;
+            setFilters(prev => ({
+              ...prev,
+              crossNumbers: value
+            }));
+            await fetchParts(0);
+          }}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <FilterListIcon />
+              </InputAdornment>
+            ),
+          }}
+        />
+        <TextField
+          fullWidth
+          size="small"
+          placeholder="Пошук за номером деталі"
+          value={filters.partNumber}
+          onChange={async (e) => {
+            const value = e.target.value;
+            setFilters(prev => ({
+              ...prev,
+              partNumber: value
+            }));
+            await fetchParts(0);
+          }}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <FilterListIcon />
+              </InputAdornment>
+            ),
+          }}
+        />
+        <Button
+          variant="outlined"
+          size="small"
+          onClick={clearAllFilters}
+          sx={{ minWidth: 'auto', whiteSpace: 'nowrap', color: 'red', borderColor: 'red' }}
+        >
+          Очистити все
+        </Button>
         <Button
           variant="outlined"
           size="small"
