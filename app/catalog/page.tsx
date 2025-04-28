@@ -176,24 +176,31 @@ export default function CatalogPage() {
 
   const filteredParts = parts.filter((part: Part) => {
     return Object.keys(filters).every(key => {
-      const filterValue = filters[key as keyof Filters].toLowerCase();
+      const filterValue = filters[key as keyof Filters].toLowerCase().trim();
       if (!filterValue) return true;
 
       let partValue = '';
       
-      // Спеціальна обробка для номерів запчастин та кросс-номерів
+      // Перевірка на точний пошук (текст в лапках)
+      const isExactMatch = filterValue.startsWith('"') && filterValue.endsWith('"');
+      const searchValue = isExactMatch ? filterValue.slice(1, -1) : filterValue;
+      
+      // Спеціальна обробка для номерів запчастин
       if (key === 'partNumber') {
-        return part.partNumber?.toLowerCase().includes(filterValue);
+        const partNumber = String(part.partNumber || '').toLowerCase();
+        return isExactMatch || filterValue.startsWith('"') 
+          ? partNumber === searchValue
+          : partNumber.includes(searchValue);
       }
       
       if (key === 'position') {
         const posStr = `${part.position?.frontRear || ''} ${part.position?.leftRight || ''}`.toLowerCase();
-        return posStr.includes(filterValue);
+        return isExactMatch ? posStr === searchValue : posStr.includes(searchValue);
       }
 
       // Обробка інших полів
       partValue = String(part[key as keyof Part] || '').toLowerCase();
-      return partValue.includes(filterValue);
+      return isExactMatch ? partValue === searchValue : partValue.includes(searchValue);
     });
   });
 
@@ -209,7 +216,7 @@ export default function CatalogPage() {
         size="small"
         value={filters[column.field as keyof Filters]}
         onChange={handleFilterChange(column.field as keyof Filters)}
-        placeholder={`Фільтр...`}
+        placeholder={column.label}
         variant="outlined"
         fullWidth
         sx={{
@@ -218,16 +225,11 @@ export default function CatalogPage() {
           },
         }}
         InputProps={{
-          startAdornment: (
+          startAdornment: filters[column.field as keyof Filters] ? (
             <InputAdornment position="start">
-              <FilterListIcon 
-                fontSize="small" 
-                sx={{ 
-                  color: filters[column.field as keyof Filters] ? 'primary.main' : 'inherit'
-                }} 
-              />
+              <FilterListIcon fontSize="small" sx={{ color: 'primary.main' }} />
             </InputAdornment>
-          ),
+          ) : null,
         }}
       />
     </TableCell>
@@ -271,21 +273,31 @@ export default function CatalogPage() {
               <Grid item xs={12} md={6}>
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" color="text.secondary">
+                    Ціна
+                  </Typography>
+                  <Typography variant="h6" color="primary.main">
+                    ${selectedPart.price}
+                  </Typography>
+                </Box>
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" color="text.secondary">
                     Номер товару
                   </Typography>
                   <Typography variant="body1">{selectedPart.partNumber}</Typography>
                 </Box>
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" color="text.secondary">
-                    Виробник
+                    Поставка
                   </Typography>
-                  <Typography variant="body1">{selectedPart.manufacturer}</Typography>
+                  <Typography variant="body1">{selectedPart.delivery || 'Не вказано'}</Typography>
                 </Box>
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" color="text.secondary">
-                    Номер виробника
+                    Розташування
                   </Typography>
-                  <Typography variant="body1">{selectedPart.manufacturerNumber}</Typography>
+                  <Typography variant="body1">
+                    {selectedPart.position?.frontRear} {selectedPart.position?.leftRight}
+                  </Typography>
                 </Box>
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" color="text.secondary">
@@ -297,15 +309,15 @@ export default function CatalogPage() {
                 </Box>
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" color="text.secondary">
-                    Двигун
+                    Модель кузова
                   </Typography>
-                  <Typography variant="body1">{selectedPart.engine}</Typography>
+                  <Typography variant="body1">{selectedPart.body}</Typography>
                 </Box>
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" color="text.secondary">
-                    Кузов
+                    Двигун
                   </Typography>
-                  <Typography variant="body1">{selectedPart.body}</Typography>
+                  <Typography variant="body1">{selectedPart.engine}</Typography>
                 </Box>
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" color="text.secondary">
@@ -315,41 +327,39 @@ export default function CatalogPage() {
                 </Box>
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" color="text.secondary">
-                    Позиція
-                  </Typography>
-                  <Typography variant="body1">
-                    {selectedPart.position?.frontRear} {selectedPart.position?.leftRight}
-                  </Typography>
-                </Box>
-                <Box sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2" color="text.secondary">
                     Номер донора
                   </Typography>
                   <Typography variant="body1">{selectedPart.donorNumber}</Typography>
                 </Box>
-                <Box sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2" color="text.secondary">
-                    Крос-номери
-                  </Typography>
-                  <Typography variant="body1">
-                    {selectedPart.crossNumbers?.join(', ')}
-                  </Typography>
-                </Box>
-                <Box sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2" color="text.secondary">
-                    Коментар
-                  </Typography>
-                  <Typography variant="body1">{selectedPart.comment}</Typography>
-                </Box>
-                <Box sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2" color="text.secondary">
-                    Примітка
-                  </Typography>
-                  <Typography variant="body1">{selectedPart.note}</Typography>
-                </Box>
+                {selectedPart.crossNumbers && selectedPart.crossNumbers.length > 0 && (
+                  <Box sx={{ mb: 2 }}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      Крос-номери
+                    </Typography>
+                    <Typography variant="body1">
+                      {selectedPart.crossNumbers.join(', ')}
+                    </Typography>
+                  </Box>
+                )}
+                {selectedPart.comment && (
+                  <Box sx={{ mb: 2 }}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      Коментар
+                    </Typography>
+                    <Typography variant="body1">{selectedPart.comment}</Typography>
+                  </Box>
+                )}
+                {selectedPart.note && (
+                  <Box sx={{ mb: 2 }}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      Примітка
+                    </Typography>
+                    <Typography variant="body1">{selectedPart.note}</Typography>
+                  </Box>
+                )}
                 <Box sx={{ display: 'flex', gap: 1, mt: 3 }}>
                   <Chip 
-                    label={`${selectedPart.price} грн`}
+                    label={`$${selectedPart.price}`}
                     color="primary"
                     size="medium"
                   />
@@ -414,7 +424,7 @@ export default function CatalogPage() {
           <Grid item xs={12} sx={{ mt: 1 }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <Chip 
-                label={`${part.price || 0} грн`}
+                label={`$${part.price}`}
                 color="primary"
                 size="small"
               />
@@ -493,9 +503,6 @@ export default function CatalogPage() {
           <TableContainer sx={{ maxHeight: 'calc(100vh - 250px)' }}>
             <Table stickyHeader size="small">
               <TableHead>
-                <TableRow>
-                  {columns.map(renderColumnHeader)}
-                </TableRow>
                 <TableRow>
                   {columns.map(renderFilterRow)}
                 </TableRow>
