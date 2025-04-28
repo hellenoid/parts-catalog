@@ -133,17 +133,35 @@ export default function CatalogPage() {
   const [filters, setFilters] = useState<Filters>(initialFilters);
   const [parts, setParts] = useState<Part[]>([]);
   const [loading, setLoading] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const [page, setPage] = useState(0);
   const [filterAnchorEl, setFilterAnchorEl] = useState<null | HTMLElement>(null);
   const [activeFilter, setActiveFilter] = useState<keyof Filters | null>(null);
   const [filterSearchValue, setFilterSearchValue] = useState('');
   
-  const fetchParts = async () => {
+  const fetchParts = async (pageNum: number = 0) => {
     try {
       setLoading(true);
-      const response = await fetch('/api/parts');
+      const queryParams = new URLSearchParams();
+      
+      // Додаємо фільтри до запиту
+      Object.entries(filters).forEach(([key, value]) => {
+        if (value) queryParams.append(key, value);
+      });
+      
+      // Додаємо параметри пагінації
+      queryParams.append('limit', '20');
+      queryParams.append('skip', (pageNum * 20).toString());
+      
+      const response = await fetch(`/api/parts?${queryParams.toString()}`);
       if (response.ok) {
         const data = await response.json();
-        setParts(data.parts);
+        if (pageNum === 0) {
+          setParts(data.parts);
+        } else {
+          setParts(prev => [...prev, ...data.parts]);
+        }
+        setHasMore(data.hasMore);
       }
     } catch (error) {
       console.error('Помилка при отриманні запчастин:', error);
@@ -153,8 +171,18 @@ export default function CatalogPage() {
   };
 
   useEffect(() => {
-    fetchParts();
-  }, []);
+    fetchParts(0);
+    setPage(0);
+  }, [filters]);
+
+  const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    const { scrollTop, clientHeight, scrollHeight } = event.currentTarget;
+    if (scrollHeight - scrollTop <= clientHeight * 1.5 && !loading && hasMore) {
+      const nextPage = page + 1;
+      setPage(nextPage);
+      fetchParts(nextPage);
+    }
+  };
 
   const handleFilterChange = (field: keyof Filters) => (event: React.ChangeEvent<HTMLInputElement>) => {
     setFilters(prev => ({
@@ -637,8 +665,8 @@ export default function CatalogPage() {
       {isMobile ? (
         <>
           {renderMobileFilters()}
-          <Box>
-            {loading ? (
+          <Box onScroll={handleScroll} sx={{ height: 'calc(100vh - 200px)', overflow: 'auto' }}>
+            {loading && page === 0 ? (
               Array(10).fill(null).map((_, index) => (
                 <Card key={index} sx={{ mb: 2, height: '200px' }}>
                   <CardContent>
@@ -651,11 +679,19 @@ export default function CatalogPage() {
             ) : (
               filteredParts.map(part => renderMobileCard(part))
             )}
+            {loading && page > 0 && (
+              <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
+                <Typography color="text.secondary">Завантаження...</Typography>
+              </Box>
+            )}
           </Box>
         </>
       ) : (
         <Paper sx={{ width: '100%', overflow: 'hidden' }}>
-          <TableContainer sx={{ maxHeight: 'calc(100vh - 250px)' }}>
+          <TableContainer 
+            sx={{ maxHeight: 'calc(100vh - 250px)' }}
+            onScroll={handleScroll}
+          >
             <Table stickyHeader size="small">
               <TableHead>
                 <TableRow>
@@ -663,7 +699,7 @@ export default function CatalogPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {(loading ? Array(25).fill({}) : filteredParts)
+                {(loading && page === 0 ? Array(25).fill({}) : filteredParts)
                   .map((part, index) => (
                     <TableRow 
                       key={part._id || index}
@@ -687,6 +723,11 @@ export default function CatalogPage() {
                   ))}
               </TableBody>
             </Table>
+            {loading && page > 0 && (
+              <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
+                <Typography color="text.secondary">Завантаження...</Typography>
+              </Box>
+            )}
           </TableContainer>
         </Paper>
       )}

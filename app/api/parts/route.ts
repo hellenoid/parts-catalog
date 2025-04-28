@@ -16,31 +16,38 @@ export async function GET(request: Request) {
     if (searchParams.has('model')) query.model = searchParams.get('model');
     if (searchParams.has('year')) query.year = searchParams.get('year');
     
+    // Додаємо параметри пагінації
+    const limit = parseInt(searchParams.get('limit') || '20');
+    const skip = parseInt(searchParams.get('skip') || '0');
+    
     console.log('Connecting to MongoDB...');
     await connectDB();
     console.log('Connected to MongoDB');
     
     console.log('Executing query:', JSON.stringify(query));
     
-    // Отримуємо всі документи без обмежень
+    // Отримуємо загальну кількість документів
+    const total = await Part.countDocuments(query);
+    
+    // Отримуємо документи з пагінацією
     const parts = await Part.find(query)
+      .skip(skip)
+      .limit(limit)
       .lean()
       .exec();
     
     if (!parts) {
       console.log('Query returned null');
-      return NextResponse.json({ parts: [] });
+      return NextResponse.json({ parts: [], total: 0 });
     }
     
-    console.log(`Found ${parts.length} parts`);
+    console.log(`Found ${parts.length} parts (${skip}-${skip + parts.length} of ${total})`);
     
-    // Додаємо додаткове логування для перевірки кількості записів
-    if (parts.length > 0) {
-      console.log('First part:', JSON.stringify(parts[0]));
-      console.log('Last part:', JSON.stringify(parts[parts.length - 1]));
-    }
-    
-    return new NextResponse(JSON.stringify({ parts }), {
+    return new NextResponse(JSON.stringify({ 
+      parts,
+      total,
+      hasMore: skip + parts.length < total
+    }), {
       status: 200,
       headers: {
         'Content-Type': 'application/json',
