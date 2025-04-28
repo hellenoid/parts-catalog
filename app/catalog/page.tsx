@@ -357,7 +357,15 @@ export default function CatalogPage() {
                   <Typography variant="subtitle2" color="text.secondary">
                     Номер товару
                   </Typography>
-                  <Typography variant="body1">{selectedPart.partNumber}</Typography>
+                  <Typography variant="body1">
+                    {selectedPart.partNumber}
+                    {selectedPart.manufacturerNumber && (
+                      <> | Номер запчастини: {selectedPart.manufacturerNumber}</>
+                    )}
+                    {selectedPart.crossNumbers && selectedPart.crossNumbers.length > 0 && (
+                      <> | Крос-номери: {selectedPart.crossNumbers.join(', ')}</>
+                    )}
+                  </Typography>
                 </Box>
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" color="text.secondary">
@@ -489,6 +497,12 @@ export default function CatalogPage() {
               <Grid item xs={12}>
                 <Typography variant="body2" color="text.secondary">
                   #{part.partNumber}
+                  {part.manufacturerNumber && (
+                    <> | Номер запчастини: {part.manufacturerNumber}</>
+                  )}
+                  {part.crossNumbers && part.crossNumbers.length > 0 && (
+                    <> | Крос-номери: {part.crossNumbers.join(', ')}</>
+                  )}
                 </Typography>
               </Grid>
               <Grid item xs={12}>
@@ -506,25 +520,16 @@ export default function CatalogPage() {
                   {part.body} {part.engine}
                 </Typography>
               </Grid>
-              {part.equipment && (
-                <Grid item xs={12}>
-                  <Typography variant="body2">
-                    Комплектація: {part.equipment}
-                  </Typography>
-                </Grid>
-              )}
               <Grid item xs={12}>
                 <Typography variant="body2">
                   Розташування: {part.position?.frontRear || ''} {part.position?.leftRight || 'Не вказано'}
                 </Typography>
               </Grid>
-              {part.donorNumber && (
-                <Grid item xs={12}>
-                  <Typography variant="body2">
-                    Донор: {part.donorNumber}
-                  </Typography>
-                </Grid>
-              )}
+              <Grid item xs={12}>
+                <Typography variant="body2">
+                  Донор: {part.donorNumber}
+                </Typography>
+              </Grid>
               <Grid item xs={12}>
                 <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                   <Chip 
