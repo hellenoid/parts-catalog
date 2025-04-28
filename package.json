@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "sync": "ts-node scripts/sync-db.ts",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate --schema=./prisma/schema.prisma"
   },
   "dependencies": {
     "@emotion/react": "^11.11.3",
