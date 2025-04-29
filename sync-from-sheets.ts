@@ -9,7 +9,7 @@ const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://hellenoid:a8zsCDF2
 
 interface Part {
     partNumber: string;
-    images: string;
+    images: string[];
     name: string;
     brand: string;
     model: string;
@@ -49,7 +49,7 @@ async function fetchDataFromSheets(): Promise<Part[]> {
 
         return records.map((record: any) => ({
             partNumber: record['Номер товара'],
-            images: record['Превью'],
+            images: record['Превью'] ? record['Превью'].split(',').map((url: string) => url.trim()) : [],
             name: record['Запчасть'],
             brand: record['Марка'],
             model: record['Модель'],
@@ -73,9 +73,9 @@ async function fetchDataFromSheets(): Promise<Part[]> {
             section: record['Секция'],
             textBlock: record['Текстовый блок'],
             createdAt: record['Создан'],
-            ukraineFree: parseInt(record['Украина (свободно)']),
-            ukraineReserved: parseInt(record['Украина (резерв)']),
-            ukraineExpected: parseInt(record['Украина (ожидается)'])
+            ukraineFree: parseInt(record['Украина (свободно)']) || 0,
+            ukraineReserved: parseInt(record['Украина (резерв)']) || 0,
+            ukraineExpected: parseInt(record['Украина (ожидается)']) || 0
         }));
     } catch (error) {
         console.error('Error fetching data from Google Sheets:', error);

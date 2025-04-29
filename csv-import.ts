@@ -5,7 +5,7 @@ import * as path from 'path';
 
 interface Part {
   partNumber: string;
-  images: string;
+  images: string[];
   name: string;
   brand: string;
   model: string;
@@ -43,7 +43,7 @@ export async function readCSV(filePath: string): Promise<Part[]> {
 
   return records.map((record: any) => ({
     partNumber: record['Номер товара'],
-    images: record['Превью'],
+    images: record['Превью'] ? record['Превью'].split(',').map((url: string) => url.trim()) : [],
     name: record['Запчасть'],
     brand: record['Марка'],
     model: record['Модель'],
@@ -74,7 +74,11 @@ export async function readCSV(filePath: string): Promise<Part[]> {
 }
 
 export async function writeCSV(filePath: string, data: Part[]): Promise<void> {
-  const output = stringify(data, {
+  const output = stringify(data.map(part => ({
+    ...part,
+    images: part.images.join(', '),
+    crossNumbers: part.crossNumbers.join(', ')
+  })), {
     header: true,
     columns: {
       partNumber: 'Номер товара',
