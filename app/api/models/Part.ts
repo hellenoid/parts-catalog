@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 
 const partSchema = new mongoose.Schema({
-  partNumber: { type: String, required: true },
+  itemNumber: { type: String, required: true },
   name: { type: String, required: true },
   brand: { type: String, required: true },
   model: { type: String, required: true },
@@ -36,7 +36,7 @@ const partSchema = new mongoose.Schema({
 });
 
 // Створюємо індекси для пошуку
-partSchema.index({ partNumber: 1 });
+partSchema.index({ itemNumber: 1 });
 partSchema.index({ name: 'text', brand: 'text', model: 'text' });
 partSchema.index({ brand: 1, model: 1 });
 partSchema.index({ year: 1 });
