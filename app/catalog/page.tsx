@@ -247,16 +247,16 @@ const MobileFilters: React.FC<{
   filters: Filters;
   onFilterChange: (field: FilterField, value: string) => void;
   onClearAll: () => void;
-  onMobileFilterOpen: () => void;
   columns: typeof columns;
+  onFilterClick: (event: React.MouseEvent<HTMLElement>, field: FilterField) => void;
 }> = ({
   numberSearch,
   onNumberSearchChange,
   filters,
   onFilterChange,
   onClearAll,
-  onMobileFilterOpen,
   columns,
+  onFilterClick,
 }) => (
   <Box sx={{ mb: 2 }}>
     <Box sx={{ display: 'flex', gap: 1, mb: 2 }}>
@@ -282,28 +282,28 @@ const MobileFilters: React.FC<{
       >
         Очистити все
       </Button>
-      <Button
-        variant="outlined"
-        size="small"
-        onClick={onMobileFilterOpen}
-      >
-        Фільтр
-      </Button>
     </Box>
-    {Object.entries(filters).some(([_, value]) => value) && (
-      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
-        {Object.entries(filters).map(([key, value]) => 
-          value ? (
-            <Chip
-              key={key}
-              label={`${columns.find(col => col.field === key)?.label || key}: ${value}`}
-              onDelete={() => onFilterChange(key as FilterField, '')}
-              size="small"
-            />
-          ) : null
-        )}
-      </Box>
-    )}
+    <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+      {columns.map((column) => (
+        <Button
+          key={column.field}
+          variant="outlined"
+          size="small"
+          onClick={(e) => onFilterClick(e, column.field as FilterField)}
+          sx={{
+            borderColor: filters[column.field as FilterField] ? 'primary.main' : 'grey.300',
+            color: filters[column.field as FilterField] ? 'primary.main' : 'text.primary',
+          }}
+        >
+          {column.label}
+          {filters[column.field as FilterField] && (
+            <Box component="span" sx={{ ml: 1, fontSize: '0.75rem' }}>
+              ({filters[column.field as FilterField]})
+            </Box>
+          )}
+        </Button>
+      ))}
+    </Box>
   </Box>
 );
 
@@ -332,7 +332,6 @@ export default function CatalogPage() {
     }
     return '';
   });
-  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState(0);
@@ -935,8 +934,11 @@ export default function CatalogPage() {
             filters={filters}
             onFilterChange={handleFilterChange}
             onClearAll={clearAllFilters}
-            onMobileFilterOpen={() => setMobileFilterOpen(true)}
             columns={columns}
+            onFilterClick={(e, field) => {
+              setActiveFilter(field);
+              setFilterAnchorEl(e.currentTarget);
+            }}
           />
           <Box onScroll={handleScroll} sx={{ height: 'calc(100vh - 200px)', overflow: 'auto' }}>
             {isLoading && page === 0 ? (
@@ -1018,6 +1020,17 @@ export default function CatalogPage() {
           </TableContainer>
         </Paper>
       )}
+
+      <FilterMenu
+        anchorEl={filterAnchorEl}
+        field={activeFilter}
+        onClose={handleFilterClose}
+        onSelect={handleFilterValueSelect}
+        values={filteredValues}
+        searchValue={filterSearchValue}
+        onSearchChange={setFilterSearchValue}
+      />
+
       {renderPartDialog()}
       {isLoading && (
         <Box sx={{ display: 'flex', justifyContent: 'center', p: 2 }}>
