@@ -5,7 +5,7 @@ import path from 'path';
 import { getServiceAccountCredentials, SPREADSHEET_ID } from '../app/api/lib/config';
 
 // Конфігурація
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://hellenoid:a8zsCDF2DQcPJC.@cluster0.mgcijwx.mongodb.net/parts-catalog?retryWrites=true&w=majority&appName=Cluster0';
+const MONGODB_URI = process.env.MONGODB_URI || '';
 const RANGE = 'Catalog!A2:AE';
 const BACKUP_DIR = path.join(process.cwd(), 'backups');
 
@@ -63,12 +63,81 @@ try {
     }
     console.log(`Found ${rows.length} rows in sheet`);
 
+    // Мапінг назв полів з Google Sheets у наш формат
+    const fieldMapping: { [key: string]: string } = {
+      'Номер товара': 'partNumber',
+      'Превью': 'images',
+      'Запчасть': 'name',
+      'Марка': 'brand',
+      'Модель': 'model',
+      'Кузов': 'body',
+      'Комплектация': 'equipment',
+      'Двигатель': 'engine',
+      'Год выпуска': 'year',
+      'Передний / Задний': 'frontRear',
+      'Левый / Правый': 'leftRight',
+      'Номер донора': 'donorNumber',
+      'Цена': 'price',
+      'Поставка': 'delivery',
+      'Цвет': 'color',
+      'Производитель': 'manufacturer',
+      'Номер производителя': 'manufacturerNumber',
+      'Кросс-номера': 'crossNumbers',
+      'Комментарий': 'comment',
+      'Заметка': 'note',
+      'Состояние': 'condition',
+      'Маркировка': 'marking',
+      'Украина (свободно)': 'free',
+      'Украина (резерв)': 'reserved',
+      'Украина (ожидается)': 'expected',
+      'Создан': 'createdAt',
+    };
+
     const headers = rows[0];
     return rows.slice(1).map(row => {
-      const part: any = {};
+      const part: any = {
+        availability: {
+          free: 0,
+          reserved: 0,
+          expected: 0
+        },
+        position: {}
+      };
+
       headers.forEach((header: string, index: number) => {
-        part[header.toLowerCase()] = row[index] || '';
+        const value = row[index] || '';
+        const mappedField = fieldMapping[header];
+
+        if (mappedField) {
+          // Спеціальна обробка для різних типів полів
+          switch (mappedField) {
+            case 'images':
+              part[mappedField] = value ? value.split(',').map((url: string) => url.trim()) : [];
+              break;
+            case 'price':
+              part[mappedField] = value ? Number(value) : 0;
+              break;
+            case 'crossNumbers':
+              part[mappedField] = value ? value.split(',').map((num: string) => num.trim()) : [];
+              break;
+            case 'frontRear':
+            case 'leftRight':
+              part.position[mappedField] = value;
+              break;
+            case 'free':
+            case 'reserved':
+            case 'expected':
+              part.availability[mappedField] = value ? Number(value) : 0;
+              break;
+            case 'createdAt':
+              part[mappedField] = value ? new Date(value) : new Date();
+              break;
+            default:
+              part[mappedField] = value;
+          }
+        }
       });
+
       return part;
     });
   }
