@@ -25,7 +25,7 @@ interface Part {
     color: string;
     manufacturer: string;
     manufacturerNumber: string;
-    crossNumbers: string;
+    crossNumbers: string[];
     comment: string;
     note: string;
     condition: string;
@@ -65,7 +65,7 @@ async function fetchDataFromSheets(): Promise<Part[]> {
             color: record['Цвет'],
             manufacturer: record['Производитель'],
             manufacturerNumber: record['Номер производителя'],
-            crossNumbers: record['Кросс-номера'],
+            crossNumbers: record['Кросс-номера'] ? record['Кросс-номера'].split(',').map((s: string) => s.trim()) : [],
             comment: record['Комментарий'],
             note: record['Заметка'],
             condition: record['Состояние'],
