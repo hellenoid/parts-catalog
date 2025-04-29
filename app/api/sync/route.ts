@@ -1,38 +1,36 @@
 import { NextResponse } from 'next/server';
-import { fetchDataFromSheets } from '@/sync-from-sheets';
-import { MongoClient } from 'mongodb';
+import { exec } from 'child_process';
+import { promisify } from 'util';
+import { ApiError } from '@/app/types';
 
-const MONGODB_URI = process.env.MONGODB_URI || '';
+const execAsync = promisify(exec);
 
 export async function GET() {
   try {
-    // Отримуємо дані з Google Sheets
-    const parts = await fetchDataFromSheets();
+    const { stdout, stderr } = await execAsync('ts-node scripts/sync-from-sheets.ts');
     
-    // Підключаємось до MongoDB
-    const client = new MongoClient(MONGODB_URI);
-    await client.connect();
-    
-    const db = client.db('parts-catalog');
-    const collection = db.collection('parts');
-
-    // Очищуємо колекцію
-    await collection.deleteMany({});
-    
-    // Додаємо нові дані
-    const result = await collection.insertMany(parts);
-    
-    await client.close();
+    if (stderr) {
+      const error = new Error(stderr) as ApiError;
+      error.status = 500;
+      error.code = 'SYNC_ERROR';
+      throw error;
+    }
 
     return NextResponse.json({ 
-      message: 'Синхронізація успішно завершена',
-      insertedCount: result.insertedCount
+      success: true, 
+      message: 'Sync completed successfully',
+      details: stdout 
     });
-  } catch (error: any) {
-    console.error('Помилка під час виконання синхронізації:', error);
+  } catch (error) {
+    const apiError = error as ApiError;
+    console.error('Sync error:', apiError);
+    
     return NextResponse.json({ 
-      error: 'Помилка під час виконання синхронізації',
-      details: error.message
-    }, { status: 500 });
+      success: false,
+      error: apiError.message,
+      code: apiError.code || 'UNKNOWN_ERROR',
+    }, { 
+      status: apiError.status || 500 
+    });
   }
 } 

@@ -16,17 +16,12 @@ import {
   SelectChangeEvent,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import { Part } from '@/app/types';
 
 interface Brand {
   _id: string;
   name: string;
-  models: {
-    name: string;
-    years: {
-      from: number;
-      to: number;
-    };
-  }[];
+  models: { name: string }[];
 }
 
 interface PartFormData {
@@ -35,7 +30,7 @@ interface PartFormData {
   model: string;
   year: string;
   engine: string;
-  partNumber: string;
+  itemNumber: string;
   price: string;
   stock: string;
   manufacturer: string;
@@ -48,18 +43,24 @@ const initialFormData: PartFormData = {
   model: '',
   year: '',
   engine: '',
-  partNumber: '',
+  itemNumber: '',
   price: '',
   stock: '',
   manufacturer: '',
   crossNumber: '',
 };
 
-export default function AddPartForm({ onAdd }: { onAdd: () => void }) {
+interface AddPartFormProps {
+  onSubmit: (part: Part) => Promise<void>;
+}
+
+export default function AddPartForm({ onSubmit }: AddPartFormProps) {
   const [open, setOpen] = useState(false);
   const [formData, setFormData] = useState<PartFormData>(initialFormData);
   const [brands, setBrands] = useState<Brand[]>([]);
   const [selectedBrand, setSelectedBrand] = useState<Brand | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     fetchBrands();
@@ -68,12 +69,10 @@ export default function AddPartForm({ onAdd }: { onAdd: () => void }) {
   const fetchBrands = async () => {
     try {
       const response = await fetch('/api/brands');
-      if (response.ok) {
-        const data = await response.json();
-        setBrands(data);
-      }
+      const data = await response.json();
+      setBrands(data);
     } catch (error) {
-      console.error('Помилка при отриманні марок:', error);
+      console.error('Error fetching brands:', error);
     }
   };
 
@@ -81,52 +80,49 @@ export default function AddPartForm({ onAdd }: { onAdd: () => void }) {
   const handleClose = () => {
     setOpen(false);
     setFormData(initialFormData);
-    setSelectedBrand(null);
+    setError(null);
   };
 
-  const handleTextChange = (field: keyof PartFormData) => (event: React.ChangeEvent<HTMLInputElement>) => {
-    setFormData(prev => ({
-      ...prev,
-      [field]: event.target.value,
-    }));
+  const handleTextChange = (field: keyof PartFormData) => (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    setFormData({ ...formData, [field]: event.target.value });
   };
 
-  const handleSelectChange = (field: keyof PartFormData) => (event: SelectChangeEvent<string>) => {
-    setFormData(prev => ({
-      ...prev,
-      [field]: event.target.value,
-    }));
-  };
-
-  const handleBrandChange = (event: SelectChangeEvent<string>) => {
+  const handleBrandChange = (event: any) => {
     const brandId = event.target.value;
-    const brand = brands.find(b => b._id === brandId);
+    setFormData({ ...formData, brand: brandId, model: '' });
+    const brand = brands.find((b) => b._id === brandId);
     setSelectedBrand(brand || null);
-    setFormData(prev => ({
-      ...prev,
-      brand: brandId,
-      model: '',
-    }));
+  };
+
+  const handleSelectChange = (field: keyof PartFormData) => (event: any) => {
+    setFormData({ ...formData, [field]: event.target.value });
   };
 
   const handleSubmit = async () => {
-    try {
-      const response = await fetch('/api/parts', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(formData),
-      });
+    setError(null);
+    setLoading(true);
 
-      if (response.ok) {
-        onAdd();
-        handleClose();
-      } else {
-        console.error('Помилка при створенні запчастини');
-      }
-    } catch (error) {
-      console.error('Помилка:', error);
+    try {
+      const part: Part = {
+        name: formData.name,
+        brand: formData.brand,
+        model: formData.model,
+        year: formData.year,
+        itemNumber: formData.itemNumber,
+        price: parseFloat(formData.price) || 0,
+        quantity: parseInt(formData.stock) || 0,
+        manufacturer: formData.manufacturer,
+        compatibility: formData.crossNumber ? [formData.crossNumber] : undefined
+      };
+
+      await onSubmit(part);
+      handleClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'An error occurred while adding the part');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -135,8 +131,8 @@ export default function AddPartForm({ onAdd }: { onAdd: () => void }) {
       <Button
         variant="contained"
         color="primary"
-        onClick={handleOpen}
         startIcon={<AddIcon />}
+        onClick={handleOpen}
       >
         Додати запчастину
       </Button>
@@ -212,8 +208,8 @@ export default function AddPartForm({ onAdd }: { onAdd: () => void }) {
               <TextField
                 label="Номер запчастини"
                 fullWidth
-                value={formData.partNumber}
-                onChange={handleTextChange('partNumber')}
+                value={formData.itemNumber}
+                onChange={handleTextChange('itemNumber')}
               />
             </Grid>
 
@@ -258,8 +254,13 @@ export default function AddPartForm({ onAdd }: { onAdd: () => void }) {
         </DialogContent>
         <DialogActions>
           <Button onClick={handleClose}>Скасувати</Button>
-          <Button onClick={handleSubmit} variant="contained" color="primary">
-            Додати
+          <Button 
+            onClick={handleSubmit}
+            variant="contained"
+            color="primary"
+            disabled={loading}
+          >
+            {loading ? 'Додавання...' : 'Додати'}
           </Button>
         </DialogActions>
       </Dialog>

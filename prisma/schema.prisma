@@ -9,7 +9,7 @@ datasource db {
 
 model Part {
   id                String   @id @default(auto()) @map("_id") @db.ObjectId
-  number            String
+  itemNumber        String
   name              String
   brand             String
   model             String
@@ -29,7 +29,7 @@ model Part {
   note              String?
   condition         String?
   marking           String?
-  preview           String[]
+  images            String[]
   availabilityId    String?  // ObjectId як рядок
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt

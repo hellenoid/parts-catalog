@@ -40,7 +40,7 @@ import AddPartForm from '../components/AddPartForm';
 
 interface Part {
   _id: string;
-  partNumber: string;
+  itemNumber: string;
   name: string;
   brand: string;
   model: string;
@@ -48,13 +48,11 @@ interface Part {
   equipment?: string;
   engine?: string;
   year?: string;
-  position?: {
-    frontRear?: string;
-    leftRight?: string;
-  };
+  position?: string;
+  side?: string;
   donorNumber?: string;
   price: number;
-  delivery?: string;
+  supply?: string;
   color?: string;
   manufacturer?: string;
   manufacturerNumber?: string;
@@ -79,12 +77,12 @@ interface Filters {
   model: string;
   year: string;
   condition: string;
-  partNumber: string;
+  itemNumber: string;
   body: string;
   equipment: string;
   engine: string;
   price: string;
-  delivery: string;
+  supply: string;
   manufacturer: string;
   manufacturerNumber: string;
   crossNumbers: string;
@@ -97,12 +95,12 @@ const initialFilters: Filters = {
   model: '',
   year: '',
   condition: '',
-  partNumber: '',
+  itemNumber: '',
   body: '',
   equipment: '',
   engine: '',
   price: '',
-  delivery: '',
+  supply: '',
   manufacturer: '',
   manufacturerNumber: '',
   crossNumbers: '',
@@ -113,7 +111,7 @@ const initialFilters: Filters = {
 const normalizeNumber = (number: string) => number.replace(/-/g, '');
 
 const columns = [
-  { field: 'partNumber', label: 'Номер', minWidth: 100 },
+  { field: 'itemNumber', label: 'Номер', minWidth: 100 },
   { field: 'name', label: 'Назва', minWidth: 200 },
   { field: 'brand', label: 'Марка', minWidth: 100 },
   { field: 'model', label: 'Модель', minWidth: 100 },
@@ -124,7 +122,7 @@ const columns = [
   { field: 'position', label: 'Сторона монтажу', minWidth: 120 },
   { field: 'donorNumber', label: 'Номер донора', minWidth: 120 },
   { field: 'price', label: 'Ціна', minWidth: 100 },
-  { field: 'delivery', label: 'Поставка', minWidth: 100 },
+  { field: 'supply', label: 'Поставка', minWidth: 100 },
   { field: 'color', label: 'Колір', minWidth: 100 },
   { field: 'manufacturerNumber', label: 'Номер виробника', minWidth: 150 },
   { field: 'crossNumbers', label: 'Крос-номери', minWidth: 150 },
@@ -161,7 +159,13 @@ export default function CatalogPage() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [selectedPart, setSelectedPart] = useState<Part | null>(null);
-  const [filters, setFilters] = useState<Filters>(initialFilters);
+  const [filters, setFilters] = useState<Filters>(() => {
+    if (typeof window !== 'undefined') {
+      const savedFilters = localStorage.getItem('catalogFilters');
+      return savedFilters ? JSON.parse(savedFilters) : initialFilters;
+    }
+    return initialFilters;
+  });
   const [parts, setParts] = useState<Part[]>([]);
   const [loading, setLoading] = useState(false);
   const [hasMore, setHasMore] = useState(true);
@@ -170,7 +174,12 @@ export default function CatalogPage() {
   const [activeFilter, setActiveFilter] = useState<keyof Filters | null>(null);
   const [filterSearchValue, setFilterSearchValue] = useState('');
   const [filteredValues, setFilteredValues] = useState<string[]>([]);
-  const [numberSearch, setNumberSearch] = useState('');
+  const [numberSearch, setNumberSearch] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('numberSearch') || '';
+    }
+    return '';
+  });
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   
   const fetchParts = async (pageNum: number = 0) => {
@@ -273,14 +282,14 @@ export default function CatalogPage() {
         if (!Array.isArray(part.crossNumbers)) return false;
         return part.crossNumbers.some(num => num.toLowerCase().includes(searchValue));
       }
-      if (key === 'partNumber') {
-        const partNumber = String(part.partNumber || '').toLowerCase();
+      if (key === 'itemNumber') {
+        const itemNumber = String(part.itemNumber || '').toLowerCase();
         return isExactMatch || filterValue.startsWith('"') 
-          ? partNumber === searchValue
-          : partNumber.includes(searchValue);
+          ? itemNumber === searchValue
+          : itemNumber.includes(searchValue);
       }
       if (key === 'position') {
-        const posStr = `${part.position?.frontRear || ''} ${part.position?.leftRight || ''}`.toLowerCase();
+        const posStr = `${part.position || ''} ${part.side || ''}`.toLowerCase();
         return isExactMatch ? posStr === searchValue : posStr.includes(searchValue);
       }
       partValue = String(part[key as keyof Part] || '').toLowerCase();
@@ -330,7 +339,14 @@ export default function CatalogPage() {
         <>
           <DialogTitle>
             <Box display="flex" justifyContent="space-between" alignItems="center">
-              <Typography variant="h6">{selectedPart.name}</Typography>
+              <Typography variant="h6">
+                {selectedPart.name}
+                {(selectedPart.position || selectedPart.side) && (
+                  <Typography component="span" color="text.secondary" sx={{ fontWeight: 'bold' }}>
+                    {' '}({[selectedPart.position, selectedPart.side].filter(Boolean).join(' ')})
+                  </Typography>
+                )}
+              </Typography>
               <IconButton onClick={handleCloseDialog} size="small">
                 <CloseIcon />
               </IconButton>
@@ -356,21 +372,23 @@ export default function CatalogPage() {
               </Grid>
               <Grid item xs={12} md={6}>
                 <Box sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2" color="text.secondary">
-                    Номер товару
-                  </Typography>
-                  <Typography variant="body1">
-                    {selectedPart.partNumber}
+                  <Typography variant="body1" sx={{ fontSize: '1.1rem', fontWeight: 500 }}>
+                    # {selectedPart.itemNumber}
                   </Typography>
                   {selectedPart.manufacturerNumber && (
-                    <Typography variant="body2" color="text.secondary">
-                      Номер запчастини: {selectedPart.manufacturerNumber}
-                    </Typography>
+                    <Box sx={{ mt: 2 }}>
+                      <Typography variant="body2" color="text.secondary">
+                        Номер запчастини:
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {selectedPart.manufacturerNumber}
+                      </Typography>
+                    </Box>
                   )}
                   {selectedPart.crossNumbers && selectedPart.crossNumbers.length > 0 && (
-                    <Box sx={{ mt: 1 }}>
-                      <Typography variant="subtitle2" color="text.secondary">
-                        Крос-номери
+                    <Box sx={{ mt: 2 }}>
+                      <Typography variant="body2" color="text.secondary">
+                        Крос-номери:
                       </Typography>
                       <Typography variant="body2" color="text.secondary">
                         {selectedPart.crossNumbers.join(', ')}
@@ -378,18 +396,26 @@ export default function CatalogPage() {
                     </Box>
                   )}
                 </Box>
+                {selectedPart.manufacturer && (
+                  <Box sx={{ mb: 2 }}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      Виробник
+                    </Typography>
+                    <Typography variant="body1">{selectedPart.manufacturer}</Typography>
+                  </Box>
+                )}
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" color="text.secondary">
                     Поставка
                   </Typography>
-                  <Typography variant="body1">{selectedPart.delivery || 'Не вказано'}</Typography>
+                  <Typography variant="body1">{selectedPart.supply || 'Не вказано'}</Typography>
                 </Box>
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" color="text.secondary">
                     Сторона монтажу
                   </Typography>
                   <Typography variant="body1">
-                    {selectedPart.position?.frontRear} {selectedPart.position?.leftRight}
+                    {[selectedPart.position, selectedPart.side].filter(Boolean).join(' ')}
                   </Typography>
                 </Box>
                 <Box sx={{ mb: 2 }}>
@@ -422,7 +448,9 @@ export default function CatalogPage() {
                   <Typography variant="subtitle2" color="text.secondary">
                     Номер донора
                   </Typography>
-                  <Typography variant="body1">{selectedPart.donorNumber}</Typography>
+                  <Typography variant="body1">
+                    {selectedPart.donorNumber}
+                  </Typography>
                 </Box>
                 {selectedPart.comment && (
                   <Box sx={{ mb: 2 }}>
@@ -456,9 +484,9 @@ export default function CatalogPage() {
                       size="medium"
                     />
                   )}
-                  {selectedPart.delivery && (
+                  {selectedPart.supply && (
                     <Chip 
-                      label={selectedPart.delivery}
+                      label={selectedPart.supply}
                       variant="outlined"
                       size="medium"
                     />
@@ -501,27 +529,35 @@ export default function CatalogPage() {
               <Grid item xs={12}>
                 <Typography variant="subtitle1" component="div" sx={{ fontWeight: 'bold' }}>
                   {part.name}
-                  {(part.position && (part.position.frontRear || part.position.leftRight)) && (
-                    <> ({[part.position.frontRear, part.position.leftRight].filter(Boolean).join(' ')})</>
+                  {(part.position || part.side) && (
+                    <Typography component="span" color="text.secondary" sx={{ fontWeight: 'bold' }}>
+                      {' '}({[part.position, part.side].filter(Boolean).join(' ')})
+                    </Typography>
                   )}
                 </Typography>
               </Grid>
               <Grid item xs={12}>
                 <Typography variant="body2" color="text.secondary">
-                  №{part.partNumber}
+                  # {part.itemNumber}
                 </Typography>
               </Grid>
               {part.manufacturerNumber && (
                 <Grid item xs={12}>
                   <Typography variant="body2" color="text.secondary">
-                    Номер запчастини: {part.manufacturerNumber}
+                    Номер запчастини:
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {part.manufacturerNumber}
                   </Typography>
                 </Grid>
               )}
               {part.crossNumbers && part.crossNumbers.length > 0 && (
                 <Grid item xs={12}>
                   <Typography variant="body2" color="text.secondary">
-                    Крос-номери: {part.crossNumbers.join(', ')}
+                    Крос-номери:
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {part.crossNumbers.join(', ')}
                   </Typography>
                 </Grid>
               )}
@@ -535,6 +571,13 @@ export default function CatalogPage() {
                   {part.year} {part.engine}
                 </Typography>
               </Grid>
+              {part.manufacturer && (
+                <Grid item xs={12}>
+                  <Typography variant="body2">
+                    Виробник: {part.manufacturer}
+                  </Typography>
+                </Grid>
+              )}
               <Grid item xs={12}>
                 <Typography variant="body2">
                   Донор: {part.donorNumber}
@@ -556,9 +599,9 @@ export default function CatalogPage() {
                     size="small"
                   />
                 )}
-                {part.delivery && (
+                {part.supply && (
                   <Chip 
-                    label={part.delivery}
+                    label={part.supply}
                     variant="outlined"
                     size="small"
                   />
@@ -634,6 +677,9 @@ export default function CatalogPage() {
   // Додаю функцію для очищення всіх фільтрів
   const clearAllFilters = () => {
     setFilters(initialFilters);
+    setNumberSearch('');
+    localStorage.removeItem('catalogFilters');
+    localStorage.removeItem('numberSearch');
   };
 
   const renderMobileFilters = () => (
@@ -744,6 +790,41 @@ export default function CatalogPage() {
     );
   }
 
+  // Зберігаємо фільтри при їх зміні
+  useEffect(() => {
+    localStorage.setItem('catalogFilters', JSON.stringify(filters));
+  }, [filters]);
+
+  useEffect(() => {
+    localStorage.setItem('numberSearch', numberSearch);
+  }, [numberSearch]);
+
+  const handleNumberClick = (value: string, field: keyof Filters) => (event: React.MouseEvent) => {
+    event.stopPropagation();
+    handleCloseDialog(); // Закриваємо діалог деталей
+    setFilters(initialFilters); // Очищаємо всі фільтри
+    if (field === 'manufacturerNumber') {
+      setNumberSearch(value);
+    } else if (field === 'crossNumbers') {
+      setNumberSearch(value);
+    } else if (field === 'itemNumber') {
+      setNumberSearch(value);
+    }
+    fetchParts(0);
+  };
+
+  const handleDonorClick = (donorNumber: string) => (event: React.MouseEvent) => {
+    event.stopPropagation();
+    handleCloseDialog(); // Закриваємо діалог деталей
+    setFilters(initialFilters); // Очищаємо всі фільтри
+    setFilters(prev => ({
+      ...prev,
+      donorNumber: donorNumber
+    }));
+    setNumberSearch('');
+    fetchParts(0);
+  };
+
   return (
     <Container maxWidth={false} sx={{ py: 4, position: 'relative' }}>
       <DollarRateWidget />
@@ -806,7 +887,7 @@ export default function CatalogPage() {
                       {columns.map(column => (
                         <TableCell key={column.field} sx={{ p: 1 }}>
                           {column.field === 'position' 
-                            ? `${part.position?.frontRear || ''} ${part.position?.leftRight || ''}`
+                            ? `${part.position || ''} ${part.side || ''}`
                             : column.field === 'availability'
                               ? `${part.availability?.free ?? 0}`
                               : column.field === 'crossNumbers'

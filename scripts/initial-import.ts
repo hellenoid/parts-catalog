@@ -48,7 +48,7 @@ async function importData() {
 
     // Мапінг полів
     const fieldMapping: { [key: string]: string } = {
-      'Номер товара': 'partNumber',
+      'Номер товара': 'itemNumber',
       'Превью': 'images',
       'Запчасть': 'name',
       'Марка': 'brand',
@@ -61,7 +61,7 @@ async function importData() {
       'Левый / Правый': 'leftRight',
       'Номер донора': 'donorNumber',
       'Цена': 'price',
-      'Поставка': 'delivery',
+      'Поставка': 'supply',
       'Цвет': 'color',
       'Производитель': 'manufacturer',
       'Номер производителя': 'manufacturerNumber',
@@ -122,7 +122,7 @@ async function importData() {
       });
 
       // Базова валідація
-      if (!part.partNumber) {
+      if (!part.itemNumber) {
         console.warn(`Рядок ${index + 2}: Відсутній номер деталі, пропускаємо...`);
         return null;
       }

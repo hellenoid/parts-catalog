@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 interface Part {
-  partNumber: string;
+  itemNumber: string;
   images: string[];
   name: string;
   brand: string;
@@ -29,9 +29,9 @@ interface Part {
   section: string;
   textBlock: string;
   createdAt: string;
-  ukraineFree: number;
-  ukraineReserved: number;
-  ukraineExpected: number;
+  availabilityFree: number;
+  availabilityReserved: number;
+  availabilityExpected: number;
 }
 
 export async function readCSV(filePath: string): Promise<Part[]> {
@@ -42,7 +42,7 @@ export async function readCSV(filePath: string): Promise<Part[]> {
   });
 
   return records.map((record: any) => ({
-    partNumber: record['Номер товара'],
+    itemNumber: record['Номер товара'],
     images: record['Превью'] ? record['Превью'].split(',').map((url: string) => url.trim()) : [],
     name: record['Запчасть'],
     brand: record['Марка'],
@@ -67,9 +67,9 @@ export async function readCSV(filePath: string): Promise<Part[]> {
     section: record['Секция'],
     textBlock: record['Текстовый блок'],
     createdAt: record['Создан'],
-    ukraineFree: parseInt(record['Украина (свободно)']) || 0,
-    ukraineReserved: parseInt(record['Украина (резерв)']) || 0,
-    ukraineExpected: parseInt(record['Украина (ожидается)']) || 0
+    availabilityFree: parseInt(record['Украина (свободно)']) || 0,
+    availabilityReserved: parseInt(record['Украина (резерв)']) || 0,
+    availabilityExpected: parseInt(record['Украина (ожидается)']) || 0
   }));
 }
 
@@ -81,7 +81,7 @@ export async function writeCSV(filePath: string, data: Part[]): Promise<void> {
   })), {
     header: true,
     columns: {
-      partNumber: 'Номер товара',
+      itemNumber: 'Номер товара',
       images: 'Превью',
       name: 'Запчасть',
       brand: 'Марка',
@@ -106,9 +106,9 @@ export async function writeCSV(filePath: string, data: Part[]): Promise<void> {
       section: 'Секция',
       textBlock: 'Текстовый блок',
       createdAt: 'Создан',
-      ukraineFree: 'Украина (свободно)',
-      ukraineReserved: 'Украина (резерв)',
-      ukraineExpected: 'Украина (ожидается)'
+      availabilityFree: 'Украина (свободно)',
+      availabilityReserved: 'Украина (резерв)',
+      availabilityExpected: 'Украина (ожидается)'
     }
   });
 

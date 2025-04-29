@@ -8,7 +8,7 @@ const SHEETS_URL = process.env.SHEETS_URL || 'https://docs.google.com/spreadshee
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://hellenoid:a8zsCDF2DQcPJC.@cluster0.mgcijwx.mongodb.net/parts-catalog?retryWrites=true&w=majority&appName=Cluster0';
 
 interface Part {
-    partNumber: string;
+    itemNumber: string;
     images: string[];
     name: string;
     brand: string;
@@ -33,9 +33,9 @@ interface Part {
     section: string;
     textBlock: string;
     createdAt: string;
-    ukraineFree: number;
-    ukraineReserved: number;
-    ukraineExpected: number;
+    availabilityFree: number;
+    availabilityReserved: number;
+    availabilityExpected: number;
 }
 
 async function fetchDataFromSheets(): Promise<Part[]> {
@@ -48,7 +48,7 @@ async function fetchDataFromSheets(): Promise<Part[]> {
         });
 
         return records.map((record: any) => ({
-            partNumber: record['Номер товара'],
+            itemNumber: record['Номер товара'],
             images: record['Превью'] ? record['Превью'].split(',').map((url: string) => url.trim()) : [],
             name: record['Запчасть'],
             brand: record['Марка'],
@@ -73,9 +73,9 @@ async function fetchDataFromSheets(): Promise<Part[]> {
             section: record['Секция'],
             textBlock: record['Текстовый блок'],
             createdAt: record['Создан'],
-            ukraineFree: parseInt(record['Украина (свободно)']) || 0,
-            ukraineReserved: parseInt(record['Украина (резерв)']) || 0,
-            ukraineExpected: parseInt(record['Украина (ожидается)']) || 0
+            availabilityFree: parseInt(record['Украина (свободно)']) || 0,
+            availabilityReserved: parseInt(record['Украина (резерв)']) || 0,
+            availabilityExpected: parseInt(record['Украина (ожидается)']) || 0
         }));
     } catch (error) {
         console.error('Error fetching data from Google Sheets:', error);

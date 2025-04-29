@@ -53,7 +53,7 @@ async function transformData(rawData) {
 
   // Форматуємо запчастини
   const parts = rawData.map(row => ({
-    partNumber: row['Номер товара'],
+    itemNumber: row['Номер товара'],
     name: row['Запчасть'],
     brand: row['Марка'],
     model: row['Модель'],
@@ -67,7 +67,7 @@ async function transformData(rawData) {
     },
     donorNumber: row['Номер донора'],
     price: parseFloat(row['Цена']) || 0,
-    delivery: row['Поставка'],
+    supply: row['Поставка'],
     color: row['Цвет'],
     manufacturer: row['Производитель'],
     manufacturerNumber: row['Номер производителя'],

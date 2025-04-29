@@ -9,96 +9,117 @@ export async function GET(request: Request) {
   console.log('GET /api/parts - Start');
   try {
     const { searchParams } = new URL(request.url);
-    const query: any = {};
-    
-    // Додаємо фільтри з параметрів запиту (розширено)
-    const stringFields = [
-      'name', 'brand', 'model', 'body', 'equipment', 'engine', 'year',
-      'partNumber', 'delivery', 'color', 'manufacturer', 'manufacturerNumber', 'condition', 'note', 'comment', 'marking'
-    ];
-    stringFields.forEach(field => {
-      if (searchParams.has(field)) {
-        const value = searchParams.get(field);
-        if (value) query[field] = { $regex: value, $options: 'i' };
-      }
-    });
-    // Спеціальна обробка для partNumber (нормалізація)
-    if (searchParams.has('partNumber')) {
-      const value = searchParams.get('partNumber');
-      if (value) {
-        const normalized = value.replace(/-/g, '');
-        query.partNumber = { $regex: normalized, $options: 'i' };
-      }
-    }
-    // Пошук по manufacturerNumber (нормалізуємо і шукаємо по підрядку)
-    if (searchParams.has('manufacturerNumber')) {
-      const value = searchParams.get('manufacturerNumber');
-      if (value) {
-        const normalized = value.replace(/[^a-zA-Z0-9]/g, '');
-        query.manufacturerNumber = { $regex: normalized, $options: 'i' };
-      }
-    }
-    // Пошук по crossNumbers (масив, підтримка часткового збігу)
-    if (searchParams.has('crossNumbers')) {
-      const value = searchParams.get('crossNumbers');
-      if (value) {
-        query.crossNumbers = { $elemMatch: { $regex: value, $options: 'i' } };
-      }
-    }
-    // Позиція (об'єкт)
-    if (searchParams.has('position')) {
-      const value = searchParams.get('position');
-      if (value) {
-        query['$or'] = [
-          { 'position.frontRear': { $regex: value, $options: 'i' } },
-          { 'position.leftRight': { $regex: value, $options: 'i' } }
-        ];
-      }
-    }
-    // Ціна (точне співпадіння або діапазон)
-    if (searchParams.has('price')) {
-      const value = searchParams.get('price');
-      if (value && !isNaN(Number(value))) query.price = Number(value);
-    }
     
     // Додаємо параметри пагінації
     const limit = parseInt(searchParams.get('limit') || '20');
     const skip = parseInt(searchParams.get('skip') || '0');
-    
-    // --- УНІВЕРСАЛЬНИЙ ПОШУК ПО manufacturerNumber + crossNumbers ---
+
+    // Базовий запит
+    let query: any = {};
+
+    // Функція для нормалізації пошукового запиту
+    const normalizeSearchValue = (value: string) => {
+      return value.replace(/-/g, '').toUpperCase();
+    };
+
+    // Функція для створення регулярного виразу
+    const createSearchRegex = (value: string) => {
+      // Нормалізуємо значення (видаляємо дефіси і переводимо в верхній регістр)
+      const normalized = normalizeSearchValue(value);
+      
+      // Створюємо два варіанти патерну:
+      // 1. Для пошуку без дефісів
+      const withoutDashes = normalized;
+      // 2. Для пошуку з дефісами
+      const withDashes = normalized.split('').join('-?');
+      
+      // Об'єднуємо обидва варіанти через |
+      const pattern = `${withoutDashes}|${withDashes}`;
+      console.log('Search pattern:', pattern);
+      
+      return new RegExp(pattern, 'i');
+    };
+
+    // Універсальний пошук OE номерів (мобільна версія)
     if (searchParams.has('numberSearch')) {
       const value = searchParams.get('numberSearch');
       if (value) {
-        const normalized = value.replace(/[^a-zA-Z0-9]/g, '');
-        query['$or'] = [
-          { manufacturerNumber: { $regex: normalized, $options: 'i' } },
-          { crossNumbers: { $elemMatch: { $regex: value, $options: 'i' } } }
-        ];
+        const searchRegex = createSearchRegex(value);
+        console.log('numberSearch regex:', searchRegex);
+        
+        query = {
+          $or: [
+            // Пошук по manufacturerNumber
+            { 
+              manufacturerNumber: {
+                $regex: searchRegex
+              }
+            },
+            // Пошук по crossNumbers як масиву
+            { 
+              crossNumbers: {
+                $elemMatch: {
+                  $regex: searchRegex
+                }
+              }
+            }
+          ]
+        };
       }
     }
-    
-    console.log('Connecting to MongoDB...');
+
+    // Фільтр для manufacturerNumber (десктопна версія)
+    if (searchParams.has('manufacturerNumber')) {
+      const value = searchParams.get('manufacturerNumber');
+      if (value) {
+        const searchRegex = createSearchRegex(value);
+        console.log('manufacturerNumber search regex:', searchRegex);
+        query.manufacturerNumber = {
+          $regex: searchRegex
+        };
+      }
+    }
+
+    // Фільтр для crossNumbers (десктопна версія)
+    if (searchParams.has('crossNumbers')) {
+      const value = searchParams.get('crossNumbers');
+      if (value) {
+        const searchRegex = createSearchRegex(value);
+        console.log('crossNumbers search regex:', searchRegex);
+        query.crossNumbers = {
+          $elemMatch: {
+            $regex: searchRegex
+          }
+        };
+      }
+    }
+
+    console.log('Final query:', JSON.stringify(query, null, 2));
+
     await connectDB();
-    console.log('Connected to MongoDB');
     
-    console.log('Executing query:', JSON.stringify(query));
+    // Отримуємо загальну кількість документів через агрегацію
+    const countPipeline = [
+      { $match: query },
+      { $count: 'total' }
+    ];
+    const countResult = await Part.aggregate(countPipeline);
+    const total = countResult[0]?.total || 0;
+    console.log('Total documents:', total);
     
-    // Отримуємо загальну кількість документів
-    const total = await Part.countDocuments(query);
+    // Отримуємо документи через агрегацію з пагінацією
+    const pipeline = [
+      { $match: query },
+      { $skip: skip },
+      { $limit: limit }
+    ];
     
-    // Отримуємо документи з пагінацією
-    const parts = await Part.find(query)
-      .skip(skip)
-      .limit(limit)
-      .lean()
-      .exec();
+    const parts = await Part.aggregate(pipeline);
+    console.log(`Found ${parts?.length || 0} parts`);
     
     if (!parts) {
-      console.log('Query returned null');
       return NextResponse.json({ parts: [], total: 0 });
     }
-    
-    console.log(`Found ${parts.length} parts (${skip}-${skip + parts.length} of ${total})`);
     
     return new NextResponse(JSON.stringify({ 
       parts,
