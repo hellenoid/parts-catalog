@@ -28,7 +28,7 @@ async function importData() {
 
     for await (const record of parser) {
       const part = {
-        partNumber: record['Номер товара'],
+        itemNumber: record['Номер товара'],
         images: record['Превью'] ? record['Превью'].split(',').map((url: string) => url.trim()) : [],
         name: record['Запчасть'],
         brand: record['Марка'],
@@ -60,7 +60,7 @@ async function importData() {
         createdAt: record['Создан'] ? new Date(record['Создан']) : new Date()
       };
 
-      if (part.partNumber) {
+      if (part.itemNumber) {
         records.push(part);
       }
     }
