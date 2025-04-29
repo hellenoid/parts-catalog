@@ -8,7 +8,7 @@ const SHEETS_URL = process.env.SHEETS_URL || 'https://docs.google.com/spreadshee
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://hellenoid:a8zsCDF2DQcPJC.@cluster0.mgcijwx.mongodb.net/parts-catalog?retryWrites=true&w=majority&appName=Cluster0';
 
 interface Part {
-    partNumber: string;
+    itemNumber: string;
     images: string[];
     name: string;
     brand: string;
@@ -48,7 +48,7 @@ async function fetchDataFromSheets(): Promise<Part[]> {
         });
 
         return records.map((record: any) => ({
-            partNumber: record['Номер товара'],
+            itemNumber: record['Номер товара'],
             images: record['Превью'] ? record['Превью'].split(',').map((url: string) => url.trim()) : [],
             name: record['Запчасть'],
             brand: record['Марка'],
