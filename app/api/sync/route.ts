@@ -21,7 +21,7 @@ export async function GET() {
       message: 'Синхронізація успішно завершена',
       output: stdout
     });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Помилка під час виконання синхронізації:', error);
     return NextResponse.json({ 
       error: 'Помилка під час виконання синхронізації',
