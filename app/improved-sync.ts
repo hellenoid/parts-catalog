@@ -1,4 +1,4 @@
-import { readCSV } from './csv-import';
+import { readCSV } from '@/csv-import';
 
 interface Part {
   itemNumber: string;

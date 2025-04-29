@@ -3,7 +3,7 @@ import { stringify } from 'csv-stringify/sync';
 import * as fs from 'fs';
 import * as path from 'path';
 
-interface Part {
+export interface Part {
   itemNumber: string;
   images: string[];
   name: string;
