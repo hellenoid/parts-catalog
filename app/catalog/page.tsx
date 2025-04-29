@@ -40,7 +40,7 @@ import AddPartForm from '../components/AddPartForm';
 
 interface Part {
   _id: string;
-  partNumber: string;
+  itemNumber: string;
   name: string;
   brand: string;
   model: string;
@@ -79,7 +79,7 @@ interface Filters {
   model: string;
   year: string;
   condition: string;
-  partNumber: string;
+  itemNumber: string;
   body: string;
   equipment: string;
   engine: string;
@@ -97,7 +97,7 @@ const initialFilters: Filters = {
   model: '',
   year: '',
   condition: '',
-  partNumber: '',
+  itemNumber: '',
   body: '',
   equipment: '',
   engine: '',
@@ -113,7 +113,7 @@ const initialFilters: Filters = {
 const normalizeNumber = (number: string) => number.replace(/-/g, '');
 
 const columns = [
-  { field: 'partNumber', label: 'Номер', minWidth: 100 },
+  { field: 'itemNumber', label: 'Номер', minWidth: 100 },
   { field: 'name', label: 'Назва', minWidth: 200 },
   { field: 'brand', label: 'Марка', minWidth: 100 },
   { field: 'model', label: 'Модель', minWidth: 100 },
@@ -273,11 +273,11 @@ export default function CatalogPage() {
         if (!Array.isArray(part.crossNumbers)) return false;
         return part.crossNumbers.some(num => num.toLowerCase().includes(searchValue));
       }
-      if (key === 'partNumber') {
-        const partNumber = String(part.partNumber || '').toLowerCase();
+      if (key === 'itemNumber') {
+        const itemNumber = String(part.itemNumber || '').toLowerCase();
         return isExactMatch || filterValue.startsWith('"') 
-          ? partNumber === searchValue
-          : partNumber.includes(searchValue);
+          ? itemNumber === searchValue
+          : itemNumber.includes(searchValue);
       }
       if (key === 'position') {
         const posStr = `${part.position?.frontRear || ''} ${part.position?.leftRight || ''}`.toLowerCase();
@@ -360,7 +360,7 @@ export default function CatalogPage() {
                     Номер товару
                   </Typography>
                   <Typography variant="body1">
-                    {selectedPart.partNumber}
+                    {selectedPart.itemNumber}
                   </Typography>
                   {selectedPart.manufacturerNumber && (
                     <Typography variant="body2" color="text.secondary">
@@ -508,7 +508,7 @@ export default function CatalogPage() {
               </Grid>
               <Grid item xs={12}>
                 <Typography variant="body2" color="text.secondary">
-                  №{part.partNumber}
+                  №{part.itemNumber}
                 </Typography>
               </Grid>
               {part.manufacturerNumber && (
