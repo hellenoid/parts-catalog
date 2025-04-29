@@ -10,5 +10,8 @@
     "deploymentEnabled": {
       "main": true
     }
+  },
+  "env": {
+    "DATABASE_URL": "mongodb+srv://hellenoid:a8zsCDF2DQcPJC.@cluster0.mgcijwx.mongodb.net/parts-catalog?retryWrites=true&w=majority&appName=Cluster0"
   }
 } 
