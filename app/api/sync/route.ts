@@ -1,25 +1,32 @@
 import { NextResponse } from 'next/server';
-import { exec } from 'child_process';
-import { promisify } from 'util';
+import { fetchDataFromSheets } from '@/sync-from-sheets';
+import { MongoClient } from 'mongodb';
 
-const execAsync = promisify(exec);
+const MONGODB_URI = process.env.MONGODB_URI || '';
 
 export async function GET() {
   try {
-    // Запускаємо скрипт синхронізації
-    const { stdout, stderr } = await execAsync('npm run sync');
+    // Отримуємо дані з Google Sheets
+    const parts = await fetchDataFromSheets();
     
-    if (stderr) {
-      console.error('Помилка синхронізації:', stderr);
-      return NextResponse.json({ 
-        error: 'Помилка під час синхронізації',
-        details: stderr
-      }, { status: 500 });
-    }
+    // Підключаємось до MongoDB
+    const client = new MongoClient(MONGODB_URI);
+    await client.connect();
+    
+    const db = client.db('parts-catalog');
+    const collection = db.collection('parts');
+
+    // Очищуємо колекцію
+    await collection.deleteMany({});
+    
+    // Додаємо нові дані
+    const result = await collection.insertMany(parts);
+    
+    await client.close();
 
     return NextResponse.json({ 
       message: 'Синхронізація успішно завершена',
-      output: stdout
+      insertedCount: result.insertedCount
     });
   } catch (error: any) {
     console.error('Помилка під час виконання синхронізації:', error);
