@@ -30,6 +30,7 @@ import {
   Menu,
   MenuItem,
   Divider,
+  CircularProgress,
 } from '@mui/material';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import CloseIcon from '@mui/icons-material/Close';
@@ -44,31 +45,31 @@ interface Part {
   name: string;
   brand: string;
   model: string;
-  body?: string;
-  equipment?: string;
-  engine?: string;
-  year?: string;
-  position?: string;
-  side?: string;
-  donorNumber?: string;
+  body: string | null;
+  equipment: string | null;
+  engine: string | null;
+  year: string | null;
+  position: string | null;
+  side: string | null;
+  donorNumber: string | null;
   price: number;
-  supply?: string;
-  color?: string;
-  manufacturer?: string;
-  manufacturerNumber?: string;
-  crossNumbers?: string[];
-  comment?: string;
-  note?: string;
-  condition?: string;
-  marking?: string;
-  images?: string[];
-  availability?: {
+  supply: string | null;
+  color: string | null;
+  manufacturer: string | null;
+  manufacturerNumber: string | null;
+  crossNumbers: string[];
+  comment: string | null;
+  note: string | null;
+  condition: string | null;
+  marking: string | null;
+  images: string[];
+  availability: {
     free: number;
     reserved: number;
     expected: number;
   };
-  createdAt?: Date;
-  updatedAt?: Date;
+  createdAt: string;
+  updatedAt: string;
 }
 
 interface Filters {
@@ -155,6 +156,157 @@ function DollarRateWidget() {
   );
 }
 
+// Додаємо типи для фільтрів та функцій
+export type FilterField = keyof Filters;
+
+interface FilterProps {
+  field: FilterField;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  onClear: () => void;
+}
+
+interface FilterMenuProps {
+  anchorEl: HTMLElement | null;
+  field: FilterField | null;
+  onClose: () => void;
+  onSelect: (value: string) => void;
+  values: string[];
+  searchValue: string;
+  onSearchChange: (value: string) => void;
+}
+
+// Компонент для фільтра
+const Filter: React.FC<FilterProps> = ({ field, label, value, onChange, onClear }) => (
+  <TextField
+    size="small"
+    value={value}
+    onChange={(e) => onChange(e.target.value)}
+    placeholder={label}
+    variant="outlined"
+    fullWidth
+    sx={{
+      '& .MuiOutlinedInput-root': {
+        backgroundColor: 'background.paper',
+      },
+    }}
+    InputProps={{
+      startAdornment: value ? (
+        <InputAdornment position="start">
+          <IconButton size="small" onClick={onClear}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </InputAdornment>
+      ) : null,
+    }}
+  />
+);
+
+// Компонент для меню фільтра
+const FilterMenu: React.FC<FilterMenuProps> = ({
+  anchorEl,
+  field,
+  onClose,
+  onSelect,
+  values,
+  searchValue,
+  onSearchChange,
+}) => (
+  <Menu
+    anchorEl={anchorEl}
+    open={Boolean(anchorEl)}
+    onClose={onClose}
+    PaperProps={{
+      sx: { width: 250, maxHeight: 400 },
+    }}
+  >
+    <Box sx={{ p: 1 }}>
+      <TextField
+        size="small"
+        fullWidth
+        placeholder="Пошук..."
+        value={searchValue}
+        onChange={(e) => onSearchChange(e.target.value)}
+        autoFocus
+      />
+    </Box>
+    <Divider />
+    {values.map((value) => (
+      <MenuItem key={value} onClick={() => onSelect(value)}>
+        {value}
+      </MenuItem>
+    ))}
+  </Menu>
+);
+
+// Компонент для мобільних фільтрів
+const MobileFilters: React.FC<{
+  numberSearch: string;
+  onNumberSearchChange: (value: string) => void;
+  filters: Filters;
+  onFilterChange: (field: FilterField, value: string) => void;
+  onClearAll: () => void;
+  onMobileFilterOpen: () => void;
+  columns: typeof columns;
+}> = ({
+  numberSearch,
+  onNumberSearchChange,
+  filters,
+  onFilterChange,
+  onClearAll,
+  onMobileFilterOpen,
+  columns,
+}) => (
+  <Box sx={{ mb: 2 }}>
+    <Box sx={{ display: 'flex', gap: 1, mb: 2 }}>
+      <TextField
+        fullWidth
+        size="small"
+        placeholder="OE номер"
+        value={numberSearch}
+        onChange={(e) => onNumberSearchChange(e.target.value)}
+        InputProps={{
+          startAdornment: (
+            <InputAdornment position="start">
+              <SearchIcon />
+            </InputAdornment>
+          ),
+        }}
+      />
+      <Button
+        variant="outlined"
+        size="small"
+        onClick={onClearAll}
+        sx={{ minWidth: 'auto', whiteSpace: 'nowrap', color: 'red', borderColor: 'red' }}
+      >
+        Очистити все
+      </Button>
+      <Button
+        variant="outlined"
+        size="small"
+        onClick={onMobileFilterOpen}
+      >
+        Фільтр
+      </Button>
+    </Box>
+    {Object.entries(filters).some(([_, value]) => value) && (
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
+        {Object.entries(filters).map(([key, value]) => 
+          value ? (
+            <Chip
+              key={key}
+              label={`${columns.find(col => col.field === key)?.label || key}: ${value}`}
+              onDelete={() => onFilterChange(key as FilterField, '')}
+              size="small"
+            />
+          ) : null
+        )}
+      </Box>
+    )}
+  </Box>
+);
+
 export default function CatalogPage() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
@@ -181,38 +333,48 @@ export default function CatalogPage() {
     return '';
   });
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [totalCount, setTotalCount] = useState(0);
   
   const fetchParts = async (pageNum: number = 0) => {
+    setIsLoading(true);
     try {
-      setLoading(true);
       const queryParams = new URLSearchParams();
       
-      // Додаємо фільтри до запиту
+      // Додаємо всі активні фільтри
       Object.entries(filters).forEach(([key, value]) => {
         if (value) queryParams.append(key, value);
       });
       
-      // Додаємо пошук по номеру (універсальний)
-      if (numberSearch.trim()) queryParams.append('numberSearch', numberSearch.trim());
-      
-      // Додаємо параметри пагінації
-      queryParams.append('limit', '20');
-      queryParams.append('skip', (pageNum * 20).toString());
-      
-      const response = await fetch(`/api/parts?${queryParams.toString()}`);
-      if (response.ok) {
-        const data = await response.json();
-        if (pageNum === 0) {
-          setParts(data.parts);
-        } else {
-          setParts(prev => [...prev, ...data.parts]);
-        }
-        setHasMore(data.hasMore);
+      // Додаємо пошук по номеру
+      if (numberSearch) {
+        queryParams.append('numberSearch', numberSearch);
       }
+      
+      queryParams.append('page', pageNum.toString());
+      queryParams.append('limit', '20');
+
+      const response = await fetch(`/api/parts?${queryParams}`);
+      
+      if (!response.ok) {
+        throw new Error('Помилка завантаження даних');
+      }
+      
+      const data = await response.json();
+      
+      if (pageNum === 0) {
+        setParts(data.parts);
+      } else {
+        setParts(prev => [...prev, ...data.parts]);
+      }
+      
+      setHasMore(data.parts.length === 20);
+      setTotalCount(data.total);
     } catch (error) {
-      console.error('Помилка при отриманні запчастин:', error);
+      setError(error instanceof Error ? error.message : 'Невідома помилка');
     } finally {
-      setLoading(false);
+      setIsLoading(false);
     }
   };
 
@@ -240,11 +402,17 @@ export default function CatalogPage() {
     }
   };
 
-  const handleFilterChange = (field: keyof Filters) => (event: React.ChangeEvent<HTMLInputElement>) => {
-    setFilters(prev => ({
-      ...prev,
-      [field]: event.target.value
-    }));
+  // Типізовані функції для обробки фільтрів
+  const handleFilterChange = (field: FilterField) => (value: string) => {
+    setFilters(prev => ({ ...prev, [field]: value }));
+    setPage(0);
+    fetchParts(0);
+  };
+
+  const handleClearFilter = (field: FilterField) => {
+    setFilters(prev => ({ ...prev, [field]: '' }));
+    setPage(0);
+    fetchParts(0);
   };
 
   const handleRowClick = (part: Part) => {
@@ -259,29 +427,42 @@ export default function CatalogPage() {
     // Мобільний універсальний пошук (тільки локально)
     if (isMobile && numberSearch.trim()) {
       const search = numberSearch.trim().toLowerCase();
-      const normalizedSearch = normalizeNumber(search);
-      const manufacturerMatch = normalizeNumber(String(part.manufacturerNumber || '').toLowerCase()).includes(normalizedSearch);
+      const normalizedSearch = search.replace(/-/g, '');
+      const manufacturerNumber = String(part.manufacturerNumber || '').toLowerCase();
+      const normalizedManufacturer = manufacturerNumber.replace(/-/g, '');
+      
+      const manufacturerMatch = normalizedManufacturer.includes(normalizedSearch);
       const crossMatch = Array.isArray(part.crossNumbers)
-        ? part.crossNumbers.some(num => num.toLowerCase().includes(search))
+        ? part.crossNumbers.some(num => 
+            num.toLowerCase().replace(/-/g, '').includes(normalizedSearch)
+          )
         : false;
+      
       if (!manufacturerMatch && !crossMatch) return false;
     }
+
     // Далі стандартна перевірка по іншим фільтрам
     return Object.keys(filters).every(key => {
       const filterValue = filters[key as keyof Filters].toLowerCase().trim();
       if (!filterValue) return true;
-      let partValue = '';
+      
       const isExactMatch = filterValue.startsWith('"') && filterValue.endsWith('"');
       const searchValue = isExactMatch ? filterValue.slice(1, -1) : filterValue;
+      
       if (key === 'manufacturerNumber') {
-        const normalizedFilter = normalizeNumber(searchValue);
-        const normalizedPart = normalizeNumber(String(part.manufacturerNumber || '').toLowerCase());
+        const normalizedFilter = searchValue.replace(/-/g, '');
+        const normalizedPart = String(part.manufacturerNumber || '').toLowerCase().replace(/-/g, '');
         return normalizedPart.includes(normalizedFilter);
       }
+      
       if (key === 'crossNumbers') {
         if (!Array.isArray(part.crossNumbers)) return false;
-        return part.crossNumbers.some(num => num.toLowerCase().includes(searchValue));
+        const normalizedFilter = searchValue.replace(/-/g, '');
+        return part.crossNumbers.some(num => 
+          num.toLowerCase().replace(/-/g, '').includes(normalizedFilter)
+        );
       }
+
       if (key === 'itemNumber') {
         const itemNumber = String(part.itemNumber || '').toLowerCase();
         return isExactMatch || filterValue.startsWith('"') 
@@ -292,6 +473,7 @@ export default function CatalogPage() {
         const posStr = `${part.position || ''} ${part.side || ''}`.toLowerCase();
         return isExactMatch ? posStr === searchValue : posStr.includes(searchValue);
       }
+      let partValue = '';
       partValue = String(part[key as keyof Part] || '').toLowerCase();
       return isExactMatch ? partValue === searchValue : partValue.includes(searchValue);
     });
@@ -305,25 +487,12 @@ export default function CatalogPage() {
 
   const renderFilterRow = (column: typeof columns[number]) => (
     <TableCell key={column.field} sx={{ minWidth: column.minWidth, p: 1 }}>
-      <TextField
-        size="small"
-        value={filters[column.field as keyof Filters]}
-        onChange={handleFilterChange(column.field as keyof Filters)}
-        placeholder={column.label}
-        variant="outlined"
-        fullWidth
-        sx={{
-          '& .MuiOutlinedInput-root': {
-            backgroundColor: 'background.paper',
-          },
-        }}
-        InputProps={{
-          startAdornment: filters[column.field as keyof Filters] ? (
-            <InputAdornment position="start">
-              <FilterListIcon fontSize="small" sx={{ color: 'primary.main' }} />
-            </InputAdornment>
-          ) : null,
-        }}
+      <Filter
+        field={column.field as FilterField}
+        label={column.label}
+        value={filters[column.field as FilterField]}
+        onChange={handleFilterChange(column.field as FilterField)}
+        onClear={() => handleClearFilter(column.field as FilterField)}
       />
     </TableCell>
   );
@@ -372,8 +541,11 @@ export default function CatalogPage() {
               </Grid>
               <Grid item xs={12} md={6}>
                 <Box sx={{ mb: 2 }}>
-                  <Typography variant="body1" sx={{ fontSize: '1.1rem', fontWeight: 500 }}>
-                    # {selectedPart.itemNumber}
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Номер товару
+                  </Typography>
+                  <Typography variant="body1">
+                    {selectedPart.itemNumber}
                   </Typography>
                   {selectedPart.manufacturerNumber && (
                     <Box sx={{ mt: 2 }}>
@@ -538,7 +710,7 @@ export default function CatalogPage() {
               </Grid>
               <Grid item xs={12}>
                 <Typography variant="body2" color="text.secondary">
-                  # {part.itemNumber}
+                  №{part.itemNumber}
                 </Typography>
               </Grid>
               {part.manufacturerNumber && (
@@ -667,101 +839,14 @@ export default function CatalogPage() {
     setFilterSearchValue('');
   };
 
-  const clearFilter = (field: keyof Filters) => {
-    setFilters(prev => ({
-      ...prev,
-      [field]: ''
-    }));
-  };
-
-  // Додаю функцію для очищення всіх фільтрів
   const clearAllFilters = () => {
     setFilters(initialFilters);
     setNumberSearch('');
+    setPage(0);
     localStorage.removeItem('catalogFilters');
     localStorage.removeItem('numberSearch');
+    fetchParts(0);
   };
-
-  const renderMobileFilters = () => (
-    <Box sx={{ mb: 2 }}>
-      <Box sx={{ display: 'flex', gap: 1, mb: 2 }}>
-        <TextField
-          fullWidth
-          size="small"
-          placeholder="OE номер"
-          value={numberSearch}
-          onChange={(e) => setNumberSearch(e.target.value)}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon />
-              </InputAdornment>
-            ),
-          }}
-        />
-        <Button
-          variant="outlined"
-          size="small"
-          onClick={() => { setNumberSearch(''); clearAllFilters(); fetchParts(0); }}
-          sx={{ minWidth: 'auto', whiteSpace: 'nowrap', color: 'red', borderColor: 'red' }}
-        >
-          Очистити все
-        </Button>
-        <Button
-          variant="outlined"
-          size="small"
-          onClick={() => setMobileFilterOpen(true)}
-        >
-          Фільтр
-        </Button>
-      </Box>
-      {Object.entries(filters).some(([_, value]) => value) && (
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
-          {Object.entries(filters).map(([key, value]) => 
-            value ? (
-              <Chip
-                key={key}
-                label={`${columns.find(col => col.field === key)?.label || key}: ${value}`}
-                onDelete={async () => {
-                  clearFilter(key as keyof Filters);
-                  await fetchParts(0);
-                }}
-                size="small"
-              />
-            ) : null
-          )}
-        </Box>
-      )}
-      <Dialog open={mobileFilterOpen} onClose={() => setMobileFilterOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span>Фільтри</span>
-          <IconButton onClick={() => setMobileFilterOpen(false)} size="small"><CloseIcon /></IconButton>
-        </DialogTitle>
-        <DialogContent>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            {columns.filter(col => col.field !== 'availability').map(col => (
-              <TextField
-                key={col.field}
-                label={col.label}
-                size="small"
-                value={filters[col.field as keyof Filters]}
-                onChange={handleFilterChange(col.field as keyof Filters)}
-                variant="outlined"
-                fullWidth
-              />
-            ))}
-            <Button
-              variant="outlined"
-              color="secondary"
-              onClick={() => { clearAllFilters(); fetchParts(0); }}
-            >
-              Очистити фільтри
-            </Button>
-          </Box>
-        </DialogContent>
-      </Dialog>
-    </Box>
-  );
 
   // Додаю компонент для гривневої ціни
   function GrnPrice({ price, size }: { price: number; size: 'small' | 'medium' }) {
@@ -825,6 +910,14 @@ export default function CatalogPage() {
     fetchParts(0);
   };
 
+  const normalizeSearchValue = (value: string) => {
+    return value.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  };
+
+  const createPartialMatchRegex = (value: string) => {
+    return new RegExp(value.replace(/[-\s]/g, '[-\\s]*'), 'i');
+  };
+
   return (
     <Container maxWidth={false} sx={{ py: 4, position: 'relative' }}>
       <DollarRateWidget />
@@ -836,9 +929,17 @@ export default function CatalogPage() {
 
       {isMobile ? (
         <>
-          {renderMobileFilters()}
+          <MobileFilters
+            numberSearch={numberSearch}
+            onNumberSearchChange={(value) => setNumberSearch(value)}
+            filters={filters}
+            onFilterChange={handleFilterChange}
+            onClearAll={clearAllFilters}
+            onMobileFilterOpen={() => setMobileFilterOpen(true)}
+            columns={columns}
+          />
           <Box onScroll={handleScroll} sx={{ height: 'calc(100vh - 200px)', overflow: 'auto' }}>
-            {loading && page === 0 ? (
+            {isLoading && page === 0 ? (
               Array(10).fill(null).map((_, index) => (
                 <Card key={index} sx={{ mb: 2, height: '200px' }}>
                   <CardContent>
@@ -851,7 +952,7 @@ export default function CatalogPage() {
             ) : (
               filteredParts.map(part => renderMobileCard(part))
             )}
-            {loading && page > 0 && (
+            {isLoading && page > 0 && (
               <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
                 <Typography color="text.secondary">Завантаження...</Typography>
               </Box>
@@ -867,11 +968,21 @@ export default function CatalogPage() {
             <Table stickyHeader size="small">
               <TableHead>
                 <TableRow>
-                  {columns.map(renderFilterRow)}
+                  {columns.map(column => (
+                    <TableCell key={column.field} sx={{ minWidth: column.minWidth, p: 1 }}>
+                      <Filter
+                        field={column.field as FilterField}
+                        label={column.label}
+                        value={filters[column.field as FilterField]}
+                        onChange={handleFilterChange(column.field as FilterField)}
+                        onClear={() => handleClearFilter(column.field as FilterField)}
+                      />
+                    </TableCell>
+                  ))}
                 </TableRow>
               </TableHead>
               <TableBody>
-                {(loading && page === 0 ? Array(25).fill({}) : filteredParts)
+                {(isLoading && page === 0 ? Array(25).fill({}) : filteredParts)
                   .map((part, index) => (
                     <TableRow 
                       key={part._id || index}
@@ -899,7 +1010,7 @@ export default function CatalogPage() {
                   ))}
               </TableBody>
             </Table>
-            {loading && page > 0 && (
+            {isLoading && page > 0 && (
               <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
                 <Typography color="text.secondary">Завантаження...</Typography>
               </Box>
@@ -908,6 +1019,26 @@ export default function CatalogPage() {
         </Paper>
       )}
       {renderPartDialog()}
+      {isLoading && (
+        <Box sx={{ display: 'flex', justifyContent: 'center', p: 2 }}>
+          <CircularProgress />
+        </Box>
+      )}
+      {error && (
+        <Box sx={{ p: 2, textAlign: 'center' }}>
+          <Typography color="error">{error}</Typography>
+          <Button 
+            variant="contained" 
+            onClick={() => {
+              setError(null);
+              fetchParts(page);
+            }}
+            sx={{ mt: 1 }}
+          >
+            Спробувати знову
+          </Button>
+        </Box>
+      )}
     </Container>
   );
 } 

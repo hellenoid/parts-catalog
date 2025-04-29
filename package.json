@@ -48,6 +48,7 @@
     "eslint": "^8",
     "eslint-config-next": "14.1.0",
     "prisma": "^5.0.0",
+    "ts-loader": "^9.5.2",
     "typescript": "^5.0.0"
   }
 }

@@ -1,4 +1,4 @@
-import { readCSV } from './csv-import';
+import { readCSV, type Part } from './app/lib/csv-import';
 
 interface Item {
   itemNumber: string;
@@ -31,37 +31,40 @@ interface Item {
   availabilityExpected: number;
 }
 
-async function checkData() {
-  try {
-    const items = await readCSV('./data/import.csv');
-    
-    // Перевірка даних
-    for (const item of items) {
-      // Перевірка обов'язкових полів
-      if (!item.itemNumber) {
-        console.error(`Missing itemNumber in record`);
-        continue;
-      }
-      
-      // Перевірка формату даних
-      if (typeof item.price !== 'number' || isNaN(item.price)) {
-        console.error(`Invalid price for item ${item.itemNumber}`);
-      }
-      
-      // Перевірка наявності зображень
-      if (!item.images || item.images.length === 0) {
-        console.warn(`No images for item ${item.itemNumber}`);
-      }
-      
-      // Додайте інші перевірки за потребою
-    }
-    
-    console.log('Data check completed');
-    
-  } catch (error) {
-    console.error('Error during data check:', error);
-  }
+function convertRecord(part: Part): Item {
+  return {
+    itemNumber: part.itemNumber,
+    images: part.images,
+    name: part.name,
+    brand: part.brand,
+    model: part.model,
+    body: part.body,
+    equipment: part.equipment,
+    engine: part.engine,
+    year: part.year,
+    position: part.position,
+    side: part.side,
+    donorNumber: part.donorNumber,
+    price: part.price,
+    supply: part.supply,
+    color: part.color,
+    manufacturer: part.manufacturer,
+    manufacturerNumber: part.manufacturerNumber,
+    crossNumbers: part.crossNumbers,
+    comment: part.comment,
+    note: part.note,
+    condition: part.condition,
+    marking: part.marking,
+    section: part.section,
+    textBlock: part.textBlock,
+    createdAt: part.createdAt,
+    availabilityFree: part.availabilityFree,
+    availabilityReserved: part.availabilityReserved,
+    availabilityExpected: part.availabilityExpected
+  };
 }
 
-// Запускаємо перевірку
-checkData(); 
+export async function checkData(filePath: string): Promise<Item[]> {
+  const records = await readCSV(filePath);
+  return records.map(convertRecord);
+} 
