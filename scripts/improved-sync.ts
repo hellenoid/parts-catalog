@@ -63,37 +63,45 @@ try {
     }
     console.log(`Found ${rows.length} rows in sheet`);
 
+    // Додаємо логування заголовків
+    const headers = rows[0];
+    console.log('Headers from Google Sheets:', headers);
+
     // Мапінг назв полів з Google Sheets у наш формат
     const fieldMapping: { [key: string]: string } = {
-      'Номер товара': 'partNumber',
-      'Превью': 'images',
-      'Запчасть': 'name',
-      'Марка': 'brand',
-      'Модель': 'model',
-      'Кузов': 'body',
-      'Комплектация': 'equipment',
-      'Двигатель': 'engine',
-      'Год выпуска': 'year',
-      'Передний / Задний': 'frontRear',
-      'Левый / Правый': 'leftRight',
-      'Номер донора': 'donorNumber',
-      'Цена': 'price',
-      'Поставка': 'delivery',
-      'Цвет': 'color',
-      'Производитель': 'manufacturer',
-      'Номер производителя': 'manufacturerNumber',
-      'Кросс-номера': 'crossNumbers',
-      'Комментарий': 'comment',
-      'Заметка': 'note',
-      'Состояние': 'condition',
-      'Маркировка': 'marking',
-      'Украина (свободно)': 'free',
-      'Украина (резерв)': 'reserved',
-      'Украина (ожидается)': 'expected',
-      'Создан': 'createdAt',
+      'номер товара': 'partNumber',
+      'превью': 'images',
+      'запчасть': 'name',
+      'марка': 'brand',
+      'модель': 'model',
+      'кузов': 'body',
+      'комплектация': 'equipment',
+      'двигатель': 'engine',
+      'год выпуска': 'year',
+      'передний / задний': 'frontRear',
+      'левый / правый': 'leftRight',
+      'номер донора': 'donorNumber',
+      'цена': 'price',
+      'поставка': 'delivery',
+      'цвет': 'color',
+      'производитель': 'manufacturer',
+      'номер производителя': 'manufacturerNumber',
+      'кросс-номера': 'crossNumbers',
+      'комментарий': 'comment',
+      'заметка': 'note',
+      'состояние': 'condition',
+      'маркировка': 'marking',
+      'украина (свободно)': 'free',
+      'украина (резерв)': 'reserved',
+      'украина (ожидается)': 'expected',
+      'создан': 'createdAt',
     };
 
-    const headers = rows[0];
+    // Додаємо логування першого рядка даних
+    if (rows.length > 1) {
+      console.log('First row data:', rows[1]);
+    }
+
     return rows.slice(1).map(row => {
       const part: any = {
         availability: {
@@ -106,7 +114,12 @@ try {
 
       headers.forEach((header: string, index: number) => {
         const value = row[index] || '';
-        const mappedField = fieldMapping[header];
+        const mappedField = fieldMapping[header.toLowerCase()];
+        
+        // Додаємо логування для відлагодження
+        if (!mappedField) {
+          console.log(`No mapping found for header: "${header}"`);
+        }
 
         if (mappedField) {
           // Спеціальна обробка для різних типів полів
@@ -137,6 +150,9 @@ try {
           }
         }
       });
+
+      // Додаємо логування обробленого об'єкта
+      console.log('Processed part:', part);
 
       return part;
     });
