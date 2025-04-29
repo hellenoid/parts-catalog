@@ -7,60 +7,30 @@ on:
 
 jobs:
   sync:
+    name: Sync data from Google Sheets
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout code
         uses: actions/checkout@v3
-      
+
       - name: Setup Node.js
         uses: actions/setup-node@v3
         with:
           node-version: '18'
-          cache: 'npm'
-          
-      - name: Check environment
-        run: |
-          echo "=== Environment Check ==="
-          echo "Workspace directory:"
-          pwd
-          echo "Directory contents:"
-          ls -la
-          echo "Node.js version:"
-          node --version
-          echo "npm version:"
-          npm --version
-          
+
       - name: Install dependencies
+        run: npm ci
+
+      - name: Verify setup
         run: |
-          echo "=== Installing Dependencies ==="
-          npm install
-          echo "Installed packages:"
-          npm list --depth=0
-          
-      - name: Check config
-        run: |
-          echo "=== Config Check ==="
-          echo "Current directory:"
-          pwd
-          echo "All files:"
-          find . -type f
-          echo "Looking for service-account.json:"
-          find . -name "service-account.json"
-          
-      - name: Run sync script
-        run: |
-          echo "=== Running Sync Script ==="
-          NODE_OPTIONS="--trace-warnings" npm run sync
+          echo "Current directory structure:"
+          ls -R
+          echo "\nChecking for service-account.json:"
+          find . -name "service-account.json" || echo "No service-account.json found"
+
+      - name: Run sync
+        run: npm run sync
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
-          NODE_ENV: production
-          DEBUG: "*"
-          
-      - name: Upload logs
-        if: always()
-        uses: actions/upload-artifact@v3
-        with:
-          name: execution-logs
-          path: logs/
-          retention-days: 5 
+          NODE_ENV: production 
