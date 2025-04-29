@@ -2,25 +2,23 @@ import { google } from 'googleapis';
 import { MongoClient } from 'mongodb';
 import fs from 'fs';
 import path from 'path';
+import { getServiceAccountCredentials, SPREADSHEET_ID } from '../app/api/lib/config';
 
 // Конфігурація
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://hellenoid:a8zsCDF2DQcPJC.@cluster0.mgcijwx.mongodb.net/parts-catalog?retryWrites=true&w=majority&appName=Cluster0';
-const SPREADSHEET_ID = process.env.GOOGLE_SHEET_ID;
 const RANGE = 'Catalog!A2:AE';
 const BACKUP_DIR = path.join(process.cwd(), 'backups');
-const SERVICE_ACCOUNT_PATH = path.resolve('./config/service-account.json');
 
 console.log('Starting sync script...');
 console.log('Current working directory:', process.cwd());
-console.log('Service account path:', SERVICE_ACCOUNT_PATH);
-console.log('Service account file exists:', fs.existsSync(SERVICE_ACCOUNT_PATH));
 console.log('SPREADSHEET_ID:', SPREADSHEET_ID);
 console.log('MONGODB_URI:', MONGODB_URI ? 'Set' : 'Not set');
 
 try {
   // Ініціалізація Google Sheets API
+  const credentials = getServiceAccountCredentials();
   const auth = new google.auth.GoogleAuth({
-    keyFile: SERVICE_ACCOUNT_PATH,
+    credentials,
     scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
   });
   console.log('Google Auth initialized successfully');

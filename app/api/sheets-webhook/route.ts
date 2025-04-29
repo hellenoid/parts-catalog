@@ -1,16 +1,14 @@
 import { NextResponse } from 'next/server';
 import { google } from 'googleapis';
 import { MongoClient } from 'mongodb';
-import path from 'path';
+import { getServiceAccountCredentials, SPREADSHEET_ID } from '../lib/config';
 
 const MONGODB_URI = process.env.MONGODB_URI || '';
-const SPREADSHEET_ID = process.env.GOOGLE_SHEET_ID;
 const RANGE = 'Catalog!A2:AE';
-const SERVICE_ACCOUNT_PATH = path.resolve('./config/service-account.json');
 
 // Ініціалізація Google Sheets API
 const auth = new google.auth.GoogleAuth({
-  keyFile: SERVICE_ACCOUNT_PATH,
+  credentials: getServiceAccountCredentials(),
   scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
 });
 
