@@ -14,7 +14,7 @@ export async function GET(request: Request) {
     // Додаємо фільтри з параметрів запиту (розширено)
     const stringFields = [
       'name', 'brand', 'model', 'body', 'equipment', 'engine', 'year',
-      'partNumber', 'delivery', 'color', 'manufacturer', 'manufacturerNumber', 'condition', 'note', 'comment', 'marking'
+      'itemNumber', 'delivery', 'color', 'manufacturer', 'manufacturerNumber', 'condition', 'note', 'comment', 'marking'
     ];
     stringFields.forEach(field => {
       if (searchParams.has(field)) {
@@ -22,12 +22,12 @@ export async function GET(request: Request) {
         if (value) query[field] = { $regex: value, $options: 'i' };
       }
     });
-    // Спеціальна обробка для partNumber (нормалізація)
-    if (searchParams.has('partNumber')) {
-      const value = searchParams.get('partNumber');
+    // Спеціальна обробка для itemNumber (нормалізація)
+    if (searchParams.has('itemNumber')) {
+      const value = searchParams.get('itemNumber');
       if (value) {
         const normalized = value.replace(/-/g, '');
-        query.partNumber = { $regex: normalized, $options: 'i' };
+        query.itemNumber = { $regex: normalized, $options: 'i' };
       }
     }
     // Пошук по manufacturerNumber (нормалізуємо і шукаємо по підрядку)
