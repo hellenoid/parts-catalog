@@ -10,20 +10,31 @@ import path from 'path';
 
 export const getServiceAccountCredentials = () => {
   try {
-    // Спочатку спробуємо отримати дані з змінної середовища
+    // Спочатку перевіряємо змінну середовища
     if (process.env.GOOGLE_SERVICE_ACCOUNT) {
-      return JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT);
+      try {
+        return JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT);
+      } catch (e) {
+        console.error('Error parsing GOOGLE_SERVICE_ACCOUNT:', e);
+      }
     }
 
-    // Якщо змінної середовища немає, спробуємо прочитати з файлу
+    // Якщо змінна середовища відсутня або невалідна, спробуємо прочитати з файлу
     const filePath = process.env.NODE_ENV === 'production' 
-      ? process.env.SERVICE_ACCOUNT_PATH || './config/service-account.json'
+      ? './config/service-account.json'
       : './service-account.json';
 
-    const credentials = JSON.parse(
-      readFileSync(path.resolve(process.cwd(), filePath), 'utf-8')
-    );
-    return credentials;
+    try {
+      const credentials = JSON.parse(
+        readFileSync(path.resolve(process.cwd(), filePath), 'utf-8')
+      );
+      return credentials;
+    } catch (fileError) {
+      console.error('Error reading service account file:', fileError);
+    }
+
+    // Якщо обидва методи не працювали, викидаємо помилку
+    throw new Error('No valid service account credentials found');
   } catch (error) {
     console.error('Error loading service account credentials:', error);
     throw new Error('Failed to load service account credentials');
