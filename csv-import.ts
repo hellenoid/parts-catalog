@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 interface Part {
-  partNumber: string;
+  itemNumber: string;
   images: string[];
   name: string;
   brand: string;
@@ -42,7 +42,7 @@ export async function readCSV(filePath: string): Promise<Part[]> {
   });
 
   return records.map((record: any) => ({
-    partNumber: record['Номер товара'],
+    itemNumber: record['Номер товара'],
     images: record['Превью'] ? record['Превью'].split(',').map((url: string) => url.trim()) : [],
     name: record['Запчасть'],
     brand: record['Марка'],
@@ -81,7 +81,7 @@ export async function writeCSV(filePath: string, data: Part[]): Promise<void> {
   })), {
     header: true,
     columns: {
-      partNumber: 'Номер товара',
+      itemNumber: 'Номер товара',
       images: 'Превью',
       name: 'Запчасть',
       brand: 'Марка',
