@@ -1,11 +1,11 @@
 interface Item {
-  partNumber: string;
+  itemNumber: string;
   images: string;
   // ... existing code ...
 }
 
 const item: Item = {
-  partNumber: record['Номер товара'],
+  itemNumber: record['Номер товара'],
   images: record['Превью'],
   // ... existing code ...
 } 
