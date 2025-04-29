@@ -2,8 +2,8 @@ name: Sync Google Sheets to MongoDB
 
 on:
   schedule:
-    - cron: '*/5 * * * *'
-  workflow_dispatch:
+    - cron: '0 */6 * * *'  # Запускати кожні 6 годин
+  workflow_dispatch:  # Дозволяє запускати вручну
 
 jobs:
   sync:
@@ -17,6 +17,7 @@ jobs:
         uses: actions/setup-node@v3
         with:
           node-version: '18'
+          cache: 'npm'
 
       - name: Create service account file
         run: echo '${{ secrets.GOOGLE_SERVICE_ACCOUNT }}' > service-account.json
@@ -33,10 +34,10 @@ jobs:
           echo "\nService account file contents:"
           cat service-account.json || echo "Cannot read service-account.json"
 
-      - name: Run sync
-        run: npm run sync
+      - name: Run sync script
+        run: npx ts-node sync-from-sheets.ts
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
-          SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
+          SHEETS_URL: ${{ secrets.SHEETS_URL }}
           NODE_ENV: production
           SERVICE_ACCOUNT_PATH: ./service-account.json 
