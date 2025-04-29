@@ -92,7 +92,7 @@ try {
 
     // Мапінг назв полів з Google Sheets у наш формат
     const fieldMapping: { [key: string]: string } = {
-      'Номер товара': 'partNumber',
+      'Номер товара': 'itemNumber',
       'Превью': 'images',
       'Запчасть': 'name',
       'Марка': 'brand',
@@ -183,12 +183,12 @@ try {
       });
 
       // Валідація обов'язкових полів
-      if (!item.partNumber) {
+      if (!item.itemNumber) {
         console.warn(`Row ${index + 2}: Missing part number, skipping...`);
         return null;
       }
       if (!item.name) {
-        console.warn(`Row ${index + 2}: Missing name for part ${item.partNumber}, using "Unnamed Part"`);
+        console.warn(`Row ${index + 2}: Missing name for part ${item.itemNumber}, using "Unnamed Part"`);
         item.name = "Unnamed Part";
       }
 
@@ -210,20 +210,20 @@ try {
     const toDelete: any[] = [];
 
     // Створюємо мапи для швидкого пошуку
-    const oldMap = new Map(oldData.map(item => [item.partNumber, item]));
-    const newMap = new Map(newData.map(item => [item.partNumber, item]));
+    const oldMap = new Map(oldData.map(item => [item.itemNumber, item]));
+    const newMap = new Map(newData.map(item => [item.itemNumber, item]));
 
     // Знаходимо нові записи
-    for (const [partNumber, newItem] of newMap) {
-      if (!oldMap.has(partNumber)) {
-        console.log(`New item found: ${partNumber}`);
+    for (const [itemNumber, newItem] of newMap) {
+      if (!oldMap.has(itemNumber)) {
+        console.log(`New item found: ${itemNumber}`);
         toInsert.push(newItem);
       }
     }
 
     // Знаходимо оновлені записи
-    for (const [partNumber, oldItem] of oldMap) {
-      const newItem = newMap.get(partNumber);
+    for (const [itemNumber, oldItem] of oldMap) {
+      const newItem = newMap.get(itemNumber);
       if (newItem) {
         // Порівнюємо всі поля
         const isDifferent = Object.keys(newItem).some(key => {
@@ -233,11 +233,11 @@ try {
         });
 
         if (isDifferent) {
-          console.log(`Item changed: ${partNumber}`);
+          console.log(`Item changed: ${itemNumber}`);
           toUpdate.push(newItem);
         }
       } else {
-        console.log(`Item to delete: ${partNumber}`);
+        console.log(`Item to delete: ${itemNumber}`);
         toDelete.push(oldItem);
       }
     }
@@ -284,24 +284,24 @@ try {
 
       // Виконуємо зміни
       if (toInsert.length > 0) {
-        console.log('Inserting new items:', toInsert.map(item => item.partNumber));
+        console.log('Inserting new items:', toInsert.map(item => item.itemNumber));
         await partsCollection.insertMany(toInsert);
       }
 
       if (toUpdate.length > 0) {
-        console.log('Updating items:', toUpdate.map(item => item.partNumber));
+        console.log('Updating items:', toUpdate.map(item => item.itemNumber));
         for (const item of toUpdate) {
           await partsCollection.updateOne(
-            { partNumber: item.partNumber },
+            { itemNumber: item.itemNumber },
             { $set: item }
           );
         }
       }
 
       if (toDelete.length > 0) {
-        console.log('Deleting items:', toDelete.map(item => item.partNumber));
+        console.log('Deleting items:', toDelete.map(item => item.itemNumber));
         await partsCollection.deleteMany({
-          partNumber: { $in: toDelete.map(item => item.partNumber) }
+          itemNumber: { $in: toDelete.map(item => item.itemNumber) }
         });
       }
 
