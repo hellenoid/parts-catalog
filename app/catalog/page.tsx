@@ -589,7 +589,8 @@ export default function CatalogPage() {
                     Номер товару
                   </Typography>
                   <Typography variant="body1">
-                    {selectedPart.itemNumber}
+                    <Box component="span" sx={{ color: 'error.main', fontWeight: 'bold', mr: 1 }}>#</Box>
+                    <Box component="span" sx={{ color: 'error.main', fontWeight: 'bold' }}>{selectedPart.itemNumber}</Box>
                   </Typography>
                   {selectedPart.manufacturerNumber && (
                     <Box sx={{ mt: 2 }}>
@@ -754,7 +755,8 @@ export default function CatalogPage() {
               </Grid>
               <Grid item xs={12}>
                 <Typography variant="body2" color="text.secondary">
-                  №{part.itemNumber}
+                  <Box component="span" sx={{ color: 'red', fontWeight: 'bold', mr: 1 }}>#</Box>
+                  <Box component="span" sx={{ color: 'red', fontWeight: 'bold' }}>{part.itemNumber}</Box>
                 </Typography>
               </Grid>
               {part.manufacturerNumber && (
