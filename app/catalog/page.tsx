@@ -212,35 +212,126 @@ const FilterMenu: React.FC<FilterMenuProps> = ({
   values,
   searchValue,
   onSearchChange,
+}) => {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+
+  return (
+    <Menu
+      anchorEl={anchorEl}
+      open={Boolean(anchorEl)}
+      onClose={onClose}
+      PaperProps={{
+        sx: { 
+          width: isMobile ? '100%' : 250,
+          maxHeight: isMobile ? 'calc(100vh - 100px)' : 400,
+          position: isMobile ? 'fixed' : 'absolute',
+          bottom: isMobile ? 0 : 'auto',
+          left: isMobile ? '0 !important' : 'auto',
+          right: isMobile ? '0 !important' : 'auto',
+          maxWidth: '100%',
+        },
+      }}
+      transformOrigin={{ horizontal: 'center', vertical: 'bottom' }}
+      anchorOrigin={{ horizontal: 'center', vertical: 'bottom' }}
+    >
+      <Box sx={{ p: 2, borderBottom: 1, borderColor: 'divider' }}>
+        <Typography variant="subtitle1" sx={{ mb: 1 }}>
+          {columns.find(col => col.field === field)?.label || 'Фільтр'}
+        </Typography>
+        <TextField
+          size="small"
+          fullWidth
+          placeholder="Пошук..."
+          value={searchValue}
+          onChange={(e) => onSearchChange(e.target.value)}
+          autoFocus
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon />
+              </InputAdornment>
+            ),
+          }}
+        />
+      </Box>
+      <Box sx={{ maxHeight: isMobile ? 'calc(100vh - 200px)' : '300px', overflow: 'auto' }}>
+        {values.map((value) => (
+          <MenuItem 
+            key={value} 
+            onClick={() => onSelect(value)}
+            sx={{ 
+              py: 1.5,
+              borderBottom: '1px solid',
+              borderColor: 'divider',
+              '&:last-child': {
+                borderBottom: 'none'
+              }
+            }}
+          >
+            {value}
+          </MenuItem>
+        ))}
+        {values.length === 0 && (
+          <Box sx={{ p: 2, textAlign: 'center' }}>
+            <Typography color="text.secondary">
+              Немає доступних значень
+            </Typography>
+          </Box>
+        )}
+      </Box>
+    </Menu>
+  );
+};
+
+// Додаємо компонент для мобільного діалогу фільтрів
+const MobileFilterDialog: React.FC<{
+  open: boolean;
+  onClose: () => void;
+  filters: Filters;
+  onFilterChange: (field: FilterField, value: string) => void;
+  columns: typeof columns;
+}> = ({
+  open,
+  onClose,
+  filters,
+  onFilterChange,
+  columns,
 }) => (
-  <Menu
-    anchorEl={anchorEl}
-    open={Boolean(anchorEl)}
+  <Dialog
+    open={open}
     onClose={onClose}
-    PaperProps={{
-      sx: { width: 250, maxHeight: 400 },
+    fullScreen
+    sx={{
+      '& .MuiDialog-paper': {
+        bgcolor: 'background.default',
+      }
     }}
   >
-    <Box sx={{ p: 1 }}>
-      <TextField
-        size="small"
-        fullWidth
-        placeholder="Пошук..."
-        value={searchValue}
-        onChange={(e) => onSearchChange(e.target.value)}
-        autoFocus
-      />
-    </Box>
-    <Divider />
-    {values.map((value) => (
-      <MenuItem key={value} onClick={() => onSelect(value)}>
-        {value}
-      </MenuItem>
-    ))}
-  </Menu>
+    <DialogTitle sx={{ px: 2, py: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <Typography variant="h6">Фільтри</Typography>
+      <IconButton edge="end" onClick={onClose}>
+        <CloseIcon />
+      </IconButton>
+    </DialogTitle>
+    <DialogContent sx={{ p: 2 }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+        {columns.map((column) => (
+          <TextField
+            key={column.field}
+            fullWidth
+            size="small"
+            label={column.label}
+            value={filters[column.field as FilterField] || ''}
+            onChange={(e) => onFilterChange(column.field as FilterField, e.target.value)}
+            variant="outlined"
+          />
+        ))}
+      </Box>
+    </DialogContent>
+  </Dialog>
 );
 
-// Компонент для мобільних фільтрів
 const MobileFilters: React.FC<{
   numberSearch: string;
   onNumberSearchChange: (value: string) => void;
@@ -248,7 +339,6 @@ const MobileFilters: React.FC<{
   onFilterChange: (field: FilterField, value: string) => void;
   onClearAll: () => void;
   onMobileFilterOpen: () => void;
-  columns: typeof columns;
 }> = ({
   numberSearch,
   onNumberSearchChange,
@@ -256,7 +346,6 @@ const MobileFilters: React.FC<{
   onFilterChange,
   onClearAll,
   onMobileFilterOpen,
-  columns,
 }) => (
   <Box sx={{ mb: 2 }}>
     <Box sx={{ display: 'flex', gap: 1, mb: 2 }}>
@@ -287,7 +376,7 @@ const MobileFilters: React.FC<{
         size="small"
         onClick={onMobileFilterOpen}
       >
-        Фільтр
+        Фільтри
       </Button>
     </Box>
     {Object.entries(filters).some(([_, value]) => value) && (
@@ -332,10 +421,10 @@ export default function CatalogPage() {
     }
     return '';
   });
-  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState(0);
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   
   const fetchParts = async (pageNum: number = 0) => {
     setIsLoading(true);
@@ -404,13 +493,19 @@ export default function CatalogPage() {
 
   // Типізовані функції для обробки фільтрів
   const handleFilterChange = (field: FilterField) => (value: string) => {
-    setFilters(prev => ({ ...prev, [field]: value }));
+    setFilters(prev => ({
+      ...prev,
+      [field]: value
+    }));
     setPage(0);
     fetchParts(0);
   };
 
   const handleClearFilter = (field: FilterField) => {
-    setFilters(prev => ({ ...prev, [field]: '' }));
+    setFilters(prev => ({
+      ...prev,
+      [field]: ''
+    }));
     setPage(0);
     fetchParts(0);
   };
@@ -936,7 +1031,6 @@ export default function CatalogPage() {
             onFilterChange={handleFilterChange}
             onClearAll={clearAllFilters}
             onMobileFilterOpen={() => setMobileFilterOpen(true)}
-            columns={columns}
           />
           <Box onScroll={handleScroll} sx={{ height: 'calc(100vh - 200px)', overflow: 'auto' }}>
             {isLoading && page === 0 ? (
@@ -958,6 +1052,46 @@ export default function CatalogPage() {
               </Box>
             )}
           </Box>
+
+          <Dialog 
+            open={mobileFilterOpen} 
+            onClose={() => setMobileFilterOpen(false)} 
+            fullScreen
+          >
+            <DialogTitle sx={{ px: 2, py: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Typography variant="h6">Фільтри</Typography>
+              <IconButton edge="end" onClick={() => setMobileFilterOpen(false)}>
+                <CloseIcon />
+              </IconButton>
+            </DialogTitle>
+            <DialogContent sx={{ p: 2 }}>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {columns.map((column) => (
+                  <TextField
+                    key={column.field}
+                    fullWidth
+                    size="small"
+                    label={column.label}
+                    value={filters[column.field as FilterField] || ''}
+                    onChange={(e) => handleFilterChange(column.field as FilterField)(e.target.value)}
+                    variant="outlined"
+                  />
+                ))}
+                <Button
+                  variant="outlined"
+                  color="secondary"
+                  onClick={() => {
+                    clearAllFilters();
+                    setMobileFilterOpen(false);
+                    fetchParts(0);
+                  }}
+                  sx={{ mt: 2 }}
+                >
+                  Очистити фільтри
+                </Button>
+              </Box>
+            </DialogContent>
+          </Dialog>
         </>
       ) : (
         <Paper sx={{ width: '100%', overflow: 'hidden' }}>
@@ -1018,6 +1152,17 @@ export default function CatalogPage() {
           </TableContainer>
         </Paper>
       )}
+
+      <FilterMenu
+        anchorEl={filterAnchorEl}
+        field={activeFilter}
+        onClose={handleFilterClose}
+        onSelect={handleFilterValueSelect}
+        values={filteredValues}
+        searchValue={filterSearchValue}
+        onSearchChange={setFilterSearchValue}
+      />
+
       {renderPartDialog()}
       {isLoading && (
         <Box sx={{ display: 'flex', justifyContent: 'center', p: 2 }}>
