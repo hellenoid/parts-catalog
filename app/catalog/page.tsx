@@ -284,54 +284,7 @@ const FilterMenu: React.FC<FilterMenuProps> = ({
   );
 };
 
-// Додаємо компонент для мобільного діалогу фільтрів
-const MobileFilterDialog: React.FC<{
-  open: boolean;
-  onClose: () => void;
-  filters: Filters;
-  onFilterChange: (field: FilterField, value: string) => void;
-  columns: typeof columns;
-}> = ({
-  open,
-  onClose,
-  filters,
-  onFilterChange,
-  columns,
-}) => (
-  <Dialog
-    open={open}
-    onClose={onClose}
-    fullScreen
-    sx={{
-      '& .MuiDialog-paper': {
-        bgcolor: 'background.default',
-      }
-    }}
-  >
-    <DialogTitle sx={{ px: 2, py: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-      <Typography variant="h6">Фільтри</Typography>
-      <IconButton edge="end" onClick={onClose}>
-        <CloseIcon />
-      </IconButton>
-    </DialogTitle>
-    <DialogContent sx={{ p: 2 }}>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {columns.map((column) => (
-          <TextField
-            key={column.field}
-            fullWidth
-            size="small"
-            label={column.label}
-            value={filters[column.field as FilterField] || ''}
-            onChange={(e) => onFilterChange(column.field as FilterField, e.target.value)}
-            variant="outlined"
-          />
-        ))}
-      </Box>
-    </DialogContent>
-  </Dialog>
-);
-
+// Компонент для мобільних фільтрів
 const MobileFilters: React.FC<{
   numberSearch: string;
   onNumberSearchChange: (value: string) => void;
@@ -493,19 +446,13 @@ export default function CatalogPage() {
 
   // Типізовані функції для обробки фільтрів
   const handleFilterChange = (field: FilterField) => (value: string) => {
-    setFilters(prev => ({
-      ...prev,
-      [field]: value
-    }));
+    setFilters(prev => ({ ...prev, [field]: value }));
     setPage(0);
     fetchParts(0);
   };
 
   const handleClearFilter = (field: FilterField) => {
-    setFilters(prev => ({
-      ...prev,
-      [field]: ''
-    }));
+    setFilters(prev => ({ ...prev, [field]: '' }));
     setPage(0);
     fetchParts(0);
   };
@@ -603,14 +550,16 @@ export default function CatalogPage() {
         <>
           <DialogTitle>
             <Box display="flex" justifyContent="space-between" alignItems="center">
-              <Typography variant="h6">
-                {selectedPart.name}
+              <Box>
+                <Typography variant="h6" component="span">
+                  {selectedPart.name}
+                </Typography>
                 {(selectedPart.position || selectedPart.side) && (
                   <Typography component="span" color="text.secondary" sx={{ fontWeight: 'bold' }}>
                     {' '}({[selectedPart.position, selectedPart.side].filter(Boolean).join(' ')})
                   </Typography>
                 )}
-              </Typography>
+              </Box>
               <IconButton onClick={handleCloseDialog} size="small">
                 <CloseIcon />
               </IconButton>
@@ -1083,7 +1032,6 @@ export default function CatalogPage() {
                   onClick={() => {
                     clearAllFilters();
                     setMobileFilterOpen(false);
-                    fetchParts(0);
                   }}
                   sx={{ mt: 2 }}
                 >
