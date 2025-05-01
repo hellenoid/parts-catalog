@@ -61,12 +61,12 @@ export async function GET(request: Request) {
       if (value) {
         const normalizedValue = normalizeSearchValue(value);
         const searchRegex = createPartialMatchRegex(normalizedValue);
-        console.log('Search regex:', searchRegex);
-        
+        console.log('numberSearch normalized regex:', searchRegex);
+    
         query = {
           $or: [
             { manufacturerNumber: searchRegex },
-            { crossNumbers: { $in: [new RegExp(value, 'i')] } }
+            { normalizedCrossNumbers: searchRegex }
           ]
         };
       }
@@ -89,11 +89,12 @@ export async function GET(request: Request) {
       }
     }
 
-    // Фільтр для itemNumber
+    // Фільтр для itemNumber (точне співпадіння)
     if (searchParams.has('itemNumber')) {
       const value = searchParams.get('itemNumber');
       if (value) {
-        query.itemNumber = new RegExp(value, 'i');
+        const normalizedValue = value.replace(/\D/g, '');
+        query.itemNumber = normalizedValue;
       }
     }
 

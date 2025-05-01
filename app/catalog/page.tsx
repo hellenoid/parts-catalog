@@ -284,7 +284,12 @@ const MobileFilters: React.FC<{
             <Chip
               key={key}
               label={`${columns.find(col => col.field === key)?.label || key}: ${value}`}
-              onDelete={() => onFilterChange(key as FilterField, '')}
+              onDelete={() => {
+                onFilterChange(key as FilterField, '');
+                if (key === 'brand') {
+                  onFilterChange('model', '');
+                }
+              }}
               size="small"
             />
           ) : null
@@ -562,13 +567,22 @@ export default function CatalogPage() {
 
   // Типізовані функції для обробки фільтрів
   const handleFilterChange = (field: FilterField) => (value: string) => {
+    const newFilters = { ...filters };
+    
     if (field === 'itemNumber') {
-      // Видаляємо всі нецифрові символи
-      const numericValue = value.replace(/\D/g, '');
-      setFilters(prev => ({ ...prev, [field]: numericValue }));
+      // Нормалізуємо номер (видаляємо всі нецифрові символи)
+      const normalizedValue = value.replace(/\D/g, '');
+      newFilters[field] = normalizedValue;
     } else {
-    setFilters(prev => ({ ...prev, [field]: value }));
+      newFilters[field] = value;
     }
+    
+    // Якщо очищаємо марку, очищаємо і модель
+    if (field === 'brand' && !value) {
+      newFilters.model = '';
+    }
+    
+    setFilters(newFilters);
     setPage(0);
     fetchParts(0);
   };
@@ -594,9 +608,6 @@ export default function CatalogPage() {
       // Нормалізація номеру виробника
       const manufacturer = (part.manufacturerNumber || '').toLowerCase().replace(/[-\s]/g, '');
       
-      // Перевірка на точне співпадіння
-      if (manufacturer === search) return true;
-      
       // Перевірка на часткове співпадіння
       const manufacturerMatch = manufacturer.includes(search);
       
@@ -607,9 +618,6 @@ export default function CatalogPage() {
             if (typeof num !== 'string') return false;
             
             const normalizedNum = num.toLowerCase().replace(/[-\s]/g, '');
-            // Спочатку перевіряємо точне співпадіння
-            if (normalizedNum === search) return true;
-            // Потім часткове
             return normalizedNum.includes(search);
           })
         : false;
@@ -617,7 +625,19 @@ export default function CatalogPage() {
       return manufacturerMatch || crossMatch;
     }
 
-    return true;
+    // Для всіх інших полів
+    return Object.entries(filters).every(([key, value]) => {
+      if (!value) return true;
+      
+      if (key === 'itemNumber') {
+        const normalizedPart = String(part.itemNumber || '').replace(/\D/g, '');
+        const normalizedFilter = value.replace(/\D/g, '');
+        return normalizedPart === normalizedFilter;
+      }
+      
+      const partValue = String(part[key as keyof Part] || '').toLowerCase();
+      return partValue.includes(value.toLowerCase());
+    });
   });
 
   const renderColumnHeader = (column: typeof columns[number]) => (
@@ -948,13 +968,33 @@ export default function CatalogPage() {
     setFilterSearchValue('');
   };
 
-  const clearAllFilters = () => {
+  const clearAllFilters = async () => {
+    // Очищаємо всі стани
     setFilters(initialFilters);
     setNumberSearch('');
     setPage(0);
+    setParts([]); // Очищаємо поточний список частин
+    
+    // Очищаємо localStorage
     localStorage.removeItem('catalogFilters');
     localStorage.removeItem('numberSearch');
-    fetchParts(0);
+    
+    // Закриваємо панель фільтрів на мобільній версії
+    setMobileFilterOpen(false);
+    
+    // Завантажуємо нові дані
+    try {
+      setIsLoading(true);
+      const response = await fetch('/api/parts?limit=20');
+      const data = await response.json();
+      setParts(data.parts);
+      setHasMore(data.parts.length === 20);
+      setTotalCount(data.total);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Невідома помилка');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Додаю компонент для гривневої ціни
@@ -1219,17 +1259,17 @@ export default function CatalogPage() {
                 transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
               }}
             >
-              {isLoading && page === 0 ? (
-                Array(10).fill(null).map((_, index) => (
+            {isLoading && page === 0 ? (
+              Array(10).fill(null).map((_, index) => (
                   <Card key={`mobile-loading-${index}`} sx={{ mb: 2, height: '200px' }}>
-                    <CardContent>
-                      <Box sx={{ display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center' }}>
-                        <Typography color="text.secondary">Завантаження...</Typography>
-                      </Box>
-                    </CardContent>
-                  </Card>
-                ))
-              ) : (
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center' }}>
+                      <Typography color="text.secondary">Завантаження...</Typography>
+                    </Box>
+                  </CardContent>
+                </Card>
+              ))
+            ) : (
                 filteredParts.map((part, index) => (
                   <Card 
                     key={`mobile-part-${part._id}-${index}`}
@@ -1239,12 +1279,12 @@ export default function CatalogPage() {
                     {renderMobileCard(part)}
                   </Card>
                 ))
-              )}
-              {isLoading && page > 0 && (
-                <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
-                  <Typography color="text.secondary">Завантаження...</Typography>
-                </Box>
-              )}
+            )}
+            {isLoading && page > 0 && (
+              <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
+                <Typography color="text.secondary">Завантаження...</Typography>
+              </Box>
+            )}
             </Box>
           </Box>
         </>
