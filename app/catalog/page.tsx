@@ -1084,16 +1084,18 @@ export default function CatalogPage() {
             <Box
               sx={{
                 position: 'absolute',
-                top: mobileFilterOpen ? '0px' : '-100%',
+                top: 0,
                 left: 0,
                 right: 0,
+                transform: mobileFilterOpen ? 'translateY(0)' : 'translateY(-100%)',
                 backgroundColor: 'background.paper',
                 zIndex: 1,
                 borderRadius: '0 0 16px 16px',
                 boxShadow: '0 4px 20px rgba(0, 0, 0, 0.1)',
                 maxHeight: '280px',
                 overflow: 'hidden',
-                transition: 'top 0.3s ease-in-out'
+                willChange: 'transform',
+                transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
               }}
             >
               <Box sx={{ p: 2 }}>
@@ -1239,8 +1241,9 @@ export default function CatalogPage() {
               sx={{ 
                 height: '100%',
                 overflow: 'auto',
-                marginTop: mobileFilterOpen ? '280px' : 0,
-                transition: 'margin-top 0.3s ease-in-out'
+                transform: mobileFilterOpen ? 'translateY(280px)' : 'translateY(0)',
+                willChange: 'transform',
+                transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
               }}
             >
               {isLoading && page === 0 ? (
