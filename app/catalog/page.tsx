@@ -31,6 +31,8 @@ import {
   MenuItem,
   Divider,
   CircularProgress,
+  Autocomplete,
+  Skeleton,
 } from '@mui/material';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import CloseIcon from '@mui/icons-material/Close';
@@ -65,8 +67,6 @@ interface Part {
   images: string[];
   availability: {
     free: number;
-    reserved: number;
-    expected: number;
   };
   createdAt: string;
   updatedAt: string;
@@ -177,112 +177,41 @@ interface FilterMenuProps {
   onSearchChange: (value: string) => void;
 }
 
-// Компонент для фільтра
-const Filter: React.FC<FilterProps> = ({ field, label, value, onChange, onClear }) => (
-  <TextField
-    size="small"
+// Додаємо новий компонент для фільтра з автокомплітом
+const FilterWithAutocomplete: React.FC<{
+  field: FilterField;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: string[];
+}> = ({ field, label, value, onChange, options }) => (
+  <Autocomplete
+    freeSolo
+    options={options}
     value={value}
-    onChange={(e) => onChange(e.target.value)}
-    placeholder={label}
-    variant="outlined"
-    fullWidth
-    sx={{
-      '& .MuiOutlinedInput-root': {
-        backgroundColor: 'background.paper',
-      },
+    id={`filter-autocomplete-${field}`}
+    onChange={(_, newValue) => {
+      // Якщо вибрано зі списку, додаємо лапки для точного пошуку
+      if (newValue && options.includes(newValue)) {
+        onChange(`"${newValue}"`);
+      } else {
+        onChange(newValue || '');
+      }
     }}
-    InputProps={{
-      startAdornment: value ? (
-        <InputAdornment position="start">
-          <IconButton size="small" onClick={onClear}>
-            <CloseIcon fontSize="small" />
-          </IconButton>
-        </InputAdornment>
-      ) : null,
+    onInputChange={(_, newValue) => {
+      onChange(newValue);
     }}
+    renderInput={(params) => (
+      <TextField
+        {...params}
+        size="small"
+        label={label}
+        fullWidth
+        variant="outlined"
+      />
+    )}
   />
 );
-
-// Компонент для меню фільтра
-const FilterMenu: React.FC<FilterMenuProps> = ({
-  anchorEl,
-  field,
-  onClose,
-  onSelect,
-  values,
-  searchValue,
-  onSearchChange,
-}) => {
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
-
-  return (
-    <Menu
-      anchorEl={anchorEl}
-      open={Boolean(anchorEl)}
-      onClose={onClose}
-      PaperProps={{
-        sx: { 
-          width: isMobile ? '100%' : 250,
-          maxHeight: isMobile ? 'calc(100vh - 100px)' : 400,
-          position: isMobile ? 'fixed' : 'absolute',
-          bottom: isMobile ? 0 : 'auto',
-          left: isMobile ? '0 !important' : 'auto',
-          right: isMobile ? '0 !important' : 'auto',
-          maxWidth: '100%',
-        },
-      }}
-      transformOrigin={{ horizontal: 'center', vertical: 'bottom' }}
-      anchorOrigin={{ horizontal: 'center', vertical: 'bottom' }}
-    >
-      <Box sx={{ p: 2, borderBottom: 1, borderColor: 'divider' }}>
-        <Typography variant="subtitle1" sx={{ mb: 1 }}>
-          {columns.find(col => col.field === field)?.label || 'Фільтр'}
-        </Typography>
-        <TextField
-          size="small"
-          fullWidth
-          placeholder="Пошук..."
-          value={searchValue}
-          onChange={(e) => onSearchChange(e.target.value)}
-          autoFocus
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon />
-              </InputAdornment>
-            ),
-          }}
-        />
-      </Box>
-      <Box sx={{ maxHeight: isMobile ? 'calc(100vh - 200px)' : '300px', overflow: 'auto' }}>
-        {values.map((value) => (
-          <MenuItem 
-            key={value} 
-            onClick={() => onSelect(value)}
-            sx={{ 
-              py: 1.5,
-              borderBottom: '1px solid',
-              borderColor: 'divider',
-              '&:last-child': {
-                borderBottom: 'none'
-              }
-            }}
-          >
-            {value}
-          </MenuItem>
-        ))}
-        {values.length === 0 && (
-          <Box sx={{ p: 2, textAlign: 'center' }}>
-            <Typography color="text.secondary">
-              Немає доступних значень
-            </Typography>
-          </Box>
-        )}
-      </Box>
-    </Menu>
-  );
-};
 
 // Компонент для мобільних фільтрів
 const MobileFilters: React.FC<{
@@ -292,6 +221,7 @@ const MobileFilters: React.FC<{
   onFilterChange: (field: FilterField, value: string) => void;
   onClearAll: () => void;
   onMobileFilterOpen: () => void;
+  mobileFilterOpen: boolean;
 }> = ({
   numberSearch,
   onNumberSearchChange,
@@ -299,6 +229,7 @@ const MobileFilters: React.FC<{
   onFilterChange,
   onClearAll,
   onMobileFilterOpen,
+  mobileFilterOpen
 }) => (
   <Box sx={{ mb: 2 }}>
     <Box sx={{ display: 'flex', gap: 1, mb: 2 }}>
@@ -314,6 +245,17 @@ const MobileFilters: React.FC<{
               <SearchIcon />
             </InputAdornment>
           ),
+          endAdornment: numberSearch ? (
+            <InputAdornment position="end">
+              <IconButton
+                edge="end"
+                size="small"
+                onClick={() => onNumberSearchChange('')}
+              >
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </InputAdornment>
+          ) : null,
         }}
       />
       <Button
@@ -328,8 +270,11 @@ const MobileFilters: React.FC<{
         variant="outlined"
         size="small"
         onClick={onMobileFilterOpen}
+        sx={{
+          backgroundColor: mobileFilterOpen ? 'action.selected' : 'transparent'
+        }}
       >
-        Фільтри
+        {mobileFilterOpen ? 'Згорнути' : 'Фільтри'}
       </Button>
     </Box>
     {Object.entries(filters).some(([_, value]) => value) && (
@@ -349,17 +294,37 @@ const MobileFilters: React.FC<{
   </Box>
 );
 
+// Компонент для фільтра
+const Filter: React.FC<FilterProps> = ({ field, label, value, onChange, onClear }) => (
+  <TextField
+    size="small"
+    value={value}
+    onChange={(e) => onChange(e.target.value)}
+    label={label}
+    variant="outlined"
+    fullWidth
+    sx={{
+      '& .MuiOutlinedInput-root': {
+        backgroundColor: 'background.paper',
+      },
+    }}
+    InputProps={{
+      startAdornment: value ? (
+        <InputAdornment position="start">
+          <IconButton size="small" onClick={onClear}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </InputAdornment>
+      ) : null,
+    }}
+  />
+);
+
 export default function CatalogPage() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [selectedPart, setSelectedPart] = useState<Part | null>(null);
-  const [filters, setFilters] = useState<Filters>(() => {
-    if (typeof window !== 'undefined') {
-      const savedFilters = localStorage.getItem('catalogFilters');
-      return savedFilters ? JSON.parse(savedFilters) : initialFilters;
-    }
-    return initialFilters;
-  });
+  const [filters, setFilters] = useState<Filters>(initialFilters);
   const [parts, setParts] = useState<Part[]>([]);
   const [loading, setLoading] = useState(false);
   const [hasMore, setHasMore] = useState(true);
@@ -368,16 +333,149 @@ export default function CatalogPage() {
   const [activeFilter, setActiveFilter] = useState<keyof Filters | null>(null);
   const [filterSearchValue, setFilterSearchValue] = useState('');
   const [filteredValues, setFilteredValues] = useState<string[]>([]);
-  const [numberSearch, setNumberSearch] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('numberSearch') || '';
-    }
-    return '';
-  });
+  const [brandOptions, setBrandOptions] = useState<string[]>([]);
+  const [modelOptions, setModelOptions] = useState<string[]>([]);
+  const [numberSearch, setNumberSearch] = useState<string>('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState(0);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  
+  // Завантажуємо збережені фільтри після монтування компонента
+  useEffect(() => {
+    const savedFilters = localStorage.getItem('catalogFilters');
+    if (savedFilters) {
+      setFilters(JSON.parse(savedFilters));
+    }
+    
+    const savedNumberSearch = localStorage.getItem('numberSearch');
+    if (savedNumberSearch) {
+      setNumberSearch(savedNumberSearch);
+    }
+  }, []);
+
+  // Оновлена функція для отримання унікальних значень
+  const fetchFieldOptions = async (field: 'brand' | 'model', search?: string) => {
+    try {
+      const queryParams = new URLSearchParams();
+      queryParams.append('field', field);
+      
+      // Додаємо пошуковий запит з точним співпадінням
+      if (search) {
+        queryParams.append('search', search);
+        queryParams.append('exact', 'true');
+      }
+      
+      // Додаємо залежні фільтри
+      if (field === 'model' && filters.brand) {
+        queryParams.append('brand', filters.brand);
+      }
+      
+      const response = await fetch(`/api/parts/unique-values?${queryParams}`);
+      if (!response.ok) throw new Error('Помилка завантаження даних');
+      
+      const data = await response.json();
+      
+      // Сортуємо результати за релевантністю
+      if (search && field === 'model') {
+        return (data.values || []).sort((a: string, b: string) => {
+          const aLower = a.toLowerCase();
+          const bLower = b.toLowerCase();
+          const searchLower = search.toLowerCase();
+          
+          // Точні збіги мають найвищий пріоритет
+          if (aLower === searchLower) return -1;
+          if (bLower === searchLower) return 1;
+          
+          // Потім йдуть збіги на початку слова
+          const aStartsWith = aLower.startsWith(searchLower);
+          const bStartsWith = bLower.startsWith(searchLower);
+          if (aStartsWith && !bStartsWith) return -1;
+          if (!aStartsWith && bStartsWith) return 1;
+          
+          // Потім за алфавітом
+          return aLower.localeCompare(bLower);
+        });
+      }
+      
+      return data.values || [];
+    } catch (error) {
+      console.error(`Помилка отримання значень для ${field}:`, error);
+      return [];
+    }
+  };
+
+  // Оновлення опцій при зміні фільтрів
+  useEffect(() => {
+    const updateOptions = async () => {
+      const brands = await fetchFieldOptions('brand');
+      setBrandOptions(brands);
+      
+      // Оновлюємо моделі тільки якщо вибрана марка
+      if (filters.brand) {
+        const models = await fetchFieldOptions('model');
+        setModelOptions(models);
+      } else {
+        setModelOptions([]);
+      }
+    };
+    
+    updateOptions();
+  }, [filters.brand]);
+
+  // Оновлений компонент FilterWithAutocomplete для десктопної версії
+  const renderFilterWithAutocomplete = (field: 'brand' | 'model', label: string) => (
+    <Autocomplete
+      freeSolo
+      options={field === 'brand' ? brandOptions : modelOptions}
+      value={filters[field]}
+      id={`filter-autocomplete-${field}`}
+      onChange={(_, newValue) => {
+        handleFilterChange(field)(newValue || '');
+        if (field === 'brand' && !newValue) {
+          // Очищаємо модель при зміні марки
+          handleFilterChange('model')('');
+        }
+      }}
+      onInputChange={async (_, newValue) => {
+        // Оновлюємо опції при введенні тексту
+        if (field === 'model') {
+          const newOptions = await fetchFieldOptions(field, newValue);
+          setModelOptions(newOptions);
+        } else {
+          const newOptions = await fetchFieldOptions(field, newValue);
+          setBrandOptions(newOptions);
+        }
+        handleFilterChange(field)(newValue);
+      }}
+      renderInput={(params) => (
+        <TextField
+          {...params}
+          size="small"
+          label={label}
+          fullWidth
+          variant="outlined"
+        />
+      )}
+    />
+  );
+
+  // Оновлений renderFilterRow
+  const renderFilterRow = (column: typeof columns[number]) => (
+    <TableCell key={column.field} sx={{ minWidth: column.minWidth, p: 1 }}>
+      {column.field === 'brand' || column.field === 'model' ? (
+        renderFilterWithAutocomplete(column.field as 'brand' | 'model', column.label)
+      ) : (
+        <Filter
+          field={column.field as FilterField}
+          label={column.label}
+          value={filters[column.field as FilterField]}
+          onChange={handleFilterChange(column.field as FilterField)}
+          onClear={() => handleClearFilter(column.field as FilterField)}
+        />
+      )}
+    </TableCell>
+  );
   
   const fetchParts = async (pageNum: number = 0) => {
     setIsLoading(true);
@@ -425,6 +523,24 @@ export default function CatalogPage() {
     setPage(0);
   }, [filters, numberSearch]);
 
+  const getFilteredUniqueValues = async (field: keyof Filters | null): Promise<string[]> => {
+    if (!field) return [];
+    try {
+      const queryParams = new URLSearchParams();
+      queryParams.append('field', field);
+      if (filterSearchValue) {
+        queryParams.append('search', filterSearchValue);
+      }
+      const response = await fetch(`/api/parts/unique-values?${queryParams}`);
+      if (!response.ok) throw new Error('Помилка завантаження даних');
+      const data = await response.json();
+      return data.values || [];
+    } catch (error) {
+      console.error('Помилка отримання унікальних значень:', error);
+      return [];
+    }
+  };
+
   useEffect(() => {
     const loadFilteredValues = async () => {
       if (activeFilter) {
@@ -446,7 +562,13 @@ export default function CatalogPage() {
 
   // Типізовані функції для обробки фільтрів
   const handleFilterChange = (field: FilterField) => (value: string) => {
+    if (field === 'itemNumber') {
+      // Видаляємо всі нецифрові символи
+      const numericValue = value.replace(/\D/g, '');
+      setFilters(prev => ({ ...prev, [field]: numericValue }));
+    } else {
     setFilters(prev => ({ ...prev, [field]: value }));
+    }
     setPage(0);
     fetchParts(0);
   };
@@ -469,7 +591,7 @@ export default function CatalogPage() {
     // Мобільний універсальний пошук (тільки локально)
     if (isMobile && numberSearch.trim()) {
       const search = numberSearch.trim().toLowerCase();
-      const normalizedSearch = search.replace(/-/g, '');
+      const normalizedSearch = search.replace(/\D/g, '');
       const manufacturerNumber = String(part.manufacturerNumber || '').toLowerCase();
       const normalizedManufacturer = manufacturerNumber.replace(/-/g, '');
       
@@ -491,6 +613,16 @@ export default function CatalogPage() {
       const isExactMatch = filterValue.startsWith('"') && filterValue.endsWith('"');
       const searchValue = isExactMatch ? filterValue.slice(1, -1) : filterValue;
       
+      if (key === 'itemNumber') {
+        const itemNumber = String(part.itemNumber || '').replace(/\D/g, '');
+        return itemNumber === searchValue.replace(/\D/g, '');
+      }
+      
+      if (key === 'model') {
+        const model = String(part.model || '').toLowerCase();
+        return isExactMatch ? model === searchValue : model.includes(searchValue);
+      }
+      
       if (key === 'manufacturerNumber') {
         const normalizedFilter = searchValue.replace(/-/g, '');
         const normalizedPart = String(part.manufacturerNumber || '').toLowerCase().replace(/-/g, '');
@@ -505,12 +637,6 @@ export default function CatalogPage() {
         );
       }
 
-      if (key === 'itemNumber') {
-        const itemNumber = String(part.itemNumber || '').toLowerCase();
-        return isExactMatch || filterValue.startsWith('"') 
-          ? itemNumber === searchValue
-          : itemNumber.includes(searchValue);
-      }
       if (key === 'position') {
         const posStr = `${part.position || ''} ${part.side || ''}`.toLowerCase();
         return isExactMatch ? posStr === searchValue : posStr.includes(searchValue);
@@ -527,18 +653,6 @@ export default function CatalogPage() {
     </TableCell>
   );
 
-  const renderFilterRow = (column: typeof columns[number]) => (
-    <TableCell key={column.field} sx={{ minWidth: column.minWidth, p: 1 }}>
-      <Filter
-        field={column.field as FilterField}
-        label={column.label}
-        value={filters[column.field as FilterField]}
-        onChange={handleFilterChange(column.field as FilterField)}
-        onClear={() => handleClearFilter(column.field as FilterField)}
-      />
-    </TableCell>
-  );
-
   const renderPartDialog = () => (
     <Dialog
       open={!!selectedPart}
@@ -550,16 +664,14 @@ export default function CatalogPage() {
         <>
           <DialogTitle>
             <Box display="flex" justifyContent="space-between" alignItems="center">
-              <Box>
-                <Typography variant="h6" component="span">
-                  {selectedPart.name}
-                </Typography>
+              <Typography component="div">
+                {selectedPart.name}
                 {(selectedPart.position || selectedPart.side) && (
                   <Typography component="span" color="text.secondary" sx={{ fontWeight: 'bold' }}>
                     {' '}({[selectedPart.position, selectedPart.side].filter(Boolean).join(' ')})
                   </Typography>
                 )}
-              </Box>
+              </Typography>
               <IconButton onClick={handleCloseDialog} size="small">
                 <CloseIcon />
               </IconButton>
@@ -718,11 +830,6 @@ export default function CatalogPage() {
   );
 
   const renderMobileCard = (part: Part) => (
-    <Card 
-      key={part._id} 
-      sx={{ mb: 2, cursor: 'pointer' }}
-      onClick={() => handleRowClick(part)}
-    >
       <CardContent>
         <Grid container spacing={2}>
           {part.images && part.images.length > 0 && (
@@ -755,27 +862,21 @@ export default function CatalogPage() {
               </Grid>
               <Grid item xs={12}>
                 <Typography variant="body2" color="text.secondary">
-                  <Box component="span" sx={{ color: 'red', fontWeight: 'bold', mr: 1 }}>#</Box>
-                  <Box component="span" sx={{ color: 'red', fontWeight: 'bold' }}>{part.itemNumber}</Box>
+                <Box component="span" sx={{ color: 'red', fontWeight: 'bold', mr: 1 }}>#</Box>
+                <Box component="span" sx={{ color: 'red', fontWeight: 'bold' }}>{part.itemNumber}</Box>
                 </Typography>
               </Grid>
               {part.manufacturerNumber && (
                 <Grid item xs={12}>
                   <Typography variant="body2" color="text.secondary">
-                    Номер запчастини:
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {part.manufacturerNumber}
+                  Номер запчастини: {part.manufacturerNumber}
                   </Typography>
                 </Grid>
               )}
               {part.crossNumbers && part.crossNumbers.length > 0 && (
                 <Grid item xs={12}>
                   <Typography variant="body2" color="text.secondary">
-                    Крос-номери:
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {part.crossNumbers.join(', ')}
+                  Крос-номери: {part.crossNumbers.join(', ')}
                   </Typography>
                 </Grid>
               )}
@@ -829,7 +930,6 @@ export default function CatalogPage() {
           </Grid>
         </Grid>
       </CardContent>
-    </Card>
   );
 
   // Отримання унікальних значень для фільтрів з сервера
@@ -855,16 +955,6 @@ export default function CatalogPage() {
       console.error('Помилка при отриманні унікальних значень:', error);
       return [];
     }
-  };
-
-  // Фільтрація унікальних значень на основі пошуку
-  const getFilteredUniqueValues = async (field: keyof Filters | null): Promise<string[]> => {
-    if (!field) return [];
-    const uniqueValues = await getUniqueValues(field);
-    if (!filterSearchValue) return uniqueValues;
-    return uniqueValues.filter(value => 
-      value.toLowerCase().includes(filterSearchValue.toLowerCase())
-    );
   };
 
   const handleFilterValueSelect = async (value: string) => {
@@ -981,67 +1071,206 @@ export default function CatalogPage() {
             filters={filters}
             onFilterChange={handleFilterChange}
             onClearAll={clearAllFilters}
-            onMobileFilterOpen={() => setMobileFilterOpen(true)}
+            onMobileFilterOpen={() => setMobileFilterOpen(!mobileFilterOpen)}
+            mobileFilterOpen={mobileFilterOpen}
           />
-          <Box onScroll={handleScroll} sx={{ height: 'calc(100vh - 200px)', overflow: 'auto' }}>
-            {isLoading && page === 0 ? (
-              Array(10).fill(null).map((_, index) => (
-                <Card key={index} sx={{ mb: 2, height: '200px' }}>
-                  <CardContent>
-                    <Box sx={{ display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center' }}>
-                      <Typography color="text.secondary">Завантаження...</Typography>
-                    </Box>
-                  </CardContent>
-                </Card>
-              ))
-            ) : (
-              filteredParts.map(part => renderMobileCard(part))
-            )}
-            {isLoading && page > 0 && (
-              <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
-                <Typography color="text.secondary">Завантаження...</Typography>
-              </Box>
-            )}
-          </Box>
-
-          <Dialog 
-            open={mobileFilterOpen} 
-            onClose={() => setMobileFilterOpen(false)} 
-            fullScreen
+          <Box 
+            sx={{ 
+              position: 'relative',
+              height: 'calc(100vh - 200px)',
+              overflow: 'hidden'
+            }}
           >
-            <DialogTitle sx={{ px: 2, py: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <Typography variant="h6">Фільтри</Typography>
-              <IconButton edge="end" onClick={() => setMobileFilterOpen(false)}>
-                <CloseIcon />
-              </IconButton>
-            </DialogTitle>
-            <DialogContent sx={{ p: 2 }}>
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                {columns.map((column) => (
+            <Box
+              sx={{
+                position: 'absolute',
+                top: mobileFilterOpen ? '0px' : '-100%',
+                left: 0,
+                right: 0,
+                backgroundColor: 'background.paper',
+                zIndex: 1,
+                borderRadius: '0 0 16px 16px',
+                boxShadow: '0 4px 20px rgba(0, 0, 0, 0.1)',
+                maxHeight: '280px',
+                overflow: 'hidden',
+                transition: 'top 0.3s ease-in-out'
+              }}
+            >
+              <Box sx={{ p: 2 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, gap: 1 }}>
+                  <Button
+                    variant="outlined"
+                    color="secondary"
+                    onClick={() => {
+                      clearAllFilters();
+                    }}
+                    sx={{ width: '100%' }}
+                  >
+                    Очистити
+                  </Button>
+                </Box>
+                <Box 
+                  sx={{ 
+                    display: 'flex', 
+                    flexDirection: 'column', 
+                    gap: 2,
+                    maxHeight: '180px',
+                    overflowY: 'auto',
+                    pr: 1,
+                    '&::-webkit-scrollbar': {
+                      width: '4px',
+                    },
+                    '&::-webkit-scrollbar-track': {
+                      backgroundColor: 'rgba(0,0,0,0.1)',
+                      borderRadius: '2px'
+                    },
+                    '&::-webkit-scrollbar-thumb': {
+                      backgroundColor: 'rgba(0,0,0,0.2)',
+                      borderRadius: '2px'
+                    }
+                  }}
+                >
+                  {/* Показуємо тільки перші 3 поля спочатку */}
                   <TextField
-                    key={column.field}
                     fullWidth
                     size="small"
-                    label={column.label}
-                    value={filters[column.field as FilterField] || ''}
-                    onChange={(e) => handleFilterChange(column.field as FilterField)(e.target.value)}
+                    label="Номер"
+                    value={filters.itemNumber || ''}
+                    onChange={(e) => handleFilterChange('itemNumber')(e.target.value)}
                     variant="outlined"
+                    InputProps={{
+                      endAdornment: filters.itemNumber ? (
+                        <InputAdornment position="end">
+                          <IconButton
+                            edge="end"
+                            size="small"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleFilterChange('itemNumber')('');
+                            }}
+                          >
+                            <CloseIcon fontSize="small" />
+                          </IconButton>
+                        </InputAdornment>
+                      ) : null,
+                    }}
                   />
-                ))}
-                <Button
-                  variant="outlined"
-                  color="secondary"
-                  onClick={() => {
-                    clearAllFilters();
-                    setMobileFilterOpen(false);
-                  }}
-                  sx={{ mt: 2 }}
-                >
-                  Очистити фільтри
-                </Button>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Назва"
+                    value={filters.name || ''}
+                    onChange={(e) => handleFilterChange('name')(e.target.value)}
+                    variant="outlined"
+                    InputProps={{
+                      endAdornment: filters.name ? (
+                        <InputAdornment position="end">
+                          <IconButton
+                            edge="end"
+                            size="small"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleFilterChange('name')('');
+                            }}
+                          >
+                            <CloseIcon fontSize="small" />
+                          </IconButton>
+                        </InputAdornment>
+                      ) : null,
+                    }}
+                  />
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Марка"
+                    value={filters.brand || ''}
+                    onChange={(e) => handleFilterChange('brand')(e.target.value)}
+                    variant="outlined"
+                    InputProps={{
+                      endAdornment: filters.brand ? (
+                        <InputAdornment position="end">
+                          <IconButton
+                            edge="end"
+                            size="small"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleFilterChange('brand')('');
+                            }}
+                          >
+                            <CloseIcon fontSize="small" />
+                          </IconButton>
+                        </InputAdornment>
+                      ) : null,
+                    }}
+                  />
+                  {/* Решта полів */}
+                  {columns.filter(col => !['itemNumber', 'name', 'brand'].includes(col.field)).map((column) => (
+                    <TextField
+                      key={`filter-${column.field}`}
+                      fullWidth
+                      size="small"
+                      label={column.label}
+                      value={filters[column.field as FilterField] || ''}
+                      onChange={(e) => handleFilterChange(column.field as FilterField)(e.target.value)}
+                      variant="outlined"
+                      InputProps={{
+                        endAdornment: filters[column.field as FilterField] ? (
+                          <InputAdornment position="end">
+                            <IconButton
+                              edge="end"
+                              size="small"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleFilterChange(column.field as FilterField)('');
+                              }}
+                            >
+                              <CloseIcon fontSize="small" />
+                            </IconButton>
+                          </InputAdornment>
+                        ) : null,
+                      }}
+                    />
+                  ))}
+                </Box>
               </Box>
-            </DialogContent>
-          </Dialog>
+            </Box>
+            <Box 
+              onScroll={handleScroll} 
+              sx={{ 
+                height: '100%',
+                overflow: 'auto',
+                marginTop: mobileFilterOpen ? '280px' : 0,
+                transition: 'margin-top 0.3s ease-in-out'
+              }}
+            >
+              {isLoading && page === 0 ? (
+                Array(10).fill(null).map((_, index) => (
+                  <Card key={`mobile-loading-${index}`} sx={{ mb: 2, height: '200px' }}>
+                    <CardContent>
+                      <Box sx={{ display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center' }}>
+                        <Typography color="text.secondary">Завантаження...</Typography>
+                      </Box>
+                    </CardContent>
+                  </Card>
+                ))
+              ) : (
+                filteredParts.map((part, index) => (
+                  <Card 
+                    key={`mobile-part-${part._id}-${index}`}
+                    sx={{ mb: 2, cursor: 'pointer' }}
+                    onClick={() => handleRowClick(part)}
+                  >
+                    {renderMobileCard(part)}
+                  </Card>
+                ))
+              )}
+              {isLoading && page > 0 && (
+                <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
+                  <Typography color="text.secondary">Завантаження...</Typography>
+                </Box>
+              )}
+            </Box>
+          </Box>
         </>
       ) : (
         <Paper sx={{ width: '100%', overflow: 'hidden' }}>
@@ -1053,7 +1282,10 @@ export default function CatalogPage() {
               <TableHead>
                 <TableRow>
                   {columns.map(column => (
-                    <TableCell key={column.field} sx={{ minWidth: column.minWidth, p: 1 }}>
+                    <TableCell key={`header-${column.field}`} sx={{ minWidth: column.minWidth, p: 1 }}>
+                      {column.field === 'brand' || column.field === 'model' ? (
+                        renderFilterWithAutocomplete(column.field as 'brand' | 'model', column.label)
+                      ) : (
                       <Filter
                         field={column.field as FilterField}
                         label={column.label}
@@ -1061,6 +1293,7 @@ export default function CatalogPage() {
                         onChange={handleFilterChange(column.field as FilterField)}
                         onClear={() => handleClearFilter(column.field as FilterField)}
                       />
+                      )}
                     </TableCell>
                   ))}
                 </TableRow>
@@ -1069,25 +1302,42 @@ export default function CatalogPage() {
                 {(isLoading && page === 0 ? Array(25).fill({}) : filteredParts)
                   .map((part, index) => (
                     <TableRow 
-                      key={part._id || index}
+                      key={`row-${part._id || `loading-${index}`}-${index}`}
                       hover
                       onClick={() => part._id && handleRowClick(part)}
                       sx={{
                         '&:nth-of-type(odd)': {
-                          backgroundColor: theme.palette.action.hover,
+                          backgroundColor: theme.palette.background.default,
                         },
+                        '&:hover': {
+                          backgroundColor: `${theme.palette.action.hover} !important`,
                         cursor: 'pointer'
+                        },
+                        cursor: part._id ? 'pointer' : 'default'
                       }}
                     >
-                      {columns.map(column => (
-                        <TableCell key={column.field} sx={{ p: 1 }}>
-                          {column.field === 'position' 
+                      {columns.map((column, colIndex) => (
+                        <TableCell 
+                          key={`cell-${part._id || `loading-${index}`}-${column.field}-${colIndex}`} 
+                          sx={{ 
+                            p: 1,
+                            backgroundColor: 'transparent',
+                            '&:hover': {
+                              backgroundColor: 'transparent'
+                            }
+                          }}
+                        >
+                          {isLoading && page === 0 ? (
+                            <Skeleton animation="wave" />
+                          ) : (
+                            column.field === 'position' 
                             ? `${part.position || ''} ${part.side || ''}`
                             : column.field === 'availability'
                               ? `${part.availability?.free ?? 0}`
                               : column.field === 'crossNumbers'
                                 ? part.crossNumbers?.join(', ')
-                                : part[column.field as keyof Part]}
+                                  : part[column.field as keyof Part]
+                          )}
                         </TableCell>
                       ))}
                     </TableRow>
@@ -1102,16 +1352,6 @@ export default function CatalogPage() {
           </TableContainer>
         </Paper>
       )}
-
-      <FilterMenu
-        anchorEl={filterAnchorEl}
-        field={activeFilter}
-        onClose={handleFilterClose}
-        onSelect={handleFilterValueSelect}
-        values={filteredValues}
-        searchValue={filterSearchValue}
-        onSearchChange={setFilterSearchValue}
-      />
 
       {renderPartDialog()}
       {isLoading && (
