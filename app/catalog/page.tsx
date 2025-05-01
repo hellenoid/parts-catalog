@@ -284,12 +284,7 @@ const MobileFilters: React.FC<{
             <Chip
               key={key}
               label={`${columns.find(col => col.field === key)?.label || key}: ${value}`}
-              onDelete={() => {
-                onFilterChange(key as FilterField, '');
-                if (key === 'brand') {
-                  onFilterChange('model', '');
-                }
-              }}
+              onDelete={() => onClearAll()}
               size="small"
             />
           ) : null
@@ -316,7 +311,14 @@ const Filter: React.FC<FilterProps> = ({ field, label, value, onChange, onClear 
     InputProps={{
       startAdornment: value ? (
         <InputAdornment position="start">
-          <IconButton size="small" onClick={onClear}>
+          <IconButton 
+            size="small" 
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onClear();
+            }}
+          >
             <CloseIcon fontSize="small" />
           </IconButton>
         </InputAdornment>
@@ -997,6 +999,41 @@ export default function CatalogPage() {
     }
   };
 
+  // Додаємо нову функцію для очищення одного фільтру
+  const clearSingleFilter = async (field: FilterField) => {
+    const newFilters = { ...filters };
+    newFilters[field] = '';
+    
+    // Якщо очищаємо марку, очищаємо і модель
+    if (field === 'brand') {
+      newFilters.model = '';
+    }
+    
+    setFilters(newFilters);
+    setPage(0);
+    setParts([]); // Очищаємо поточний список частин
+    
+    // Завантажуємо нові дані
+    try {
+      setIsLoading(true);
+      const queryParams = new URLSearchParams();
+      Object.entries(newFilters).forEach(([key, value]) => {
+        if (value) queryParams.append(key, value);
+      });
+      queryParams.append('limit', '20');
+      
+      const response = await fetch(`/api/parts?${queryParams}`);
+      const data = await response.json();
+      setParts(data.parts);
+      setHasMore(data.parts.length === 20);
+      setTotalCount(data.total);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Невідома помилка');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   // Додаю компонент для гривневої ціни
   function GrnPrice({ price, size }: { price: number; size: 'small' | 'medium' }) {
     const [rate, setRate] = useState<number | null>(null);
@@ -1116,8 +1153,13 @@ export default function CatalogPage() {
                   <Button
                     variant="outlined"
                     color="secondary"
-                    onClick={() => {
-                      clearAllFilters();
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      // Очищаємо всі фільтри, але залишаємо панель відкритою
+                      setFilters(initialFilters);
+                      setParts([]);
+                      fetchParts(0);
                     }}
                     sx={{ width: '100%' }}
                   >
@@ -1160,6 +1202,7 @@ export default function CatalogPage() {
                             edge="end"
                             size="small"
                             onClick={(e) => {
+                              e.preventDefault();
                               e.stopPropagation();
                               handleFilterChange('itemNumber')('');
                             }}
