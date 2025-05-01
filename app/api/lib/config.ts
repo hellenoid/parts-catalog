@@ -24,11 +24,11 @@ export const getServiceAccountCredentials = () => {
       ? './config/service-account.json'
       : './service-account.json';
 
-    try {
-      const credentials = JSON.parse(
+  try {
+    const credentials = JSON.parse(
         readFileSync(path.resolve(process.cwd(), filePath), 'utf-8')
-      );
-      return credentials;
+    );
+    return credentials;
     } catch (fileError) {
       console.error('Error reading service account file:', fileError);
     }
