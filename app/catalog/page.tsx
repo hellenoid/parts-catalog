@@ -587,64 +587,37 @@ export default function CatalogPage() {
     setSelectedPart(null);
   };
 
+  const search = numberSearch.trim().toLowerCase().replace(/[-\s]/g, '');
+
   const filteredParts = parts.filter((part: Part) => {
-    // Мобільний універсальний пошук (тільки локально)
-    if (isMobile && numberSearch.trim()) {
-      const search = numberSearch.trim().toLowerCase();
-      const normalizedSearch = search.replace(/\D/g, '');
-      const manufacturerNumber = String(part.manufacturerNumber || '').toLowerCase();
-      const normalizedManufacturer = manufacturerNumber.replace(/-/g, '');
+    if (isMobile && search) {
+      // Нормалізація номеру виробника
+      const manufacturer = (part.manufacturerNumber || '').toLowerCase().replace(/[-\s]/g, '');
       
-      const manufacturerMatch = normalizedManufacturer.includes(normalizedSearch);
+      // Перевірка на точне співпадіння
+      if (manufacturer === search) return true;
+      
+      // Перевірка на часткове співпадіння
+      const manufacturerMatch = manufacturer.includes(search);
+      
+      // Перевірка крос-номерів з додатковою перевіркою типу
       const crossMatch = Array.isArray(part.crossNumbers)
-        ? part.crossNumbers.some(num => 
-            num.toLowerCase().replace(/-/g, '').includes(normalizedSearch)
-          )
+        ? part.crossNumbers.some(num => {
+            // Перевіряємо, що num є рядком
+            if (typeof num !== 'string') return false;
+            
+            const normalizedNum = num.toLowerCase().replace(/[-\s]/g, '');
+            // Спочатку перевіряємо точне співпадіння
+            if (normalizedNum === search) return true;
+            // Потім часткове
+            return normalizedNum.includes(search);
+          })
         : false;
-      
-      if (!manufacturerMatch && !crossMatch) return false;
+
+      return manufacturerMatch || crossMatch;
     }
 
-    // Далі стандартна перевірка по іншим фільтрам
-    return Object.keys(filters).every(key => {
-      const filterValue = filters[key as keyof Filters].toLowerCase().trim();
-      if (!filterValue) return true;
-      
-      const isExactMatch = filterValue.startsWith('"') && filterValue.endsWith('"');
-      const searchValue = isExactMatch ? filterValue.slice(1, -1) : filterValue;
-      
-      if (key === 'itemNumber') {
-        const itemNumber = String(part.itemNumber || '').replace(/\D/g, '');
-        return itemNumber === searchValue.replace(/\D/g, '');
-      }
-      
-      if (key === 'model') {
-        const model = String(part.model || '').toLowerCase();
-        return isExactMatch ? model === searchValue : model.includes(searchValue);
-      }
-      
-      if (key === 'manufacturerNumber') {
-        const normalizedFilter = searchValue.replace(/-/g, '');
-        const normalizedPart = String(part.manufacturerNumber || '').toLowerCase().replace(/-/g, '');
-        return normalizedPart.includes(normalizedFilter);
-      }
-      
-      if (key === 'crossNumbers') {
-        if (!Array.isArray(part.crossNumbers)) return false;
-        const normalizedFilter = searchValue.replace(/-/g, '');
-        return part.crossNumbers.some(num => 
-          num.toLowerCase().replace(/-/g, '').includes(normalizedFilter)
-        );
-      }
-
-      if (key === 'position') {
-        const posStr = `${part.position || ''} ${part.side || ''}`.toLowerCase();
-        return isExactMatch ? posStr === searchValue : posStr.includes(searchValue);
-      }
-      let partValue = '';
-      partValue = String(part[key as keyof Part] || '').toLowerCase();
-      return isExactMatch ? partValue === searchValue : partValue.includes(searchValue);
-    });
+    return true;
   });
 
   const renderColumnHeader = (column: typeof columns[number]) => (
