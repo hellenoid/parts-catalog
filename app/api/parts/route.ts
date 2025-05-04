@@ -30,10 +30,19 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     
     // Валідуємо параметри пагінації
-    const { limit, skip } = validatePaginationParams(
-      parseInt(searchParams.get('limit') || '20'),
-      parseInt(searchParams.get('skip') || '0')
-    );
+    const limit = parseInt(searchParams.get('limit') || '20');
+    const skip = parseInt(searchParams.get('skip') || '0');
+    
+    if (isNaN(limit) || isNaN(skip) || limit < 1 || skip < 0) {
+      return new NextResponse(JSON.stringify({ 
+        error: 'Невірні параметри пагінації'
+      }), {
+        status: 400,
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      });
+    }
 
     // Базовий запит
     let query: any = {};

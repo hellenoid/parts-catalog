@@ -1038,15 +1038,18 @@ export default function CatalogPage() {
 
       {isMobile ? (
         <>
-          <MobileFilters
-            numberSearch={numberSearch}
-            onNumberSearchChange={(value) => setNumberSearch(value)}
-            filters={filters}
-            onFilterChange={handleFilterChange}
-            onClearAll={clearAllFilters}
-            onMobileFilterOpen={() => setMobileFilterOpen(!mobileFilterOpen)}
-            mobileFilterOpen={mobileFilterOpen}
-          />
+          <Button onClick={() => setMobileFilterOpen(!mobileFilterOpen)}>Фільтри</Button>
+          {mobileFilterOpen && (
+            <MobileFilters
+              numberSearch={numberSearch}
+              onNumberSearchChange={(value) => setNumberSearch(value)}
+              filters={filters}
+              onFilterChange={handleFilterChange}
+              onClearAll={clearAllFilters}
+              onMobileFilterOpen={() => setMobileFilterOpen(!mobileFilterOpen)}
+              mobileFilterOpen={mobileFilterOpen}
+            />
+          )}
           <Box 
             sx={{ 
               position: 'relative',

@@ -499,8 +499,11 @@ export default function CatalogPage() {
         queryParams.append('numberSearch', numberSearch);
       }
       
-      queryParams.append('page', pageNum.toString());
-      queryParams.append('limit', '20');
+      // Оновлюємо параметри пагінації
+      const limit = 20;
+      const skip = pageNum * limit;
+      queryParams.append('skip', skip.toString());
+      queryParams.append('limit', limit.toString());
 
       const response = await fetch(`/api/parts?${queryParams}`);
       
@@ -516,7 +519,7 @@ export default function CatalogPage() {
         setParts(prev => [...prev, ...data.parts]);
       }
       
-      setHasMore(data.parts.length === 20);
+      setHasMore(data.parts.length === limit);
       setTotalCount(data.total);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Невідома помилка');
