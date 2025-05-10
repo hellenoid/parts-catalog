@@ -579,23 +579,16 @@ export default function CatalogPage() {
   // Типізовані функції для обробки фільтрів
   const handleFilterChange = (field: FilterField) => (value: string) => {
     const newFilters = { ...filters };
-    
     if (field === 'itemNumber') {
-      // Нормалізуємо номер (видаляємо всі нецифрові символи)
-      const normalizedValue = value.replace(/\D/g, '');
-      newFilters[field] = normalizedValue;
+      newFilters[field] = value.replace(/\D/g, '');
     } else {
       newFilters[field] = value;
     }
-    
-    // Якщо очищаємо марку, очищаємо і модель
     if (field === 'brand' && !value) {
       newFilters.model = '';
     }
-    
     setFilters(newFilters);
     setPage(0);
-    fetchParts(0);
   };
 
   const handleClearFilter = (field: FilterField) => {
@@ -1020,27 +1013,7 @@ export default function CatalogPage() {
     
     setFilters(newFilters);
     setPage(0);
-    setParts([]); // Очищаємо поточний список частин
-    
-    // Завантажуємо нові дані
-    try {
-      setIsLoading(true);
-      const queryParams = new URLSearchParams();
-      Object.entries(newFilters).forEach(([key, value]) => {
-        if (value) queryParams.append(key, value);
-      });
-      queryParams.append('limit', '20');
-      
-      const response = await fetch(`/api/parts?${queryParams}`);
-      const data = await response.json();
-      setParts(data.parts);
-      setHasMore(data.parts.length === 20);
-      setTotalCount(data.total);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Невідома помилка');
-    } finally {
-      setIsLoading(false);
-    }
+    fetchParts(0);
   };
 
   // Додаю компонент для гривневої ціни
