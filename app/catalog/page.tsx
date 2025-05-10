@@ -262,7 +262,13 @@ const MobileFilters: React.FC<{
         variant="outlined"
         size="small"
         onClick={onClearAll}
-        sx={{ minWidth: 'auto', whiteSpace: 'nowrap', color: 'red', borderColor: 'red' }}
+        sx={{
+          minWidth: 'auto',
+          whiteSpace: 'nowrap',
+          color: 'red',
+          borderColor: 'red',
+          display: 'none', // <- це приховає кнопку
+        }}
       >
         Очистити все
       </Button>
@@ -1122,7 +1128,7 @@ export default function CatalogPage() {
             numberSearch={numberSearch}
             onNumberSearchChange={(value) => setNumberSearch(value)}
             filters={filters}
-            onFilterChange={handleFilterChange}
+            onFilterChange={(field, value) => handleFilterChange(field)(value)}
             onClearAll={clearAllFilters}
             onMobileFilterOpen={() => setMobileFilterOpen(!mobileFilterOpen)}
             mobileFilterOpen={mobileFilterOpen}
