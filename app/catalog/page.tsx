@@ -282,9 +282,9 @@ const MobileFilters: React.FC<{
         {Object.entries(filters).map(([key, value]) => 
           value ? (
             <Chip
-              key={key}
+              key={`filter-chip-${key}`}
               label={`${columns.find(col => col.field === key)?.label || key}: ${value}`}
-              onDelete={() => onClearAll()}
+              onDelete={() => onFilterChange(key as FilterField, '')}
               size="small"
             />
           ) : null
