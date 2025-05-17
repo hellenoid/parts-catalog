@@ -7,7 +7,7 @@ export const revalidate = 0;
 
 // Функція для нормалізації пошукового запиту
 const normalizeSearchValue = (value: string) => {
-  return value.replace(/-/g, '').toUpperCase();
+  return value.replace(/[-\s]/g, '').toUpperCase();
 };
 
 // Функція для валідації параметрів пагінації
@@ -64,37 +64,38 @@ export async function GET(request: Request) {
       }
     }
 
-    // Універсальний пошук OE номерів (мобільна версія)
-    if (searchParams.has('numberSearch')) {
-      const value = searchParams.get('numberSearch');
-      if (value) {
-        const normalizedValue = normalizeSearchValue(value);
-        const searchRegex = createPartialMatchRegex(normalizedValue);
-        console.log('numberSearch normalized regex:', searchRegex);
-    
-        query = {
-          $or: [
-            { manufacturerNumber: searchRegex },
-            { normalizedCrossNumbers: searchRegex }
-          ]
-        };
-      }
-    }
-
-    // Фільтр для manufacturerNumber (десктопна версія)
+    // Фільтр для manufacturerNumber (OE номер)
     if (searchParams.has('manufacturerNumber')) {
       const value = searchParams.get('manufacturerNumber');
       if (value) {
-        const searchRegex = createPartialMatchRegex(value);
+        const normalizedValue = normalizeSearchValue(value);
+        // Створюємо регулярний вираз, який ігнорує всі роздільники
+        const searchRegex = new RegExp(normalizedValue.split('').join('[-\\s]*'), 'i');
         query.manufacturerNumber = searchRegex;
       }
     }
 
-    // Фільтр для crossNumbers (десктопна версія)
+    // Фільтр для crossNumbers
     if (searchParams.has('crossNumbers')) {
       const value = searchParams.get('crossNumbers');
       if (value) {
-        query.crossNumbers = { $in: [new RegExp(value, 'i')] };
+        const normalizedValue = normalizeSearchValue(value);
+        // Створюємо регулярний вираз, який ігнорує всі роздільники
+        const searchRegex = new RegExp(normalizedValue.split('').join('[-\\s]*'), 'i');
+        query.crossNumbers = { $in: [searchRegex] };
+      }
+    }
+
+    // Універсальний пошук по номерах (OE + крос)
+    if (searchParams.has('numberSearch')) {
+      const value = searchParams.get('numberSearch');
+      if (value) {
+        const normalizedValue = normalizeSearchValue(value);
+        const searchRegex = new RegExp(normalizedValue.split('').join('[-\\s]*'), 'i');
+        query.$or = [
+          { manufacturerNumber: searchRegex },
+          { crossNumbers: { $in: [searchRegex] } }
+        ];
       }
     }
 

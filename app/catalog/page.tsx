@@ -215,16 +215,16 @@ const FilterWithAutocomplete: React.FC<{
 
 // Компонент для мобільних фільтрів
 const MobileFilters: React.FC<{
-  numberSearch: string;
-  onNumberSearchChange: (value: string) => void;
+  universalNumberSearch: string;
+  onUniversalNumberSearchChange: (value: string) => void;
   filters: Filters;
   onFilterChange: (field: FilterField, value: string) => void;
   onClearAll: () => void;
   onMobileFilterOpen: () => void;
   mobileFilterOpen: boolean;
 }> = ({
-  numberSearch,
-  onNumberSearchChange,
+  universalNumberSearch,
+  onUniversalNumberSearchChange,
   filters,
   onFilterChange,
   onClearAll,
@@ -232,25 +232,25 @@ const MobileFilters: React.FC<{
   mobileFilterOpen
 }) => (
   <Box sx={{ mb: 2 }}>
-    <Box sx={{ display: 'flex', gap: 1, mb: 2 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 2 }}>
       <TextField
         fullWidth
         size="small"
-        placeholder="OE номер"
-        value={numberSearch}
-        onChange={(e) => onNumberSearchChange(e.target.value)}
+        placeholder="Номер запчастини"
+        value={universalNumberSearch}
+        onChange={(e) => onUniversalNumberSearchChange(e.target.value)}
         InputProps={{
           startAdornment: (
             <InputAdornment position="start">
               <SearchIcon />
             </InputAdornment>
           ),
-          endAdornment: numberSearch ? (
+          endAdornment: universalNumberSearch ? (
             <InputAdornment position="end">
               <IconButton
                 edge="end"
                 size="small"
-                onClick={() => onNumberSearchChange('')}
+                onClick={() => onUniversalNumberSearchChange('')}
               >
                 <CloseIcon fontSize="small" />
               </IconButton>
@@ -258,33 +258,41 @@ const MobileFilters: React.FC<{
           ) : null,
         }}
       />
-      <Button
-        variant="outlined"
-        size="small"
-        onClick={onClearAll}
-        sx={{ minWidth: 'auto', whiteSpace: 'nowrap', color: 'red', borderColor: 'red' }}
-      >
-        Очистити все
-      </Button>
-      <Button
-        variant="outlined"
-        size="small"
-        onClick={onMobileFilterOpen}
-        sx={{
-          backgroundColor: mobileFilterOpen ? 'action.selected' : 'transparent'
-        }}
-      >
-        {mobileFilterOpen ? 'Згорнути' : 'Фільтри'}
-      </Button>
+      <Box sx={{ display: 'flex', gap: 1 }}>
+        <Button
+          variant="outlined"
+          size="small"
+          onClick={onClearAll}
+          sx={{
+            minWidth: 'auto',
+            whiteSpace: 'nowrap',
+            color: 'red',
+            borderColor: 'red',
+            display: 'none', // <- це приховає кнопку
+          }}
+        >
+          Очистити все
+        </Button>
+        <Button
+          variant="outlined"
+          size="small"
+          onClick={onMobileFilterOpen}
+          sx={{
+            backgroundColor: mobileFilterOpen ? 'action.selected' : 'transparent'
+          }}
+        >
+          {mobileFilterOpen ? 'Згорнути' : 'Фільтри'}
+        </Button>
+      </Box>
     </Box>
     {Object.entries(filters).some(([_, value]) => value) && (
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
         {Object.entries(filters).map(([key, value]) => 
           value ? (
             <Chip
-              key={key}
+              key={`filter-chip-${key}`}
               label={`${columns.find(col => col.field === key)?.label || key}: ${value}`}
-              onDelete={() => onClearAll()}
+              onDelete={() => onFilterChange(key as FilterField, '')}
               size="small"
             />
           ) : null
@@ -342,7 +350,7 @@ export default function CatalogPage() {
   const [filteredValues, setFilteredValues] = useState<string[]>([]);
   const [brandOptions, setBrandOptions] = useState<string[]>([]);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
-  const [numberSearch, setNumberSearch] = useState<string>('');
+  const [universalNumberSearch, setUniversalNumberSearch] = useState<string>('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState(0);
@@ -355,9 +363,9 @@ export default function CatalogPage() {
       setFilters(JSON.parse(savedFilters));
     }
     
-    const savedNumberSearch = localStorage.getItem('numberSearch');
-    if (savedNumberSearch) {
-      setNumberSearch(savedNumberSearch);
+    const savedUniversalNumberSearch = localStorage.getItem('universalNumberSearch');
+    if (savedUniversalNumberSearch) {
+      setUniversalNumberSearch(savedUniversalNumberSearch);
     }
   }, []);
 
@@ -494,9 +502,9 @@ export default function CatalogPage() {
         if (value) queryParams.append(key, value);
       });
       
-      // Додаємо пошук по номеру
-      if (numberSearch) {
-        queryParams.append('numberSearch', numberSearch);
+      // Додаємо універсальний пошук по номерах
+      if (universalNumberSearch) {
+        queryParams.append('numberSearch', universalNumberSearch);
       }
       
       // Оновлюємо параметри пагінації
@@ -531,7 +539,7 @@ export default function CatalogPage() {
   useEffect(() => {
     fetchParts(0);
     setPage(0);
-  }, [filters, numberSearch]);
+  }, [filters, universalNumberSearch]);
 
   const getFilteredUniqueValues = async (field: keyof Filters | null): Promise<string[]> => {
     if (!field) return [];
@@ -573,23 +581,16 @@ export default function CatalogPage() {
   // Типізовані функції для обробки фільтрів
   const handleFilterChange = (field: FilterField) => (value: string) => {
     const newFilters = { ...filters };
-    
     if (field === 'itemNumber') {
-      // Нормалізуємо номер (видаляємо всі нецифрові символи)
-      const normalizedValue = value.replace(/\D/g, '');
-      newFilters[field] = normalizedValue;
+      newFilters[field] = value.replace(/\D/g, '');
     } else {
       newFilters[field] = value;
     }
-    
-    // Якщо очищаємо марку, очищаємо і модель
     if (field === 'brand' && !value) {
       newFilters.model = '';
     }
-    
     setFilters(newFilters);
     setPage(0);
-    fetchParts(0);
   };
 
   const handleClearFilter = (field: FilterField) => {
@@ -606,7 +607,7 @@ export default function CatalogPage() {
     setSelectedPart(null);
   };
 
-  const search = numberSearch.trim().toLowerCase().replace(/[-\s]/g, '');
+  const search = universalNumberSearch.trim().toLowerCase().replace(/[-\s]/g, '');
 
   const filteredParts = parts.filter((part: Part) => {
     if (isMobile && search) {
@@ -976,13 +977,12 @@ export default function CatalogPage() {
   const clearAllFilters = async () => {
     // Очищаємо всі стани
     setFilters(initialFilters);
-    setNumberSearch('');
+    setUniversalNumberSearch('');
     setPage(0);
     setParts([]); // Очищаємо поточний список частин
     
     // Очищаємо localStorage
     localStorage.removeItem('catalogFilters');
-    localStorage.removeItem('numberSearch');
     
     // Закриваємо панель фільтрів на мобільній версії
     setMobileFilterOpen(false);
@@ -1014,27 +1014,7 @@ export default function CatalogPage() {
     
     setFilters(newFilters);
     setPage(0);
-    setParts([]); // Очищаємо поточний список частин
-    
-    // Завантажуємо нові дані
-    try {
-      setIsLoading(true);
-      const queryParams = new URLSearchParams();
-      Object.entries(newFilters).forEach(([key, value]) => {
-        if (value) queryParams.append(key, value);
-      });
-      queryParams.append('limit', '20');
-      
-      const response = await fetch(`/api/parts?${queryParams}`);
-      const data = await response.json();
-      setParts(data.parts);
-      setHasMore(data.parts.length === 20);
-      setTotalCount(data.total);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Невідома помилка');
-    } finally {
-      setIsLoading(false);
-    }
+    fetchParts(0);
   };
 
   // Додаю компонент для гривневої ціни
@@ -1070,19 +1050,19 @@ export default function CatalogPage() {
   }, [filters]);
 
   useEffect(() => {
-    localStorage.setItem('numberSearch', numberSearch);
-  }, [numberSearch]);
+    localStorage.setItem('universalNumberSearch', universalNumberSearch);
+  }, [universalNumberSearch]);
 
   const handleNumberClick = (value: string, field: keyof Filters) => (event: React.MouseEvent) => {
     event.stopPropagation();
     handleCloseDialog(); // Закриваємо діалог деталей
     setFilters(initialFilters); // Очищаємо всі фільтри
     if (field === 'manufacturerNumber') {
-      setNumberSearch(value);
+      setUniversalNumberSearch(value);
     } else if (field === 'crossNumbers') {
-      setNumberSearch(value);
+      setUniversalNumberSearch(value);
     } else if (field === 'itemNumber') {
-      setNumberSearch(value);
+      setUniversalNumberSearch(value);
     }
     fetchParts(0);
   };
@@ -1095,7 +1075,7 @@ export default function CatalogPage() {
       ...prev,
       donorNumber: donorNumber
     }));
-    setNumberSearch('');
+    setUniversalNumberSearch('');
     fetchParts(0);
   };
 
@@ -1119,10 +1099,10 @@ export default function CatalogPage() {
       {isMobile ? (
         <>
           <MobileFilters
-            numberSearch={numberSearch}
-            onNumberSearchChange={(value) => setNumberSearch(value)}
+            universalNumberSearch={universalNumberSearch}
+            onUniversalNumberSearchChange={(value) => setUniversalNumberSearch(value)}
             filters={filters}
-            onFilterChange={handleFilterChange}
+            onFilterChange={(field, value) => handleFilterChange(field)(value)}
             onClearAll={clearAllFilters}
             onMobileFilterOpen={() => setMobileFilterOpen(!mobileFilterOpen)}
             mobileFilterOpen={mobileFilterOpen}
