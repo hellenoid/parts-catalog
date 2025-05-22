@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Box,
   Container,
@@ -259,31 +259,30 @@ const MobileFilters: React.FC<{
         }}
       />
       <Box sx={{ display: 'flex', gap: 1 }}>
-        <Button
-          variant="outlined"
-          size="small"
-          onClick={onClearAll}
-          sx={{
-            minWidth: 'auto',
-            whiteSpace: 'nowrap',
-            color: 'red',
-            borderColor: 'red',
-            flex: 1
-          }}
-        >
-          Очистити все
-        </Button>
-        <Button
-          variant="outlined"
-          size="small"
-          onClick={onMobileFilterOpen}
-          sx={{
-            backgroundColor: mobileFilterOpen ? 'action.selected' : 'transparent',
-            flex: 1
-          }}
-        >
-          {mobileFilterOpen ? 'Згорнути' : 'Фільтри'}
-        </Button>
+      <Button
+        variant="outlined"
+        size="small"
+        onClick={onClearAll}
+        sx={{
+          minWidth: 'auto',
+          whiteSpace: 'nowrap',
+          color: 'red',
+          borderColor: 'red',
+          display: 'none', // <- це приховає кнопку
+        }}
+      >
+        Очистити все
+      </Button>
+      <Button
+        variant="outlined"
+        size="small"
+        onClick={onMobileFilterOpen}
+        sx={{
+          backgroundColor: mobileFilterOpen ? 'action.selected' : 'transparent'
+        }}
+      >
+        {mobileFilterOpen ? 'Згорнути' : 'Фільтри'}
+      </Button>
       </Box>
     </Box>
     {Object.entries(filters).some(([_, value]) => value) && (
@@ -345,8 +344,6 @@ export default function CatalogPage() {
   const [loading, setLoading] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [page, setPage] = useState(0);
-  const [scrollPosition, setScrollPosition] = useState(0);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [filterAnchorEl, setFilterAnchorEl] = useState<null | HTMLElement>(null);
   const [activeFilter, setActiveFilter] = useState<keyof Filters | null>(null);
   const [filterSearchValue, setFilterSearchValue] = useState('');
@@ -572,42 +569,14 @@ export default function CatalogPage() {
     loadFilteredValues();
   }, [activeFilter, filterSearchValue]);
 
-  // Зберігаємо позицію прокрутки
   const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
     const { scrollTop, clientHeight, scrollHeight } = event.currentTarget;
-    setScrollPosition(scrollTop);
-    localStorage.setItem('catalogScrollPosition', scrollTop.toString());
-    
     if (scrollHeight - scrollTop <= clientHeight * 1.5 && !loading && hasMore) {
       const nextPage = page + 1;
       setPage(nextPage);
       fetchParts(nextPage);
     }
   };
-
-  // Відновлюємо позицію прокрутки після завантаження даних
-  useEffect(() => {
-    if (!loading && scrollContainerRef.current) {
-      const savedPosition = localStorage.getItem('catalogScrollPosition');
-      if (savedPosition) {
-        scrollContainerRef.current.scrollTop = parseInt(savedPosition);
-      }
-    }
-  }, [loading]);
-
-  // Зберігаємо позицію при зміні орієнтації
-  useEffect(() => {
-    const handleOrientationChange = () => {
-      if (scrollContainerRef.current) {
-        localStorage.setItem('catalogScrollPosition', scrollContainerRef.current.scrollTop.toString());
-      }
-    };
-
-    window.addEventListener('orientationchange', handleOrientationChange);
-    return () => {
-      window.removeEventListener('orientationchange', handleOrientationChange);
-    };
-  }, []);
 
   // Типізовані функції для обробки фільтрів
   const handleFilterChange = (field: FilterField) => (value: string) => {
@@ -683,115 +652,6 @@ export default function CatalogPage() {
     </TableCell>
   );
 
-  const renderMobileCard = (part: Part) => (
-    <CardContent>
-      <Grid container spacing={2}>
-        {part.images && part.images.length > 0 && (
-          <Grid item xs={4}>
-            <Box
-              component="img"
-              src={part.images[0]}
-              alt={part.name}
-              sx={{
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover',
-                borderRadius: 1,
-                maxHeight: '120px'
-              }}
-              loading="lazy"
-              onError={(e) => {
-                const target = e.target as HTMLImageElement;
-                target.src = '/placeholder-image.png';
-                target.onerror = null;
-              }}
-            />
-          </Grid>
-        )}
-        <Grid item xs={part.images && part.images.length > 0 ? 8 : 12}>
-          <Grid container spacing={1}>
-            <Grid item xs={12}>
-              <Typography variant="subtitle1" component="div" sx={{ fontWeight: 'bold' }}>
-                {part.name}
-                {(part.position || part.side) && (
-                  <Typography component="span" color="text.secondary" sx={{ fontWeight: 'bold' }}>
-                    {' '}({[part.position, part.side].filter(Boolean).join(' ')})
-                  </Typography>
-                )}
-              </Typography>
-            </Grid>
-            <Grid item xs={12}>
-              <Typography variant="body2" color="text.secondary">
-              <Box component="span" sx={{ color: 'red', fontWeight: 'bold', mr: 1 }}>#</Box>
-              <Box component="span" sx={{ color: 'red', fontWeight: 'bold' }}>{part.itemNumber}</Box>
-              </Typography>
-            </Grid>
-            {part.manufacturerNumber && (
-              <Grid item xs={12}>
-                <Typography variant="body2" color="text.secondary">
-                Номер запчастини: {part.manufacturerNumber}
-                </Typography>
-              </Grid>
-            )}
-            {part.crossNumbers && part.crossNumbers.length > 0 && (
-              <Grid item xs={12}>
-                <Typography variant="body2" color="text.secondary">
-                Крос-номери: {part.crossNumbers.join(', ')}
-                </Typography>
-              </Grid>
-            )}
-            <Grid item xs={12}>
-              <Typography variant="body2">
-                {part.brand} {part.model} {part.body}
-              </Typography>
-            </Grid>
-            <Grid item xs={12}>
-              <Typography variant="body2">
-                {part.year} {part.engine}
-              </Typography>
-            </Grid>
-            {part.manufacturer && (
-              <Grid item xs={12}>
-                <Typography variant="body2">
-                  Виробник: {part.manufacturer}
-                </Typography>
-              </Grid>
-            )}
-            <Grid item xs={12}>
-              <Typography variant="body2">
-                Донор: {part.donorNumber}
-              </Typography>
-            </Grid>
-            <Grid item xs={12} sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
-              <Chip 
-                label={`$${part.price}`}
-                color="primary"
-                size="small"
-              />
-              <GrnPrice price={part.price} size="small" />
-            </Grid>
-            <Grid item xs={12} sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
-              {part.condition && (
-                <Chip 
-                  label={part.condition}
-                  color="secondary"
-                  size="small"
-                />
-              )}
-              {part.supply && (
-                <Chip 
-                  label={part.supply}
-                  variant="outlined"
-                  size="small"
-                />
-              )}
-            </Grid>
-          </Grid>
-        </Grid>
-      </Grid>
-    </CardContent>
-  );
-
   const renderPartDialog = () => (
     <Dialog
       open={!!selectedPart}
@@ -828,11 +688,6 @@ export default function CatalogPage() {
                           alt={`${selectedPart.name} - фото ${index + 1}`}
                           loading="lazy"
                           style={{ width: '100%', height: 'auto' }}
-                          onError={(e) => {
-                            const target = e.target as HTMLImageElement;
-                            target.src = '/placeholder-image.png';
-                            target.onerror = null;
-                          }}
                         />
                       </ImageListItem>
                     ))}
@@ -942,7 +797,7 @@ export default function CatalogPage() {
                   </Box>
                 )}
                 <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 3 }}>
-                  <Chip
+                  <Chip 
                     label={`$${selectedPart.price}`}
                     color="primary"
                     size="medium"
@@ -951,14 +806,14 @@ export default function CatalogPage() {
                 </Box>
                 <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
                   {selectedPart.condition && (
-                    <Chip
+                    <Chip 
                       label={selectedPart.condition}
                       color="secondary"
                       size="medium"
                     />
                   )}
                   {selectedPart.supply && (
-                    <Chip
+                    <Chip 
                       label={selectedPart.supply}
                       variant="outlined"
                       size="medium"
@@ -971,6 +826,109 @@ export default function CatalogPage() {
         </>
       )}
     </Dialog>
+  );
+
+  const renderMobileCard = (part: Part) => (
+      <CardContent>
+        <Grid container spacing={2}>
+          {part.images && part.images.length > 0 && (
+            <Grid item xs={4}>
+              <Box
+                component="img"
+                src={part.images[0]}
+                alt={part.name}
+                sx={{
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  borderRadius: 1,
+                  maxHeight: '120px'
+                }}
+              />
+            </Grid>
+          )}
+          <Grid item xs={part.images && part.images.length > 0 ? 8 : 12}>
+            <Grid container spacing={1}>
+              <Grid item xs={12}>
+                <Typography variant="subtitle1" component="div" sx={{ fontWeight: 'bold' }}>
+                  {part.name}
+                  {(part.position || part.side) && (
+                    <Typography component="span" color="text.secondary" sx={{ fontWeight: 'bold' }}>
+                      {' '}({[part.position, part.side].filter(Boolean).join(' ')})
+                    </Typography>
+                  )}
+                </Typography>
+              </Grid>
+              <Grid item xs={12}>
+                <Typography variant="body2" color="text.secondary">
+                <Box component="span" sx={{ color: 'red', fontWeight: 'bold', mr: 1 }}>#</Box>
+                <Box component="span" sx={{ color: 'red', fontWeight: 'bold' }}>{part.itemNumber}</Box>
+                </Typography>
+              </Grid>
+              {part.manufacturerNumber && (
+                <Grid item xs={12}>
+                  <Typography variant="body2" color="text.secondary">
+                  Номер запчастини: {part.manufacturerNumber}
+                  </Typography>
+                </Grid>
+              )}
+              {part.crossNumbers && part.crossNumbers.length > 0 && (
+                <Grid item xs={12}>
+                  <Typography variant="body2" color="text.secondary">
+                  Крос-номери: {part.crossNumbers.join(', ')}
+                  </Typography>
+                </Grid>
+              )}
+              <Grid item xs={12}>
+                <Typography variant="body2">
+                  {part.brand} {part.model} {part.body}
+                </Typography>
+              </Grid>
+              <Grid item xs={12}>
+                <Typography variant="body2">
+                  {part.year} {part.engine}
+                </Typography>
+              </Grid>
+              {part.manufacturer && (
+                <Grid item xs={12}>
+                  <Typography variant="body2">
+                    Виробник: {part.manufacturer}
+                  </Typography>
+                </Grid>
+              )}
+              <Grid item xs={12}>
+                <Typography variant="body2">
+                  Донор: {part.donorNumber}
+                </Typography>
+              </Grid>
+              <Grid item xs={12} sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
+                <Chip 
+                  label={`$${part.price}`}
+                  color="primary"
+                  size="small"
+                />
+                <GrnPrice price={part.price} size="small" />
+              </Grid>
+              <Grid item xs={12} sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
+                {part.condition && (
+                  <Chip 
+                    label={part.condition}
+                    color="secondary"
+                    size="small"
+                  />
+                )}
+                {part.supply && (
+                  <Chip 
+                    label={part.supply}
+                    variant="outlined"
+                    size="small"
+                  />
+                )}
+              </Grid>
+            </Grid>
+          </Grid>
+        </Grid>
+      </CardContent>
   );
 
   // Отримання унікальних значень для фільтрів з сервера
@@ -1149,14 +1107,13 @@ export default function CatalogPage() {
             onMobileFilterOpen={() => setMobileFilterOpen(!mobileFilterOpen)}
             mobileFilterOpen={mobileFilterOpen}
           />
-          <Box
-            sx={{
+          <Box 
+            sx={{ 
               position: 'relative',
               height: 'calc(100vh - 200px)',
               overflow: 'hidden'
             }}
           >
-            {/* Collapsible filter box */}
             <Box
               sx={{
                 position: 'absolute',
@@ -1169,30 +1126,69 @@ export default function CatalogPage() {
                 borderRadius: '0 0 16px 16px',
                 boxShadow: '0 4px 20px rgba(0, 0, 0, 0.1)',
                 maxHeight: '280px',
-                overflowY: 'auto',
+                overflow: 'hidden',
                 willChange: 'transform',
-                transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-                p: 2 // Додаємо відступ
+                transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
               }}
             >
-              {/* Показуємо поля фільтрів */}
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                {columns.map((column) => (
+              <Box sx={{ p: 2 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, gap: 1 }}>
+                  <Button
+                    variant="outlined"
+                    color="secondary"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      // Очищаємо всі фільтри, але залишаємо панель відкритою
+                      setFilters(initialFilters);
+                      setParts([]);
+                      fetchParts(0);
+                    }}
+                    sx={{ width: '100%' }}
+                  >
+                    Очистити
+                  </Button>
+                </Box>
+                <Box 
+                  sx={{ 
+                    display: 'flex', 
+                    flexDirection: 'column', 
+                    gap: 2,
+                    maxHeight: '180px',
+                    overflowY: 'auto',
+                    pr: 1,
+                    '&::-webkit-scrollbar': {
+                      width: '4px',
+                    },
+                    '&::-webkit-scrollbar-track': {
+                      backgroundColor: 'rgba(0,0,0,0.1)',
+                      borderRadius: '2px'
+                    },
+                    '&::-webkit-scrollbar-thumb': {
+                      backgroundColor: 'rgba(0,0,0,0.2)',
+                      borderRadius: '2px'
+                    }
+                  }}
+                >
+                  {/* Показуємо тільки перші 3 поля спочатку */}
                   <TextField
-                    key={`mobile-filter-${column.field}`}
                     fullWidth
                     size="small"
-                    label={column.label}
-                    value={filters[column.field as FilterField] || ''}
-                    onChange={(e) => handleFilterChange(column.field as FilterField)(e.target.value)}
+                    label="Номер"
+                    value={filters.itemNumber || ''}
+                    onChange={(e) => handleFilterChange('itemNumber')(e.target.value)}
                     variant="outlined"
                     InputProps={{
-                      endAdornment: filters[column.field as FilterField] ? (
+                      endAdornment: filters.itemNumber ? (
                         <InputAdornment position="end">
                           <IconButton
                             edge="end"
                             size="small"
-                            onClick={() => handleFilterChange(column.field as FilterField)('')}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              handleFilterChange('itemNumber')('');
+                            }}
                           >
                             <CloseIcon fontSize="small" />
                           </IconButton>
@@ -1200,32 +1196,106 @@ export default function CatalogPage() {
                       ) : null,
                     }}
                   />
-                ))}
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Назва"
+                    value={filters.name || ''}
+                    onChange={(e) => handleFilterChange('name')(e.target.value)}
+                    variant="outlined"
+                    InputProps={{
+                      endAdornment: filters.name ? (
+                        <InputAdornment position="end">
+                          <IconButton
+                            edge="end"
+                            size="small"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleFilterChange('name')('');
+                            }}
+                          >
+                            <CloseIcon fontSize="small" />
+                          </IconButton>
+                        </InputAdornment>
+                      ) : null,
+                    }}
+                  />
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Марка"
+                    value={filters.brand || ''}
+                    onChange={(e) => handleFilterChange('brand')(e.target.value)}
+                    variant="outlined"
+                    InputProps={{
+                      endAdornment: filters.brand ? (
+                        <InputAdornment position="end">
+                          <IconButton
+                            edge="end"
+                            size="small"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleFilterChange('brand')('');
+                            }}
+                          >
+                            <CloseIcon fontSize="small" />
+                          </IconButton>
+                        </InputAdornment>
+                      ) : null,
+                    }}
+                  />
+                  {/* Решта полів */}
+                  {columns.filter(col => !['itemNumber', 'name', 'brand'].includes(col.field)).map((column) => (
+                    <TextField
+                      key={`filter-${column.field}`}
+                      fullWidth
+                      size="small"
+                      label={column.label}
+                      value={filters[column.field as FilterField] || ''}
+                      onChange={(e) => handleFilterChange(column.field as FilterField)(e.target.value)}
+                      variant="outlined"
+                      InputProps={{
+                        endAdornment: filters[column.field as FilterField] ? (
+                          <InputAdornment position="end">
+                            <IconButton
+                              edge="end"
+                              size="small"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleFilterChange(column.field as FilterField)('');
+                              }}
+                            >
+                              <CloseIcon fontSize="small" />
+                            </IconButton>
+                          </InputAdornment>
+                        ) : null,
+                      }}
+                    />
+                  ))}
+                </Box>
               </Box>
             </Box>
-            {/* Scrollable parts list box */}
-            <Box
-              ref={scrollContainerRef}
-              onScroll={handleScroll}
-              sx={{
+            <Box 
+              onScroll={handleScroll} 
+              sx={{ 
                 height: '100%',
                 overflow: 'auto',
                 transform: mobileFilterOpen ? 'translateY(280px)' : 'translateY(0)',
                 willChange: 'transform',
-                transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
               }}
             >
-              {isLoading && page === 0 ? (
-                Array(10).fill(null).map((_, index) => (
+            {isLoading && page === 0 ? (
+              Array(10).fill(null).map((_, index) => (
                   <Card key={`mobile-loading-${index}`} sx={{ mb: 2, height: '200px' }}>
-                    <CardContent>
-                      <Box sx={{ display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center' }}>
-                        <Typography color="text.secondary">Завантаження...</Typography>
-                      </Box>
-                    </CardContent>
-                  </Card>
-                ))
-              ) : (
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center' }}>
+                      <Typography color="text.secondary">Завантаження...</Typography>
+                    </Box>
+                  </CardContent>
+                </Card>
+              ))
+            ) : (
                 filteredParts.map((part, index) => (
                   <Card 
                     key={`mobile-part-${part._id}-${index}`}
@@ -1235,12 +1305,12 @@ export default function CatalogPage() {
                     {renderMobileCard(part)}
                   </Card>
                 ))
-              )}
-              {isLoading && page > 0 && (
-                <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
-                  <Typography color="text.secondary">Завантаження...</Typography>
-                </Box>
-              )}
+            )}
+            {isLoading && page > 0 && (
+              <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
+                <Typography color="text.secondary">Завантаження...</Typography>
+              </Box>
+            )}
             </Box>
           </Box>
         </>
