@@ -578,7 +578,7 @@ export default function CatalogPage() {
     setScrollPosition(scrollTop);
     localStorage.setItem('catalogScrollPosition', scrollTop.toString());
     
-    if (scrollHeight - scrollTop <= clientHeight * 3 && !loading && hasMore) {
+    if (scrollHeight - scrollTop <= clientHeight * 1.5 && !loading && hasMore) {
       const nextPage = page + 1;
       setPage(nextPage);
       fetchParts(nextPage);
@@ -590,13 +590,7 @@ export default function CatalogPage() {
     if (!loading && scrollContainerRef.current) {
       const savedPosition = localStorage.getItem('catalogScrollPosition');
       if (savedPosition) {
-        // Додаємо невелику затримку перед відновленням позиції
-        const timeoutId = setTimeout(() => {
-          if (scrollContainerRef.current) {
-            scrollContainerRef.current.scrollTop = parseInt(savedPosition);
-          }
-        }, 100); // Затримка 100 мс
-        return () => clearTimeout(timeoutId);
+        scrollContainerRef.current.scrollTop = parseInt(savedPosition);
       }
     }
   }, [loading]);
@@ -825,8 +819,7 @@ export default function CatalogPage() {
           <DialogContent>
             <Grid container spacing={2}>
               <Grid item xs={12} md={6}>
-                {/* Завантажуємо зображення лише якщо діалог відкритий */}
-                {!!selectedPart && selectedPart.images && selectedPart.images.length > 0 && (
+                {selectedPart.images && selectedPart.images.length > 0 && (
                   <ImageList cols={1} gap={8}>
                     {selectedPart.images.map((image, index) => (
                       <ImageListItem key={index}>
