@@ -4,18 +4,19 @@ import { ObjectId } from 'mongodb';
 
 export async function GET(
   request: NextRequest,
-  context: { params: { id: string } }
+  { params }: { params: { id: string } }
 ) {
   try {
+    const { id } = await params;
     // Перевіряємо, чи є переданий ID валідним ObjectId
-    if (!ObjectId.isValid(context.params.id)) {
+    if (!ObjectId.isValid(id)) {
        return NextResponse.json(
         { error: 'Невірний формат ID запчастини' },
         { status: 400 }
       );
     }
 
-    const part = await db.part.findUnique({ where: { id: context.params.id } });
+    const part = await db.part.findUnique({ where: { id: id } });
 
     if (!part) {
       return NextResponse.json(
