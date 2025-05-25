@@ -40,6 +40,7 @@ import TuneIcon from '@mui/icons-material/Tune';
 import SearchIcon from '@mui/icons-material/Search';
 import AddBrandForm from '../components/AddBrandForm';
 import AddPartForm from '../components/AddPartForm';
+import ProductImageGallery from '../components/ImageGallery';
 
 interface Part {
   _id: string;
@@ -852,11 +853,11 @@ export default function CatalogPage() {
       {selectedPart && (
         <>
           <DialogTitle>
-            <Box display="flex" justifyContent="space-between" alignItems="center">
-              <Typography component="div">
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Typography component="div" variant="h5" sx={{ fontWeight: 700, fontSize: { xs: '1.2rem', sm: '1.5rem' } }}>
                 {selectedPart.name}
                 {(selectedPart.position || selectedPart.side) && (
-                  <Typography component="span" color="text.secondary" sx={{ fontWeight: 'bold' }}>
+                  <Typography component="span" color="text.secondary" sx={{ fontWeight: 600, fontSize: { xs: '1rem', sm: '1.2rem' } }}>
                     {' '}({[selectedPart.position, selectedPart.side].filter(Boolean).join(' ')})
                   </Typography>
                 )}
@@ -869,19 +870,22 @@ export default function CatalogPage() {
           <DialogContent>
             <Grid container spacing={2}>
               <Grid item xs={12} md={6}>
-                {selectedPart.images && selectedPart.images.length > 0 && (
-                  <ImageList cols={1} gap={8}>
-                    {selectedPart.images.map((image, index) => (
-                      <ImageListItem key={index}>
-                        <img
-                          src={image}
-                          alt={`${selectedPart.name} - фото ${index + 1}`}
-                          loading="lazy"
-                          style={{ width: '100%', height: 'auto' }}
-                        />
-                      </ImageListItem>
-                    ))}
-                  </ImageList>
+                {selectedPart.images && selectedPart.images.length > 0 ? (
+                  <ProductImageGallery images={selectedPart.images} />
+                ) : (
+                  <Box sx={{ 
+                    width: '100%', 
+                    height: 200, 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    justifyContent: 'center',
+                    bgcolor: 'grey.100',
+                    borderRadius: 1
+                  }}>
+                    <Typography color="text.secondary">
+                      Зображення відсутні
+                    </Typography>
+                  </Box>
                 )}
               </Grid>
               <Grid item xs={12} md={6}>

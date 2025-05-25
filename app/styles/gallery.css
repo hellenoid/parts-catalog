@@ -1,0 +1,57 @@
+.custom-gallery .image-gallery-slide {
+  background: #f5f5f5;
+}
+
+.custom-gallery .image-gallery-image {
+  max-height: 500px;
+  object-fit: contain;
+}
+
+.custom-gallery .image-gallery-thumbnail {
+  width: 80px;
+  height: 80px;
+  margin: 0 4px;
+}
+
+.custom-gallery .image-gallery-thumbnail-image {
+  height: 100%;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.custom-gallery .image-gallery-fullscreen-button,
+.custom-gallery .image-gallery-left-nav,
+.custom-gallery .image-gallery-right-nav {
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 50%;
+  padding: 8px;
+  transition: all 0.3s ease;
+}
+
+.custom-gallery .image-gallery-fullscreen-button:hover,
+.custom-gallery .image-gallery-left-nav:hover,
+.custom-gallery .image-gallery-right-nav:hover {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.custom-gallery .image-gallery-thumbnails-container {
+  background: #f5f5f5;
+  padding: 8px 0;
+}
+
+.custom-gallery .image-gallery-icon {
+  filter: brightness(0) invert(1);
+  opacity: 0.8;
+}
+
+.custom-gallery .image-gallery-icon:hover {
+  opacity: 1;
+}
+
+.custom-gallery .image-gallery-thumbnail.active {
+  border: 2px solid #1976d2;
+}
+
+.custom-gallery .image-gallery-thumbnail:hover {
+  border: 2px solid #90caf9;
+} 
