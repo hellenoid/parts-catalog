@@ -275,29 +275,29 @@ const MobileFilters: React.FC<{
         }}
       />
       <Box sx={{ display: 'flex', gap: 1 }}>
-        <Button
-          variant="outlined"
-          size="small"
+      <Button
+        variant="outlined"
+        size="small"
           onClick={onMobileFilterOpen}
-          sx={{
+        sx={{
             backgroundColor: mobileFilterOpen ? 'action.selected' : 'transparent'
           }}
         >
           {mobileFilterOpen ? 'Згорнути' : 'Фільтри'}
-        </Button>
-        <Button
-          variant="outlined"
-          size="small"
+      </Button>
+      <Button
+        variant="outlined"
+        size="small"
           color="secondary"
           onClick={onClearAll}
-          sx={{ 
+        sx={{
             minWidth: 'auto',
             whiteSpace: 'nowrap',
             backgroundColor: 'transparent'
-          }}
-        >
+        }}
+      >
           Очистити
-        </Button>
+      </Button>
       </Box>
     </Box>
     {Object.entries(filters).some(([_, value]) => value) && (
@@ -441,7 +441,7 @@ export default function CatalogPage() {
     const updateOptions = async () => {
       const brands = await fetchFieldOptions('brand');
       setBrandOptions(brands);
-
+      
       if (filters.brand) {
         const models = await fetchFieldOptions('model');
         setModelOptions(models);
@@ -453,7 +453,7 @@ export default function CatalogPage() {
       const names = await fetchAllNameOptions();
       setNameOptions(names);
     };
-
+    
     updateOptions();
     
     // Завантажуємо всі унікальні назви при кожному рендері, якщо вони ще не завантажені
@@ -515,12 +515,12 @@ export default function CatalogPage() {
             ) : null,
           }}
         />
-        <Autocomplete
-          freeSolo
+    <Autocomplete
+      freeSolo
           options={nameOptions}
           value={filters.name}
           id={`mobile-filter-autocomplete-name`}
-          onChange={(_, newValue) => {
+      onChange={(_, newValue) => {
             handleFilterChange('name')(newValue || '');
           }}
           // При введенні тексту НЕ робимо новий запит на бекенд, а фільтруємо на фронтенді
@@ -600,32 +600,32 @@ export default function CatalogPage() {
           onChange={(_, newValue) => {
             handleFilterChange(column.field as 'brand' | 'model')(newValue || '');
             if (column.field === 'brand' && !newValue) {
-              // Очищаємо модель при зміні марки
-              handleFilterChange('model')('');
-            }
-          }}
-          onInputChange={async (_, newValue) => {
+          // Очищаємо модель при зміні марки
+          handleFilterChange('model')('');
+        }
+      }}
+      onInputChange={async (_, newValue) => {
             // Оновлюємо опції при введенні тексту (знову робимо запит на бекенд для бренду/моделі)
             if (column.field === 'model') {
               const newOptions = await fetchFieldOptions(column.field as 'model', newValue);
-              setModelOptions(newOptions);
-            } else {
+          setModelOptions(newOptions);
+        } else {
               const newOptions = await fetchFieldOptions(column.field as 'brand', newValue);
-              setBrandOptions(newOptions);
-            }
+          setBrandOptions(newOptions);
+        }
             handleFilterChange(column.field as 'brand' | 'model')(newValue);
-          }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              size="small"
+      }}
+      renderInput={(params) => (
+        <TextField
+          {...params}
+          size="small"
               label={column.label}
-              fullWidth
-              variant="outlined"
-            />
-          )}
+          fullWidth
+          variant="outlined"
         />
-      );
+      )}
+    />
+  );
     } else if (column.field === 'name') {
       return (
         <Autocomplete
@@ -679,7 +679,7 @@ export default function CatalogPage() {
           onChange={handleFilterChange(column.field as FilterField)}
           onClear={() => handleClearFilter(column.field as FilterField)}
         />
-      );
+  );
     }
   };
   
