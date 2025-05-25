@@ -290,7 +290,7 @@ const MobileFilters: React.FC<{
           size="small"
           color="secondary"
           onClick={onClearAll}
-          sx={{ 
+          sx={{
             minWidth: 'auto',
             whiteSpace: 'nowrap',
             backgroundColor: 'transparent'
@@ -298,6 +298,31 @@ const MobileFilters: React.FC<{
         >
           Очистити
         </Button>
+        <TextField
+          size="small"
+          label="Номер"
+          value={filters.itemNumber || ''}
+          onChange={(e) => onFilterChange('itemNumber', e.target.value)}
+          variant="outlined"
+          sx={{ flexGrow: 1 }}
+          InputProps={{
+            endAdornment: filters.itemNumber ? (
+              <InputAdornment position="end">
+                <IconButton
+                  edge="end"
+                  size="small"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onFilterChange('itemNumber', '');
+                  }}
+                >
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null,
+          }}
+        />
       </Box>
     </Box>
     {Object.entries(filters).some(([_, value]) => value) && (
@@ -441,7 +466,7 @@ export default function CatalogPage() {
     const updateOptions = async () => {
       const brands = await fetchFieldOptions('brand');
       setBrandOptions(brands);
-
+      
       if (filters.brand) {
         const models = await fetchFieldOptions('model');
         setModelOptions(models);
@@ -453,7 +478,7 @@ export default function CatalogPage() {
       const names = await fetchAllNameOptions();
       setNameOptions(names);
     };
-
+    
     updateOptions();
     
     // Завантажуємо всі унікальні назви при кожному рендері, якщо вони ще не завантажені
@@ -490,41 +515,16 @@ export default function CatalogPage() {
           }
         }}
       >
-        <TextField
-          fullWidth
-          size="small"
-          label="Номер"
-          value={filters.itemNumber || ''}
-          onChange={(e) => handleFilterChange('itemNumber')(e.target.value)}
-          variant="outlined"
-          InputProps={{
-            endAdornment: filters.itemNumber ? (
-              <InputAdornment position="end">
-                <IconButton
-                  edge="end"
-                  size="small"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    handleFilterChange('itemNumber')('');
-                  }}
-                >
-                  <CloseIcon fontSize="small" />
-                </IconButton>
-              </InputAdornment>
-            ) : null,
-          }}
-        />
         <Autocomplete
           freeSolo
           options={nameOptions}
           value={filters.name}
           id={`filter-autocomplete-name`}
-          onChange={(_, newValue) => {
-            handleFilterChange('name')(newValue || '');
+      onChange={(_, newValue) => {
+            onFilterChange('name', newValue || '');
           }}
           onInputChange={(_, newValue) => {
-            handleFilterChange('name')(newValue);
+            onFilterChange('name', newValue);
           }}
           filterOptions={(options, state) => {
             const inputValue = state.inputValue.toLowerCase();
@@ -576,7 +576,7 @@ export default function CatalogPage() {
             size="small"
             label={column.label}
             value={filters[column.field as FilterField] || ''}
-            onChange={(e) => handleFilterChange(column.field as FilterField)(e.target.value)}
+            onChange={(e) => onFilterChange(column.field as FilterField, e.target.value)}
             variant="outlined"
             InputProps={{
               endAdornment: filters[column.field as FilterField] ? (
@@ -586,7 +586,7 @@ export default function CatalogPage() {
                     size="small"
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleFilterChange(column.field as FilterField)('');
+                      onFilterChange(column.field as FilterField, '');
                     }}
                   >
                     <CloseIcon fontSize="small" />
@@ -610,34 +610,34 @@ export default function CatalogPage() {
           value={filters[column.field as 'brand' | 'model']}
           id={`filter-autocomplete-${column.field}`}
           onChange={(_, newValue) => {
-            handleFilterChange(column.field as 'brand' | 'model')(newValue || '');
+            onFilterChange(column.field as 'brand' | 'model', newValue || '');
             if (column.field === 'brand' && !newValue) {
-              // Очищаємо модель при зміні марки
-              handleFilterChange('model')('');
-            }
-          }}
-          onInputChange={async (_, newValue) => {
+          // Очищаємо модель при зміні марки
+          onFilterChange('model', '');
+        }
+      }}
+      onInputChange={async (_, newValue) => {
             // Оновлюємо опції при введенні тексту (знову робимо запит на бекенд для бренду/моделі)
             if (column.field === 'model') {
               const newOptions = await fetchFieldOptions(column.field as 'model', newValue);
-              setModelOptions(newOptions);
-            } else {
+          setModelOptions(newOptions);
+        } else {
               const newOptions = await fetchFieldOptions(column.field as 'brand', newValue);
-              setBrandOptions(newOptions);
-            }
-            handleFilterChange(column.field as 'brand' | 'model')(newValue);
-          }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              size="small"
+          setBrandOptions(newOptions);
+        }
+            onFilterChange(column.field as 'brand' | 'model', newValue);
+      }}
+      renderInput={(params) => (
+        <TextField
+          {...params}
+          size="small"
               label={column.label}
-              fullWidth
-              variant="outlined"
-            />
-          )}
+          fullWidth
+          variant="outlined"
         />
-      );
+      )}
+    />
+  );
     } else if (column.field === 'name') {
       return (
         <Autocomplete
@@ -646,10 +646,10 @@ export default function CatalogPage() {
           value={filters.name}
           id={`filter-autocomplete-name`}
           onChange={(_, newValue) => {
-            handleFilterChange('name')(newValue || '');
+            onFilterChange('name', newValue || '');
           }}
           onInputChange={(_, newValue) => {
-            handleFilterChange('name')(newValue);
+            onFilterChange('name', newValue);
           }}
           filterOptions={(options, state) => {
             const inputValue = state.inputValue.toLowerCase();
@@ -700,10 +700,10 @@ export default function CatalogPage() {
           field={column.field as FilterField}
           label={column.label}
           value={filters[column.field as FilterField]}
-          onChange={handleFilterChange(column.field as FilterField)}
-          onClear={() => handleClearFilter(column.field as FilterField)}
+          onChange={(value) => onFilterChange(column.field as FilterField, value)}
+          onClear={() => onFilterChange(column.field as FilterField, '')}
         />
-      );
+  );
     }
   };
   
@@ -794,7 +794,7 @@ export default function CatalogPage() {
   };
 
   // Типізовані функції для обробки фільтрів
-  const handleFilterChange = (field: FilterField) => (value: string) => {
+  const onFilterChange = (field: FilterField, value: string) => {
     const newFilters = { ...filters };
     if (field === 'itemNumber') {
       newFilters[field] = value.replace(/\D/g, '');
@@ -1320,7 +1320,7 @@ export default function CatalogPage() {
             universalNumberSearch={universalNumberSearch}
             onUniversalNumberSearchChange={(value) => setUniversalNumberSearch(value)}
             filters={filters}
-            onFilterChange={(field, value) => handleFilterChange(field)(value)}
+            onFilterChange={(field, value) => onFilterChange(field, value)}
             onClearAll={clearAllFilters}
             onMobileFilterOpen={() => setMobileFilterOpen(!mobileFilterOpen)}
             mobileFilterOpen={mobileFilterOpen}

@@ -323,7 +323,7 @@
   background: rgba(0, 0, 0, 0.3);
 }
 
-@media (max-width: 480px) {
+@media (max-width: 1080px) {
   .image-gallery-left-nav .image-gallery-svg, .image-gallery-right-nav .image-gallery-svg {
     height: 24px;
     width: 12px;
