@@ -213,6 +213,21 @@ const FilterWithAutocomplete: React.FC<{
   />
 );
 
+// Додаємо функцію для отримання унікальних назв
+const fetchAllNameOptions = async () => {
+  try {
+    const queryParams = new URLSearchParams();
+    queryParams.append('field', 'name');
+    const response = await fetch(`/api/parts/unique-values?${queryParams}`);
+    if (!response.ok) throw new Error('Помилка завантаження даних');
+    const data = await response.json();
+    return data.values || [];
+  } catch (error) {
+    console.error('Помилка отримання унікальних назв:', error);
+    return [];
+  }
+};
+
 // Компонент для мобільних фільтрів
 const MobileFilters: React.FC<{
   universalNumberSearch: string;
@@ -259,30 +274,29 @@ const MobileFilters: React.FC<{
         }}
       />
       <Box sx={{ display: 'flex', gap: 1 }}>
-      <Button
-        variant="outlined"
-        size="small"
-        onClick={onClearAll}
-        sx={{
-          minWidth: 'auto',
-          whiteSpace: 'nowrap',
-          color: 'red',
-          borderColor: 'red',
-          display: 'none', // <- це приховає кнопку
-        }}
-      >
-        Очистити все
-      </Button>
-      <Button
-        variant="outlined"
-        size="small"
-        onClick={onMobileFilterOpen}
-        sx={{
-          backgroundColor: mobileFilterOpen ? 'action.selected' : 'transparent'
-        }}
-      >
-        {mobileFilterOpen ? 'Згорнути' : 'Фільтри'}
-      </Button>
+        <Button
+          variant="outlined"
+          size="small"
+          onClick={onMobileFilterOpen}
+          sx={{
+            backgroundColor: mobileFilterOpen ? 'action.selected' : 'transparent'
+          }}
+        >
+          {mobileFilterOpen ? 'Згорнути' : 'Фільтри'}
+        </Button>
+        <Button
+          variant="outlined"
+          size="small"
+          color="secondary"
+          onClick={onClearAll}
+          sx={{ 
+            minWidth: 'auto',
+            whiteSpace: 'nowrap',
+            backgroundColor: 'transparent'
+          }}
+        >
+          Очистити
+        </Button>
       </Box>
     </Box>
     {Object.entries(filters).some(([_, value]) => value) && (
@@ -355,6 +369,7 @@ export default function CatalogPage() {
   const [error, setError] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState(0);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  const [nameOptions, setNameOptions] = useState<string[]>([]);
   
   // Завантажуємо збережені фільтри після монтування компонента
   useEffect(() => {
@@ -420,67 +435,242 @@ export default function CatalogPage() {
     }
   };
 
-  // Оновлення опцій при зміні фільтрів
+  // Оновлюємо опції при монтуванні компонента та при зміні марки (якщо це впливає на назви)
   useEffect(() => {
     const updateOptions = async () => {
       const brands = await fetchFieldOptions('brand');
       setBrandOptions(brands);
-      
-      // Оновлюємо моделі тільки якщо вибрана марка
+
       if (filters.brand) {
         const models = await fetchFieldOptions('model');
         setModelOptions(models);
       } else {
         setModelOptions([]);
       }
-    };
-    
-    updateOptions();
-  }, [filters.brand]);
 
-  // Оновлений компонент FilterWithAutocomplete для десктопної версії
-  const renderFilterWithAutocomplete = (field: 'brand' | 'model', label: string) => (
-    <Autocomplete
-      freeSolo
-      options={field === 'brand' ? brandOptions : modelOptions}
-      value={filters[field]}
-      id={`filter-autocomplete-${field}`}
-      onChange={(_, newValue) => {
-        handleFilterChange(field)(newValue || '');
-        if (field === 'brand' && !newValue) {
-          // Очищаємо модель при зміні марки
-          handleFilterChange('model')('');
-        }
-      }}
-      onInputChange={async (_, newValue) => {
-        // Оновлюємо опції при введенні тексту
-        if (field === 'model') {
-          const newOptions = await fetchFieldOptions(field, newValue);
-          setModelOptions(newOptions);
-        } else {
-          const newOptions = await fetchFieldOptions(field, newValue);
-          setBrandOptions(newOptions);
-        }
-        handleFilterChange(field)(newValue);
-      }}
-      renderInput={(params) => (
+      // Завантажуємо всі унікальні назви при монтуванні
+      const names = await fetchAllNameOptions();
+      setNameOptions(names);
+    };
+
+    updateOptions();
+    
+    // Завантажуємо всі унікальні назви при кожному рендері, якщо вони ще не завантажені
+    // Це може бути неефективно для дуже великих списків
+    if (nameOptions.length === 0) {
+      fetchAllNameOptions().then(setNameOptions);
+    }
+
+  }, [filters.brand]); // Залежність від filters.brand, якщо моделі залежать від марки
+
+  // Оновлюємо мобільну версію фільтрів
+  const renderMobileFilters = () => (
+    <Box sx={{ p: 2 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, gap: 1 }}>
+      </Box>
+      <Box 
+        sx={{ 
+          display: 'flex', 
+          flexDirection: 'column', 
+          gap: 2,
+          maxHeight: '180px',
+          overflowY: 'auto',
+          pr: 1,
+          '&::-webkit-scrollbar': {
+            width: '4px',
+          },
+          '&::-webkit-scrollbar-track': {
+            backgroundColor: 'rgba(0,0,0,0.1)',
+            borderRadius: '2px'
+          },
+          '&::-webkit-scrollbar-thumb': {
+            backgroundColor: 'rgba(0,0,0,0.2)',
+            borderRadius: '2px'
+          }
+        }}
+      >
         <TextField
-          {...params}
-          size="small"
-          label={label}
           fullWidth
+          size="small"
+          label="Номер"
+          value={filters.itemNumber || ''}
+          onChange={(e) => handleFilterChange('itemNumber')(e.target.value)}
           variant="outlined"
+          InputProps={{
+            endAdornment: filters.itemNumber ? (
+              <InputAdornment position="end">
+                <IconButton
+                  edge="end"
+                  size="small"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleFilterChange('itemNumber')('');
+                  }}
+                >
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null,
+          }}
         />
-      )}
-    />
+        <Autocomplete
+          freeSolo
+          options={nameOptions}
+          value={filters.name}
+          id={`mobile-filter-autocomplete-name`}
+          onChange={(_, newValue) => {
+            handleFilterChange('name')(newValue || '');
+          }}
+          // При введенні тексту НЕ робимо новий запит на бекенд, а фільтруємо на фронтенді
+          onInputChange={(_, newValue) => {
+            handleFilterChange('name')(newValue);
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            // Фільтруємо опції, які включають введене значення
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            );
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Назва"
+              fullWidth
+              variant="outlined"
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          // open={filters.name !== ''} // Видаляємо це, щоб Autocomplete сам керував відкриттям
+          onOpen={() => {
+            // При відкритті переконаємося, що опції завантажені
+            if (nameOptions.length === 0) {
+              fetchAllNameOptions().then(setNameOptions);
+            }
+          }}
+        />
+        {/* Решта полів */}
+        {columns.filter(col => !['itemNumber', 'name'].includes(col.field)).map((column) => (
+          <TextField
+            key={`filter-${column.field}`}
+            fullWidth
+            size="small"
+            label={column.label}
+            value={filters[column.field as FilterField] || ''}
+            onChange={(e) => handleFilterChange(column.field as FilterField)(e.target.value)}
+            variant="outlined"
+            InputProps={{
+              endAdornment: filters[column.field as FilterField] ? (
+                <InputAdornment position="end">
+                  <IconButton
+                    edge="end"
+                    size="small"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleFilterChange(column.field as FilterField)('');
+                    }}
+                  >
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                </InputAdornment>
+              ) : null,
+            }}
+          />
+        ))}
+      </Box>
+    </Box>
   );
 
-  // Оновлений renderFilterRow
-  const renderFilterRow = (column: typeof columns[number]) => (
-    <TableCell key={column.field} sx={{ minWidth: column.minWidth, p: 1 }}>
-      {column.field === 'brand' || column.field === 'model' ? (
-        renderFilterWithAutocomplete(column.field as 'brand' | 'model', column.label)
-      ) : (
+  // Оновлюємо десктопну версію Autocomplete
+  const renderFilterComponent = (column: typeof columns[number]) => {
+    if (column.field === 'brand' || column.field === 'model') {
+      return (
+        <Autocomplete
+          freeSolo
+          options={column.field === 'brand' ? brandOptions : modelOptions}
+          value={filters[column.field as 'brand' | 'model']}
+          id={`filter-autocomplete-${column.field}`}
+          onChange={(_, newValue) => {
+            handleFilterChange(column.field as 'brand' | 'model')(newValue || '');
+            if (column.field === 'brand' && !newValue) {
+              // Очищаємо модель при зміні марки
+              handleFilterChange('model')('');
+            }
+          }}
+          onInputChange={async (_, newValue) => {
+            // Оновлюємо опції при введенні тексту (знову робимо запит на бекенд для бренду/моделі)
+            if (column.field === 'model') {
+              const newOptions = await fetchFieldOptions(column.field as 'model', newValue);
+              setModelOptions(newOptions);
+            } else {
+              const newOptions = await fetchFieldOptions(column.field as 'brand', newValue);
+              setBrandOptions(newOptions);
+            }
+            handleFilterChange(column.field as 'brand' | 'model')(newValue);
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label={column.label}
+              fullWidth
+              variant="outlined"
+            />
+          )}
+        />
+      );
+    } else if (column.field === 'name') {
+      return (
+        <Autocomplete
+          freeSolo
+          options={nameOptions} // Використовуємо всі завантажені опції
+          value={filters.name}
+          id={`filter-autocomplete-name`}
+          onChange={(_, newValue) => {
+            handleFilterChange('name')(newValue || '');
+          }}
+          // При введенні тексту НЕ робимо новий запит на бекенд, а фільтруємо на фронтенді
+          onInputChange={(_, newValue) => {
+            handleFilterChange('name')(newValue);
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            // Фільтруємо опції, які включають введене значення
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            );
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Назва"
+              fullWidth
+              variant="outlined"
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          // open={filters.name !== ''} // Видаляємо це, щоб Autocomplete сам керував відкриттям
+          onOpen={() => {
+            // При відкритті переконаємося, що опції завантажені
+            if (nameOptions.length === 0) {
+              fetchAllNameOptions().then(setNameOptions);
+            }
+          }}
+        />
+      );
+    } else {
+      return (
         <Filter
           field={column.field as FilterField}
           label={column.label}
@@ -488,9 +678,9 @@ export default function CatalogPage() {
           onChange={handleFilterChange(column.field as FilterField)}
           onClear={() => handleClearFilter(column.field as FilterField)}
         />
-      )}
-    </TableCell>
-  );
+      );
+    }
+  };
   
   const fetchParts = async (pageNum: number = 0) => {
     setIsLoading(true);
@@ -1131,149 +1321,7 @@ export default function CatalogPage() {
                 transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
               }}
             >
-              <Box sx={{ p: 2 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, gap: 1 }}>
-                  <Button
-                    variant="outlined"
-                    color="secondary"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      // Очищаємо всі фільтри, але залишаємо панель відкритою
-                      setFilters(initialFilters);
-                      setParts([]);
-                      fetchParts(0);
-                    }}
-                    sx={{ width: '100%' }}
-                  >
-                    Очистити
-                  </Button>
-                </Box>
-                <Box 
-                  sx={{ 
-                    display: 'flex', 
-                    flexDirection: 'column', 
-                    gap: 2,
-                    maxHeight: '180px',
-                    overflowY: 'auto',
-                    pr: 1,
-                    '&::-webkit-scrollbar': {
-                      width: '4px',
-                    },
-                    '&::-webkit-scrollbar-track': {
-                      backgroundColor: 'rgba(0,0,0,0.1)',
-                      borderRadius: '2px'
-                    },
-                    '&::-webkit-scrollbar-thumb': {
-                      backgroundColor: 'rgba(0,0,0,0.2)',
-                      borderRadius: '2px'
-                    }
-                  }}
-                >
-                  {/* Показуємо тільки перші 3 поля спочатку */}
-                  <TextField
-                    fullWidth
-                    size="small"
-                    label="Номер"
-                    value={filters.itemNumber || ''}
-                    onChange={(e) => handleFilterChange('itemNumber')(e.target.value)}
-                    variant="outlined"
-                    InputProps={{
-                      endAdornment: filters.itemNumber ? (
-                        <InputAdornment position="end">
-                          <IconButton
-                            edge="end"
-                            size="small"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              handleFilterChange('itemNumber')('');
-                            }}
-                          >
-                            <CloseIcon fontSize="small" />
-                          </IconButton>
-                        </InputAdornment>
-                      ) : null,
-                    }}
-                  />
-                  <TextField
-                    fullWidth
-                    size="small"
-                    label="Назва"
-                    value={filters.name || ''}
-                    onChange={(e) => handleFilterChange('name')(e.target.value)}
-                    variant="outlined"
-                    InputProps={{
-                      endAdornment: filters.name ? (
-                        <InputAdornment position="end">
-                          <IconButton
-                            edge="end"
-                            size="small"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleFilterChange('name')('');
-                            }}
-                          >
-                            <CloseIcon fontSize="small" />
-                          </IconButton>
-                        </InputAdornment>
-                      ) : null,
-                    }}
-                  />
-                  <TextField
-                    fullWidth
-                    size="small"
-                    label="Марка"
-                    value={filters.brand || ''}
-                    onChange={(e) => handleFilterChange('brand')(e.target.value)}
-                    variant="outlined"
-                    InputProps={{
-                      endAdornment: filters.brand ? (
-                        <InputAdornment position="end">
-                          <IconButton
-                            edge="end"
-                            size="small"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleFilterChange('brand')('');
-                            }}
-                          >
-                            <CloseIcon fontSize="small" />
-                          </IconButton>
-                        </InputAdornment>
-                      ) : null,
-                    }}
-                  />
-                  {/* Решта полів */}
-                  {columns.filter(col => !['itemNumber', 'name', 'brand'].includes(col.field)).map((column) => (
-                    <TextField
-                      key={`filter-${column.field}`}
-                      fullWidth
-                      size="small"
-                      label={column.label}
-                      value={filters[column.field as FilterField] || ''}
-                      onChange={(e) => handleFilterChange(column.field as FilterField)(e.target.value)}
-                      variant="outlined"
-                      InputProps={{
-                        endAdornment: filters[column.field as FilterField] ? (
-                          <InputAdornment position="end">
-                            <IconButton
-                              edge="end"
-                              size="small"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleFilterChange(column.field as FilterField)('');
-                              }}
-                            >
-                              <CloseIcon fontSize="small" />
-                            </IconButton>
-                          </InputAdornment>
-                        ) : null,
-                      }}
-                    />
-                  ))}
-                </Box>
-              </Box>
+              {renderMobileFilters()}
             </Box>
             <Box 
               onScroll={handleScroll} 
@@ -1325,17 +1373,7 @@ export default function CatalogPage() {
                 <TableRow>
                   {columns.map(column => (
                     <TableCell key={`header-${column.field}`} sx={{ minWidth: column.minWidth, p: 1 }}>
-                      {column.field === 'brand' || column.field === 'model' ? (
-                        renderFilterWithAutocomplete(column.field as 'brand' | 'model', column.label)
-                      ) : (
-                      <Filter
-                        field={column.field as FilterField}
-                        label={column.label}
-                        value={filters[column.field as FilterField]}
-                        onChange={handleFilterChange(column.field as FilterField)}
-                        onClear={() => handleClearFilter(column.field as FilterField)}
-                      />
-                      )}
+                      {renderFilterComponent(column)}
                     </TableCell>
                   ))}
                 </TableRow>
