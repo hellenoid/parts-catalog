@@ -893,7 +893,7 @@ export default function CatalogPage() {
           </DialogTitle>
           <DialogContent>
             <Grid container spacing={2}>
-              <Grid item xs={12} md={6}>
+              <Grid item xs={12} md={6} sx={{ width: '100%', height: 'auto' }}>
                 {selectedPart.images && selectedPart.images.length > 0 ? (
                   <ProductImageGallery images={selectedPart.images} />
                 ) : (
