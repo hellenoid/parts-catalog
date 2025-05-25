@@ -1,23 +1,21 @@
 import { NextResponse } from 'next/server';
-import { connectToDatabase } from '@/lib/db';
+import { db } from '@/lib/db';
 import { ObjectId } from 'mongodb';
 
 export async function GET(
   request: Request,
-  { params }: { params: { id: string } }
+  context: { params: { id: string } }
 ) {
   try {
-    const { db } = await connectToDatabase();
-    
     // Перевіряємо, чи є переданий ID валідним ObjectId
-    if (!ObjectId.isValid(params.id)) {
+    if (!ObjectId.isValid(context.params.id)) {
        return NextResponse.json(
         { error: 'Невірний формат ID запчастини' },
         { status: 400 }
       );
     }
 
-    const part = await db.collection('parts').findOne({ _id: new ObjectId(params.id) });
+    const part = await db.part.findUnique({ where: { id: context.params.id } });
 
     if (!part) {
       return NextResponse.json(
