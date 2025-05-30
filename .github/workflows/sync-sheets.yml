@@ -2,7 +2,7 @@ name: Sync Google Sheets to MongoDB
 
 on:
   schedule:
-    - cron: '0 */6 * * *'  # Запускати кожні 30 хвилин
+    - cron: '0 */6 * * *'  # Запускати кожні 6 годин
   workflow_dispatch:  # Дозволяє запускати вручну
 
 jobs:
