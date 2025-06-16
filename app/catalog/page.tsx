@@ -89,7 +89,6 @@ interface Filters {
   manufacturerNumber: string;
   crossNumbers: string;
   position: string;
-  color: string;
 }
 
 const initialFilters: Filters = {
@@ -107,8 +106,7 @@ const initialFilters: Filters = {
   manufacturer: '',
   manufacturerNumber: '',
   crossNumbers: '',
-  position: '',
-  color: ''
+  position: ''
 };
 
 // Функція для нормалізації номерів (видалення дефісів)
@@ -614,32 +612,32 @@ export default function CatalogPage() {
           onChange={(_, newValue) => {
             onFilterChange(column.field as 'brand' | 'model', newValue || '');
             if (column.field === 'brand' && !newValue) {
-          // Очищаємо модель при зміні марки
-          onFilterChange('model', '');
-        }
-      }}
-      onInputChange={async (_, newValue) => {
+              // Очищаємо модель при зміні марки
+              onFilterChange('model', '');
+            }
+          }}
+          onInputChange={async (_, newValue) => {
             // Оновлюємо опції при введенні тексту (знову робимо запит на бекенд для бренду/моделі)
             if (column.field === 'model') {
               const newOptions = await fetchFieldOptions(column.field as 'model', newValue);
-          setModelOptions(newOptions);
-        } else {
+              setModelOptions(newOptions);
+            } else {
               const newOptions = await fetchFieldOptions(column.field as 'brand', newValue);
-          setBrandOptions(newOptions);
-        }
+              setBrandOptions(newOptions);
+            }
             onFilterChange(column.field as 'brand' | 'model', newValue);
-      }}
-      renderInput={(params) => (
-        <TextField
-          {...params}
-          size="small"
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
               label={column.label}
-          fullWidth
-          variant="outlined"
+              fullWidth
+              variant="outlined"
+            />
+          )}
         />
-      )}
-    />
-  );
+      );
     } else if (column.field === 'name') {
       return (
         <Autocomplete
@@ -705,7 +703,7 @@ export default function CatalogPage() {
           onChange={(value) => onFilterChange(column.field as FilterField, value)}
           onClear={() => onFilterChange(column.field as FilterField, '')}
         />
-  );
+      );
     }
   };
   
@@ -1000,14 +998,6 @@ export default function CatalogPage() {
                     {selectedPart.donorNumber}
                   </Typography>
                 </Box>
-                {selectedPart.color && (
-                  <Box sx={{ mb: 2 }}>
-                    <Typography variant="subtitle2" color="text.secondary">
-                      Колір
-                    </Typography>
-                    <Typography variant="body1">{selectedPart.color}</Typography>
-                  </Box>
-                )}
                 {selectedPart.comment && (
                   <Box sx={{ mb: 2 }}>
                     <Typography variant="subtitle2" color="text.secondary">
@@ -1043,13 +1033,6 @@ export default function CatalogPage() {
                   {selectedPart.supply && (
                     <Chip 
                       label={selectedPart.supply}
-                      variant="outlined"
-                      size="medium"
-                    />
-                  )}
-                  {selectedPart.color && (
-                    <Chip 
-                      label={selectedPart.color}
                       variant="outlined"
                       size="medium"
                     />
@@ -1131,13 +1114,6 @@ export default function CatalogPage() {
                   </Typography>
                 </Grid>
               )}
-              {part.color && (
-                <Grid item xs={12}>
-                  <Typography variant="body2">
-                    Колір: {part.color}
-                  </Typography>
-                </Grid>
-              )}
               <Grid item xs={12}>
                 <Typography variant="body2">
                   Донор: {part.donorNumber}
@@ -1162,13 +1138,6 @@ export default function CatalogPage() {
                 {part.supply && (
                   <Chip 
                     label={part.supply}
-                    variant="outlined"
-                    size="small"
-                  />
-                )}
-                {part.color && (
-                  <Chip 
-                    label={part.color}
                     variant="outlined"
                     size="small"
                   />
@@ -1351,7 +1320,7 @@ export default function CatalogPage() {
             universalNumberSearch={universalNumberSearch}
             onUniversalNumberSearchChange={(value) => setUniversalNumberSearch(value)}
             filters={filters}
-            onFilterChange={(field, value) => onFilterChange(field, value)}
+            onFilterChange={onFilterChange}
             onClearAll={clearAllFilters}
             onMobileFilterOpen={() => setMobileFilterOpen(!mobileFilterOpen)}
             mobileFilterOpen={mobileFilterOpen}
@@ -1405,7 +1374,7 @@ export default function CatalogPage() {
             ) : (
                 filteredParts.map((part, index) => (
                   <Card 
-                    key={`mobile-part-${part._id}-${index}`}
+                    key={`mobile-part-${part._id || `loading-${index}`}-${index}`}
                     sx={{ mb: 2, cursor: 'pointer' }}
                     onClick={() => handleRowClick(part)}
                   >
