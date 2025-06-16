@@ -89,6 +89,7 @@ interface Filters {
   manufacturerNumber: string;
   crossNumbers: string;
   position: string;
+  color: string;
 }
 
 const initialFilters: Filters = {
@@ -106,7 +107,8 @@ const initialFilters: Filters = {
   manufacturer: '',
   manufacturerNumber: '',
   crossNumbers: '',
-  position: ''
+  position: '',
+  color: ''
 };
 
 // Функція для нормалізації номерів (видалення дефісів)
@@ -214,19 +216,51 @@ const FilterWithAutocomplete: React.FC<{
   />
 );
 
-// Додаємо функцію для отримання унікальних назв
-const fetchAllNameOptions = async () => {
+// Оновлюємо функцію для отримання унікальних значень з урахуванням всіх активних фільтрів
+const fetchUniqueValues = async (field: string, currentFilters: Filters) => {
   try {
     const queryParams = new URLSearchParams();
-    queryParams.append('field', 'name');
+    queryParams.append('field', field);
+    
+    // Додаємо всі активні фільтри, крім того, для якого отримуємо унікальні значення
+    Object.entries(currentFilters).forEach(([key, value]) => {
+      if (value && key !== field) {
+        // Додаємо фільтр тільки якщо він не порожній
+        if (typeof value === 'string' && value.trim() !== '') {
+          queryParams.append(key, value);
+        }
+      }
+    });
+    
     const response = await fetch(`/api/parts/unique-values?${queryParams}`);
     if (!response.ok) throw new Error('Помилка завантаження даних');
     const data = await response.json();
     return data.values || [];
   } catch (error) {
-    console.error('Помилка отримання унікальних назв:', error);
+    console.error(`Помилка отримання унікальних значень для ${field}:`, error);
     return [];
   }
+};
+
+// Оновлюємо функції для отримання унікальних значень
+const fetchAllNameOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('name', currentFilters);
+};
+
+const fetchAllColorOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('color', currentFilters);
+};
+
+const fetchAllBrandOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('brand', currentFilters);
+};
+
+const fetchAllModelOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('model', currentFilters);
+};
+
+const fetchAllBodyOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('body', currentFilters);
 };
 
 // Компонент для мобільних фільтрів
@@ -396,6 +430,8 @@ export default function CatalogPage() {
   const [totalCount, setTotalCount] = useState(0);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [nameOptions, setNameOptions] = useState<string[]>([]);
+  const [colorOptions, setColorOptions] = useState<string[]>([]);
+  const [bodyOptions, setBodyOptions] = useState<string[]>([]);
   
   // Завантажуємо збережені фільтри після монтування компонента
   useEffect(() => {
@@ -410,84 +446,28 @@ export default function CatalogPage() {
     }
   }, []);
 
-  // Оновлена функція для отримання унікальних значень
-  const fetchFieldOptions = async (field: 'brand' | 'model', search?: string) => {
-    try {
-      const queryParams = new URLSearchParams();
-      queryParams.append('field', field);
-      
-      // Додаємо пошуковий запит з точним співпадінням
-      if (search) {
-        queryParams.append('search', search);
-        queryParams.append('exact', 'true');
-      }
-      
-      // Додаємо залежні фільтри
-      if (field === 'model' && filters.brand) {
-        queryParams.append('brand', filters.brand);
-      }
-      
-      const response = await fetch(`/api/parts/unique-values?${queryParams}`);
-      if (!response.ok) throw new Error('Помилка завантаження даних');
-      
-      const data = await response.json();
-      
-      // Сортуємо результати за релевантністю
-      if (search && field === 'model') {
-        return (data.values || []).sort((a: string, b: string) => {
-          const aLower = a.toLowerCase();
-          const bLower = b.toLowerCase();
-          const searchLower = search.toLowerCase();
-          
-          // Точні збіги мають найвищий пріоритет
-          if (aLower === searchLower) return -1;
-          if (bLower === searchLower) return 1;
-          
-          // Потім йдуть збіги на початку слова
-          const aStartsWith = aLower.startsWith(searchLower);
-          const bStartsWith = bLower.startsWith(searchLower);
-          if (aStartsWith && !bStartsWith) return -1;
-          if (!aStartsWith && bStartsWith) return 1;
-          
-          // Потім за алфавітом
-          return aLower.localeCompare(bLower);
-        });
-      }
-      
-      return data.values || [];
-    } catch (error) {
-      console.error(`Помилка отримання значень для ${field}:`, error);
-      return [];
-    }
-  };
-
-  // Оновлюємо опції при монтуванні компонента та при зміні марки (якщо це впливає на назви)
+  // Оновлюємо опції при монтуванні компонента та при зміні фільтрів
   useEffect(() => {
     const updateOptions = async () => {
-      const brands = await fetchFieldOptions('brand');
-      setBrandOptions(brands);
-      
-      if (filters.brand) {
-        const models = await fetchFieldOptions('model');
-        setModelOptions(models);
-      } else {
-        setModelOptions([]);
-      }
-
-      // Завантажуємо всі унікальні назви при монтуванні
-      const names = await fetchAllNameOptions();
+      // Завантажуємо всі унікальні значення з урахуванням поточних фільтрів
+      const names = await fetchAllNameOptions(filters);
       setNameOptions(names);
+
+      const colors = await fetchAllColorOptions(filters);
+      setColorOptions(colors);
+
+      const brands = await fetchAllBrandOptions(filters);
+      setBrandOptions(brands);
+
+      const models = await fetchAllModelOptions(filters);
+      setModelOptions(models);
+
+      const bodies = await fetchAllBodyOptions(filters);
+      setBodyOptions(bodies);
     };
     
     updateOptions();
-    
-    // Завантажуємо всі унікальні назви при кожному рендері, якщо вони ще не завантажені
-    // Це може бути неефективно для дуже великих списків
-    if (nameOptions.length === 0) {
-      fetchAllNameOptions().then(setNameOptions);
-    }
-
-  }, [filters.brand]); // Залежність від filters.brand, якщо моделі залежать від марки
+  }, [filters]);
 
   // Оновлюємо мобільну версію фільтрів
   const renderMobileFilters = () => (
@@ -520,7 +500,7 @@ export default function CatalogPage() {
           options={nameOptions}
           value={filters.name}
           id={`filter-autocomplete-name`}
-      onChange={(_, newValue) => {
+          onChange={(_, newValue) => {
             onFilterChange('name', newValue || '');
           }}
           onInputChange={(_, newValue) => {
@@ -563,13 +543,223 @@ export default function CatalogPage() {
             }
           }}
           onOpen={() => {
-            if (nameOptions.length === 0) {
-              fetchAllNameOptions().then(setNameOptions);
+            fetchAllNameOptions(filters).then(setNameOptions);
+          }}
+        />
+        <Autocomplete
+          freeSolo
+          options={brandOptions}
+          value={filters.brand}
+          id={`filter-autocomplete-brand`}
+          onChange={(_, newValue) => {
+            onFilterChange('brand', newValue || '');
+            if (!newValue) {
+              // Очищаємо модель при зміні марки
+              onFilterChange('model', '');
             }
+          }}
+          onInputChange={(_, newValue) => {
+            onFilterChange('brand', newValue);
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Марка"
+              fullWidth
+              variant="outlined"
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllBrandOptions(filters).then(setBrandOptions);
+          }}
+        />
+        <Autocomplete
+          freeSolo
+          options={modelOptions}
+          value={filters.model}
+          id={`filter-autocomplete-model`}
+          onChange={(_, newValue) => {
+            onFilterChange('model', newValue || '');
+            if (!newValue) {
+              // Очищаємо марку при зміні моделі
+              onFilterChange('brand', '');
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            onFilterChange('model', newValue);
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Модель"
+              fullWidth
+              variant="outlined"
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllModelOptions(filters).then(setModelOptions);
+          }}
+        />
+        <Autocomplete
+          freeSolo
+          options={colorOptions}
+          value={filters.color}
+          id={`filter-autocomplete-color`}
+          onChange={(_, newValue) => {
+            onFilterChange('color', newValue || '');
+          }}
+          onInputChange={(_, newValue) => {
+            onFilterChange('color', newValue);
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Колір"
+              fullWidth
+              variant="outlined"
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllColorOptions(filters).then(setColorOptions);
+          }}
+        />
+        <Autocomplete
+          freeSolo
+          options={bodyOptions}
+          value={filters.body}
+          id={`filter-autocomplete-body`}
+          onChange={(_, newValue) => {
+            onFilterChange('body', newValue || '');
+          }}
+          onInputChange={(_, newValue) => {
+            onFilterChange('body', newValue);
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Кузов"
+              fullWidth
+              variant="outlined"
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllBodyOptions(filters).then(setBodyOptions);
           }}
         />
         {/* Решта полів */}
-        {columns.filter(col => !['itemNumber', 'name'].includes(col.field)).map((column) => (
+        {columns.filter(col => !['itemNumber', 'name', 'brand', 'model', 'color', 'body'].includes(col.field)).map((column) => (
           <TextField
             key={`filter-${column.field}`}
             fullWidth
@@ -602,40 +792,120 @@ export default function CatalogPage() {
 
   // Оновлюємо десктопну версію Autocomplete
   const renderFilterComponent = (column: typeof columns[number]) => {
-    if (column.field === 'brand' || column.field === 'model') {
+    if (column.field === 'brand') {
       return (
         <Autocomplete
           freeSolo
-          options={column.field === 'brand' ? brandOptions : modelOptions}
-          value={filters[column.field as 'brand' | 'model']}
-          id={`filter-autocomplete-${column.field}`}
+          options={brandOptions}
+          value={filters.brand}
+          id={`filter-autocomplete-brand`}
           onChange={(_, newValue) => {
-            onFilterChange(column.field as 'brand' | 'model', newValue || '');
-            if (column.field === 'brand' && !newValue) {
+            onFilterChange('brand', newValue || '');
+            if (!newValue) {
               // Очищаємо модель при зміні марки
               onFilterChange('model', '');
             }
           }}
-          onInputChange={async (_, newValue) => {
-            // Оновлюємо опції при введенні тексту (знову робимо запит на бекенд для бренду/моделі)
-            if (column.field === 'model') {
-              const newOptions = await fetchFieldOptions(column.field as 'model', newValue);
-              setModelOptions(newOptions);
-            } else {
-              const newOptions = await fetchFieldOptions(column.field as 'brand', newValue);
-              setBrandOptions(newOptions);
-            }
-            onFilterChange(column.field as 'brand' | 'model', newValue);
+          onInputChange={(_, newValue) => {
+            onFilterChange('brand', newValue);
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
           }}
           renderInput={(params) => (
             <TextField
               {...params}
               size="small"
-              label={column.label}
+              label="Марка"
               fullWidth
               variant="outlined"
             />
           )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllBrandOptions(filters).then(setBrandOptions);
+          }}
+        />
+      );
+    } else if (column.field === 'model') {
+      return (
+        <Autocomplete
+          freeSolo
+          options={modelOptions}
+          value={filters.model}
+          id={`filter-autocomplete-model`}
+          onChange={(_, newValue) => {
+            onFilterChange('model', newValue || '');
+            if (!newValue) {
+              // Очищаємо марку при зміні моделі
+              onFilterChange('brand', '');
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            onFilterChange('model', newValue);
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Модель"
+              fullWidth
+              variant="outlined"
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllModelOptions(filters).then(setModelOptions);
+          }}
         />
       );
     } else if (column.field === 'name') {
@@ -688,9 +958,115 @@ export default function CatalogPage() {
             }
           }}
           onOpen={() => {
-            if (nameOptions.length === 0) {
-              fetchAllNameOptions().then(setNameOptions);
+            fetchAllNameOptions(filters).then(setNameOptions);
+          }}
+        />
+      );
+    } else if (column.field === 'color') {
+      return (
+        <Autocomplete
+          freeSolo
+          options={colorOptions}
+          value={filters.color}
+          id={`filter-autocomplete-color`}
+          onChange={(_, newValue) => {
+            onFilterChange('color', newValue || '');
+          }}
+          onInputChange={(_, newValue) => {
+            onFilterChange('color', newValue);
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Колір"
+              fullWidth
+              variant="outlined"
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
             }
+          }}
+          onOpen={() => {
+            fetchAllColorOptions(filters).then(setColorOptions);
+          }}
+        />
+      );
+    } else if (column.field === 'body') {
+      return (
+        <Autocomplete
+          freeSolo
+          options={bodyOptions}
+          value={filters.body}
+          id={`filter-autocomplete-body`}
+          onChange={(_, newValue) => {
+            onFilterChange('body', newValue || '');
+          }}
+          onInputChange={(_, newValue) => {
+            onFilterChange('body', newValue);
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Кузов"
+              fullWidth
+              variant="outlined"
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllBodyOptions(filters).then(setBodyOptions);
           }}
         />
       );
@@ -1166,92 +1542,6 @@ export default function CatalogPage() {
       </CardContent>
   );
 
-  // Отримання унікальних значень для фільтрів з сервера
-  const getUniqueValues = async (field: keyof Filters): Promise<string[]> => {
-    try {
-      const queryParams = new URLSearchParams();
-      queryParams.append('field', field);
-      
-      // Додаємо поточні фільтри, крім того, для якого отримуємо унікальні значення
-      Object.entries(filters).forEach(([key, value]) => {
-        if (value && key !== field) {
-          queryParams.append(key, value);
-        }
-      });
-      
-      const response = await fetch(`/api/parts/unique-values?${queryParams.toString()}`);
-      if (response.ok) {
-        const data = await response.json();
-        return data.values;
-      }
-      return [];
-    } catch (error) {
-      console.error('Помилка при отриманні унікальних значень:', error);
-      return [];
-    }
-  };
-
-  const handleFilterValueSelect = async (value: string) => {
-    if (activeFilter) {
-      setFilters(prev => ({
-        ...prev,
-        [activeFilter]: value
-      }));
-      handleFilterClose();
-      // Оновлюємо дані з урахуванням нового фільтра
-      await fetchParts(0);
-    }
-  };
-
-  const handleFilterClose = () => {
-    setFilterAnchorEl(null);
-    setActiveFilter(null);
-    setFilterSearchValue('');
-  };
-
-  const clearAllFilters = async () => {
-    // Очищаємо всі стани
-    setFilters(initialFilters);
-    setUniversalNumberSearch('');
-    setPage(0);
-    setParts([]); // Очищаємо поточний список частин
-    
-    // Очищаємо localStorage
-    localStorage.removeItem('catalogFilters');
-    
-    // Закриваємо панель фільтрів на мобільній версії
-    setMobileFilterOpen(false);
-    
-    // Завантажуємо нові дані
-    try {
-      setIsLoading(true);
-      const response = await fetch('/api/parts?limit=20');
-      const data = await response.json();
-      setParts(data.parts);
-      setHasMore(data.parts.length === 20);
-      setTotalCount(data.total);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Невідома помилка');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // Додаємо нову функцію для очищення одного фільтру
-  const clearSingleFilter = async (field: FilterField) => {
-    const newFilters = { ...filters };
-    newFilters[field] = '';
-    
-    // Якщо очищаємо марку, очищаємо і модель
-    if (field === 'brand') {
-      newFilters.model = '';
-    }
-    
-    setFilters(newFilters);
-    setPage(0);
-    fetchParts(0);
-  };
-
   // Додаю компонент для гривневої ціни
   function GrnPrice({ price, size }: { price: number; size: 'small' | 'medium' }) {
     const [rate, setRate] = useState<number | null>(null);
@@ -1338,7 +1628,14 @@ export default function CatalogPage() {
             onUniversalNumberSearchChange={(value) => setUniversalNumberSearch(value)}
             filters={filters}
             onFilterChange={onFilterChange}
-            onClearAll={clearAllFilters}
+            onClearAll={() => {
+              setFilters(initialFilters);
+              setUniversalNumberSearch('');
+              setPage(0);
+              setParts([]);
+              localStorage.removeItem('catalogFilters');
+              setMobileFilterOpen(false);
+            }}
             onMobileFilterOpen={() => setMobileFilterOpen(!mobileFilterOpen)}
             mobileFilterOpen={mobileFilterOpen}
           />

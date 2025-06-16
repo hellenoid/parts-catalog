@@ -24,15 +24,14 @@ export async function GET(request: Request) {
     // Базовий запит
     let query: any = {};
 
-    // Додаємо фільтр по бренду для моделей
-    if (field === 'model' && searchParams.has('brand')) {
-      const brand = searchParams.get('brand');
-      if (brand) {
-        // Якщо бренд в лапках, шукаємо точний збіг
-        if (brand.startsWith('"') && brand.endsWith('"')) {
-          query.brand = brand.slice(1, -1);
+    // Додаємо всі активні фільтри, крім того, для якого отримуємо унікальні значення
+    for (const [key, value] of searchParams.entries()) {
+      if (key !== 'field' && key !== 'search' && value) {
+        // Якщо значення в лапках, шукаємо точний збіг
+        if (value.startsWith('"') && value.endsWith('"')) {
+          query[key] = value.slice(1, -1);
         } else {
-          query.brand = new RegExp(brand, 'i');
+          query[key] = new RegExp(value, 'i');
         }
       }
     }
