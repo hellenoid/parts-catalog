@@ -89,6 +89,7 @@ interface Filters {
   manufacturerNumber: string;
   crossNumbers: string;
   position: string;
+  color: string;
 }
 
 const initialFilters: Filters = {
@@ -106,7 +107,8 @@ const initialFilters: Filters = {
   manufacturer: '',
   manufacturerNumber: '',
   crossNumbers: '',
-  position: ''
+  position: '',
+  color: ''
 };
 
 // Функція для нормалізації номерів (видалення дефісів)
@@ -998,6 +1000,14 @@ export default function CatalogPage() {
                     {selectedPart.donorNumber}
                   </Typography>
                 </Box>
+                {selectedPart.color && (
+                  <Box sx={{ mb: 2 }}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      Колір
+                    </Typography>
+                    <Typography variant="body1">{selectedPart.color}</Typography>
+                  </Box>
+                )}
                 {selectedPart.comment && (
                   <Box sx={{ mb: 2 }}>
                     <Typography variant="subtitle2" color="text.secondary">
@@ -1033,6 +1043,13 @@ export default function CatalogPage() {
                   {selectedPart.supply && (
                     <Chip 
                       label={selectedPart.supply}
+                      variant="outlined"
+                      size="medium"
+                    />
+                  )}
+                  {selectedPart.color && (
+                    <Chip 
+                      label={selectedPart.color}
                       variant="outlined"
                       size="medium"
                     />
@@ -1114,6 +1131,13 @@ export default function CatalogPage() {
                   </Typography>
                 </Grid>
               )}
+              {part.color && (
+                <Grid item xs={12}>
+                  <Typography variant="body2">
+                    Колір: {part.color}
+                  </Typography>
+                </Grid>
+              )}
               <Grid item xs={12}>
                 <Typography variant="body2">
                   Донор: {part.donorNumber}
@@ -1138,6 +1162,13 @@ export default function CatalogPage() {
                 {part.supply && (
                   <Chip 
                     label={part.supply}
+                    variant="outlined"
+                    size="small"
+                  />
+                )}
+                {part.color && (
+                  <Chip 
+                    label={part.color}
                     variant="outlined"
                     size="small"
                   />

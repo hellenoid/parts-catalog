@@ -48,7 +48,7 @@ export async function GET(request: Request) {
     let query: any = {};
 
     // Обробка текстових фільтрів
-    const textFilters = ['name', 'brand', 'model', 'body', 'equipment', 'engine', 'year', 'position', 'side', 'condition', 'supply', 'manufacturer'];
+    const textFilters = ['name', 'brand', 'model', 'body', 'equipment', 'engine', 'year', 'position', 'side', 'condition', 'supply', 'manufacturer', 'color'];
     textFilters.forEach(field => {
       const value = searchParams.get(field);
       if (value) {
