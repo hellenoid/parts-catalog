@@ -998,6 +998,16 @@ export default function CatalogPage() {
                     {selectedPart.donorNumber}
                   </Typography>
                 </Box>
+                {selectedPart.color && (
+                  <Box sx={{ mb: 2 }}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      Колір
+                    </Typography>
+                    <Typography variant="body1">
+                      {selectedPart.color}
+                    </Typography>
+                  </Box>
+                )}
                 {selectedPart.comment && (
                   <Box sx={{ mb: 2 }}>
                     <Typography variant="subtitle2" color="text.secondary">
@@ -1119,6 +1129,13 @@ export default function CatalogPage() {
                   Донор: {part.donorNumber}
                 </Typography>
               </Grid>
+              {part.color && (
+                <Grid item xs={12}>
+                  <Typography variant="body2">
+                    Колір: {part.color}
+                  </Typography>
+                </Grid>
+              )}
               <Grid item xs={12} sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
                 <Chip 
                   label={`$${part.price}`}
