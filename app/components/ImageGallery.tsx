@@ -3,6 +3,9 @@ import ImageGallery from 'react-image-gallery';
 import "react-image-gallery/styles/css/image-gallery.css";
 import "../styles/gallery.css";
 import { Box } from '@mui/material';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import Zoom from 'react-medium-image-zoom';
+import 'react-medium-image-zoom/dist/styles.css';
 
 interface ImageGalleryProps {
   images: string[];
@@ -14,6 +17,9 @@ const ProductImageGallery: React.FC<ImageGalleryProps> = ({ images }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [orientation, setOrientation] = useState<'portrait' | 'landscape'>('portrait');
   const timeoutRef = useRef<NodeJS.Timeout>();
+  const [thumbErrorCount, setThumbErrorCount] = useState<{ [url: string]: number }>({});
+  const [thumbKey, setThumbKey] = useState<{ [url: string]: number }>({});
+  const isMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 600px)').matches;
 
   // Обмежуємо кількість мініатюр до 5
   const getVisibleThumbnails = () => {
@@ -64,35 +70,57 @@ const ProductImageGallery: React.FC<ImageGalleryProps> = ({ images }) => {
       onMouseMove={showControlsTemporarily}
       onTouchStart={showControlsTemporarily}
     >
-      <ImageGallery
-        items={galleryItems}
-        showPlayButton={false}
-        showFullscreenButton={false}
-        showNav={true}
-        showThumbnails={false}
-        slideInterval={0}
-        slideOnThumbnailOver={true}
-        additionalClass={`custom-gallery ${isFullscreen ? 'fullscreen' : ''} ${showControls ? 'show-controls' : ''} ${orientation}-mode`}
-        onScreenChange={setIsFullscreen}
-        useBrowserFullscreen={false}
-        onSlide={(index) => {
-          setCurrentIndex(index);
-          showControlsTemporarily();
-        }}
-        onClick={(e) => {
-          const target = e.target as HTMLElement;
-          if (target.classList.contains('image-gallery-image') || target.classList.contains('image-gallery-slide')) {
-            const galleryElement = document.querySelector('.custom-gallery') as any;
-            if (galleryElement) {
-              if (document.fullscreenElement) {
-                document.exitFullscreen();
-              } else {
-                galleryElement.requestFullscreen();
+      {/* Якщо fullscreen і мобільний — показуємо Zoom */}
+      {isFullscreen && isMobile ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', mb: 2 }}>
+          <Zoom
+            onZoomChange={opened => {
+              if (!opened) setIsFullscreen(false);
+            }}
+          >
+            <img
+              src={images[currentIndex]}
+              alt={`Фото ${currentIndex + 1}`}
+              style={{
+                width: '100%',
+                maxWidth: 400,
+                maxHeight: '60vh',
+                objectFit: 'contain',
+              }}
+            />
+          </Zoom>
+        </Box>
+      ) : (
+        <ImageGallery
+          items={galleryItems}
+          showPlayButton={false}
+          showFullscreenButton={false}
+          showNav={true}
+          showThumbnails={isFullscreen}
+          slideInterval={0}
+          slideOnThumbnailOver={true}
+          additionalClass={`custom-gallery ${isFullscreen ? 'fullscreen' : ''} ${showControls ? 'show-controls' : ''} ${orientation}-mode`}
+          onScreenChange={setIsFullscreen}
+          useBrowserFullscreen={false}
+          onSlide={(index) => {
+            setCurrentIndex(index);
+            showControlsTemporarily();
+          }}
+          onClick={(e) => {
+            const target = e.target as HTMLElement;
+            if (target.classList.contains('image-gallery-image') || target.classList.contains('image-gallery-slide')) {
+              const galleryElement = document.querySelector('.custom-gallery') as any;
+              if (galleryElement) {
+                if (document.fullscreenElement) {
+                  document.exitFullscreen();
+                } else {
+                  galleryElement.requestFullscreen();
+                }
               }
             }
-          }
-        }}
-      />
+          }}
+        />
+      )}
 
       {/* Кастомні мініатюри */}
       {isFullscreen && (
@@ -118,24 +146,78 @@ const ProductImageGallery: React.FC<ImageGalleryProps> = ({ images }) => {
             const half = Math.floor(5 / 2);
             const start = Math.max(0, currentIndex - half);
             const actualIndex = start + indexInVisible;
-            
+            const errorCount = thumbErrorCount[thumb] || 0;
+            const key = thumbKey[thumb] || 0;
             return (
-              <Box
-                key={thumb}
-                component="img"
-                src={thumb}
-                alt={`Thumbnail ${actualIndex + 1}`}
-                onClick={() => setCurrentIndex(actualIndex)}
-                sx={{
-                  width: 60,
-                  height: 60,
-                  borderRadius: 1,
-                  objectFit: 'cover',
-                  border: actualIndex === currentIndex ? '2px solid #1976d2' : '2px solid transparent',
-                  cursor: 'pointer',
-                  flexShrink: 0,
-                }}
-              />
+              <Box key={thumb}
+                sx={{ position: 'relative', display: 'inline-block' }}
+              >
+                <Box
+                  component="img"
+                  src={errorCount > 0 ? `${thumb}?retry=${key}` : thumb}
+                  alt={`Thumbnail ${actualIndex + 1}`}
+                  onClick={() => setCurrentIndex(actualIndex)}
+                  onError={() => {
+                    if (errorCount < 1) {
+                      // Автоматична спроба ще раз
+                      setThumbErrorCount(prev => ({ ...prev, [thumb]: errorCount + 1 }));
+                      setThumbKey(prev => ({ ...prev, [thumb]: (prev[thumb] || 0) + 1 }));
+                    }
+                  }}
+                  sx={{
+                    width: 60,
+                    height: 60,
+                    borderRadius: 1,
+                    objectFit: 'cover',
+                    border: actualIndex === currentIndex ? '2px solid #1976d2' : '2px solid transparent',
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                    opacity: errorCount > 1 ? 0.3 : 1,
+                    filter: errorCount > 1 ? 'grayscale(1)' : 'none',
+                  }}
+                />
+                {errorCount > 0 && (
+                  <Box
+                    sx={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: '100%',
+                      height: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      pointerEvents: 'none',
+                    }}
+                  >
+                    {errorCount > 1 && (
+                      <Box
+                        sx={{
+                          position: 'absolute',
+                          top: 0,
+                          left: 0,
+                          width: '100%',
+                          height: '100%',
+                          bgcolor: 'rgba(255,255,255,0.7)',
+                          zIndex: 1,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          pointerEvents: 'auto',
+                          cursor: 'pointer',
+                        }}
+                        onClick={e => {
+                          e.stopPropagation();
+                          setThumbErrorCount(prev => ({ ...prev, [thumb]: 1 }));
+                          setThumbKey(prev => ({ ...prev, [thumb]: (prev[thumb] || 0) + 1 }));
+                        }}
+                      >
+                        <RefreshIcon fontSize="large" color="primary" />
+                      </Box>
+                    )}
+                  </Box>
+                )}
+              </Box>
             );
           })}
         </Box>

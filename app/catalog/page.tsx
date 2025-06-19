@@ -458,9 +458,9 @@ export default function CatalogPage() {
 
       const brands = await fetchAllBrandOptions(filters);
       setBrandOptions(brands);
-
+      
       const models = await fetchAllModelOptions(filters);
-      setModelOptions(models);
+        setModelOptions(models);
 
       const bodies = await fetchAllBodyOptions(filters);
       setBodyOptions(bodies);
@@ -500,7 +500,7 @@ export default function CatalogPage() {
           options={nameOptions}
           value={filters.name}
           id={`filter-autocomplete-name`}
-          onChange={(_, newValue) => {
+      onChange={(_, newValue) => {
             onFilterChange('name', newValue || '');
           }}
           onInputChange={(_, newValue) => {
@@ -802,10 +802,10 @@ export default function CatalogPage() {
           onChange={(_, newValue) => {
             onFilterChange('brand', newValue || '');
             if (!newValue) {
-              // Очищаємо модель при зміні марки
-              onFilterChange('model', '');
-            }
-          }}
+          // Очищаємо модель при зміні марки
+          onFilterChange('model', '');
+        }
+      }}
           onInputChange={(_, newValue) => {
             onFilterChange('brand', newValue);
           }}
@@ -888,16 +888,16 @@ export default function CatalogPage() {
               // Потім за алфавітом
               return aLower.localeCompare(bLower);
             });
-          }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              size="small"
+      }}
+      renderInput={(params) => (
+        <TextField
+          {...params}
+          size="small"
               label="Модель"
-              fullWidth
-              variant="outlined"
-            />
-          )}
+          fullWidth
+          variant="outlined"
+        />
+      )}
           ListboxProps={{
             style: {
               maxHeight: '200px'
@@ -906,8 +906,8 @@ export default function CatalogPage() {
           onOpen={() => {
             fetchAllModelOptions(filters).then(setModelOptions);
           }}
-        />
-      );
+    />
+  );
     } else if (column.field === 'name') {
       return (
         <Autocomplete
@@ -1079,7 +1079,7 @@ export default function CatalogPage() {
           onChange={(value) => onFilterChange(column.field as FilterField, value)}
           onClear={() => onFilterChange(column.field as FilterField, '')}
         />
-      );
+  );
     }
   };
   
