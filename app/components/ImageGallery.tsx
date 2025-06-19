@@ -4,7 +4,7 @@ import "react-image-gallery/styles/css/image-gallery.css";
 import "../styles/gallery.css";
 import { Box } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import Zoom from 'react-medium-image-zoom';
+import { Controlled as ControlledZoom } from 'react-medium-image-zoom';
 import 'react-medium-image-zoom/dist/styles.css';
 
 interface ImageGalleryProps {
@@ -20,6 +20,7 @@ const ProductImageGallery: React.FC<ImageGalleryProps> = ({ images }) => {
   const [thumbErrorCount, setThumbErrorCount] = useState<{ [url: string]: number }>({});
   const [thumbKey, setThumbKey] = useState<{ [url: string]: number }>({});
   const isMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 600px)').matches;
+  const [zoomed, setZoomed] = useState(false);
 
   // Обмежуємо кількість мініатюр до 5
   const getVisibleThumbnails = () => {
@@ -73,9 +74,11 @@ const ProductImageGallery: React.FC<ImageGalleryProps> = ({ images }) => {
       {/* Якщо fullscreen і мобільний — показуємо Zoom */}
       {isFullscreen && isMobile ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', mb: 2 }}>
-          <Zoom
-            onZoomChange={opened => {
-              if (!opened) setIsFullscreen(false);
+          <ControlledZoom
+            isZoomed={zoomed}
+            onZoomChange={(shouldZoom: boolean) => {
+              setZoomed(shouldZoom);
+              if (!shouldZoom) setIsFullscreen(false);
             }}
           >
             <img
@@ -88,7 +91,7 @@ const ProductImageGallery: React.FC<ImageGalleryProps> = ({ images }) => {
                 objectFit: 'contain',
               }}
             />
-          </Zoom>
+          </ControlledZoom>
         </Box>
       ) : (
         <ImageGallery
