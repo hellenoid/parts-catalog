@@ -4,8 +4,6 @@ import "react-image-gallery/styles/css/image-gallery.css";
 import "../styles/gallery.css";
 import { Box } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import { Controlled as ControlledZoom } from 'react-medium-image-zoom';
-import 'react-medium-image-zoom/dist/styles.css';
 
 interface ImageGalleryProps {
   images: string[];
@@ -19,8 +17,6 @@ const ProductImageGallery: React.FC<ImageGalleryProps> = ({ images }) => {
   const timeoutRef = useRef<NodeJS.Timeout>();
   const [thumbErrorCount, setThumbErrorCount] = useState<{ [url: string]: number }>({});
   const [thumbKey, setThumbKey] = useState<{ [url: string]: number }>({});
-  const isMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 600px)').matches;
-  const [zoomed, setZoomed] = useState(false);
 
   // Обмежуємо кількість мініатюр до 5
   const getVisibleThumbnails = () => {
@@ -71,59 +67,35 @@ const ProductImageGallery: React.FC<ImageGalleryProps> = ({ images }) => {
       onMouseMove={showControlsTemporarily}
       onTouchStart={showControlsTemporarily}
     >
-      {/* Якщо fullscreen і мобільний — показуємо Zoom */}
-      {isFullscreen && isMobile ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', mb: 2 }}>
-          <ControlledZoom
-            isZoomed={zoomed}
-            onZoomChange={(shouldZoom: boolean) => {
-              setZoomed(shouldZoom);
-              if (!shouldZoom) setIsFullscreen(false);
-            }}
-          >
-            <img
-              src={images[currentIndex]}
-              alt={`Фото ${currentIndex + 1}`}
-              style={{
-                width: '100%',
-                maxWidth: 400,
-                maxHeight: '60vh',
-                objectFit: 'contain',
-              }}
-            />
-          </ControlledZoom>
-        </Box>
-      ) : (
-        <ImageGallery
-          items={galleryItems}
-          showPlayButton={false}
-          showFullscreenButton={false}
-          showNav={true}
-          showThumbnails={isFullscreen}
-          slideInterval={0}
-          slideOnThumbnailOver={true}
-          additionalClass={`custom-gallery ${isFullscreen ? 'fullscreen' : ''} ${showControls ? 'show-controls' : ''} ${orientation}-mode`}
-          onScreenChange={setIsFullscreen}
-          useBrowserFullscreen={false}
-          onSlide={(index) => {
-            setCurrentIndex(index);
-            showControlsTemporarily();
-          }}
-          onClick={(e) => {
-            const target = e.target as HTMLElement;
-            if (target.classList.contains('image-gallery-image') || target.classList.contains('image-gallery-slide')) {
-              const galleryElement = document.querySelector('.custom-gallery') as any;
-              if (galleryElement) {
-                if (document.fullscreenElement) {
-                  document.exitFullscreen();
-                } else {
-                  galleryElement.requestFullscreen();
-                }
+      <ImageGallery
+        items={galleryItems}
+        showPlayButton={false}
+        showFullscreenButton={false}
+        showNav={true}
+        showThumbnails={isFullscreen}
+        slideInterval={0}
+        slideOnThumbnailOver={true}
+        additionalClass={`custom-gallery ${isFullscreen ? 'fullscreen' : ''} ${showControls ? 'show-controls' : ''} ${orientation}-mode`}
+        onScreenChange={setIsFullscreen}
+        useBrowserFullscreen={false}
+        onSlide={(index) => {
+          setCurrentIndex(index);
+          showControlsTemporarily();
+        }}
+        onClick={(e) => {
+          const target = e.target as HTMLElement;
+          if (target.classList.contains('image-gallery-image') || target.classList.contains('image-gallery-slide')) {
+            const galleryElement = document.querySelector('.custom-gallery') as any;
+            if (galleryElement) {
+              if (document.fullscreenElement) {
+                document.exitFullscreen();
+              } else {
+                galleryElement.requestFullscreen();
               }
             }
-          }}
-        />
-      )}
+          }
+        }}
+      />
 
       {/* Кастомні мініатюри */}
       {isFullscreen && (

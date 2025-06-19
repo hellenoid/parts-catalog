@@ -37,6 +37,8 @@
     "react-dom": "^18.2.0",
     "react-image-gallery": "^1.4.0",
     "react-medium-image-zoom": "^5.2.14",
+    "react-swipeable": "^7.0.2",
+    "react-zoom-pan-pinch": "^3.7.0",
     "ts-node": "^10.9.0",
     "winston": "^3.17.0"
   },
