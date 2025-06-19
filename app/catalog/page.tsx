@@ -41,6 +41,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import AddBrandForm from '../components/AddBrandForm';
 import AddPartForm from '../components/AddPartForm';
 import ProductImageGallery from '../components/ImageGallery';
+import ImageWithFallback from '../components/ImageWithFallback';
 
 interface Part {
   _id: string;
@@ -1437,8 +1438,7 @@ export default function CatalogPage() {
         <Grid container spacing={2}>
           {part.images && part.images.length > 0 && (
             <Grid item xs={4}>
-              <Box
-                component="img"
+              <ImageWithFallback
                 src={part.images[0]}
                 alt={part.name}
                 sx={{
