@@ -14,9 +14,11 @@ const ProductImageGallery: React.FC<ImageGalleryProps> = ({ images }) => {
   const [showControls, setShowControls] = useState(true);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [orientation, setOrientation] = useState<'portrait' | 'landscape'>('portrait');
-  const timeoutRef = useRef<NodeJS.Timeout>();
   const [thumbErrorCount, setThumbErrorCount] = useState<{ [url: string]: number }>({});
   const [thumbKey, setThumbKey] = useState<{ [url: string]: number }>({});
+  const [mainImageErrorCount, setMainImageErrorCount] = useState<{ [url: string]: number }>({});
+  const [mainImageKey, setMainImageKey] = useState<{ [url: string]: number }>({});
+  const timeoutRef = useRef<NodeJS.Timeout>();
 
   // Обмежуємо кількість мініатюр до 5
   const getVisibleThumbnails = () => {
@@ -26,10 +28,52 @@ const ProductImageGallery: React.FC<ImageGalleryProps> = ({ images }) => {
     return images.slice(start, end);
   };
 
-  const galleryItems = images.map(image => ({
-    original: image,
-    thumbnail: image,
-  }));
+  const galleryItems = images.map(image => {
+    const errorCount = mainImageErrorCount[image] || 0;
+    const key = mainImageKey[image] || 0;
+    return {
+      original: errorCount > 0 ? `${image}?retry=${key}` : image,
+      thumbnail: image,
+      onError: () => {
+        if (errorCount < 1) {
+          // Автоматична спроба ще раз
+          setMainImageErrorCount(prev => ({ ...prev, [image]: errorCount + 1 }));
+          setMainImageKey(prev => ({ ...prev, [image]: (prev[image] || 0) + 1 }));
+        }
+      },
+      renderItem: (item: any) => (
+        <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+          <img
+            src={item.original}
+            alt={item.description}
+            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+            onError={item.onError}
+          />
+          {errorCount > 1 && (
+            <div
+              style={{
+                position: 'absolute',
+                top: '50%',
+                left: '50%',
+                transform: 'translate(-50%, -50%)',
+                backgroundColor: 'rgba(255,255,255,0.7)',
+                borderRadius: '50%',
+                padding: '10px',
+                cursor: 'pointer',
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMainImageErrorCount(prev => ({ ...prev, [image]: 1 }));
+                setMainImageKey(prev => ({ ...prev, [image]: (prev[image] || 0) + 1 }));
+              }}
+            >
+              <RefreshIcon fontSize="large" color="primary" />
+            </div>
+          )}
+        </div>
+      ),
+    };
+  });
 
   const hideControls = () => {
     setShowControls(false);
