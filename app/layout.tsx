@@ -1,4 +1,5 @@
 import { Providers } from './providers';
+import UpdateNotification from './components/UpdateNotification';
 
 export const metadata = {
   title: 'Каталог запчастин',
@@ -18,6 +19,7 @@ export default function RootLayout({
       <body>
         <Providers>
           {children}
+          <UpdateNotification />
         </Providers>
       </body>
     </html>
