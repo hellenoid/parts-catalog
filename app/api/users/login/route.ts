@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
+import { SignJWT } from 'jose';
 import connectDB from '../../lib/mongodb';
 import User from '../../models/User';
 
@@ -15,20 +15,22 @@ export async function POST(req: Request) {
     }
     const user = await User.findOne({ email, active: true });
     if (!user) {
-      console.log(`[Login API] User not found for email: ${email}`);
       return NextResponse.json({ error: 'Користувача не знайдено або неактивний' }, { status: 401 });
     }
-    console.log(`[Login API] User found: ${user.email}. Comparing passwords...`);
     const valid = await bcrypt.compare(password, user.password);
-    console.log(`[Login API] Password validation result: ${valid}`);
     if (!valid) {
-      console.log(`[Login API] Invalid password for user: ${email}`);
       return NextResponse.json({ error: 'Невірний пароль' }, { status: 401 });
     }
-    console.log(`[Login API] Login successful for user: ${email}. Generating token...`);
-    const token = jwt.sign({ id: user._id, email: user.email, role: user.role }, JWT_SECRET, { expiresIn: '12h' });
+
+    const secret = new TextEncoder().encode(JWT_SECRET);
+    const token = await new SignJWT({ id: user._id.toString(), email: user.email, name: user.name, role: user.role })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setExpirationTime('12h')
+      .sign(secret);
+
     return NextResponse.json({ token, user: { email: user.email, name: user.name, role: user.role } });
-  } catch (e) {
+  } catch (e: any) {
+    console.error('[Login API Error]', e);
     return NextResponse.json({ error: 'Помилка сервера' }, { status: 500 });
   }
 } 

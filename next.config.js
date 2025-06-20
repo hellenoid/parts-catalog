@@ -8,9 +8,6 @@ const withPWA = require('next-pwa')({
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  experimental: {
-    nodeMiddleware: true,
-  },
   webpack: (config) => {
     config.module.rules.push({
       test: /\.(ts|tsx)$/,
