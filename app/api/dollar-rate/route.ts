@@ -12,7 +12,7 @@ export async function GET() {
     // Перевіряємо чи є актуальний кеш
     const now = Date.now();
     if (cachedRate && (now - lastUpdate) < CACHE_TIME) {
-      return NextResponse.json({ rate: cachedRate });
+      return NextResponse.json({ rate: cachedRate, lastUpdate });
     }
 
     // Отримуємо дані з rulya-bank.com.ua
@@ -37,13 +37,13 @@ export async function GET() {
     cachedRate = parseFloat(sellRate);
     lastUpdate = now;
 
-    return NextResponse.json({ rate: cachedRate });
+    return NextResponse.json({ rate: cachedRate, lastUpdate });
   } catch (error) {
     console.error('Помилка при отриманні курсу:', error);
     
     // Якщо є кешований курс, повертаємо його навіть якщо він застарів
     if (cachedRate) {
-      return NextResponse.json({ rate: cachedRate });
+      return NextResponse.json({ rate: cachedRate, lastUpdate });
     }
 
     return NextResponse.json(

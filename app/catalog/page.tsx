@@ -139,6 +139,7 @@ const columns = [
 // Додаю компонент для курсу долара
 function DollarRateWidget() {
   const [rate, setRate] = useState<number | null>(null);
+  const [lastUpdate, setLastUpdate] = useState<number | null>(null);
 
   useEffect(() => {
     async function fetchRate() {
@@ -146,16 +147,32 @@ function DollarRateWidget() {
         const res = await fetch('/api/dollar-rate');
         const data = await res.json();
         setRate(data.rate);
+        setLastUpdate(data.lastUpdate);
       } catch (e) {
         setRate(null);
+        setLastUpdate(null);
       }
     }
     fetchRate();
   }, []);
 
+  let dateStr = '';
+  if (lastUpdate) {
+    const date = new Date(lastUpdate);
+    dateStr = `Оновлено: ${date.toLocaleString('uk-UA', {
+      day: '2-digit', month: '2-digit', year: '2-digit',
+      hour: '2-digit', minute: '2-digit'
+    })}`;
+  }
+
   return (
-    <Box sx={{ position: 'absolute', top: 8, left: 16, fontSize: 12 }}>
+    <Box sx={{ position: 'absolute', top: 8, left: 16, fontSize: 12, display: 'flex', alignItems: 'center', gap: 1 }}>
       <Chip label={rate ? `Курс $: ${rate}` : 'Курс $: ...'} sx={{ bgcolor: '#FFD600', color: '#333', fontWeight: 600 }} size="small" />
+      {dateStr && (
+        <span style={{ color: '#555', fontSize: 12, marginLeft: 8 }}>
+          {dateStr}
+        </span>
+      )}
     </Box>
   );
 }
