@@ -27,7 +27,7 @@ export default function LoginPage() {
       if (res.ok && data.token) {
         console.log('Token received. Setting cookie and redirecting...');
         document.cookie = `token=${data.token}; path=/; max-age=43200`;
-        router.push('/admin');
+        window.location.href = '/admin';
       } else {
         setError(data.error || 'Помилка входу');
       }
@@ -50,6 +50,7 @@ export default function LoginPage() {
           fullWidth
           margin="normal"
           required
+          autoComplete="off"
         />
         <TextField
           label="Пароль"
@@ -59,6 +60,8 @@ export default function LoginPage() {
           fullWidth
           margin="normal"
           required
+          autoComplete="off"
+          sx={{ mt: 3 }}
         />
         {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
         <Button
