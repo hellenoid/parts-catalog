@@ -15,24 +15,20 @@ export default function LoginPage() {
     setError('');
     setLoading(true);
     try {
-      const res = await fetch('/api/users/login', {
+      const response = await fetch('/api/users/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
+        body: JSON.stringify({ email, password }),
       });
-      console.log('Login Response Status:', res.status, res.ok);
-      const data = await res.json();
-      console.log('Login Response Data:', data);
-      
-      if (res.ok && data.token) {
-        console.log('Token received. Setting cookie and redirecting...');
-        document.cookie = `token=${data.token}; path=/; max-age=43200`;
+
+      if (response.ok) {
         window.location.href = '/admin';
       } else {
-        setError(data.error || 'Помилка входу');
+        const data = await response.json();
+        setError(data.error || 'Login failed. Please try again.');
       }
-    } catch {
-      setError('Помилка мережі');
+    } catch (err) {
+      setError('Network error');
     } finally {
       setLoading(false);
     }

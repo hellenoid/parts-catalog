@@ -1,36 +1,57 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import connectToDatabase from '../../lib/mongodb';
+import User from '../../models/User';
 import bcrypt from 'bcryptjs';
 import { SignJWT } from 'jose';
-import connectDB from '../../lib/mongodb';
-import User from '../../models/User';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'changeme';
+const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
-    await connectDB();
     const { email, password } = await req.json();
+
     if (!email || !password) {
-      return NextResponse.json({ error: 'Всі поля обовʼязкові' }, { status: 400 });
+      return NextResponse.json({ error: 'Email and password are required' }, { status: 400 });
     }
-    const user = await User.findOne({ email, active: true });
+
+    await connectToDatabase();
+    const user = await User.findOne({ email: email.toLowerCase() });
+
     if (!user) {
-      return NextResponse.json({ error: 'Користувача не знайдено або неактивний' }, { status: 401 });
+      return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
-    const valid = await bcrypt.compare(password, user.password);
-    if (!valid) {
-      return NextResponse.json({ error: 'Невірний пароль' }, { status: 401 });
+
+    const isMatch = await bcrypt.compare(password, user.password);
+
+    if (!isMatch) {
+      return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
 
     const secret = new TextEncoder().encode(JWT_SECRET);
-    const token = await new SignJWT({ id: user._id.toString(), email: user.email, name: user.name, role: user.role })
+    const token = await new SignJWT({
+        userId: user._id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+      })
       .setProtectedHeader({ alg: 'HS256' })
-      .setExpirationTime('12h')
+      .setIssuedAt()
+      .setExpirationTime('1d')
       .sign(secret);
 
-    return NextResponse.json({ token, user: { email: user.email, name: user.name, role: user.role } });
-  } catch (e: any) {
-    console.error('[Login API Error]', e);
-    return NextResponse.json({ error: 'Помилка сервера' }, { status: 500 });
+    const response = NextResponse.json({ message: 'Login successful' });
+    response.cookies.set('token', token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV !== 'development',
+      sameSite: 'strict',
+      path: '/',
+      maxAge: 60 * 60 * 24, // 1 day
+    });
+
+    return response;
+
+  } catch (error) {
+    console.error('Login error:', error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 } 
