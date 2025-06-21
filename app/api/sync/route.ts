@@ -7,17 +7,7 @@ const execAsync = promisify(exec);
 
 export async function GET() {
   try {
-    const command = 'npx ts-node scripts/improved-sync.ts';
-    console.log(`Running command: ${command}`);
-
-    const { stdout, stderr } = await execAsync(command, {
-      env: {
-        ...process.env,
-        MONGODB_URI: process.env.MONGODB_URI,
-        SHEETS_CATALOG_URL: process.env.SHEETS_CATALOG_URL,
-        SHEETS_CARS_URL: process.env.SHEETS_CARS_URL,
-      },
-    });
+    const { stdout, stderr } = await execAsync('ts-node scripts/sync-from-sheets.ts');
     
     if (stderr) {
       const error = new Error(stderr) as ApiError;

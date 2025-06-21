@@ -23,8 +23,8 @@ jobs:
         run: npm ci
 
       - name: Run sync script
-        run: NODE_OPTIONS='--openssl-legacy-provider' npx ts-node scripts/improved-sync.ts
+        run: npx ts-node scripts/improved-sync.ts
         env:
-          GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_CREDENTIALS }}
-          MONGODB_URI: 'mongodb+srv://hellenoid:a8zsCDF2DQcPJC.@cluster0.mgcijwx.mongodb.net/parts-catalog?retryWrites=true&w=majority&appName=Cluster0'
-          GOOGLE_SHEET_ID: '1Fmhj8EFEqQXxGmh6Qad4YAJLCua0eZwpRCLQ87yUYYQ'
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT }}

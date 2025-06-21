@@ -13,12 +13,7 @@ export const getServiceAccountCredentials = () => {
     // Спочатку перевіряємо змінну середовища
     if (process.env.GOOGLE_SERVICE_ACCOUNT) {
       try {
-        const credentials = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT);
-        // Виправлення для private_key, який може містити екрановані \n
-        if (credentials.private_key) {
-          credentials.private_key = credentials.private_key.replace(/\\n/g, '\n');
-        }
-        return credentials;
+        return JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT);
       } catch (e) {
         console.error('Error parsing GOOGLE_SERVICE_ACCOUNT:', e);
       }
