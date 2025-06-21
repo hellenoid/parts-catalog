@@ -2,7 +2,7 @@ name: Sync Google Sheets to MongoDB
 
 on:
   schedule:
-    - cron: '0 */2 * * *'  # Запускати кожні 2 годин
+    - cron: '0 */2 * * *'  # Запускати кожні 1 годин
   workflow_dispatch:  # Дозволяє запускати вручну
 
 jobs:
@@ -23,9 +23,7 @@ jobs:
         run: npm ci
 
       - name: Run sync script
-        run: npx ts-node scripts/improved-sync.ts
+        run: npx ts-node sync-from-sheets.ts
         env:
-          NODE_OPTIONS: '--openssl-legacy-provider'
-          MONGODB_URI: ${{ secrets.MONGODB_URI }}
-          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
-          GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT }}
+          MONGODB_URI: 'mongodb+srv://hellenoid:a8zsCDF2DQcPJC.@cluster0.mgcijwx.mongodb.net/parts-catalog?retryWrites=true&w=majority&appName=Cluster0'
+          SHEETS_URL: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSCkqgz71AYDgRVfnfWTQyFEBwrpb3e6WUlpfW4mKIuQXPXuhJzDKPTjih6v9HLBXPUDP37CI9dhadd/pub?gid=336370675&single=true&output=csv' 
