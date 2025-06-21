@@ -25,5 +25,7 @@ jobs:
         env:
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          GCP_SA_CLIENT_EMAIL: ${{ secrets.GCP_SA_CLIENT_EMAIL }}
+          GCP_SA_PRIVATE_KEY: ${{ secrets.GCP_SA_PRIVATE_KEY }}
           GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT }}
         run: npm run sync
