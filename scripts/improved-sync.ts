@@ -4,7 +4,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import dotenv from 'dotenv';
 import { createLogger, format, transports } from 'winston';
-import { getServiceAccountCredentials } from '../app/api/lib/config';
 
 dotenv.config();
 
@@ -41,9 +40,9 @@ console.log('Service account path:', process.env.GOOGLE_APPLICATION_CREDENTIALS 
 
 try {
   // Ініціалізація Google Sheets API
-  const credentials = getServiceAccountCredentials();
-  const auth = new google.auth.GoogleAuth({
-    credentials,
+  const auth = new google.auth.JWT({
+    email: process.env.GCP_SA_CLIENT_EMAIL,
+    key: process.env.GCP_SA_PRIVATE_KEY?.replace(/\\n/g, '\n'),
     scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
   });
   console.log('Google Auth initialized successfully');
