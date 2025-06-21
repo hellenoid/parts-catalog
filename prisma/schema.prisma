@@ -46,7 +46,7 @@ model Availability {
   free     Int
   reserved Int
   expected Int
-}
+} 
 
 model Car {
   id                String   @id @default(auto()) @map("_id") @db.ObjectId

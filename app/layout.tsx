@@ -20,7 +20,7 @@ export default function RootLayout({
       <body>
         <Providers>
           <Navigation>
-            {children}
+          {children}
           </Navigation>
           <UpdateNotification />
         </Providers>

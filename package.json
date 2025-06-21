@@ -7,6 +7,7 @@
     "build": "echo \"DATABASE_URL is: $DATABASE_URL\" && prisma generate && next build",
     "start": "next start",
     "lint": "next lint",
+    "sync:simple": "ts-node scripts/simple-sync.ts",
     "sync": "ts-node scripts/improved-sync.ts",
     "check": "ts-node scripts/check-sync.ts",
     "check-vercel": "ts-node scripts/check-vercel-config.ts",
