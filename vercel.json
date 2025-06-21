@@ -11,6 +11,11 @@
       "main": true
     }
   },
+  "build": {
+    "env": {
+      "DATABASE_URL": "mongodb+srv://hellenoid:a8zsCDF2DQcPJC.@cluster0.mgcijwx.mongodb.net/parts-catalog?retryWrites=true&w=majority&appName=Cluster0"
+    }
+  },
   "env": {
     "NODE_ENV": "production",
     "DATABASE_URL": "mongodb+srv://hellenoid:a8zsCDF2DQcPJC.@cluster0.mgcijwx.mongodb.net/parts-catalog?retryWrites=true&w=majority&appName=Cluster0"
