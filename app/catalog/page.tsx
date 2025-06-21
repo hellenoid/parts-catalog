@@ -33,6 +33,9 @@ import {
   CircularProgress,
   Autocomplete,
   Skeleton,
+  Select,
+  FormControl,
+  InputLabel,
 } from '@mui/material';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import CloseIcon from '@mui/icons-material/Close';
@@ -42,6 +45,10 @@ import AddBrandForm from '../components/AddBrandForm';
 import AddPartForm from '../components/AddPartForm';
 import ProductImageGallery from '../components/ImageGallery';
 import ImageWithFallback from '../components/ImageWithFallback';
+import CarDetailsModal from '../components/CarDetailsModal';
+import useSWR from 'swr';
+import { useDebounce } from 'use-debounce';
+import UpdateNotification from '../components/UpdateNotification';
 
 interface Part {
   _id: string;
@@ -72,6 +79,7 @@ interface Part {
   };
   createdAt: string;
   updatedAt: string;
+  oem: string;
 }
 
 interface Filters {
@@ -427,7 +435,9 @@ const Filter: React.FC<FilterProps> = ({ field, label, value, onChange, onClear 
   />
 );
 
-export default function CatalogPage() {
+const fetcher = (url: string) => fetch(url).then((res) => res.json());
+
+const CatalogPage = () => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [selectedPart, setSelectedPart] = useState<Part | null>(null);
@@ -450,7 +460,22 @@ export default function CatalogPage() {
   const [nameOptions, setNameOptions] = useState<string[]>([]);
   const [colorOptions, setColorOptions] = useState<string[]>([]);
   const [bodyOptions, setBodyOptions] = useState<string[]>([]);
-  
+  const [modalOpen, setModalOpen] = useState(false);
+  const [selectedDonor, setSelectedDonor] = useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedBrand, setSelectedBrand] = useState('');
+  const [selectedModel, setSelectedModel] = useState('');
+  const [selectedPartName, setSelectedPartName] = useState('');
+  const [debouncedSearchTerm] = useDebounce(searchTerm, 500);
+
+  const { data: dollarRateData } = useSWR('/api/dollar-rate', fetcher, {
+    refreshInterval: 3600000,
+  });
+  const dollarRate = dollarRateData?.rate;
+
+  const { data: uniqueValuesData } = useSWR('/api/parts/unique-values', fetcher);
+  const partNameOptions = useMemo(() => uniqueValuesData?.partNames || [], [uniqueValuesData]);
+
   // Завантажуємо збережені фільтри після монтування компонента
   useEffect(() => {
     const savedFilters = localStorage.getItem('catalogFilters');
@@ -487,648 +512,29 @@ export default function CatalogPage() {
     updateOptions();
   }, [filters]);
 
-  // Оновлюємо мобільну версію фільтрів
-  const renderMobileFilters = () => (
-    <Box sx={{ p: 2 }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, gap: 1 }}>
-      </Box>
-      <Box 
-        sx={{ 
-          display: 'flex', 
-          flexDirection: 'column', 
-          gap: 2,
-          maxHeight: '180px',
-          overflowY: 'auto',
-          pr: 1,
-          '&::-webkit-scrollbar': {
-            width: '4px',
-          },
-          '&::-webkit-scrollbar-track': {
-            backgroundColor: 'rgba(0,0,0,0.1)',
-            borderRadius: '2px'
-          },
-          '&::-webkit-scrollbar-thumb': {
-            backgroundColor: 'rgba(0,0,0,0.2)',
-            borderRadius: '2px'
-          }
-        }}
-      >
-        <Autocomplete
-          freeSolo
-          options={nameOptions}
-          value={filters.name}
-          id={`filter-autocomplete-name`}
-      onChange={(_, newValue) => {
-            onFilterChange('name', newValue || '');
-          }}
-          onInputChange={(_, newValue) => {
-            onFilterChange('name', newValue);
-          }}
-          filterOptions={(options, state) => {
-            const inputValue = state.inputValue.toLowerCase();
-            return options.filter(option => 
-              option.toLowerCase().includes(inputValue)
-            ).sort((a, b) => {
-              const aLower = a.toLowerCase();
-              const bLower = b.toLowerCase();
-              
-              // Точні збіги мають найвищий пріоритет
-              if (aLower === inputValue) return -1;
-              if (bLower === inputValue) return 1;
-              
-              // Потім йдуть збіги на початку слова
-              const aStartsWith = aLower.startsWith(inputValue);
-              const bStartsWith = bLower.startsWith(inputValue);
-              if (aStartsWith && !bStartsWith) return -1;
-              if (!aStartsWith && bStartsWith) return 1;
-              
-              // Потім за алфавітом
-              return aLower.localeCompare(bLower);
-            });
-          }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              size="small"
-              label="Назва"
-              fullWidth
-              variant="outlined"
-            />
-          )}
-          ListboxProps={{
-            style: {
-              maxHeight: '200px'
-            }
-          }}
-          onOpen={() => {
-            fetchAllNameOptions(filters).then(setNameOptions);
-          }}
-        />
-        <Autocomplete
-          freeSolo
-          options={brandOptions}
-          value={filters.brand}
-          id={`filter-autocomplete-brand`}
-          onChange={(_, newValue) => {
-            onFilterChange('brand', newValue || '');
-            if (!newValue) {
-              // Очищаємо модель при зміні марки
-              onFilterChange('model', '');
-            }
-          }}
-          onInputChange={(_, newValue) => {
-            onFilterChange('brand', newValue);
-          }}
-          filterOptions={(options, state) => {
-            const inputValue = state.inputValue.toLowerCase();
-            return options.filter(option => 
-              option.toLowerCase().includes(inputValue)
-            ).sort((a, b) => {
-              const aLower = a.toLowerCase();
-              const bLower = b.toLowerCase();
-              
-              // Точні збіги мають найвищий пріоритет
-              if (aLower === inputValue) return -1;
-              if (bLower === inputValue) return 1;
-              
-              // Потім йдуть збіги на початку слова
-              const aStartsWith = aLower.startsWith(inputValue);
-              const bStartsWith = bLower.startsWith(inputValue);
-              if (aStartsWith && !bStartsWith) return -1;
-              if (!aStartsWith && bStartsWith) return 1;
-              
-              // Потім за алфавітом
-              return aLower.localeCompare(bLower);
-            });
-          }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              size="small"
-              label="Марка"
-              fullWidth
-              variant="outlined"
-            />
-          )}
-          ListboxProps={{
-            style: {
-              maxHeight: '200px'
-            }
-          }}
-          onOpen={() => {
-            fetchAllBrandOptions(filters).then(setBrandOptions);
-          }}
-        />
-        <Autocomplete
-          freeSolo
-          options={modelOptions}
-          value={filters.model}
-          id={`filter-autocomplete-model`}
-          onChange={(_, newValue) => {
-            onFilterChange('model', newValue || '');
-            if (!newValue) {
-              // Очищаємо марку при зміні моделі
-              onFilterChange('brand', '');
-            }
-          }}
-          onInputChange={(_, newValue) => {
-            onFilterChange('model', newValue);
-          }}
-          filterOptions={(options, state) => {
-            const inputValue = state.inputValue.toLowerCase();
-            return options.filter(option => 
-              option.toLowerCase().includes(inputValue)
-            ).sort((a, b) => {
-              const aLower = a.toLowerCase();
-              const bLower = b.toLowerCase();
-              
-              // Точні збіги мають найвищий пріоритет
-              if (aLower === inputValue) return -1;
-              if (bLower === inputValue) return 1;
-              
-              // Потім йдуть збіги на початку слова
-              const aStartsWith = aLower.startsWith(inputValue);
-              const bStartsWith = bLower.startsWith(inputValue);
-              if (aStartsWith && !bStartsWith) return -1;
-              if (!aStartsWith && bStartsWith) return 1;
-              
-              // Потім за алфавітом
-              return aLower.localeCompare(bLower);
-            });
-          }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              size="small"
-              label="Модель"
-              fullWidth
-              variant="outlined"
-            />
-          )}
-          ListboxProps={{
-            style: {
-              maxHeight: '200px'
-            }
-          }}
-          onOpen={() => {
-            fetchAllModelOptions(filters).then(setModelOptions);
-          }}
-        />
-        <Autocomplete
-          freeSolo
-          options={colorOptions}
-          value={filters.color}
-          id={`filter-autocomplete-color`}
-          onChange={(_, newValue) => {
-            onFilterChange('color', newValue || '');
-          }}
-          onInputChange={(_, newValue) => {
-            onFilterChange('color', newValue);
-          }}
-          filterOptions={(options, state) => {
-            const inputValue = state.inputValue.toLowerCase();
-            return options.filter(option => 
-              option.toLowerCase().includes(inputValue)
-            ).sort((a, b) => {
-              const aLower = a.toLowerCase();
-              const bLower = b.toLowerCase();
-              
-              // Точні збіги мають найвищий пріоритет
-              if (aLower === inputValue) return -1;
-              if (bLower === inputValue) return 1;
-              
-              // Потім йдуть збіги на початку слова
-              const aStartsWith = aLower.startsWith(inputValue);
-              const bStartsWith = bLower.startsWith(inputValue);
-              if (aStartsWith && !bStartsWith) return -1;
-              if (!aStartsWith && bStartsWith) return 1;
-              
-              // Потім за алфавітом
-              return aLower.localeCompare(bLower);
-            });
-          }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              size="small"
-              label="Колір"
-              fullWidth
-              variant="outlined"
-            />
-          )}
-          ListboxProps={{
-            style: {
-              maxHeight: '200px'
-            }
-          }}
-          onOpen={() => {
-            fetchAllColorOptions(filters).then(setColorOptions);
-          }}
-        />
-        <Autocomplete
-          freeSolo
-          options={bodyOptions}
-          value={filters.body}
-          id={`filter-autocomplete-body`}
-          onChange={(_, newValue) => {
-            onFilterChange('body', newValue || '');
-          }}
-          onInputChange={(_, newValue) => {
-            onFilterChange('body', newValue);
-          }}
-          filterOptions={(options, state) => {
-            const inputValue = state.inputValue.toLowerCase();
-            return options.filter(option => 
-              option.toLowerCase().includes(inputValue)
-            ).sort((a, b) => {
-              const aLower = a.toLowerCase();
-              const bLower = b.toLowerCase();
-              
-              // Точні збіги мають найвищий пріоритет
-              if (aLower === inputValue) return -1;
-              if (bLower === inputValue) return 1;
-              
-              // Потім йдуть збіги на початку слова
-              const aStartsWith = aLower.startsWith(inputValue);
-              const bStartsWith = bLower.startsWith(inputValue);
-              if (aStartsWith && !bStartsWith) return -1;
-              if (!aStartsWith && bStartsWith) return 1;
-              
-              // Потім за алфавітом
-              return aLower.localeCompare(bLower);
-            });
-          }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              size="small"
-              label="Кузов"
-              fullWidth
-              variant="outlined"
-            />
-          )}
-          ListboxProps={{
-            style: {
-              maxHeight: '200px'
-            }
-          }}
-          onOpen={() => {
-            fetchAllBodyOptions(filters).then(setBodyOptions);
-          }}
-        />
-        {/* Решта полів */}
-        {columns.filter(col => !['itemNumber', 'name', 'brand', 'model', 'color', 'body'].includes(col.field)).map((column) => (
-          <TextField
-            key={`filter-${column.field}`}
-            fullWidth
-            size="small"
-            label={column.label}
-            value={filters[column.field as FilterField] || ''}
-            onChange={(e) => onFilterChange(column.field as FilterField, e.target.value)}
-            variant="outlined"
-            InputProps={{
-              endAdornment: filters[column.field as FilterField] ? (
-                <InputAdornment position="end">
-                  <IconButton
-                    edge="end"
-                    size="small"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onFilterChange(column.field as FilterField, '');
-                    }}
-                  >
-                    <CloseIcon fontSize="small" />
-                  </IconButton>
-                </InputAdornment>
-              ) : null,
-            }}
-          />
-        ))}
-      </Box>
-    </Box>
-  );
-
-  // Оновлюємо десктопну версію Autocomplete
-  const renderFilterComponent = (column: typeof columns[number]) => {
-    if (column.field === 'brand') {
-      return (
-        <Autocomplete
-          freeSolo
-          options={brandOptions}
-          value={filters.brand}
-          id={`filter-autocomplete-brand`}
-          onChange={(_, newValue) => {
-            onFilterChange('brand', newValue || '');
-            if (!newValue) {
-          // Очищаємо модель при зміні марки
-          onFilterChange('model', '');
-        }
-      }}
-          onInputChange={(_, newValue) => {
-            onFilterChange('brand', newValue);
-          }}
-          filterOptions={(options, state) => {
-            const inputValue = state.inputValue.toLowerCase();
-            return options.filter(option => 
-              option.toLowerCase().includes(inputValue)
-            ).sort((a, b) => {
-              const aLower = a.toLowerCase();
-              const bLower = b.toLowerCase();
-              
-              // Точні збіги мають найвищий пріоритет
-              if (aLower === inputValue) return -1;
-              if (bLower === inputValue) return 1;
-              
-              // Потім йдуть збіги на початку слова
-              const aStartsWith = aLower.startsWith(inputValue);
-              const bStartsWith = bLower.startsWith(inputValue);
-              if (aStartsWith && !bStartsWith) return -1;
-              if (!aStartsWith && bStartsWith) return 1;
-              
-              // Потім за алфавітом
-              return aLower.localeCompare(bLower);
-            });
-          }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              size="small"
-              label="Марка"
-              fullWidth
-              variant="outlined"
-            />
-          )}
-          ListboxProps={{
-            style: {
-              maxHeight: '200px'
-            }
-          }}
-          onOpen={() => {
-            fetchAllBrandOptions(filters).then(setBrandOptions);
-          }}
-        />
-      );
-    } else if (column.field === 'model') {
-      return (
-        <Autocomplete
-          freeSolo
-          options={modelOptions}
-          value={filters.model}
-          id={`filter-autocomplete-model`}
-          onChange={(_, newValue) => {
-            onFilterChange('model', newValue || '');
-            if (!newValue) {
-              // Очищаємо марку при зміні моделі
-              onFilterChange('brand', '');
-            }
-          }}
-          onInputChange={(_, newValue) => {
-            onFilterChange('model', newValue);
-          }}
-          filterOptions={(options, state) => {
-            const inputValue = state.inputValue.toLowerCase();
-            return options.filter(option => 
-              option.toLowerCase().includes(inputValue)
-            ).sort((a, b) => {
-              const aLower = a.toLowerCase();
-              const bLower = b.toLowerCase();
-              
-              // Точні збіги мають найвищий пріоритет
-              if (aLower === inputValue) return -1;
-              if (bLower === inputValue) return 1;
-              
-              // Потім йдуть збіги на початку слова
-              const aStartsWith = aLower.startsWith(inputValue);
-              const bStartsWith = bLower.startsWith(inputValue);
-              if (aStartsWith && !bStartsWith) return -1;
-              if (!aStartsWith && bStartsWith) return 1;
-              
-              // Потім за алфавітом
-              return aLower.localeCompare(bLower);
-            });
-      }}
-      renderInput={(params) => (
-        <TextField
-          {...params}
-          size="small"
-              label="Модель"
-          fullWidth
-          variant="outlined"
-        />
-      )}
-          ListboxProps={{
-            style: {
-              maxHeight: '200px'
-            }
-          }}
-          onOpen={() => {
-            fetchAllModelOptions(filters).then(setModelOptions);
-          }}
-    />
-  );
-    } else if (column.field === 'name') {
-      return (
-        <Autocomplete
-          freeSolo
-          options={nameOptions}
-          value={filters.name}
-          id={`filter-autocomplete-name`}
-          onChange={(_, newValue) => {
-            onFilterChange('name', newValue || '');
-          }}
-          onInputChange={(_, newValue) => {
-            onFilterChange('name', newValue);
-          }}
-          filterOptions={(options, state) => {
-            const inputValue = state.inputValue.toLowerCase();
-            return options.filter(option => 
-              option.toLowerCase().includes(inputValue)
-            ).sort((a, b) => {
-              const aLower = a.toLowerCase();
-              const bLower = b.toLowerCase();
-              
-              // Точні збіги мають найвищий пріоритет
-              if (aLower === inputValue) return -1;
-              if (bLower === inputValue) return 1;
-              
-              // Потім йдуть збіги на початку слова
-              const aStartsWith = aLower.startsWith(inputValue);
-              const bStartsWith = bLower.startsWith(inputValue);
-              if (aStartsWith && !bStartsWith) return -1;
-              if (!aStartsWith && bStartsWith) return 1;
-              
-              // Потім за алфавітом
-              return aLower.localeCompare(bLower);
-            });
-          }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              size="small"
-              label="Назва"
-              fullWidth
-              variant="outlined"
-            />
-          )}
-          ListboxProps={{
-            style: {
-              maxHeight: '200px'
-            }
-          }}
-          onOpen={() => {
-            fetchAllNameOptions(filters).then(setNameOptions);
-          }}
-        />
-      );
-    } else if (column.field === 'color') {
-      return (
-        <Autocomplete
-          freeSolo
-          options={colorOptions}
-          value={filters.color}
-          id={`filter-autocomplete-color`}
-          onChange={(_, newValue) => {
-            onFilterChange('color', newValue || '');
-          }}
-          onInputChange={(_, newValue) => {
-            onFilterChange('color', newValue);
-          }}
-          filterOptions={(options, state) => {
-            const inputValue = state.inputValue.toLowerCase();
-            return options.filter(option => 
-              option.toLowerCase().includes(inputValue)
-            ).sort((a, b) => {
-              const aLower = a.toLowerCase();
-              const bLower = b.toLowerCase();
-              
-              // Точні збіги мають найвищий пріоритет
-              if (aLower === inputValue) return -1;
-              if (bLower === inputValue) return 1;
-              
-              // Потім йдуть збіги на початку слова
-              const aStartsWith = aLower.startsWith(inputValue);
-              const bStartsWith = bLower.startsWith(inputValue);
-              if (aStartsWith && !bStartsWith) return -1;
-              if (!aStartsWith && bStartsWith) return 1;
-              
-              // Потім за алфавітом
-              return aLower.localeCompare(bLower);
-            });
-          }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              size="small"
-              label="Колір"
-              fullWidth
-              variant="outlined"
-            />
-          )}
-          ListboxProps={{
-            style: {
-              maxHeight: '200px'
-            }
-          }}
-          onOpen={() => {
-            fetchAllColorOptions(filters).then(setColorOptions);
-          }}
-        />
-      );
-    } else if (column.field === 'body') {
-      return (
-        <Autocomplete
-          freeSolo
-          options={bodyOptions}
-          value={filters.body}
-          id={`filter-autocomplete-body`}
-          onChange={(_, newValue) => {
-            onFilterChange('body', newValue || '');
-          }}
-          onInputChange={(_, newValue) => {
-            onFilterChange('body', newValue);
-          }}
-          filterOptions={(options, state) => {
-            const inputValue = state.inputValue.toLowerCase();
-            return options.filter(option => 
-              option.toLowerCase().includes(inputValue)
-            ).sort((a, b) => {
-              const aLower = a.toLowerCase();
-              const bLower = b.toLowerCase();
-              
-              // Точні збіги мають найвищий пріоритет
-              if (aLower === inputValue) return -1;
-              if (bLower === inputValue) return 1;
-              
-              // Потім йдуть збіги на початку слова
-              const aStartsWith = aLower.startsWith(inputValue);
-              const bStartsWith = bLower.startsWith(inputValue);
-              if (aStartsWith && !bStartsWith) return -1;
-              if (!aStartsWith && bStartsWith) return 1;
-              
-              // Потім за алфавітом
-              return aLower.localeCompare(bLower);
-            });
-          }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              size="small"
-              label="Кузов"
-              fullWidth
-              variant="outlined"
-            />
-          )}
-          ListboxProps={{
-            style: {
-              maxHeight: '200px'
-            }
-          }}
-          onOpen={() => {
-            fetchAllBodyOptions(filters).then(setBodyOptions);
-          }}
-        />
-      );
-    } else {
-      return (
-        <Filter
-          field={column.field as FilterField}
-          label={column.label}
-          value={filters[column.field as FilterField]}
-          onChange={(value) => onFilterChange(column.field as FilterField, value)}
-          onClear={() => onFilterChange(column.field as FilterField, '')}
-        />
-  );
-    }
-  };
-  
-  const fetchParts = async (pageNum: number = 0) => {
+  const fetchParts = useCallback(async (reset = false) => {
     setIsLoading(true);
     setError(null);
+    const currentPage = reset ? 0 : page;
+    const url = new URL('/api/parts', window.location.origin);
+    url.searchParams.set('skip', (currentPage * 20).toString());
+    url.searchParams.set('limit', '20');
+    url.searchParams.set('type', 'part');
+
+    // Додаємо всі активні фільтри
+    for (const [key, value] of Object.entries(filters)) {
+      if (value) url.searchParams.set(key, value);
+    }
+    
+    // Додаємо універсальний пошук по номерах
+    if (universalNumberSearch) {
+      url.searchParams.set('numberSearch', universalNumberSearch);
+    }
+
     try {
-      const queryParams = new URLSearchParams();
-      queryParams.append('skip', (pageNum * 20).toString());
-      queryParams.append('limit', '20');
-      queryParams.append('type', 'part');
-
-      // Додаємо всі активні фільтри
-      for (const [key, value] of Object.entries(filters)) {
-        if (value) queryParams.append(key, value);
-      }
+      const data = await fetcher(url.toString());
       
-      // Додаємо універсальний пошук по номерах
-      if (universalNumberSearch) {
-        queryParams.append('numberSearch', universalNumberSearch);
-      }
-
-      const response = await fetch(`/api/parts?${queryParams}`);
-      
-      if (!response.ok) {
-        throw new Error('Помилка завантаження даних');
-      }
-      
-      const data = await response.json();
-      
-      if (pageNum === 0) {
+      if (reset) {
         setParts(data.parts);
       } else {
         setParts(prev => [...prev, ...data.parts]);
@@ -1141,10 +547,10 @@ export default function CatalogPage() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [filters, universalNumberSearch]);
 
   useEffect(() => {
-    fetchParts(0);
+    fetchParts(true);
     setPage(0);
   }, [filters, universalNumberSearch]);
 
@@ -1181,7 +587,7 @@ export default function CatalogPage() {
     if (scrollHeight - scrollTop <= clientHeight * 1.5 && !loading && hasMore) {
       const nextPage = page + 1;
       setPage(nextPage);
-      fetchParts(nextPage);
+      fetchParts(false);
     }
   };
 
@@ -1203,7 +609,7 @@ export default function CatalogPage() {
   const handleClearFilter = (field: FilterField) => {
     setFilters(prev => ({ ...prev, [field]: '' }));
     setPage(0);
-    fetchParts(0);
+    fetchParts(true);
   };
 
   const handleRowClick = (part: Part) => {
@@ -1255,7 +661,281 @@ export default function CatalogPage() {
 
   const renderColumnHeader = (column: typeof columns[number]) => (
     <TableCell key={column.field} sx={{ minWidth: column.minWidth, p: 1 }}>
-      {renderFilterComponent(column)}
+      {column.field === 'brand' ? (
+        <Autocomplete
+          freeSolo
+          options={brandOptions}
+          value={filters.brand}
+          id={`filter-autocomplete-brand`}
+          onChange={(_, newValue) => {
+            onFilterChange('brand', newValue || '');
+            if (!newValue) {
+              onFilterChange('model', '');
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            onFilterChange('brand', newValue);
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Марка"
+              fullWidth
+              variant="outlined"
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllBrandOptions(filters).then(setBrandOptions);
+          }}
+        />
+      ) : column.field === 'model' ? (
+        <Autocomplete
+          freeSolo
+          options={modelOptions}
+          value={filters.model}
+          id={`filter-autocomplete-model`}
+          onChange={(_, newValue) => {
+            onFilterChange('model', newValue || '');
+            if (!newValue) {
+              onFilterChange('brand', '');
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            onFilterChange('model', newValue);
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Модель"
+              fullWidth
+              variant="outlined"
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllModelOptions(filters).then(setModelOptions);
+          }}
+        />
+      ) : column.field === 'name' ? (
+        <Autocomplete
+          freeSolo
+          options={nameOptions}
+          value={filters.name}
+          id={`filter-autocomplete-name`}
+          onChange={(_, newValue) => {
+            onFilterChange('name', newValue || '');
+          }}
+          onInputChange={(_, newValue) => {
+            onFilterChange('name', newValue);
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Назва"
+              fullWidth
+              variant="outlined"
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllNameOptions(filters).then(setNameOptions);
+          }}
+        />
+      ) : column.field === 'color' ? (
+        <Autocomplete
+          freeSolo
+          options={colorOptions}
+          value={filters.color}
+          id={`filter-autocomplete-color`}
+          onChange={(_, newValue) => {
+            onFilterChange('color', newValue || '');
+          }}
+          onInputChange={(_, newValue) => {
+            onFilterChange('color', newValue);
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Колір"
+              fullWidth
+              variant="outlined"
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllColorOptions(filters).then(setColorOptions);
+          }}
+        />
+      ) : column.field === 'body' ? (
+        <Autocomplete
+          freeSolo
+          options={bodyOptions}
+          value={filters.body}
+          id={`filter-autocomplete-body`}
+          onChange={(_, newValue) => {
+            onFilterChange('body', newValue || '');
+          }}
+          onInputChange={(_, newValue) => {
+            onFilterChange('body', newValue);
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Кузов"
+              fullWidth
+              variant="outlined"
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllBodyOptions(filters).then(setBodyOptions);
+          }}
+        />
+      ) : (
+        <Filter
+          field={column.field as FilterField}
+          label={column.label}
+          value={filters[column.field as FilterField]}
+          onChange={(value) => onFilterChange(column.field as FilterField, value)}
+          onClear={() => onFilterChange(column.field as FilterField, '')}
+        />
+      )}
     </TableCell>
   );
 
@@ -1604,7 +1284,7 @@ export default function CatalogPage() {
     } else if (field === 'itemNumber') {
       setUniversalNumberSearch(value);
     }
-    fetchParts(0);
+    fetchParts(true);
   };
 
   const handleDonorClick = (donorNumber: string) => (event: React.MouseEvent) => {
@@ -1616,7 +1296,7 @@ export default function CatalogPage() {
       donorNumber: donorNumber
     }));
     setUniversalNumberSearch('');
-    fetchParts(0);
+    fetchParts(true);
   };
 
   const normalizeSearchValue = (value: string) => {
@@ -1627,9 +1307,20 @@ export default function CatalogPage() {
     return new RegExp(value.replace(/[-\s]/g, '[-\\s]*'), 'i');
   };
 
+  const handleOpenModal = (donorNumber: string) => {
+    setSelectedDonor(donorNumber);
+    setModalOpen(true);
+  };
+
+  const handleCloseModal = () => {
+    setModalOpen(false);
+    setSelectedDonor(null);
+  };
+
   return (
     <Container maxWidth="xl" sx={{ position: 'relative', pt: 6, pb: 2 }}>
       <DollarRateWidget />
+      <UpdateNotification />
       
       {isMobile ? (
         <>
@@ -1728,7 +1419,7 @@ export default function CatalogPage() {
                 <TableRow>
                   {columns.map(column => (
                     <TableCell key={`header-${column.field}`} sx={{ minWidth: column.minWidth, p: 1 }}>
-                      {renderFilterComponent(column)}
+                      {renderColumnHeader(column)}
                     </TableCell>
                   ))}
                 </TableRow>
@@ -1801,7 +1492,7 @@ export default function CatalogPage() {
             variant="contained" 
             onClick={() => {
               setError(null);
-              fetchParts(page);
+              fetchParts(true);
             }}
             sx={{ mt: 1 }}
           >
@@ -1809,6 +1500,13 @@ export default function CatalogPage() {
           </Button>
         </Box>
       )}
+      <CarDetailsModal
+        donorNumber={selectedDonor}
+        open={modalOpen}
+        onClose={handleCloseModal}
+      />
     </Container>
   );
-} 
+}
+
+export default CatalogPage; 

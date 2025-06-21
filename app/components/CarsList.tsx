@@ -12,27 +12,13 @@ import {
 } from '@mui/material';
 
 interface Car {
-  id: string;
-  donorNumber?: string;
+  _id: string;
   images: string[];
-  storage?: string; // Поставка
   brand: string;
-  model: string;
-  body?: string;
-  equipment?: string;
-  engine?: string;
-  year?: string;
-  color?: string;
-  status?: string;
-  description?: string;
-  steeringWheel?: string;
-  driveTrain?: string;
-  transmissionType?: string;
-  transmissionModel?: string;
+  modelName: string;
   vin?: string;
-  mileage?: number;
-  note?: string;
-  price: number; // Додаємо ціну
+  year?: string;
+  price: number;
 }
 
 const CarsList = () => {
@@ -43,11 +29,11 @@ const CarsList = () => {
     const fetchCars = async () => {
       setLoading(true);
       try {
-        const response = await fetch('/api/parts?type=car&limit=100'); // Додаємо ?type=car
+        const response = await fetch('/api/cars?limit=100');
         const data = await response.json();
-        setCars(data.parts); // Більше не потрібно фільтрувати на клієнті
+        setCars(data.cars);
       } catch (error) {
-        console.error("Failed to fetch cars:", error);
+        console.error('Failed to fetch cars:', error);
       } finally {
         setLoading(false);
       }
@@ -63,31 +49,31 @@ const CarsList = () => {
   return (
     <Grid container spacing={2}>
       {cars.map((car) => (
-        <Grid item xs={12} sm={6} md={4} lg={3} key={car.id}>
+        <Grid item xs={12} sm={6} md={4} lg={3} key={car._id}>
           <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
             <ImageWithFallback
-              src={car.images && car.images.length > 0 ? car.images[0] : ''}
-              alt={`${car.brand} ${car.model}`}
-              sx={{ height: 200, objectFit: 'cover' }}
+              src={car.images[0]}
+              alt={`${car.brand} ${car.modelName}`}
+              sx={{
+                width: '100%',
+                height: '225px',
+                objectFit: 'cover',
+              }}
             />
             <CardContent sx={{ flexGrow: 1 }}>
               <Typography gutterBottom variant="h6" component="div">
-                {car.brand} {car.model}
+                {car.brand} {car.modelName}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                {car.year} • {car.engine} • {car.body}
-              </Typography>
-               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                 VIN: {car.vin || 'N/A'}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                Пробіг: {car.mileage ? `${car.mileage.toLocaleString()} км` : 'N/A'}
+                Рік: {car.year || 'N/A'}
+              </Typography>
+              <Typography variant="h5" color="primary" sx={{ mt: 1 }}>
+                ${car.price.toLocaleString()}
               </Typography>
             </CardContent>
-            <Box sx={{ p: 2, pt: 0 }}>
-              <Chip label={`${car.price.toLocaleString()} $`} color="primary" sx={{ mr: 1 }} />
-              {car.status && <Chip label={car.status} variant="outlined" />}
-            </Box>
           </Card>
         </Grid>
       ))}

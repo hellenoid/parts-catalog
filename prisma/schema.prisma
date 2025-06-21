@@ -33,16 +33,6 @@ model Part {
   availabilityId    String?  // ObjectId як рядок
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
-
-  // Car-specific fields
-  status            String?  // Статус
-  description       String?  // Опис
-  steeringWheel     String?  // Руль
-  driveTrain        String?  // Привід
-  transmissionType  String?  // Тип КПП
-  transmissionModel String?  // Модель КПП
-  vin               String?  @unique // VIN
-  mileage           Int?     // Пробіг
 }
 
 model Position {
@@ -56,4 +46,30 @@ model Availability {
   free     Int
   reserved Int
   expected Int
+}
+
+model Car {
+  id                String   @id @default(auto()) @map("_id") @db.ObjectId
+  donorNumber       String?
+  images            String[]
+  storage           String?  // Поставка
+  brand             String
+  modelName         String
+  body              String?
+  equipment         String?  // Комплектація
+  engine            String?
+  year              String?
+  color             String?
+  status            String?
+  description       String?
+  steeringWheel     String?  // Руль
+  driveTrain        String?  // Привід
+  transmissionType  String?  // Тип КПП
+  transmissionModel String?  // Модель КПП
+  vin               String?  @unique
+  mileage           Int?     // Пробіг
+  note              String?  // Заметка
+  priceValue        Float
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 } 

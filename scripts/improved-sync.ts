@@ -72,177 +72,86 @@ try {
     console.log(`Створено резервну копію: ${backupPath}`);
   }
 
-  // Функція для отримання даних з Google Таблиць
-  async function getSheetData(sheets: any) {
-    console.log('Getting sheet data...');
+  // ЗАГАЛЬНА ФУНКЦІЯ для отримання даних з Google Таблиць
+  async function getSheetData(sheets: any, range: string, fieldMapping: { [key: string]: string }, processRow: (row: string[], headers: string[]) => any) {
+    logger.info(`Getting sheet data from range: ${range}`);
     const response = await sheets.spreadsheets.values.get({
       spreadsheetId: SPREADSHEET_ID,
-      range: RANGE,
+      range: range,
     });
 
     const rows = response.data.values;
-    if (!rows || rows.length === 0) {
-      throw new Error('Не знайдено даних у таблиці');
+    if (!rows || rows.length < 2) { // Потрібні заголовки і хоча б один рядок даних
+      throw new Error(`Не знайдено даних або заголовків у діапазоні ${range}`);
     }
-    console.log(`Found ${rows.length} rows in sheet`);
+    logger.info(`Found ${rows.length - 1} data rows in range ${range}`);
 
-    // Додаємо логування заголовків
     const headers = rows[0];
-    console.log('Headers from Google Sheets:', headers);
-
-    // Мапінг назв полів з Google Sheets у наш формат
-    const fieldMapping: { [key: string]: string } = {
-      'Номер товара': 'itemNumber',
-      'Превью': 'images',
-      'Запчасть': 'name',
-      'Марка': 'brand',
-      'Модель': 'model',
-      'Кузов': 'body',
-      'Комплектация': 'equipment',
-      'Двигатель': 'engine',
-      'Год выпуска': 'year',
-      'Передний / Задний': 'frontRear',
-      'Левый / Правый': 'leftRight',
-      'Номер донора': 'donorNumber',
-      'Цена': 'price',
-      'Поставка': 'supply',
-      'Цвет': 'color',
-      'Производитель': 'manufacturer',
-      'Номер производителя': 'manufacturerNumber',
-      'Кросс-номера': 'crossNumbers',
-      'Комментарий': 'comment',
-      'Заметка': 'note',
-      'Состояние': 'condition',
-      'Маркировка': 'marking',
-      'Украина (свободно)': 'free',
-      'Украина (резерв)': 'reserved',
-      'Украина (ожидается)': 'expected',
-      'Создан': 'createdAt',
-    };
-
-    console.log('Field mapping:', fieldMapping);
-
+    logger.info(`Headers from ${range}:`, { headers });
+    
     // Перевіряємо відповідність заголовків мапінгу
-    const missingHeaders = headers.filter((h: string) => !fieldMapping[h]);
+    const mappedHeaders = Object.keys(fieldMapping);
+    const missingHeaders = headers.filter((h: string) => !mappedHeaders.includes(h));
     if (missingHeaders.length > 0) {
-      console.warn('Warning: Found headers without mapping:', missingHeaders);
+      logger.warn(`Warning: Found headers in ${range} without mapping:`, { missingHeaders });
     }
 
-    // Обробляємо дані
-    const processedData = rows.slice(1).map((row: string[], index: number) => {
-      const item: any = {
-        availability: {
-          free: 0,
-          reserved: 0,
-          expected: 0
-        },
-        position: {}
-      };
+    const processedData = rows.slice(1)
+        .map((row: string[]) => processRow(row, headers))
+        .filter((item: any) => item !== null);
 
-      headers.forEach((header: string, i: number) => {
-        if (fieldMapping[header]) {
-          const value = row[i] || '';
-          console.log(`Processing row ${index + 2}, column ${header}:`, value);
-          
-          try {
-            switch (fieldMapping[header]) {
-              case 'images':
-                item[fieldMapping[header]] = value ? value.split(',').map((url: string) => url.trim()).filter(url => url !== '') : [];
-                break;
-              case 'price':
-                const parsedPrice = parseFloat(value.replace(/[^\d.-]/g, ''));
-                item[fieldMapping[header]] = !isNaN(parsedPrice) ? Math.max(0, parsedPrice) : 0;
-                break;
-              case 'crossNumbers':
-                item[fieldMapping[header]] = value ? value.split(',').map((num: string) => num.trim()).filter(num => num !== '') : [];
-                break;
-              case 'frontRear':
-                item.position[fieldMapping[header]] = ['Передний', 'Задний'].includes(value) ? value : '';
-                break;
-              case 'leftRight':
-                item.position[fieldMapping[header]] = ['Левый', 'Правый'].includes(value) ? value : '';
-                break;
-              case 'free':
-              case 'reserved':
-              case 'expected':
-                const parsedValue = parseInt(value.replace(/[^\d-]/g, ''));
-                item.availability[fieldMapping[header]] = !isNaN(parsedValue) ? Math.max(0, parsedValue) : 0;
-                break;
-              default:
-                item[fieldMapping[header]] = value ? value.trim() : '';
-            }
-          } catch (error: any) {
-            console.error(`Error processing field ${fieldMapping[header]} in row ${index + 2}:`, error);
-            logger.error(`Error processing field ${fieldMapping[header]}`, {
-              row: index + 2,
-              value,
-              error: error.message
-            });
-          }
-        }
-      });
-
-      // Валідація обов'язкових полів
-      if (!item.itemNumber) {
-        console.warn(`Row ${index + 2}: Missing part number, skipping...`);
-        return null;
-      }
-      if (!item.name) {
-        console.warn(`Row ${index + 2}: Missing name for part ${item.itemNumber}, using "Unnamed Part"`);
-        item.name = "Unnamed Part";
-      }
-
-      return item;
-    }).filter((item: any) => item !== null);
-
-    console.log('Sample of processed data (first 2 items):', processedData.slice(0, 2));
+    logger.info(`Sample of processed data from ${range} (first item):`, { sample: processedData[0] });
     return processedData;
   }
 
   // Функція для порівняння даних
-  function compareData(oldData: any[], newData: any[]): { toInsert: any[], toUpdate: any[], toDelete: any[] } {
-    console.log('Comparing data...');
-    console.log('Old data sample:', oldData.slice(0, 2));
-    console.log('New data sample:', newData.slice(0, 2));
-
+  function compareData(oldData: any[], newData: any[], identifier: string): { toInsert: any[], toUpdate: any[], toDelete: any[] } {
+    logger.info(`Comparing data using identifier: ${identifier}`);
+    
     const toInsert: any[] = [];
     const toUpdate: any[] = [];
     const toDelete: any[] = [];
 
     // Створюємо мапи для швидкого пошуку
-    const oldMap = new Map(oldData.map(item => [item.itemNumber, item]));
-    const newMap = new Map(newData.map(item => [item.itemNumber, item]));
+    const oldMap = new Map(oldData.map(item => [item[identifier], item]));
+    const newMap = new Map(newData.map(item => [item[identifier], item]));
 
     // Знаходимо нові записи
-    for (const [itemNumber, newItem] of newMap) {
-      if (!oldMap.has(itemNumber)) {
-        console.log(`New item found: ${itemNumber}`);
+    for (const [id, newItem] of newMap) {
+      if (!oldMap.has(id)) {
+        logger.info(`New item found:`, { id });
         toInsert.push(newItem);
       }
     }
 
-    // Знаходимо оновлені записи
-    for (const [itemNumber, oldItem] of oldMap) {
-      const newItem = newMap.get(itemNumber);
+    // Знаходимо оновлені записи та ті, що на видалення
+    for (const [id, oldItem] of oldMap) {
+      const newItem = newMap.get(id);
       if (newItem) {
         // Порівнюємо всі поля
         const isDifferent = Object.keys(newItem).some(key => {
+          // Пропускаємо порівняння _id, якщо воно є
+          if (key === '_id') return false;
           const oldValue = JSON.stringify(oldItem[key]);
           const newValue = JSON.stringify(newItem[key]);
+          if (oldValue !== newValue) {
+             logger.debug(`Difference found for item ${id} in field ${key}`, { oldValue, newValue });
+          }
           return oldValue !== newValue;
         });
 
         if (isDifferent) {
-          console.log(`Item changed: ${itemNumber}`);
-          toUpdate.push(newItem);
+          logger.info(`Item has changed:`, { id });
+          // Зберігаємо існуючий _id, щоб оновити, а не створити новий документ
+          toUpdate.push({ ...newItem, _id: oldItem._id });
         }
       } else {
-        console.log(`Item to delete: ${itemNumber}`);
+        logger.info(`Item to be deleted:`, { id });
         toDelete.push(oldItem);
       }
     }
 
-    console.log('Comparison results:', {
+    logger.info('Comparison results:', {
       toInsert: toInsert.length,
       toUpdate: toUpdate.length,
       toDelete: toDelete.length
@@ -251,92 +160,175 @@ try {
     return { toInsert, toUpdate, toDelete };
   }
 
-  // Основна функція синхронізації
-  async function syncData() {
-    const client = new MongoClient(MONGODB_URI);
-    try {
-      await client.connect();
-      console.log('Connected to MongoDB');
-
+  // ЗАГАЛЬНА ФУНКЦІЯ для синхронізації
+  async function syncCollection(client: MongoClient, collectionName: string, sheets: any, range: string, fieldMapping: { [key: string]: string }, processRow: (row: string[], headers: string[]) => any, identifier: string) {
       const db = client.db('parts-catalog');
-      const partsCollection = db.collection('parts');
-      const brandsCollection = db.collection('brands');
+      const collection = db.collection(collectionName);
+      logger.info(`--- Starting sync for collection: ${collectionName} ---`);
 
-      // Отримуємо дані з таблиці
-      const sheets = google.sheets({ version: 'v4', auth });
-      const newData = await getSheetData(sheets);
-      console.log(`Retrieved ${newData.length} items from Google Sheets`);
+      // 1. Отримуємо дані з таблиці
+      const newData = await getSheetData(sheets, range, fieldMapping, processRow);
+      logger.info(`Retrieved ${newData.length} items from Google Sheets for ${collectionName}.`);
 
-      // Створюємо резервну копію
-      await createBackup(client);
+      // 2. Отримуємо поточні дані з бази
+      const currentData = await collection.find({}).toArray();
+      logger.info(`Found ${currentData.length} items in DB collection ${collectionName}.`);
 
-      // Отримуємо поточні дані з бази
-      const currentData = await partsCollection.find({}).toArray();
-      console.log(`Found ${currentData.length} items in database`);
+      // 3. Порівнюємо дані
+      const { toInsert, toUpdate, toDelete } = compareData(currentData, newData, identifier);
 
-      // Порівнюємо дані
-      const { toInsert, toUpdate, toDelete } = compareData(currentData, newData);
-      console.log('Changes detected:', {
-        toInsert: toInsert.length,
-        toUpdate: toUpdate.length,
-        toDelete: toDelete.length
-      });
-
-      // Виконуємо зміни
+      // 4. Виконуємо зміни
       if (toInsert.length > 0) {
-        console.log('Inserting new items:', toInsert.map(item => item.itemNumber));
-        await partsCollection.insertMany(toInsert);
+        logger.info(`Inserting ${toInsert.length} new items into ${collectionName}.`);
+        await collection.insertMany(toInsert);
       }
 
       if (toUpdate.length > 0) {
-        console.log('Updating items:', toUpdate.map(item => item.itemNumber));
+        logger.info(`Updating ${toUpdate.length} items in ${collectionName}.`);
         for (const item of toUpdate) {
-          await partsCollection.updateOne(
-            { itemNumber: item.itemNumber },
-            { $set: item }
+          const { _id, ...updateData } = item;
+          await collection.updateOne(
+            { _id: new ObjectId(_id) },
+            { $set: updateData }
           );
         }
       }
 
       if (toDelete.length > 0) {
-        console.log('Deleting items:', toDelete.map(item => item.itemNumber));
-        await partsCollection.deleteMany({
-          itemNumber: { $in: toDelete.map(item => item.itemNumber) }
-        });
+        const idsToDelete = toDelete.map(item => item[identifier]);
+        logger.info(`Deleting ${toDelete.length} items from ${collectionName}:`, { ids: idsToDelete });
+        await collection.deleteMany({ [identifier]: { $in: idsToDelete } });
       }
+      logger.info(`--- Sync finished for collection: ${collectionName} ---`);
+  }
 
-      // Перевіряємо результати
-      const finalCount = await partsCollection.countDocuments();
-      console.log(`Final count in database: ${finalCount}`);
-      
-      // Логуємо приклад даних після синхронізації
-      const sampleData = await partsCollection.find({}).limit(2).toArray();
-      console.log('Sample data after sync:', sampleData);
+  // --- СПЕЦИФІЧНА ЛОГІКА ДЛЯ ЗАПЧАСТИН ---
+
+  const partsFieldMapping: { [key: string]: string } = {
+      'Номер товара': 'itemNumber', 'Превью': 'images', 'Запчасть': 'name',
+      'Марка': 'brand', 'Модель': 'model', 'Кузов': 'body', 'Комплектация': 'equipment',
+      'Двигатель': 'engine', 'Год выпуска': 'year', 'Передний / Задний': 'positionFrontRear',
+      'Левый / Правый': 'positionLeftRight', 'Номер донора': 'donorNumber', 'Цена': 'price',
+      'Поставка': 'supply', 'Цвет': 'color', 'Производитель': 'manufacturer',
+      'Номер производителя': 'oem', 'Кросс-номера': 'crossNumbers',
+      'Комментарий': 'comment', 'Заметка': 'note', 'Состояние': 'condition',
+      'Маркировка': 'marking', 'Украина (свободно)': 'availabilityFree',
+      'Украина (резерв)': 'availabilityReserved', 'Украина (ожидается)': 'availabilityExpected',
+      'Создан': 'createdAt',
+  };
+
+  function processPartRow(row: string[], headers: string[]): any {
+    const item: any = {};
+    headers.forEach((header: string, i: number) => {
+        const key = partsFieldMapping[header];
+        if (key) {
+            const value = row[i] || '';
+            switch (key) {
+                case 'images':
+                case 'crossNumbers':
+                    item[key] = value ? value.split(',').map((s: string) => s.trim()).filter(Boolean) : [];
+                    break;
+                case 'price':
+                case 'availabilityFree':
+                case 'availabilityReserved':
+                case 'availabilityExpected':
+                    item[key] = parseFloat(value.replace(/[^\d.-]/g, '')) || 0;
+                    break;
+                default:
+                    item[key] = value.trim();
+            }
+        }
+    });
+    // Валідація
+    if (!item.itemNumber) return null;
+    return item;
+  }
+
+  // --- СПЕЦИФІЧНА ЛОГІКА ДЛЯ АВТОМОБІЛІВ ---
+
+  const carsFieldMapping: { [key: string]: string } = {
+      'Номер донора': 'donorNumber', 'Превью': 'images', 'Марка': 'brand', 'Модель': 'modelName',
+      'Кузов': 'body', 'Комплектация': 'equipment', 'Двигатель': 'engine',
+      'Год выпуска': 'year', 'Цвет': 'color', 'Статус': 'status', 'Описание': 'description',
+      'Руль': 'steeringWheel', 'Привод': 'driveTrain', 'Тип КПП': 'transmissionType',
+      'Модель КПП': 'transmissionModel', 'VIN': 'vin', 'Пробег': 'mileage',
+      'Заметка': 'note', 'Цена': 'price', 'Поставка': 'storage'
+  };
+
+  function processCarRow(row: string[], headers: string[]): any {
+      const item: any = {};
+      headers.forEach((header: string, i: number) => {
+          const key = carsFieldMapping[header];
+          if (key) {
+              const value = row[i] || '';
+              switch (key) {
+                  case 'images':
+                      item[key] = value ? value.split(',').map((s: string) => s.trim()).filter(Boolean) : [];
+                      break;
+                  case 'price':
+                  case 'mileage':
+                      item[key] = parseFloat(value.replace(/[^\d.-]/g, '')) || 0;
+                      break;
+                  default:
+                      item[key] = value.trim();
+              }
+          }
+      });
+      // Валідація
+      if (!item.donorNumber && !item.vin) return null;
+      return item;
+  }
+
+  // Основна функція синхронізації
+  async function main() {
+    const client = new MongoClient(MONGODB_URI);
+    try {
+      await client.connect();
+      logger.info('Connected to MongoDB');
+      const sheets = google.sheets({ version: 'v4', auth });
+
+      await createBackup(client);
+
+      // Синхронізуємо запчастини
+      await syncCollection(
+          client,
+          'parts',
+          sheets,
+          'Catalog!A1:Z', // Припускаємо, що дані на листі "Catalog"
+          partsFieldMapping,
+          processPartRow,
+          'itemNumber' // Ідентифікатор для запчастин
+      );
+
+      // Синхронізуємо автомобілі
+      await syncCollection(
+          client,
+          'cars',
+          sheets,
+          'Cars!A1:T', // Припускаємо, що дані на листі "Cars"
+          carsFieldMapping,
+          processCarRow,
+          'donorNumber' // Ідентифікатор для авто (можна також VIN)
+      );
 
     } catch (error: any) {
-      console.error('Error during sync:', error);
-      logger.error('Sync failed', {
-        error: error.message,
-        stack: error.stack
+      logger.error('An error occurred during the main sync process:', {
+        message: error.message,
+        stack: error.stack,
       });
-      throw error;
+      process.exit(1);
     } finally {
       await client.close();
+      logger.info('Disconnected from MongoDB');
     }
   }
 
-  // Запуск синхронізації
-  syncData()
-    .then(() => {
-      console.log('Синхронізація успішно завершена');
-      process.exit(0);
-    })
-    .catch(error => {
-      console.error('Помилка під час синхронізації:', error);
-      process.exit(1);
-    });
+  main();
 
-} catch (error) {
-  console.error('Помилка при ініціалізації:', error);
+} catch (error: any) {
+  logger.error('A critical error occurred during initialization:', {
+    message: error.message,
+    stack: error.stack,
+  });
   process.exit(1);
 } 
