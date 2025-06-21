@@ -1,14 +1,14 @@
 import mongoose from 'mongoose';
 
-const DATABASE_URL = process.env.DATABASE_URL!;
+const MONGODB_URI = process.env.MONGODB_URI!;
 
-if (!DATABASE_URL) {
+if (!MONGODB_URI) {
   throw new Error(
-    'Please define the DATABASE_URL environment variable inside .env.local'
+    'Please define the MONGODB_URI environment variable inside .env.local'
   );
 }
 
-console.log('Database URL:', DATABASE_URL);
+console.log('MongoDB URI:', MONGODB_URI);
 
 interface Cached {
   conn: typeof mongoose | null;
@@ -42,7 +42,7 @@ async function connect() {
     mongoose.set('strictQuery', false);
     mongoose.set('debug', true);  // Enable debug logging
     
-    cached.promise = mongoose.connect(DATABASE_URL, opts)
+    cached.promise = mongoose.connect(MONGODB_URI, opts)
       .then((mongoose) => {
         console.log('MongoDB connection established');
         if (mongoose.connection.db) {

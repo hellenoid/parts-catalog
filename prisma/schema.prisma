@@ -33,6 +33,16 @@ model Part {
   availabilityId    String?  // ObjectId як рядок
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
+
+  // Car-specific fields
+  status            String?  // Статус
+  description       String?  // Опис
+  steeringWheel     String?  // Руль
+  driveTrain        String?  // Привід
+  transmissionType  String?  // Тип КПП
+  transmissionModel String?  // Модель КПП
+  vin               String?  @unique // VIN
+  mileage           Int?     // Пробіг
 }
 
 model Position {

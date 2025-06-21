@@ -1257,7 +1257,7 @@ export default function CatalogPage() {
 
   const renderColumnHeader = (column: typeof columns[number]) => (
     <TableCell key={column.field} sx={{ minWidth: column.minWidth, p: 1 }}>
-      <Typography variant="subtitle2">{column.label}</Typography>
+      {renderFilterComponent(column)}
     </TableCell>
   );
 
@@ -1630,14 +1630,9 @@ export default function CatalogPage() {
   };
 
   return (
-    <Container maxWidth={false} sx={{ py: 4, position: 'relative' }}>
+    <Container maxWidth="xl" sx={{ position: 'relative', pt: 6, pb: 2 }}>
       <DollarRateWidget />
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="h4" component="h1">
-          Каталог запчастин
-        </Typography>
-      </Box>
-
+      
       {isMobile ? (
         <>
           <MobileFilters
@@ -1722,7 +1717,10 @@ export default function CatalogPage() {
           </Box>
         </>
       ) : (
-        <Paper sx={{ width: '100%', overflow: 'hidden' }}>
+        <Paper 
+          elevation={2}
+          sx={{ width: '100%', overflow: 'hidden' }}
+        >
           <TableContainer 
             sx={{ maxHeight: 'calc(100vh - 100px)' }}
             onScroll={handleScroll}
