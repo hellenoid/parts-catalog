@@ -25,6 +25,7 @@ jobs:
       - name: Run sync script
         run: npx ts-node scripts/improved-sync.ts
         env:
+          NODE_OPTIONS: '--openssl-legacy-provider'
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT }}
