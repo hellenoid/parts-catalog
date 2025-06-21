@@ -1322,89 +1322,89 @@ const CatalogPage = () => {
       <DollarRateWidget />
       <UpdateNotification />
       
+      {isMobile && (
+        <MobileFilters
+          universalNumberSearch={universalNumberSearch}
+          onUniversalNumberSearchChange={setUniversalNumberSearch}
+          filters={filters}
+          onFilterChange={onFilterChange}
+          onClearAll={() => {
+            setFilters(initialFilters);
+            setUniversalNumberSearch('');
+            setPage(0);
+            setParts([]);
+            localStorage.removeItem('catalogFilters');
+            setMobileFilterOpen(false);
+          }}
+          onMobileFilterOpen={() => setMobileFilterOpen(!mobileFilterOpen)}
+          mobileFilterOpen={mobileFilterOpen}
+        />
+      )}
+
       {isMobile ? (
-        <>
-          <MobileFilters
-            universalNumberSearch={universalNumberSearch}
-            onUniversalNumberSearchChange={(value) => setUniversalNumberSearch(value)}
-            filters={filters}
-            onFilterChange={onFilterChange}
-            onClearAll={() => {
-              setFilters(initialFilters);
-              setUniversalNumberSearch('');
-              setPage(0);
-              setParts([]);
-              localStorage.removeItem('catalogFilters');
-              setMobileFilterOpen(false);
-            }}
-            onMobileFilterOpen={() => setMobileFilterOpen(!mobileFilterOpen)}
-            mobileFilterOpen={mobileFilterOpen}
-          />
-          <Box 
-            sx={{ 
-              position: 'relative',
-              height: 'calc(100vh - 200px)',
-              overflow: 'hidden'
+        <Box 
+          sx={{ 
+            position: 'relative',
+            height: 'calc(100vh - 200px)',
+            overflow: 'hidden'
+          }}
+        >
+          <Box
+            sx={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              transform: mobileFilterOpen ? 'translateY(0)' : 'translateY(-100%)',
+              backgroundColor: 'background.paper',
+              zIndex: 1,
+              borderRadius: '0 0 16px 16px',
+              boxShadow: '0 4px 20px rgba(0, 0, 0, 0.1)',
+              maxHeight: '280px',
+              overflow: 'hidden',
+              willChange: 'transform',
+              transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
             }}
           >
-            <Box
-              sx={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                right: 0,
-                transform: mobileFilterOpen ? 'translateY(0)' : 'translateY(-100%)',
-                backgroundColor: 'background.paper',
-                zIndex: 1,
-                borderRadius: '0 0 16px 16px',
-                boxShadow: '0 4px 20px rgba(0, 0, 0, 0.1)',
-                maxHeight: '280px',
-                overflow: 'hidden',
-                willChange: 'transform',
-                transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
-              }}
-            >
-              {renderMobileFilters()}
-            </Box>
-            <Box 
-              onScroll={handleScroll} 
-              sx={{ 
-                height: '100%',
-                overflow: 'auto',
-                transform: mobileFilterOpen ? 'translateY(280px)' : 'translateY(0)',
-                willChange: 'transform',
-                transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
-              }}
-            >
-            {isLoading && page === 0 ? (
-              Array(10).fill(null).map((_, index) => (
-                  <Card key={`mobile-loading-${index}`} sx={{ mb: 2, height: '200px' }}>
-                  <CardContent>
-                    <Box sx={{ display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center' }}>
-                      <Typography color="text.secondary">Завантаження...</Typography>
-                    </Box>
-                  </CardContent>
+          </Box>
+          <Box 
+            onScroll={handleScroll} 
+            sx={{ 
+              height: '100%',
+              overflow: 'auto',
+              transform: mobileFilterOpen ? 'translateY(280px)' : 'translateY(0)',
+              willChange: 'transform',
+              transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
+            }}
+          >
+          {isLoading && page === 0 ? (
+            Array(10).fill(null).map((_, index) => (
+                <Card key={`mobile-loading-${index}`} sx={{ mb: 2, height: '200px' }}>
+                <CardContent>
+                  <Box sx={{ display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center' }}>
+                    <Typography color="text.secondary">Завантаження...</Typography>
+                  </Box>
+                </CardContent>
+              </Card>
+            ))
+          ) : (
+              filteredParts.map((part, index) => (
+                <Card 
+                  key={`mobile-part-${part._id || `loading-${index}`}-${index}`}
+                  sx={{ mb: 2, cursor: 'pointer' }}
+                  onClick={() => handleRowClick(part)}
+                >
+                  {renderMobileCard(part)}
                 </Card>
               ))
-            ) : (
-                filteredParts.map((part, index) => (
-                  <Card 
-                    key={`mobile-part-${part._id || `loading-${index}`}-${index}`}
-                    sx={{ mb: 2, cursor: 'pointer' }}
-                    onClick={() => handleRowClick(part)}
-                  >
-                    {renderMobileCard(part)}
-                  </Card>
-                ))
-            )}
-            {isLoading && page > 0 && (
-              <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
-                <Typography color="text.secondary">Завантаження...</Typography>
-              </Box>
-            )}
+          )}
+          {isLoading && page > 0 && (
+            <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
+              <Typography color="text.secondary">Завантаження...</Typography>
             </Box>
+          )}
           </Box>
-        </>
+        </Box>
       ) : (
         <Paper 
           elevation={2}
