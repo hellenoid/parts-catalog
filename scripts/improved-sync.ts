@@ -100,7 +100,7 @@ try {
         .map((row: string[]) => processRow(row, headers))
         .filter((item: any) => item !== null);
 
-    logger.info(`Sample of processed data from ${range} (first item):`, { sample: processedData[0] });
+    logger.info(`Sample of processed data from ${range} (first item):`, { sample: processedData.length > 0 ? processedData[0] : 'No data processed' });
     return processedData;
   }
 
@@ -276,6 +276,10 @@ try {
       });
       // Валідація
       if (!item.donorNumber && !item.vin) return null;
+      if (!item.vin) {
+          logger.warn('Row skipped because VIN is missing.', { rowData: row, processedItem: item });
+          return null;
+      }
       return item;
   }
 
@@ -305,10 +309,10 @@ try {
           client,
           'cars',
           sheets,
-          'Cars!A1:S', // ВИПРАВЛЕНО: Додано колонку "Заметка"
+          'Cars!A1:S', 
           carsFieldMapping,
           processCarRow,
-          'donorNumber' // Ідентифікатор для авто (можна також VIN)
+          'vin' // ВИПРАВЛЕНО: Використовуємо VIN як унікальний ідентифікатор
       );
 
     } catch (error: any) {
