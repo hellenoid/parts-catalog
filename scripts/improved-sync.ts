@@ -86,7 +86,7 @@ try {
     }
     logger.info(`Found ${rows.length - 1} data rows in range ${range}`);
 
-    const headers = rows[0];
+    const headers = rows[0].map((h: string) => h.trim());
     logger.info(`Headers from ${range}:`, { headers });
     
     // Перевіряємо відповідність заголовків мапінгу
