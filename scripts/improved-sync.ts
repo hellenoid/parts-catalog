@@ -251,8 +251,8 @@ try {
       'Кузов': 'body', 'Комплектация': 'equipment', 'Двигатель': 'engine',
       'Год выпуска': 'year', 'Цвет': 'color', 'Статус': 'status', 'Описание': 'description',
       'Руль': 'steeringWheel', 'Привод': 'driveTrain', 'Тип КПП': 'transmissionType',
-      'Модель КПП': 'transmissionModel', 'VIN': 'vin', 'Пробег': 'mileage',
-      'Заметка': 'note', 'Цена': 'price', 'Поставка': 'storage'
+      'Модель КПП': 'transmissionModel', 'VIN': 'vin', 'Пробег': 'mileage', 'Заметка': 'note',
+      'Поставка': 'storage'
   };
 
   function processCarRow(row: string[], headers: string[]): any {
@@ -305,7 +305,7 @@ try {
           client,
           'cars',
           sheets,
-          'Cars!A1:T', // Припускаємо, що дані на листі "Cars"
+          'Cars!A1:S', // ВИПРАВЛЕНО: Додано колонку "Заметка"
           carsFieldMapping,
           processCarRow,
           'donorNumber' // Ідентифікатор для авто (можна також VIN)

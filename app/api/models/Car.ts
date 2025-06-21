@@ -20,7 +20,7 @@ export interface ICar extends Document {
   vin?: string;
   mileage?: number;
   note?: string;
-  price: number;
+  price?: number;
 }
 
 const carSchema: Schema = new Schema({
@@ -43,7 +43,7 @@ const carSchema: Schema = new Schema({
   vin: { type: String, trim: true, unique: true, sparse: true },
   mileage: { type: Number },
   note: { type: String, trim: true },
-  price: { type: Number, required: true },
+  price: { type: Number },
 }, { timestamps: true });
 
 const Car = mongoose.models.Car || mongoose.model<ICar>('Car', carSchema);
