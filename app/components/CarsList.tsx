@@ -43,10 +43,9 @@ const CarsList = () => {
     const fetchCars = async () => {
       setLoading(true);
       try {
-        const response = await fetch('/api/parts?limit=100'); // Збільшуємо ліміт, щоб отримати більше даних
+        const response = await fetch('/api/parts?type=car&limit=100'); // Додаємо ?type=car
         const data = await response.json();
-        const filteredCars = data.parts.filter((part: Car) => part.vin);
-        setCars(filteredCars);
+        setCars(data.parts); // Більше не потрібно фільтрувати на клієнті
       } catch (error) {
         console.error("Failed to fetch cars:", error);
       } finally {

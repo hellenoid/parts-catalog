@@ -1103,24 +1103,22 @@ export default function CatalogPage() {
   
   const fetchParts = async (pageNum: number = 0) => {
     setIsLoading(true);
+    setError(null);
     try {
       const queryParams = new URLSearchParams();
-      
+      queryParams.append('skip', (pageNum * 20).toString());
+      queryParams.append('limit', '20');
+      queryParams.append('type', 'part');
+
       // Додаємо всі активні фільтри
-      Object.entries(filters).forEach(([key, value]) => {
+      for (const [key, value] of Object.entries(filters)) {
         if (value) queryParams.append(key, value);
-      });
+      }
       
       // Додаємо універсальний пошук по номерах
       if (universalNumberSearch) {
         queryParams.append('numberSearch', universalNumberSearch);
       }
-      
-      // Оновлюємо параметри пагінації
-      const limit = 20;
-      const skip = pageNum * limit;
-      queryParams.append('skip', skip.toString());
-      queryParams.append('limit', limit.toString());
 
       const response = await fetch(`/api/parts?${queryParams}`);
       
@@ -1136,7 +1134,7 @@ export default function CatalogPage() {
         setParts(prev => [...prev, ...data.parts]);
       }
       
-      setHasMore(data.parts.length === limit);
+      setHasMore(data.parts.length === 20);
       setTotalCount(data.total);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Невідома помилка');

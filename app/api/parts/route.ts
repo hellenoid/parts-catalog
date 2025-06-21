@@ -28,6 +28,7 @@ export async function GET(request: Request) {
   console.log('GET /api/parts - Start');
   try {
     const { searchParams } = new URL(request.url);
+    const type = searchParams.get('type'); // Отримуємо новий параметр 'type'
     
     // Валідуємо параметри пагінації
     const limit = parseInt(searchParams.get('limit') || '20');
@@ -46,6 +47,14 @@ export async function GET(request: Request) {
 
     // Базовий запит
     let query: any = {};
+
+    // Фільтрація за типом (автомобіль чи запчастина)
+    if (type === 'car') {
+      query.vin = { $exists: true, $ne: null, $ne: "" }; // Тільки документи з VIN
+    } else {
+      // За замовчуванням (або якщо type='part') повертаємо запчастини
+      query.vin = { $in: [null, ""] }; // Тільки документи без VIN
+    }
 
     // Обробка текстових фільтрів
     const textFilters = ['name', 'brand', 'model', 'body', 'equipment', 'engine', 'year', 'position', 'side', 'condition', 'supply', 'manufacturer', 'color'];
