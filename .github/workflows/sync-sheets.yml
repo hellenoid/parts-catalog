@@ -27,7 +27,7 @@ jobs:
         shell: bash
 
       - name: Run sync script
-        run: npx ts-node scripts/improved-sync.ts
+        run: NODE_OPTIONS='--openssl-legacy-provider' npx ts-node scripts/improved-sync.ts
         env:
           MONGODB_URI: 'mongodb+srv://hellenoid:a8zsCDF2DQcPJC.@cluster0.mgcijwx.mongodb.net/parts-catalog?retryWrites=true&w=majority&appName=Cluster0'
           SHEETS_CATALOG_URL: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSCkqgz71AYDgRVfnfWTQyFEBwrpb3e6WUlpfW4mKIuQXPXuhJzDKPTjih6v9HLBXPUDP37CI9dhadd/pub?gid=336370675&single=true&output=csv'
