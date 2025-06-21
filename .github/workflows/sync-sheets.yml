@@ -23,6 +23,7 @@ jobs:
 
       - name: Run sync script
         env:
+          NODE_OPTIONS: '--openssl-legacy-provider'
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           GCP_SA_CLIENT_EMAIL: ${{ secrets.GCP_SA_CLIENT_EMAIL }}
