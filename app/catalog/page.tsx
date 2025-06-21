@@ -352,7 +352,7 @@ const MobileFilters: React.FC<{
         </Button>
         <TextField
           size="small"
-          label="Номер"
+          label="Номер товару"
           value={filters.itemNumber || ''}
           onChange={(e) => onFilterChange('itemNumber', e.target.value)}
           variant="outlined"
@@ -450,6 +450,32 @@ export default function CatalogPage() {
   const [nameOptions, setNameOptions] = useState<string[]>([]);
   const [colorOptions, setColorOptions] = useState<string[]>([]);
   const [bodyOptions, setBodyOptions] = useState<string[]>([]);
+  const [rate, setRate] = useState<number | null>(null);
+  const [lastUpdate, setLastUpdate] = useState<number | null>(null);
+
+  useEffect(() => {
+    async function fetchRate() {
+      try {
+        const res = await fetch('/api/dollar-rate');
+        const data = await res.json();
+        setRate(data.rate);
+        setLastUpdate(data.lastUpdate);
+      } catch (e) {
+        setRate(null);
+        setLastUpdate(null);
+      }
+    }
+    fetchRate();
+  }, []);
+
+  let dateStr = '';
+  if (lastUpdate) {
+    const date = new Date(lastUpdate);
+    dateStr = `Оновлено: ${date.toLocaleString('uk-UA', {
+      day: '2-digit', month: '2-digit', year: '2-digit',
+      hour: '2-digit', minute: '2-digit'
+    })}`;
+  }
   
   // Завантажуємо збережені фільтри після монтування компонента
   useEffect(() => {
@@ -1148,34 +1174,6 @@ export default function CatalogPage() {
     setPage(0);
   }, [filters, universalNumberSearch]);
 
-  const getFilteredUniqueValues = async (field: keyof Filters | null): Promise<string[]> => {
-    if (!field) return [];
-    try {
-      const queryParams = new URLSearchParams();
-      queryParams.append('field', field);
-      if (filterSearchValue) {
-        queryParams.append('search', filterSearchValue);
-      }
-      const response = await fetch(`/api/parts/unique-values?${queryParams}`);
-      if (!response.ok) throw new Error('Помилка завантаження даних');
-      const data = await response.json();
-      return data.values || [];
-    } catch (error) {
-      console.error('Помилка отримання унікальних значень:', error);
-      return [];
-    }
-  };
-
-  useEffect(() => {
-    const loadFilteredValues = async () => {
-      if (activeFilter) {
-        const values = await getFilteredUniqueValues(activeFilter);
-        setFilteredValues(values);
-      }
-    };
-    loadFilteredValues();
-  }, [activeFilter, filterSearchValue]);
-
   const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
     const { scrollTop, clientHeight, scrollHeight } = event.currentTarget;
     if (scrollHeight - scrollTop <= clientHeight * 1.5 && !loading && hasMore) {
@@ -1198,12 +1196,6 @@ export default function CatalogPage() {
     }
     setFilters(newFilters);
     setPage(0);
-  };
-
-  const handleClearFilter = (field: FilterField) => {
-    setFilters(prev => ({ ...prev, [field]: '' }));
-    setPage(0);
-    fetchParts(0);
   };
 
   const handleRowClick = (part: Part) => {
@@ -1252,12 +1244,6 @@ export default function CatalogPage() {
       return partValue.includes(value.toLowerCase());
     });
   });
-
-  const renderColumnHeader = (column: typeof columns[number]) => (
-    <TableCell key={column.field} sx={{ minWidth: column.minWidth, p: 1 }}>
-      <Typography variant="subtitle2">{column.label}</Typography>
-    </TableCell>
-  );
 
   const renderPartDialog = () => (
     <Dialog
@@ -1342,61 +1328,72 @@ export default function CatalogPage() {
                     <Typography variant="body1">{selectedPart.manufacturer}</Typography>
                   </Box>
                 )}
-                <Box sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2" color="text.secondary">
-                    Поставка
-                  </Typography>
-                  <Typography variant="body1">{selectedPart.supply || 'Не вказано'}</Typography>
-                </Box>
-                <Box sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2" color="text.secondary">
-                    Сторона монтажу
-                  </Typography>
-                  <Typography variant="body1">
-                    {[selectedPart.position, selectedPart.side].filter(Boolean).join(' ')}
-                  </Typography>
-                </Box>
-                <Box sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2" color="text.secondary">
-                    Автомобіль
-                  </Typography>
-                  <Typography variant="body1">
-                    {selectedPart.brand} {selectedPart.model} {selectedPart.year}
-                  </Typography>
-                </Box>
-                <Box sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2" color="text.secondary">
-                    Модель кузова
-                  </Typography>
-                  <Typography variant="body1">{selectedPart.body}</Typography>
-                </Box>
-                <Box sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2" color="text.secondary">
-                    Двигун
-                  </Typography>
-                  <Typography variant="body1">{selectedPart.engine}</Typography>
-                </Box>
-                <Box sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2" color="text.secondary">
-                    Комплектація
-                  </Typography>
-                  <Typography variant="body1">{selectedPart.equipment}</Typography>
-                </Box>
-                <Box sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2" color="text.secondary">
-                    Номер донора
-                  </Typography>
-                  <Typography variant="body1">
-                    {selectedPart.donorNumber}
-                  </Typography>
-                </Box>
+                {selectedPart.supply && (
+                    <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                        Поставка
+                        </Typography>
+                        <Typography variant="body1">{selectedPart.supply}</Typography>
+                    </Box>
+                )}
+                {(selectedPart.position || selectedPart.side) && (
+                    <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                        Сторона монтажу
+                        </Typography>
+                        <Typography variant="body1">
+                        {[selectedPart.position, selectedPart.side].filter(Boolean).join(' ')}
+                        </Typography>
+                    </Box>
+                )}
+                {(selectedPart.brand || selectedPart.model || selectedPart.year) && (
+                    <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                        Автомобіль
+                        </Typography>
+                        <Typography variant="body1">
+                        {[selectedPart.brand, selectedPart.model, selectedPart.year].filter(Boolean).join(' ')}
+                        </Typography>
+                    </Box>
+                )}
+                {selectedPart.body && (
+                    <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                        Модель кузова
+                        </Typography>
+                        <Typography variant="body1">{selectedPart.body}</Typography>
+                    </Box>
+                )}
+                {selectedPart.engine && (
+                    <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                        Двигун
+                        </Typography>
+                        <Typography variant="body1">{selectedPart.engine}</Typography>
+                    </Box>
+                )}
+                {selectedPart.equipment && (
+                    <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                        Комплектація
+                        </Typography>
+                        <Typography variant="body1">{selectedPart.equipment}</Typography>
+                    </Box>
+                )}
+                {selectedPart.donorNumber && (
+                    <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                        Номер донора
+                        </Typography>
+                        <Typography variant="body1">
+                        {selectedPart.donorNumber}
+                        </Typography>
+                    </Box>
+                )}
                 {selectedPart.color && (
                   <Box sx={{ mb: 2 }}>
                     <Typography variant="subtitle2" color="text.secondary">
-                      Колір
-                    </Typography>
-                    <Typography variant="body1">
-                      {selectedPart.color}
+                      Колір: {selectedPart.color}
                     </Typography>
                   </Box>
                 )}
@@ -1498,16 +1495,20 @@ export default function CatalogPage() {
                   </Typography>
                 </Grid>
               )}
-              <Grid item xs={12}>
-                <Typography variant="body2">
-                  {part.brand} {part.model} {part.body}
-                </Typography>
-              </Grid>
-              <Grid item xs={12}>
-                <Typography variant="body2">
-                  {part.year} {part.engine}
-                </Typography>
-              </Grid>
+              {(part.brand || part.model || part.body) && (
+                <Grid item xs={12}>
+                    <Typography variant="body2">
+                    {[part.brand, part.model, part.body].filter(Boolean).join(' ')}
+                    </Typography>
+                </Grid>
+              )}
+              {(part.year || part.engine) && (
+                <Grid item xs={12}>
+                    <Typography variant="body2">
+                    {[part.year, part.engine].filter(Boolean).join(' ')}
+                    </Typography>
+                </Grid>
+              )}
               {part.manufacturer && (
                 <Grid item xs={12}>
                   <Typography variant="body2">
@@ -1515,11 +1516,13 @@ export default function CatalogPage() {
                   </Typography>
                 </Grid>
               )}
-              <Grid item xs={12}>
-                <Typography variant="body2">
-                  Донор: {part.donorNumber}
-                </Typography>
-              </Grid>
+              {part.donorNumber && (
+                <Grid item xs={12}>
+                    <Typography variant="body2">
+                    Донор: {part.donorNumber}
+                    </Typography>
+                </Grid>
+              )}
               {part.color && (
                 <Grid item xs={12}>
                   <Typography variant="body2">
@@ -1619,22 +1622,17 @@ export default function CatalogPage() {
     fetchParts(0);
   };
 
-  const normalizeSearchValue = (value: string) => {
-    return value.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-  };
-
-  const createPartialMatchRegex = (value: string) => {
-    return new RegExp(value.replace(/[-\s]/g, '[-\\s]*'), 'i');
-  };
-
   return (
-    <Container maxWidth={false} sx={{ py: 4, position: 'relative' }}>
-      <DollarRateWidget />
-      <Box sx={{ mb: 2, mt: 4 }}>
-        <Typography variant="body2" color="text.secondary">
-          Знайдено: {totalCount}
-        </Typography>
-      </Box>
+    <Container maxWidth={false} sx={{ py: 2 }}>
+       <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2, flexWrap: 'wrap' }}>
+            <Chip label={rate ? `Курс $: ${rate}` : 'Курс $: ...'} sx={{ bgcolor: '#FFD600', color: '#333', fontWeight: 600 }} size="small" />
+            {dateStr && (
+                <Typography variant="caption" sx={{ color: '#555' }}>
+                {dateStr}
+                </Typography>
+            )}
+            <Chip label={`Знайдено: ${totalCount}`} size="small" sx={{ bgcolor: 'orange', color: 'white', fontWeight: 600 }} />
+        </Box>
 
       {isMobile ? (
         <>
