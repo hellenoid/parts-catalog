@@ -211,7 +211,7 @@ async function main() {
   try {
     await client.connect();
     logger.info('Connected to MongoDB.');
-
+        
     const partsData = await fetchCsvFromUrl<Part>(SHEETS_URL_PARTS!, partsMapping, partsNumericFields, partsArrayFields);
     await syncCollection(client, 'parts', partsData.filter(p => p.itemNumber), 'itemNumber');
 

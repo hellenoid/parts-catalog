@@ -90,10 +90,10 @@ const CarsList = () => {
     return (
       <Grid container spacing={2}>
         {Array.from(new Array(PAGE_SIZE)).map((_, index) => (
-          <Grid item xs={12} sm={6} md={4} lg={3} key={index}>
-            <Card sx={{ height: '100%' }}>
-              <Skeleton variant="rectangular" width="100%" height={225} />
-              <CardContent>
+          <Grid item xs={12} key={index}>
+            <Card sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' } }}>
+              <Skeleton variant="rectangular" sx={{ width: { xs: '100%', md: 320 }, aspectRatio: '4/3', flexShrink: 0 }} />
+              <CardContent sx={{ flexGrow: 1 }}>
                 <Skeleton variant="text" sx={{ fontSize: '1.25rem' }} />
                 <Skeleton variant="text" width="60%" />
                 <Skeleton variant="text" width="40%" />
@@ -109,25 +109,24 @@ const CarsList = () => {
     <>
       <Grid container spacing={2}>
         {cars.map((car) => (
-          <Grid item xs={12} sm={6} md={4} lg={3} key={car._id}>
-            <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-              {/* Галерея фото прямо в картці */}
-              {car.images && car.images.length > 1 ? (
-                <Box sx={{ touchAction: 'pan-y' }}>
-                  <ImageGallery images={car.images} fullscreen={false} />
-                </Box>
-              ) : (
-                <ImageWithFallback
-                  src={car.images && car.images.length > 0 ? car.images[0] : undefined}
-                  alt={`${car.brand} ${car.modelName}`}
-                  sx={{
-                    width: '100%',
-                    height: '225px',
-                    objectFit: 'cover',
-                    touchAction: 'pan-y',
-                  }}
-                />
-              )}
+          <Grid item xs={12} key={car._id}>
+            <Card sx={{ height: '100%', display: 'flex', flexDirection: { xs: 'column', md: 'row' } }}>
+              {/* Галерея фото ліворуч на md+, зверху на xs/sm */}
+              <Box
+                sx={{
+                  touchAction: 'pan-y',
+                  aspectRatio: '4/3',
+                  width: { xs: '100%', md: 320 },
+                  minWidth: { md: 240 },
+                  maxWidth: { md: 400 },
+                  flexShrink: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <ImageGallery images={car.images || []} fullscreen={false} />
+              </Box>
               <CardContent sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
                 <Typography gutterBottom variant="h6" component="div" sx={{ flexGrow: 1 }}>
                   {car.brand} {car.modelName} {car.year && `(${car.year})`}

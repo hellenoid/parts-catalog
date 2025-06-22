@@ -60,7 +60,7 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
 
   return (
     <>
-      <AppBar position="static">
+      <AppBar position="fixed">
         <Toolbar>
           <IconButton
             color="inherit"
@@ -76,6 +76,7 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
           </Typography>
         </Toolbar>
       </AppBar>
+      <Toolbar />
       <Drawer
         variant="temporary"
         open={mobileOpen}
