@@ -700,57 +700,6 @@ export default function CatalogPage() {
         />
         <Autocomplete
           freeSolo
-          options={colorOptions}
-          value={filters.color}
-          id={`filter-autocomplete-color`}
-          onChange={(_, newValue) => {
-            onFilterChange('color', newValue || '');
-          }}
-          onInputChange={(_, newValue) => {
-            onFilterChange('color', newValue);
-          }}
-          filterOptions={(options, state) => {
-            const inputValue = state.inputValue.toLowerCase();
-            return options.filter(option => 
-              option.toLowerCase().includes(inputValue)
-            ).sort((a, b) => {
-              const aLower = a.toLowerCase();
-              const bLower = b.toLowerCase();
-              
-              // Точні збіги мають найвищий пріоритет
-              if (aLower === inputValue) return -1;
-              if (bLower === inputValue) return 1;
-              
-              // Потім йдуть збіги на початку слова
-              const aStartsWith = aLower.startsWith(inputValue);
-              const bStartsWith = bLower.startsWith(inputValue);
-              if (aStartsWith && !bStartsWith) return -1;
-              if (!aStartsWith && bStartsWith) return 1;
-              
-              // Потім за алфавітом
-              return aLower.localeCompare(bLower);
-            });
-          }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              size="small"
-              label="Колір"
-              fullWidth
-              variant="outlined"
-            />
-          )}
-          ListboxProps={{
-            style: {
-              maxHeight: '200px'
-            }
-          }}
-          onOpen={() => {
-            fetchAllColorOptions(filters).then(setColorOptions);
-          }}
-        />
-        <Autocomplete
-          freeSolo
           options={bodyOptions}
           value={filters.body}
           id={`filter-autocomplete-body`}
@@ -800,8 +749,59 @@ export default function CatalogPage() {
             fetchAllBodyOptions(filters).then(setBodyOptions);
           }}
         />
+        <Autocomplete
+          freeSolo
+          options={colorOptions}
+          value={filters.color}
+          id={`filter-autocomplete-color`}
+          onChange={(_, newValue) => {
+            onFilterChange('color', newValue || '');
+          }}
+          onInputChange={(_, newValue) => {
+            onFilterChange('color', newValue);
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Колір"
+              fullWidth
+              variant="outlined"
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllColorOptions(filters).then(setColorOptions);
+          }}
+        />
         {/* Решта полів */}
-        {columns.filter(col => !['itemNumber', 'name', 'brand', 'model', 'color', 'body'].includes(col.field)).map((column) => (
+        {columns.filter(col => !['itemNumber', 'name', 'brand', 'model', 'body', 'color'].includes(col.field)).map((column) => (
           <TextField
             key={`filter-${column.field}`}
             fullWidth

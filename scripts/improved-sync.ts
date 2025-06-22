@@ -87,7 +87,7 @@ try {
 
     const headers = rows[0];
     logger.info(`Headers from ${range}:`, { headers });
-    
+
     // Перевіряємо відповідність заголовків мапінгу
     const mappedHeaders = Object.keys(fieldMapping);
     const missingHeaders = headers.filter((h: string) => !mappedHeaders.includes(h));
@@ -106,7 +106,7 @@ try {
   // Функція для порівняння даних
   function compareData(oldData: any[], newData: any[], identifier: string): { toInsert: any[], toUpdate: any[], toDelete: any[] } {
     logger.info(`Comparing data using identifier: ${identifier}`);
-    
+
     const toInsert: any[] = [];
     const toUpdate: any[] = [];
     const toDelete: any[] = [];
@@ -241,7 +241,7 @@ try {
     // Валідація
     if (!item.itemNumber) return null;
     return item;
-  }
+      }
 
   // --- СПЕЦИФІЧНА ЛОГІКА ДЛЯ АВТОМОБІЛІВ ---
 
