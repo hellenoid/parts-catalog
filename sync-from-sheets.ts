@@ -159,26 +159,49 @@ const partsArrayFields: (keyof Part)[] = ['images', 'crossNumbers'];
 // --- Конфігурація для АВТОМОБІЛІВ ---
 
 interface Car {
-    donorNumber: string;
-    images: string[];
-    brand: string;
-    modelName: string;
-    body: string;
-    equipment: string;
-    engine: string;
-    year: string;
-    vin: string;
-    color: string;
-    note: string;
-    price: number;
+  donorNumber: string;
+  images: string[];
+  supply: string;
+  brand: string;
+  modelName: string;
+  body: string;
+  equipment: string;
+  engine: string;
+  year: string;
+  color: string;
+  status: string;
+  description: string;
+  steeringWheel: string;
+  drive: string;
+  transmissionType: string;
+  transmissionModel: string;
+  vin: string;
+  mileage: number;
+  note: string;
 }
 
 const carsMapping: Record<string, keyof Car> = {
-    'Номер донора': 'donorNumber', 'Превью': 'images', 'Марка': 'brand', 'Модель': 'modelName',
-    'Кузов': 'body', 'Комплектация': 'equipment', 'Двигатель': 'engine', 'Год': 'year',
-    'VIN': 'vin', 'Цвет': 'color', 'Заметка': 'note', 'Цена': 'price',
+  'Номер донора': 'donorNumber',
+  'Превью': 'images',
+  'Поставка': 'supply',
+  'Марка': 'brand',
+  'Модель': 'modelName',
+  'Кузов': 'body',
+  'Комплектация': 'equipment',
+  'Двигатель': 'engine',
+  'Год выпуска': 'year',
+  'Цвет': 'color',
+  'Статус': 'status',
+  'Описание': 'description',
+  'Руль': 'steeringWheel',
+  'Привід': 'drive',
+  'Тип КПП': 'transmissionType',
+  'Модель КПП': 'transmissionModel',
+  'VIN': 'vin',
+  'Пробіг': 'mileage',
+  'Заметка': 'note',
 };
-const carsNumericFields: (keyof Car)[] = ['price'];
+const carsNumericFields: (keyof Car)[] = ['mileage'];
 const carsArrayFields: (keyof Car)[] = ['images'];
 
 // --- Основна функція ---
