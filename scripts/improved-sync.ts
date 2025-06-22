@@ -27,22 +27,25 @@ const logger = createLogger({
 
 // Конфігурація
 const MONGODB_URI = process.env.MONGODB_URI || '';
-const SPREADSHEET_ID = process.env.GOOGLE_SHEET_ID || '';
-const RANGE = 'Catalog!A2:AE';
 const BACKUP_DIR = path.join(process.cwd(), 'backups');
 const BATCH_SIZE = 100; // Обробляємо по 100 записів за раз
 
 console.log('Starting sync script...');
 console.log('Current working directory:', process.cwd());
-console.log('SPREADSHEET_ID:', SPREADSHEET_ID);
 console.log('MONGODB_URI:', MONGODB_URI ? 'Set' : 'Not set');
 console.log('Service account path:', process.env.GOOGLE_APPLICATION_CREDENTIALS || 'Not set');
 
 try {
   // Ініціалізація Google Sheets API
+  const serviceAccountJson = process.env.GOOGLE_SERVICE_ACCOUNT;
+  if (!serviceAccountJson) {
+    throw new Error('The GOOGLE_SERVICE_ACCOUNT environment variable is not set.');
+  }
+  const credentials = JSON.parse(serviceAccountJson);
+
   const auth = new google.auth.JWT({
-    email: process.env.GCP_SA_CLIENT_EMAIL,
-    key: process.env.GCP_SA_PRIVATE_KEY?.replace(/\\n/g, '\n'),
+    email: credentials.client_email,
+    key: credentials.private_key,
     scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
   });
   console.log('Google Auth initialized successfully');
@@ -71,11 +74,22 @@ try {
     console.log(`Створено резервну копію: ${backupPath}`);
   }
 
+  // Функція для вилучення ID таблиці з URL
+  function getSpreadsheetIdFromUrl(url: string): string {
+    if (!url) return '';
+    const match = url.match(/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+    if (match && match[1]) {
+      return match[1];
+    }
+    logger.warn(`Could not parse Spreadsheet ID from URL: ${url}`);
+    return '';
+  }
+
   // ЗАГАЛЬНА ФУНКЦІЯ для отримання даних з Google Таблиць
-  async function getSheetData(sheets: any, range: string, fieldMapping: { [key: string]: string }, processRow: (row: string[], headers: string[]) => any) {
-    logger.info(`Getting sheet data from range: ${range}`);
+  async function getSheetData(sheets: any, spreadsheetId: string, range: string, fieldMapping: { [key: string]: string }, processRow: (row: string[], headers: string[]) => any) {
+    logger.info(`Getting sheet data from spreadsheet ${spreadsheetId} range: ${range}`);
     const response = await sheets.spreadsheets.values.get({
-      spreadsheetId: SPREADSHEET_ID,
+      spreadsheetId: spreadsheetId,
       range: range,
     });
 
@@ -160,13 +174,13 @@ try {
   }
 
   // ЗАГАЛЬНА ФУНКЦІЯ для синхронізації
-  async function syncCollection(client: MongoClient, collectionName: string, sheets: any, range: string, fieldMapping: { [key: string]: string }, processRow: (row: string[], headers: string[]) => any, identifier: string) {
+  async function syncCollection(client: MongoClient, collectionName: string, sheets: any, spreadsheetId: string, range: string, fieldMapping: { [key: string]: string }, processRow: (row: string[], headers: string[]) => any, identifier: string) {
       const db = client.db('parts-catalog');
       const collection = db.collection(collectionName);
       logger.info(`--- Starting sync for collection: ${collectionName} ---`);
 
       // 1. Отримуємо дані з таблиці
-      const newData = await getSheetData(sheets, range, fieldMapping, processRow);
+      const newData = await getSheetData(sheets, spreadsheetId, range, fieldMapping, processRow);
       logger.info(`Retrieved ${newData.length} items from Google Sheets for ${collectionName}.`);
 
       // 2. Отримуємо поточні дані з бази
@@ -278,44 +292,41 @@ try {
       return item;
   }
 
-  // Основна функція синхронізації
+  // Основна функція
   async function main() {
     const client = new MongoClient(MONGODB_URI);
     try {
       await client.connect();
       logger.info('Connected to MongoDB');
+
       const sheets = google.sheets({ version: 'v4', auth });
 
+      // Створення резервної копії перед синхронізацією
       await createBackup(client);
 
-      // Синхронізуємо запчастини
-      await syncCollection(
-          client,
-          'parts',
-          sheets,
-          'Catalog!A1:Z', // Припускаємо, що дані на листі "Catalog"
-          partsFieldMapping,
-          processPartRow,
-          'itemNumber' // Ідентифікатор для запчастин
-      );
+      const SHEETS_URL_PARTS = process.env.SHEETS_URL_PARTS;
+      if (!SHEETS_URL_PARTS) {
+        throw new Error('SHEETS_URL_PARTS environment variable is not set.');
+      }
+      const spreadsheetIdParts = getSpreadsheetIdFromUrl(SHEETS_URL_PARTS);
+      if (!spreadsheetIdParts) {
+        throw new Error(`Could not parse spreadsheet ID from SHEETS_URL_PARTS: ${SHEETS_URL_PARTS}`);
+      }
+      await syncCollection(client, 'parts', sheets, spreadsheetIdParts, 'Catalog!A2:Z', partsFieldMapping, processPartRow, 'itemNumber');
 
-      // Синхронізуємо автомобілі
-      await syncCollection(
-          client,
-          'cars',
-          sheets,
-          'Cars!A1:S', // ВИПРАВЛЕНО: Додано колонку "Заметка"
-          carsFieldMapping,
-          processCarRow,
-          'donorNumber' // Ідентифікатор для авто (можна також VIN)
-      );
+      const SHEETS_URL_CARS = process.env.SHEETS_URL_CARS;
+      if (!SHEETS_URL_CARS) {
+        throw new Error('SHEETS_URL_CARS environment variable is not set.');
+      }
+      const spreadsheetIdCars = getSpreadsheetIdFromUrl(SHEETS_URL_CARS);
+      if (!spreadsheetIdCars) {
+        throw new Error(`Could not parse spreadsheet ID from SHEETS_URL_CARS: ${SHEETS_URL_CARS}`);
+      }
+      await syncCollection(client, 'cars', sheets, spreadsheetIdCars, 'Cars!A2:Z', carsFieldMapping, processCarRow, 'donorNumber');
 
-    } catch (error: any) {
-      logger.error('An error occurred during the main sync process:', {
-        message: error.message,
-        stack: error.stack,
-      });
-      process.exit(1);
+    } catch (error) {
+      logger.error('An error occurred during the main sync process:', error);
+      process.exit(1); // Вихід з помилкою
     } finally {
       await client.close();
       logger.info('Disconnected from MongoDB');
