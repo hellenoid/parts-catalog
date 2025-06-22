@@ -33,7 +33,6 @@ const BATCH_SIZE = 100; // Обробляємо по 100 записів за р�
 console.log('Starting sync script...');
 console.log('Current working directory:', process.cwd());
 console.log('MONGODB_URI:', MONGODB_URI ? 'Set' : 'Not set');
-console.log('Service account path:', process.env.GOOGLE_APPLICATION_CREDENTIALS || 'Not set');
 
 try {
   // Ініціалізація Google Sheets API
@@ -45,7 +44,7 @@ try {
 
   const auth = new google.auth.JWT({
     email: credentials.client_email,
-    key: credentials.private_key,
+    key: credentials.private_key.replace(/\\n/g, '\n'),
     scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
   });
   console.log('Google Auth initialized successfully');
