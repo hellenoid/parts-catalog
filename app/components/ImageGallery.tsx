@@ -8,9 +8,10 @@ import ImageWithFallback from './ImageWithFallback';
 
 interface ImageGalleryProps {
   images: string[];
+  fullscreen?: boolean;
 }
 
-const ProductImageGallery: React.FC<ImageGalleryProps> = ({ images }) => {
+const ProductImageGallery: React.FC<ImageGalleryProps> = ({ images, fullscreen = true }) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -82,29 +83,31 @@ const ProductImageGallery: React.FC<ImageGalleryProps> = ({ images }) => {
         showPlayButton={false}
         showFullscreenButton={false}
         showNav={true}
-        showThumbnails={isFullscreen}
+        showThumbnails={fullscreen ? isFullscreen : false}
         slideInterval={0}
         slideOnThumbnailOver={true}
-        additionalClass={`custom-gallery ${isFullscreen ? 'fullscreen' : ''} ${showControls ? 'show-controls' : ''} ${orientation}-mode`}
-        onScreenChange={setIsFullscreen}
-        useBrowserFullscreen={false}
+        additionalClass={`custom-gallery ${fullscreen && isFullscreen ? 'fullscreen' : ''} ${showControls ? 'show-controls' : ''} ${orientation}-mode`}
         onSlide={(index) => {
           setCurrentIndex(index);
           showControlsTemporarily();
         }}
-        onClick={(e) => {
-          const target = e.target as HTMLElement;
-          if (target.classList.contains('image-gallery-image') || target.classList.contains('image-gallery-slide')) {
-            const galleryElement = document.querySelector('.custom-gallery') as any;
-            if (galleryElement) {
-              if (document.fullscreenElement) {
-                document.exitFullscreen();
-              } else {
-                galleryElement.requestFullscreen();
+        {...(fullscreen ? {
+          onScreenChange: setIsFullscreen,
+          useBrowserFullscreen: false,
+          onClick: (e: any) => {
+            const target = e.target as HTMLElement;
+            if (target.classList.contains('image-gallery-image') || target.classList.contains('image-gallery-slide')) {
+              const galleryElement = document.querySelector('.custom-gallery') as any;
+              if (galleryElement) {
+                if (document.fullscreenElement) {
+                  document.exitFullscreen();
+                } else {
+                  galleryElement.requestFullscreen();
+                }
               }
             }
           }
-        }}
+        } : {})}
       />
       <Tooltip title="Відкрити в новій вкладці">
         <IconButton
@@ -129,9 +132,8 @@ const ProductImageGallery: React.FC<ImageGalleryProps> = ({ images }) => {
           <OpenInNewIcon fontSize="small" />
         </IconButton>
       </Tooltip>
-
       {/* Кастомні мініатюри */}
-      {isFullscreen && (
+      {fullscreen && isFullscreen && (
         <Box
           className="custom-thumbnails"
           sx={{
@@ -154,7 +156,6 @@ const ProductImageGallery: React.FC<ImageGalleryProps> = ({ images }) => {
             const half = Math.floor(5 / 2);
             const start = Math.max(0, currentIndex - half);
             const actualIndex = start + indexInVisible;
-            
             return (
               <ImageWithFallback
                 key={thumb}
