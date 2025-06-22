@@ -27,6 +27,7 @@ interface Car {
   engine?: string;
   body?: string;
   color?: string;
+  mileage?: number;
   note?: string;
 }
 
@@ -91,8 +92,8 @@ const CarsList = () => {
       <Grid container spacing={2}>
         {Array.from(new Array(PAGE_SIZE)).map((_, index) => (
           <Grid item xs={12} key={index}>
-            <Card sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' } }}>
-              <Skeleton variant="rectangular" sx={{ width: { xs: '100%', md: 320 }, aspectRatio: '4/3', flexShrink: 0 }} />
+            <Card sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' } }}>
+              <Skeleton variant="rectangular" sx={{ width: { xs: '100%', sm: 320 }, aspectRatio: '4/3', flexShrink: 0 }} />
               <CardContent sx={{ flexGrow: 1 }}>
                 <Skeleton variant="text" sx={{ fontSize: '1.25rem' }} />
                 <Skeleton variant="text" width="60%" />
@@ -110,15 +111,15 @@ const CarsList = () => {
       <Grid container spacing={2}>
         {cars.map((car) => (
           <Grid item xs={12} key={car._id}>
-            <Card sx={{ height: '100%', display: 'flex', flexDirection: { xs: 'column', md: 'row' } }}>
-              {/* Галерея фото ліворуч на md+, зверху на xs/sm */}
+            <Card sx={{ height: '100%', display: 'flex', flexDirection: { xs: 'column', sm: 'row' } }}>
+              {/* Галерея фото ліворуч на sm+, зверху на xs */}
               <Box
                 sx={{
                   touchAction: 'pan-y',
                   aspectRatio: '4/3',
-                  width: { xs: '100%', md: 320 },
-                  minWidth: { md: 240 },
-                  maxWidth: { md: 400 },
+                  width: { xs: '100%', sm: 320 },
+                  minWidth: { sm: 240 },
+                  maxWidth: { sm: 400 },
                   flexShrink: 0,
                   display: 'flex',
                   alignItems: 'center',
@@ -128,15 +129,26 @@ const CarsList = () => {
                 <ImageGallery images={car.images || []} fullscreen={false} />
               </Box>
               <CardContent sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
-                <Typography gutterBottom variant="h6" component="div" sx={{ flexGrow: 1 }}>
-                  {car.brand} {car.modelName} {car.year && `(${car.year})`}
-                </Typography>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <Typography gutterBottom variant="h6" component="div" sx={{ flexGrow: 1 }}>
+                    {car.brand} {car.modelName} {car.year && `(${car.year})`}
+                  </Typography>
+                  {car.donorNumber && (
+                    <Typography variant="body2" sx={{ color: 'error.main', fontWeight: 'bold', whiteSpace: 'nowrap', ml: 2 }}>
+                      # {car.donorNumber}
+                    </Typography>
+                  )}
+                </Box>
                 <Box sx={{ mt: 1 }}>
                   {car.engine && <Typography variant="body2" color="text.secondary">Двигун: {car.engine}</Typography>}
                   {car.body && <Typography variant="body2" color="text.secondary">Кузов: {car.body}</Typography>}
                   {car.vin && <Typography variant="body2" color="text.secondary">VIN: {car.vin}</Typography>}
                   {car.color && <Typography variant="body2" color="text.secondary">Колір: {car.color}</Typography>}
-                  {car.donorNumber && <Typography variant="body2" color="text.secondary">Донор: {car.donorNumber}</Typography>}
+                  {car.mileage !== undefined && (
+                    <Typography variant="body2" color="text.secondary">
+                      Пробіг: {car.mileage.toLocaleString()} mi ({Math.round(car.mileage * 1.60934).toLocaleString()} км)
+                    </Typography>
+                  )}
                 </Box>
                 {car.price !== undefined && car.price > 0 && (
                   <Typography variant="h5" color="primary" sx={{ mt: 'auto', pt: 1, alignSelf: 'flex-start' }}>
