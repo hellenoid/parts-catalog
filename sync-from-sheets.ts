@@ -38,7 +38,12 @@ async function fetchCsvFromUrl<T>(url: string, mapping: Record<string, keyof T>,
       if (numericFields.includes(key)) {
         item[key] = parseFloat(value.replace(/[^\d.-]/g, '')) || 0;
       } else if (arrayFields.includes(key)) {
-        item[key] = value.split(',').map((s: string) => s.trim()).filter(Boolean);
+        const values = value.split(',').map((s: string) => s.trim()).filter(Boolean);
+        if (key === 'images') {
+          item[key] = values.map((url: string) => url.startsWith('http') ? url : `https://${url}`);
+        } else {
+          item[key] = values;
+        }
       } else {
         item[key] = value.trim();
       }
@@ -108,34 +113,34 @@ async function syncCollection<T extends { [key: string]: any }>(
 // --- Конфігурація для ЗАПЧАСТИН ---
 
 interface Part {
-  itemNumber: string;
-  images: string[];
-  name: string;
-  brand: string;
-  model: string;
-  body: string;
-  equipment: string;
-  engine: string;
-  year: string;
-  position: string;
-  side: string;
-  donorNumber: string;
-  price: number;
-  supply: string;
-  color: string;
-  manufacturer: string;
-  manufacturerNumber: string;
-  crossNumbers: string[];
-  comment: string;
-  note: string;
-  condition: string;
-  marking: string;
-  section: string;
-  textBlock: string;
-  createdAt: string;
-  availabilityFree: number;
-  availabilityReserved: number;
-  availabilityExpected: number;
+    itemNumber: string;
+    images: string[];
+    name: string;
+    brand: string;
+    model: string;
+    body: string;
+    equipment: string;
+    engine: string;
+    year: string;
+    position: string;
+    side: string;
+    donorNumber: string;
+    price: number;
+    supply: string;
+    color: string;
+    manufacturer: string;
+    manufacturerNumber: string;
+    crossNumbers: string[];
+    comment: string;
+    note: string;
+    condition: string;
+    marking: string;
+    section: string;
+    textBlock: string;
+    createdAt: string;
+    availabilityFree: number;
+    availabilityReserved: number;
+    availabilityExpected: number;
 }
 
 const partsMapping: Record<string, keyof Part> = {
@@ -165,13 +170,15 @@ interface Car {
     vin: string;
     color: string;
     note: string;
+    price: number;
 }
 
 const carsMapping: Record<string, keyof Car> = {
     'Номер донора': 'donorNumber', 'Превью': 'images', 'Марка': 'brand', 'Модель': 'modelName',
     'Кузов': 'body', 'Комплектация': 'equipment', 'Двигатель': 'engine', 'Год': 'year',
-    'VIN': 'vin', 'Цвет': 'color', 'Заметка': 'note',
+    'VIN': 'vin', 'Цвет': 'color', 'Заметка': 'note', 'Цена': 'price',
 };
+const carsNumericFields: (keyof Car)[] = ['price'];
 const carsArrayFields: (keyof Car)[] = ['images'];
 
 // --- Основна функція ---
@@ -185,17 +192,17 @@ async function main() {
     const partsData = await fetchCsvFromUrl<Part>(SHEETS_URL_PARTS!, partsMapping, partsNumericFields, partsArrayFields);
     await syncCollection(client, 'parts', partsData.filter(p => p.itemNumber), 'itemNumber');
 
-    const carsData = await fetchCsvFromUrl<Car>(SHEETS_URL_CARS!, carsMapping, [], carsArrayFields);
+    const carsData = await fetchCsvFromUrl<Car>(SHEETS_URL_CARS!, carsMapping, carsNumericFields, carsArrayFields);
     await syncCollection(client, 'cars', carsData.filter(c => c.donorNumber), 'donorNumber');
 
     logger.info('Sync completed successfully.');
-  } catch (error) {
+    } catch (error) {
     logger.error('Sync failed:', error);
-    process.exit(1);
+        process.exit(1);
   } finally {
     await client.close();
     logger.info('Disconnected from MongoDB.');
-  }
+    }
 }
 
 main(); 

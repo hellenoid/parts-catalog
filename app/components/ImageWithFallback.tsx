@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Box, Button, Typography } from '@mui/material';
+import ImageIcon from '@mui/icons-material/Image';
 
 interface ImageWithFallbackProps {
-  src: string;
+  src?: string;
   alt: string;
   sx?: object;
   onClick?: (event: React.MouseEvent) => void;
@@ -22,6 +23,27 @@ const ImageWithFallback: React.FC<ImageWithFallbackProps> = ({ src, alt, sx, onC
     setError(false);
     setRetry(prev => prev + 1);
   };
+
+  if (!src) {
+    return (
+      <Box
+        sx={{
+          ...sx,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          bgcolor: 'grey.100',
+          color: 'grey.400',
+        }}
+        onClick={onClick}
+        className={className}
+      >
+        <ImageIcon sx={{ fontSize: 40 }}/>
+        <Typography variant="caption" sx={{ mt: 1 }}>Немає фото</Typography>
+      </Box>
+    );
+  }
 
   const imageSrc = `${src.split('?')[0]}?retry=${retry}`;
 
