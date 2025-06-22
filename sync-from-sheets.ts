@@ -1,130 +1,201 @@
-import { MongoClient } from 'mongodb';
+import { MongoClient, ObjectId, Filter, AnyBulkWriteOperation } from 'mongodb';
 import axios from 'axios';
 import { parse } from 'csv-parse/sync';
-import { stringify } from 'csv-stringify/sync';
+import { createLogger, format, transports } from 'winston';
 
-// Отримуємо URL та URI з змінних середовища
-const SHEETS_URL = process.env.SHEETS_URL || 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSCkqgz71AYDgRVfnfWTQyFEBwrpb3e6WUlpfW4mKIuQXPXuhJzDKPTjih6v9HLBXPUDP37CI9dhadd/pub?gid=336370675&single=true&output=csv';
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://hellenoid:a8zsCDF2DQcPJC.@cluster0.mgcijwx.mongodb.net/parts-catalog?retryWrites=true&w=majority&appName=Cluster0';
+const logger = createLogger({
+  format: format.combine(format.timestamp(), format.json()),
+  transports: [
+    new transports.Console({
+      format: format.combine(format.colorize(), format.simple()),
+    }),
+  ],
+});
+
+const { MONGODB_URI, SHEETS_URL_PARTS, SHEETS_URL_CARS } = process.env;
+
+if (!MONGODB_URI || !SHEETS_URL_PARTS || !SHEETS_URL_CARS) {
+  logger.error('Missing environment variables: MONGODB_URI, SHEETS_URL_PARTS, SHEETS_URL_CARS are required.');
+  process.exit(1);
+}
+
+// --- Універсальні функції ---
+
+async function fetchCsvFromUrl<T>(url: string, mapping: Record<string, keyof T>, numericFields: (keyof T)[] = [], arrayFields: (keyof T)[] = []): Promise<T[]> {
+  logger.info(`Fetching data from ${url.substring(0, 80)}...`);
+  const response = await axios.get(url);
+  const records = parse(response.data, { columns: true, skip_empty_lines: true, trim: true });
+  logger.info(`Found ${records.length} records in CSV.`);
+
+  return records.map((record: any) => {
+    const item: any = {};
+    for (const header in mapping) {
+      const key = mapping[header] as keyof T;
+      const value = record[header];
+
+      if (value === undefined || value === null || value === '') continue;
+
+      if (numericFields.includes(key)) {
+        item[key] = parseFloat(value.replace(/[^\d.-]/g, '')) || 0;
+      } else if (arrayFields.includes(key)) {
+        item[key] = value.split(',').map((s: string) => s.trim()).filter(Boolean);
+      } else {
+        item[key] = value.trim();
+      }
+    }
+    return item as T;
+  });
+}
+
+async function syncCollection<T extends { [key: string]: any }>(
+  client: MongoClient,
+  collectionName: string,
+  newData: T[],
+  identifierKey: keyof T
+) {
+  logger.info(`--- Starting sync for collection: ${collectionName} ---`);
+  const collection = client.db('parts-catalog').collection<T>(collectionName);
+  const currentData = await collection.find({}).toArray();
+  logger.info(`Found ${currentData.length} items in DB collection.`);
+
+  const currentMap = new Map(currentData.map(item => [item[identifierKey as string], item]));
+  const newMap = new Map(newData.map(item => [item[identifierKey as string], item]));
+
+  const toInsert: T[] = [];
+  const toUpdate: { _id: ObjectId; data: T }[] = [];
+  const toDelete: ObjectId[] = [];
+
+  for (const [id, newItem] of newMap.entries()) {
+    if (!currentMap.has(id)) {
+      toInsert.push(newItem);
+    } else {
+      const currentItem = currentMap.get(id)!;
+      const { _id, ...currentDataWithoutId } = currentItem;
+      if (JSON.stringify(currentDataWithoutId) !== JSON.stringify(newItem)) {
+        toUpdate.push({ _id: currentItem._id as ObjectId, data: newItem });
+      }
+    }
+  }
+
+  for (const [id, currentItem] of currentMap.entries()) {
+    if (!newMap.has(id)) {
+      toDelete.push(currentItem._id as ObjectId);
+    }
+  }
+
+  if (toInsert.length > 0) {
+    await collection.insertMany(toInsert as any[]);
+    logger.info(`Inserted ${toInsert.length} new items.`);
+  }
+  if (toUpdate.length > 0) {
+    const bulkOps: AnyBulkWriteOperation<T>[] = toUpdate.map(item => ({
+      updateOne: {
+        filter: { _id: item._id } as Filter<T>,
+        update: { $set: item.data },
+      },
+    }));
+    await collection.bulkWrite(bulkOps);
+    logger.info(`Updated ${toUpdate.length} items.`);
+  }
+  if (toDelete.length > 0) {
+    await collection.deleteMany({ _id: { $in: toDelete } } as Filter<T>);
+    logger.info(`Deleted ${toDelete.length} items.`);
+  }
+  logger.info(`--- Sync finished for collection: ${collectionName}. ---`);
+}
+
+
+// --- Конфігурація для ЗАПЧАСТИН ---
 
 interface Part {
-    itemNumber: string;
+  itemNumber: string;
+  images: string[];
+  name: string;
+  brand: string;
+  model: string;
+  body: string;
+  equipment: string;
+  engine: string;
+  year: string;
+  position: string;
+  side: string;
+  donorNumber: string;
+  price: number;
+  supply: string;
+  color: string;
+  manufacturer: string;
+  manufacturerNumber: string;
+  crossNumbers: string[];
+  comment: string;
+  note: string;
+  condition: string;
+  marking: string;
+  section: string;
+  textBlock: string;
+  createdAt: string;
+  availabilityFree: number;
+  availabilityReserved: number;
+  availabilityExpected: number;
+}
+
+const partsMapping: Record<string, keyof Part> = {
+  'Номер товара': 'itemNumber', 'Превью': 'images', 'Запчасть': 'name',
+  'Марка': 'brand', 'Модель': 'model', 'Кузов': 'body', 'Комплектация': 'equipment',
+  'Двигатель': 'engine', 'Год выпуска': 'year', 'Передний / Задний': 'position',
+  'Левый / Правый': 'side', 'Номер донора': 'donorNumber', 'Цена': 'price',
+  'Поставка': 'supply', 'Цвет': 'color', 'Производитель': 'manufacturer',
+  'Номер производителя': 'manufacturerNumber', 'Кросс-номера': 'crossNumbers',
+  'Комментарий': 'comment', 'Заметка': 'note', 'Состояние': 'condition', 'Маркировка': 'marking',
+  'Создан': 'createdAt', 'Украина (свободно)': 'availabilityFree',
+};
+const partsNumericFields: (keyof Part)[] = ['price', 'availabilityFree'];
+const partsArrayFields: (keyof Part)[] = ['images', 'crossNumbers'];
+
+// --- Конфігурація для АВТОМОБІЛІВ ---
+
+interface Car {
+    donorNumber: string;
     images: string[];
-    name: string;
     brand: string;
-    model: string;
+    modelName: string;
     body: string;
     equipment: string;
     engine: string;
     year: string;
-    position: string;
-    side: string;
-    donorNumber: string;
-    price: number;
-    supply: string;
+    vin: string;
     color: string;
-    manufacturer: string;
-    manufacturerNumber: string;
-    crossNumbers: string[];
-    comment: string;
     note: string;
-    condition: string;
-    marking: string;
-    section: string;
-    textBlock: string;
-    createdAt: string;
-    availabilityFree: number;
-    availabilityReserved: number;
-    availabilityExpected: number;
 }
 
-async function fetchDataFromSheets(): Promise<Part[]> {
-    try {
-        const response = await axios.get(SHEETS_URL);
-        const records = parse(response.data, {
-            columns: true,
-            skip_empty_lines: true,
-            trim: true
-        });
+const carsMapping: Record<string, keyof Car> = {
+    'Номер донора': 'donorNumber', 'Превью': 'images', 'Марка': 'brand', 'Модель': 'modelName',
+    'Кузов': 'body', 'Комплектация': 'equipment', 'Двигатель': 'engine', 'Год': 'year',
+    'VIN': 'vin', 'Цвет': 'color', 'Заметка': 'note',
+};
+const carsArrayFields: (keyof Car)[] = ['images'];
 
-        return records.map((record: any) => ({
-            itemNumber: record['Номер товара'],
-            images: record['Превью'] ? record['Превью'].split(',').map((url: string) => url.trim()) : [],
-            name: record['Запчасть'],
-            brand: record['Марка'],
-            model: record['Модель'],
-            body: record['Кузов'],
-            equipment: record['Комплектация'],
-            engine: record['Двигатель'],
-            year: record['Год выпуска'],
-            position: record['Передний / Задний'],
-            side: record['Левый / Правый'],
-            donorNumber: record['Номер донора'],
-            price: parseFloat(record['Цена']),
-            supply: record['Поставка'],
-            color: record['Цвет'],
-            manufacturer: record['Производитель'],
-            manufacturerNumber: record['Номер производителя'],
-            crossNumbers: record['Кросс-номера'] ? record['Кросс-номера'].split(',').map((s: string) => s.trim()) : [],
-            comment: record['Комментарий'],
-            note: record['Заметка'],
-            condition: record['Состояние'],
-            marking: record['Маркировка'],
-            section: record['Секция'],
-            textBlock: record['Текстовый блок'],
-            createdAt: record['Создан'],
-            availabilityFree: parseInt(record['Украина (свободно)']) || 0,
-            availabilityReserved: parseInt(record['Украина (резерв)']) || 0,
-            availabilityExpected: parseInt(record['Украина (ожидается)']) || 0
-        }));
-    } catch (error) {
-        console.error('Error fetching data from Google Sheets:', error);
-        throw error;
-    }
-}
-
-async function syncToMongoDB(parts: Part[]) {
-    const client = new MongoClient(MONGODB_URI);
-
-    try {
-        await client.connect();
-        console.log('Connected to MongoDB');
-
-        const db = client.db('parts-catalog');
-        const collection = db.collection('parts');
-
-        // Clear existing data
-        await collection.deleteMany({});
-        console.log('Cleared existing data');
-
-        // Insert new data
-        const result = await collection.insertMany(parts);
-        console.log(`Inserted ${result.insertedCount} documents`);
-
-    } catch (error) {
-        console.error('Error syncing to MongoDB:', error);
-        throw error;
-    } finally {
-        await client.close();
-        console.log('Disconnected from MongoDB');
-    }
-}
+// --- Основна функція ---
 
 async function main() {
-    try {
-        console.log('Starting sync process...');
-        console.log(`Using Sheets URL: ${SHEETS_URL}`);
-        console.log(`Using MongoDB URI: ${MONGODB_URI}`);
-        
-        const parts = await fetchDataFromSheets();
-        console.log(`Fetched ${parts.length} parts from Google Sheets`);
-        
-        await syncToMongoDB(parts);
-        console.log('Sync completed successfully');
-    } catch (error) {
-        console.error('Sync failed:', error);
-        process.exit(1);
-    }
+  const client = new MongoClient(MONGODB_URI!);
+  try {
+    await client.connect();
+    logger.info('Connected to MongoDB.');
+
+    const partsData = await fetchCsvFromUrl<Part>(SHEETS_URL_PARTS!, partsMapping, partsNumericFields, partsArrayFields);
+    await syncCollection(client, 'parts', partsData.filter(p => p.itemNumber), 'itemNumber');
+
+    const carsData = await fetchCsvFromUrl<Car>(SHEETS_URL_CARS!, carsMapping, [], carsArrayFields);
+    await syncCollection(client, 'cars', carsData.filter(c => c.donorNumber), 'donorNumber');
+
+    logger.info('Sync completed successfully.');
+  } catch (error) {
+    logger.error('Sync failed:', error);
+    process.exit(1);
+  } finally {
+    await client.close();
+    logger.info('Disconnected from MongoDB.');
+  }
 }
 
 main(); 

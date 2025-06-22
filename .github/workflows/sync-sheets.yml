@@ -19,13 +19,11 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Run sync script
         env:
-          NODE_OPTIONS: '--openssl-legacy-provider'
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
           SHEETS_URL_PARTS: ${{ secrets.SHEETS_URL_PARTS }}
           SHEETS_URL_CARS: ${{ secrets.SHEETS_URL_CARS }}
-          MONGODB_URI: ${{ secrets.MONGODB_URI }}
-          GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT }}
-        run: npm run sync
+        run: npx ts-node sync-from-sheets.ts
