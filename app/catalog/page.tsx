@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
 import {
   Box,
   Container,
@@ -395,7 +395,7 @@ const Filter: React.FC<FilterProps> = ({ field, label, value, onChange, onClear 
   />
 );
 
-export default function CatalogPage() {
+const CatalogPageContent = () => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [selectedPart, setSelectedPart] = useState<Part | null>(null);
@@ -1809,5 +1809,13 @@ export default function CatalogPage() {
       )}
       <ScrollToTop scrollableContainerRef={activeContainerRef} />
     </Container>
+  );
+}
+
+export default function CatalogPage() {
+  return (
+    <Suspense fallback={<Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}><CircularProgress /></Box>}>
+      <CatalogPageContent />
+    </Suspense>
   );
 }
