@@ -54,7 +54,7 @@ export async function GET(request: Request) {
         ],
       }));
       if(termConditions.length > 0){
-        andConditions.push(...termConditions);
+        andConditions.push({ $and: termConditions });
       }
     } else {
         if (brand) andConditions.push({ brand: new RegExp(brand, 'i') });
@@ -66,7 +66,7 @@ export async function GET(request: Request) {
     }
     
     if (andConditions.length > 0) {
-      query = { $and: andConditions };
+      query.$and = andConditions;
     }
 
     const cars = await Car.find(query)

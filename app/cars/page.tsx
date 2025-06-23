@@ -36,7 +36,6 @@ export default function CarsPage() {
   const [hasMore, setHasMore] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [totalCars, setTotalCars] = useState(0);
-  const [isClient, setIsClient] = useState(false);
   
   const scrollTargetId = useRef<string | null>(null);
 
@@ -84,6 +83,11 @@ export default function CarsPage() {
       history.scrollRestoration = 'manual';
     }
 
+    const savedSearch = localStorage.getItem('carUniversalSearch');
+    if (savedSearch) {
+      setUniversalSearch(savedSearch);
+    }
+
     const savedTargetId = sessionStorage.getItem('carCatalogScrollTargetId');
     if (savedTargetId) {
       scrollTargetId.current = savedTargetId;
@@ -105,16 +109,6 @@ export default function CarsPage() {
       }
     };
     window.addEventListener('scroll', handleScroll);
-
-    const savedSearch = localStorage.getItem('carUniversalSearch');
-    if (savedSearch) {
-      try {
-        setUniversalSearch(JSON.parse(savedSearch) || '');
-      } catch (e) {
-        localStorage.removeItem('carUniversalSearch');
-      }
-    }
-    setIsClient(true);
 
     return () => {
       window.removeEventListener('scroll', handleScroll);
@@ -148,10 +142,8 @@ export default function CarsPage() {
   }, [loading, cars, hasMore]);
 
   useEffect(() => {
-    if (isClient) {
-      localStorage.setItem('carUniversalSearch', JSON.stringify(universalSearch));
-    }
-  }, [universalSearch, isClient]);
+    localStorage.setItem('carUniversalSearch', universalSearch);
+  }, [universalSearch]);
 
   return (
     <Container maxWidth={false} sx={{ py: 2 }}>
@@ -182,7 +174,7 @@ export default function CarsPage() {
                   <SearchIcon />
                 </InputAdornment>
               ),
-              endAdornment: isClient && universalSearch ? (
+              endAdornment: universalSearch ? (
                 <InputAdornment position="end">
                   <IconButton
                     edge="end"
