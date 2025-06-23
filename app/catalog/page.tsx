@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Box,
   Container,
@@ -42,6 +42,10 @@ import AddBrandForm from '../components/AddBrandForm';
 import AddPartForm from '../components/AddPartForm';
 import ProductImageGallery from '../components/ImageGallery';
 import ImageWithFallback from '../components/ImageWithFallback';
+import { useSearchParams, useRouter } from 'next/navigation';
+import Link from 'next/link';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import ScrollToTop from '../components/ScrollToTop';
 
 interface Part {
   _id: string;
@@ -91,6 +95,7 @@ interface Filters {
   crossNumbers: string;
   position: string;
   color: string;
+  donorNumber: string;
 }
 
 const initialFilters: Filters = {
@@ -109,7 +114,8 @@ const initialFilters: Filters = {
   manufacturerNumber: '',
   crossNumbers: '',
   position: '',
-  color: ''
+  color: '',
+  donorNumber: ''
 };
 
 // Функція для нормалізації номерів (видалення дефісів)
@@ -137,45 +143,7 @@ const columns = [
 ] as const;
 
 // Додаю компонент для курсу долара
-function DollarRateWidget() {
-  const [rate, setRate] = useState<number | null>(null);
-  const [lastUpdate, setLastUpdate] = useState<number | null>(null);
-
-  useEffect(() => {
-    async function fetchRate() {
-      try {
-        const res = await fetch('/api/dollar-rate');
-        const data = await res.json();
-        setRate(data.rate);
-        setLastUpdate(data.lastUpdate);
-      } catch (e) {
-        setRate(null);
-        setLastUpdate(null);
-      }
-    }
-    fetchRate();
-  }, []);
-
-  let dateStr = '';
-  if (lastUpdate) {
-    const date = new Date(lastUpdate);
-    dateStr = `Оновлено: ${date.toLocaleString('uk-UA', {
-      day: '2-digit', month: '2-digit', year: '2-digit',
-      hour: '2-digit', minute: '2-digit'
-    })}`;
-  }
-
-  return (
-    <Box sx={{ position: 'absolute', top: 8, left: 16, fontSize: 12, display: 'flex', alignItems: 'center', gap: 1 }}>
-      <Chip label={rate ? `Курс $: ${rate}` : 'Курс $: ...'} sx={{ bgcolor: '#FFD600', color: '#333', fontWeight: 600 }} size="small" />
-      {dateStr && (
-        <span style={{ color: '#555', fontSize: 12, marginLeft: 8 }}>
-          {dateStr}
-        </span>
-      )}
-    </Box>
-  );
-}
+// function DollarRateWidget() { ... }
 
 // Додаємо типи для фільтрів та функцій
 export type FilterField = keyof Filters;
@@ -452,6 +420,14 @@ export default function CatalogPage() {
   const [bodyOptions, setBodyOptions] = useState<string[]>([]);
   const [rate, setRate] = useState<number | null>(null);
   const [lastUpdate, setLastUpdate] = useState<number | null>(null);
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const donorNumberFromQuery = searchParams.get('donorNumber');
+
+  // Рефи для скрол-контейнерів
+  const mobileContainerRef = useRef<HTMLDivElement>(null);
+  const desktopContainerRef = useRef<HTMLDivElement>(null);
+  const activeContainerRef = isMobile ? mobileContainerRef : desktopContainerRef;
 
   useEffect(() => {
     async function fetchRate() {
@@ -468,27 +444,58 @@ export default function CatalogPage() {
     fetchRate();
   }, []);
 
-  let dateStr = '';
-  if (lastUpdate) {
-    const date = new Date(lastUpdate);
-    dateStr = `Оновлено: ${date.toLocaleString('uk-UA', {
-      day: '2-digit', month: '2-digit', year: '2-digit',
-      hour: '2-digit', minute: '2-digit'
-    })}`;
-  }
-  
-  // Завантажуємо збережені фільтри після монтування компонента
+  // Ефект для ручного керування фільтрами (коли НЕМАЄ номера донора в URL)
   useEffect(() => {
-    const savedFilters = localStorage.getItem('catalogFilters');
-    if (savedFilters) {
-      setFilters(JSON.parse(savedFilters));
+    const isDonorMode = !!searchParams.get('donorNumber');
+    if (isDonorMode) {
+      // В "режимі донора" цей ефект не працює. Головний — ефект, що слідкує за URL.
+      return;
     }
     
-    const savedUniversalNumberSearch = localStorage.getItem('universalNumberSearch');
-    if (savedUniversalNumberSearch) {
-      setUniversalNumberSearch(savedUniversalNumberSearch);
+    fetchParts(0, filters, universalNumberSearch);
+    setPage(0);
+  }, [filters, universalNumberSearch]);
+
+  // Ефект, що реагує на URL як на головне джерело істини
+  useEffect(() => {
+    const donorNumber = searchParams.get('donorNumber');
+
+    if (donorNumber) {
+      // "Режим донора": URL є головним. Примусово оновлюємо стан.
+      const newFilters = { ...initialFilters, donorNumber };
+      setFilters(newFilters);
+      setUniversalNumberSearch('');
+      setParts([]);
+      setPage(0);
+      setHasMore(true);
+      
+      // І негайно завантажуємо дані на основі URL.
+      fetchParts(0, newFilters, '');
+
+      // Очищуємо localStorage від попередньої ручної сесії.
+      localStorage.removeItem('catalogFilters');
+      localStorage.removeItem('universalNumberSearch');
+    } else {
+      // "Ручний режим": номера донора немає. Завантажуємо стан з localStorage.
+      // Подальше завантаження даних ініціює інший useEffect, що слідкує за filters.
+      const savedFilters = localStorage.getItem('catalogFilters');
+      if (savedFilters) {
+        try {
+          setFilters(JSON.parse(savedFilters));
+        } catch (e) {
+          localStorage.removeItem('catalogFilters');
+        }
+      } else {
+        setFilters(initialFilters);
+      }
+      const savedUniversalSearch = localStorage.getItem('universalNumberSearch');
+      if (savedUniversalSearch) {
+        setUniversalNumberSearch(savedUniversalSearch);
+      } else {
+        setUniversalNumberSearch('');
+      }
     }
-  }, []);
+  }, [searchParams]);
 
   // Оновлюємо опції при монтуванні компонента та при зміні фільтрів
   useEffect(() => {
@@ -511,7 +518,9 @@ export default function CatalogPage() {
     };
     
     updateOptions();
-  }, [filters]);
+    setUniversalNumberSearch('');
+    fetchParts(0, filters, universalNumberSearch);
+  }, [filters, universalNumberSearch]);
 
   // Оновлюємо мобільну версію фільтрів
   const renderMobileFilters = () => (
@@ -1125,19 +1134,23 @@ export default function CatalogPage() {
     }
   };
   
-  const fetchParts = async (pageNum: number = 0) => {
+  const fetchParts = async (
+    pageNum: number = 0,
+    currentFilters: Filters,
+    currentUniversalSearch: string
+  ) => {
     setIsLoading(true);
     try {
       const queryParams = new URLSearchParams();
       
-      // Додаємо всі активні фільтри
-      Object.entries(filters).forEach(([key, value]) => {
+      // Додаємо всі активні фільтри з аргументів, а не зі стану
+      Object.entries(currentFilters).forEach(([key, value]) => {
         if (value) queryParams.append(key, value);
       });
       
-      // Додаємо універсальний пошук по номерах
-      if (universalNumberSearch) {
-        queryParams.append('numberSearch', universalNumberSearch);
+      // Додаємо універсальний пошук по номерах з аргументів
+      if (currentUniversalSearch) {
+        queryParams.append('numberSearch', currentUniversalSearch);
       }
       
       // Оновлюємо параметри пагінації
@@ -1169,17 +1182,13 @@ export default function CatalogPage() {
     }
   };
 
-  useEffect(() => {
-    fetchParts(0);
-    setPage(0);
-  }, [filters, universalNumberSearch]);
-
   const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
     const { scrollTop, clientHeight, scrollHeight } = event.currentTarget;
     if (scrollHeight - scrollTop <= clientHeight * 1.5 && !loading && hasMore) {
       const nextPage = page + 1;
       setPage(nextPage);
-      fetchParts(nextPage);
+      // Передаємо актуальні фільтри і при довантаженні
+      fetchParts(nextPage, filters, universalNumberSearch);
     }
   };
 
@@ -1205,45 +1214,6 @@ export default function CatalogPage() {
   const handleCloseDialog = () => {
     setSelectedPart(null);
   };
-
-  const search = universalNumberSearch.trim().toLowerCase().replace(/[-\s]/g, '');
-
-  const filteredParts = parts.filter((part: Part) => {
-    if (isMobile && search) {
-      // Нормалізація номеру виробника
-      const manufacturer = (part.manufacturerNumber || '').toLowerCase().replace(/[-\s]/g, '');
-      
-      // Перевірка на часткове співпадіння
-      const manufacturerMatch = manufacturer.includes(search);
-      
-      // Перевірка крос-номерів з додатковою перевіркою типу
-      const crossMatch = Array.isArray(part.crossNumbers)
-        ? part.crossNumbers.some(num => {
-            // Перевіряємо, що num є рядком
-            if (typeof num !== 'string') return false;
-            
-            const normalizedNum = num.toLowerCase().replace(/[-\s]/g, '');
-            return normalizedNum.includes(search);
-          })
-        : false;
-
-      return manufacturerMatch || crossMatch;
-    }
-
-    // Для всіх інших полів
-    return Object.entries(filters).every(([key, value]) => {
-      if (!value) return true;
-      
-      if (key === 'itemNumber') {
-        const normalizedPart = String(part.itemNumber || '').replace(/\D/g, '');
-        const normalizedFilter = value.replace(/\D/g, '');
-        return normalizedPart === normalizedFilter;
-      }
-      
-      const partValue = String(part[key as keyof Part] || '').toLowerCase();
-      return partValue.includes(value.toLowerCase());
-    });
-  });
 
   const renderPartDialog = () => (
     <Dialog
@@ -1607,7 +1577,7 @@ export default function CatalogPage() {
     } else if (field === 'itemNumber') {
       setUniversalNumberSearch(value);
     }
-    fetchParts(0);
+    fetchParts(0, filters, universalNumberSearch);
   };
 
   const handleDonorClick = (donorNumber: string) => (event: React.MouseEvent) => {
@@ -1619,20 +1589,50 @@ export default function CatalogPage() {
       donorNumber: donorNumber
     }));
     setUniversalNumberSearch('');
-    fetchParts(0);
+    fetchParts(0, filters, universalNumberSearch);
   };
+
+  const handleClearAll = () => {
+    // Повністю очищуємо всі фільтри і стан
+    setFilters(initialFilters);
+    setUniversalNumberSearch('');
+    setPage(0);
+    setParts([]);
+    localStorage.removeItem('catalogFilters');
+    localStorage.removeItem('universalNumberSearch');
+    setMobileFilterOpen(false);
+    
+    // Якщо ми прийшли з каталогу авто, додатково перенаправляємо на чистий URL
+    if (donorNumberFromQuery) {
+      router.push('/catalog', { scroll: false });
+    }
+  };
+
+  let dateStr = '';
+  if (lastUpdate) {
+    const date = new Date(lastUpdate);
+    dateStr = `Оновлено: ${date.toLocaleString('uk-UA', {
+      day: '2-digit', month: '2-digit', year: '2-digit',
+      hour: '2-digit', minute: '2-digit'
+    })}`;
+  }
 
   return (
     <Container maxWidth={false} sx={{ py: 2 }}>
-       <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2, flexWrap: 'wrap' }}>
-            <Chip label={rate ? `Курс $: ${rate}` : 'Курс $: ...'} sx={{ bgcolor: '#FFD600', color: '#333', fontWeight: 600 }} size="small" />
-            {dateStr && (
-                <Typography variant="caption" sx={{ color: '#555' }}>
-                {dateStr}
-                </Typography>
-            )}
-            <Chip label={`Знайдено: ${totalCount}`} size="small" sx={{ bgcolor: 'orange', color: 'white', fontWeight: 600 }} />
-        </Box>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2, flexWrap: 'wrap' }}>
+        <Chip label={rate ? `Курс $: ${rate}` : 'Курс $: ...'} sx={{ bgcolor: '#FFD600', color: '#333', fontWeight: 600 }} size="small" />
+        {dateStr && (
+          <Typography variant="caption" sx={{ color: '#555' }}>
+            {dateStr}
+          </Typography>
+        )}
+        <Chip label={`Знайдено: ${totalCount}`} size="small" sx={{ bgcolor: 'orange', color: 'white', fontWeight: 600 }} />
+        {donorNumberFromQuery && (
+          <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={() => router.back()} size="small" sx={{ ml: 'auto' }}>
+            Повернутись
+          </Button>
+        )}
+      </Box>
 
       {isMobile ? (
         <>
@@ -1641,14 +1641,7 @@ export default function CatalogPage() {
             onUniversalNumberSearchChange={(value) => setUniversalNumberSearch(value)}
             filters={filters}
             onFilterChange={onFilterChange}
-            onClearAll={() => {
-              setFilters(initialFilters);
-              setUniversalNumberSearch('');
-              setPage(0);
-              setParts([]);
-              localStorage.removeItem('catalogFilters');
-              setMobileFilterOpen(false);
-            }}
+            onClearAll={handleClearAll}
             onMobileFilterOpen={() => setMobileFilterOpen(!mobileFilterOpen)}
             mobileFilterOpen={mobileFilterOpen}
           />
@@ -1679,6 +1672,7 @@ export default function CatalogPage() {
               {renderMobileFilters()}
             </Box>
             <Box 
+              ref={mobileContainerRef}
               onScroll={handleScroll} 
               sx={{ 
                 height: '100%',
@@ -1699,7 +1693,7 @@ export default function CatalogPage() {
                 </Card>
               ))
             ) : (
-                filteredParts.map((part, index) => (
+                parts.map((part, index) => (
                   <Card 
                     key={`mobile-part-${part._id || `loading-${index}`}-${index}`}
                     sx={{ mb: 2, cursor: 'pointer' }}
@@ -1718,8 +1712,10 @@ export default function CatalogPage() {
           </Box>
         </>
       ) : (
+        <>
         <Paper sx={{ width: '100%', overflow: 'hidden' }}>
           <TableContainer 
+            ref={desktopContainerRef}
             sx={{ maxHeight: 'calc(100vh - 150px)' }}
             onScroll={handleScroll}
           >
@@ -1734,7 +1730,7 @@ export default function CatalogPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {(isLoading && page === 0 ? Array(25).fill({}) : filteredParts)
+                {(isLoading && page === 0 ? Array(25).fill({}) : parts)
                   .map((part, index) => (
                     <TableRow 
                       key={`row-${part._id || `loading-${index}`}-${index}`}
@@ -1786,6 +1782,7 @@ export default function CatalogPage() {
             )}
           </TableContainer>
         </Paper>
+        </>
       )}
 
       {renderPartDialog()}
@@ -1801,7 +1798,8 @@ export default function CatalogPage() {
             variant="contained" 
             onClick={() => {
               setError(null);
-              fetchParts(page);
+              // Передаємо актуальні фільтри і тут
+              fetchParts(page, filters, universalNumberSearch);
             }}
             sx={{ mt: 1 }}
           >
@@ -1809,6 +1807,7 @@ export default function CatalogPage() {
           </Button>
         </Box>
       )}
+      <ScrollToTop scrollableContainerRef={activeContainerRef} />
     </Container>
   );
 }

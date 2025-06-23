@@ -14,24 +14,28 @@ import {
   ListItemButton, 
   ListItemIcon, 
   ListItemText,
-  Box 
+  Box, 
+  Divider
 } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import DirectionsCarIcon from '@mui/icons-material/DirectionsCar';
 import BuildIcon from '@mui/icons-material/Build';
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
 
-const NAV_ITEMS = [
-  { text: 'Каталог запчастин', href: '/catalog', icon: <BuildIcon /> },
-  { text: 'Каталог автомобілів', href: '/cars', icon: <DirectionsCarIcon /> },
-  { text: 'Адмін-панель', href: '/admin', icon: <AdminPanelSettingsIcon /> },
+const mainNavItems = [
+  { text: 'Запчастини', href: '/catalog', icon: <BuildIcon /> },
+  { text: 'Автомобілі', href: '/cars', icon: <DirectionsCarIcon /> },
 ];
+
+const adminNavItem = { text: 'Адмін-панель', href: '/admin', icon: <AdminPanelSettingsIcon /> };
+
+const allNavItems = [...mainNavItems, adminNavItem];
 
 export default function Navigation({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
 
-  const currentPage = NAV_ITEMS.find((item) => item.href === pathname);
+  const currentPage = allNavItems.find((item) => item.href === pathname);
   const pageTitle = currentPage ? currentPage.text : 'Каталог';
 
   const handleDrawerToggle = () => {
@@ -39,22 +43,37 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
   };
 
   const drawer = (
-    <Box onClick={handleDrawerToggle} sx={{ textAlign: 'center' }}>
-      <Typography variant="h6" sx={{ my: 2 }}>
-        Меню
-      </Typography>
-      <List>
-        {NAV_ITEMS.map((item) => (
-          <ListItem key={item.text} disablePadding>
-            <Link href={item.href} passHref style={{ textDecoration: 'none', color: 'inherit', width: '100%' }}>
-              <ListItemButton selected={pathname === item.href}>
-                <ListItemIcon>{item.icon}</ListItemIcon>
-                <ListItemText primary={item.text} />
-              </ListItemButton>
-            </Link>
-          </ListItem>
-        ))}
-      </List>
+    <Box onClick={handleDrawerToggle} sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <Box>
+        <Typography variant="h6" sx={{ my: 2, textAlign: 'center' }}>
+          Меню
+        </Typography>
+        <List>
+          {mainNavItems.map((item) => (
+            <ListItem key={item.text} disablePadding>
+              <Link href={item.href} passHref style={{ textDecoration: 'none', color: 'inherit', width: '100%' }}>
+                <ListItemButton selected={pathname === item.href}>
+                  <ListItemIcon>{item.icon}</ListItemIcon>
+                  <ListItemText primary={item.text} />
+                </ListItemButton>
+              </Link>
+            </ListItem>
+          ))}
+        </List>
+      </Box>
+      <Box sx={{ marginTop: 'auto' }}>
+        <Divider />
+        <List>
+            <ListItem key={adminNavItem.text} disablePadding>
+              <Link href={adminNavItem.href} passHref style={{ textDecoration: 'none', color: 'inherit', width: '100%' }}>
+                <ListItemButton selected={pathname === adminNavItem.href}>
+                  <ListItemIcon>{adminNavItem.icon}</ListItemIcon>
+                  <ListItemText primary={adminNavItem.text} />
+                </ListItemButton>
+              </Link>
+            </ListItem>
+        </List>
+      </Box>
     </Box>
   );
 

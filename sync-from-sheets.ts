@@ -172,12 +172,13 @@ interface Car {
   status: string;
   description: string;
   steeringWheel: string;
-  drive: string;
+  driveTrain: string;
   transmissionType: string;
   transmissionModel: string;
   vin: string;
   mileage: number;
   note: string;
+  price?: number;
 }
 
 const carsMapping: Record<string, keyof Car> = {
@@ -194,14 +195,15 @@ const carsMapping: Record<string, keyof Car> = {
   'Статус': 'status',
   'Описание': 'description',
   'Руль': 'steeringWheel',
-  'Привід': 'drive',
+  'Привод': 'driveTrain',
   'Тип КПП': 'transmissionType',
   'Модель КПП': 'transmissionModel',
   'VIN': 'vin',
-  'Пробіг': 'mileage',
+  'Пробег': 'mileage',
   'Заметка': 'note',
+  'Цена': 'price',
 };
-const carsNumericFields: (keyof Car)[] = ['mileage'];
+const carsNumericFields: (keyof Car)[] = ['mileage', 'price'];
 const carsArrayFields: (keyof Car)[] = ['images'];
 
 // --- Основна функція ---
