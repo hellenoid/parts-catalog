@@ -1389,7 +1389,7 @@ const CatalogPageContent = () => {
                     color="primary"
                     size="medium"
                   />
-                  <GrnPrice price={selectedPart.price} size="medium" />
+                  <GrnPrice price={selectedPart.price} rate={rate} size="medium" />
                 </Box>
                 <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
                   {selectedPart.condition && (
@@ -1506,7 +1506,7 @@ const CatalogPageContent = () => {
                   color="primary"
                   size="small"
                 />
-                <GrnPrice price={part.price} size="small" />
+                <GrnPrice price={part.price} rate={rate} size="small" />
               </Grid>
               <Grid item xs={12} sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
                 {part.condition && (
@@ -1531,20 +1531,7 @@ const CatalogPageContent = () => {
   );
 
   // Додаю компонент для гривневої ціни
-  function GrnPrice({ price, size }: { price: number; size: 'small' | 'medium' }) {
-    const [rate, setRate] = useState<number | null>(null);
-    useEffect(() => {
-      async function fetchRate() {
-        try {
-          const res = await fetch('/api/dollar-rate');
-          const data = await res.json();
-          setRate(data.rate);
-        } catch (e) {
-          setRate(null);
-        }
-      }
-      fetchRate();
-    }, []);
+  function GrnPrice({ price, rate, size }: { price: number; rate: number | null; size: 'small' | 'medium' }) {
     if (!rate) return null;
     const grn = Math.ceil((rate + 0.5) * price / 10) * 10;
     return (
