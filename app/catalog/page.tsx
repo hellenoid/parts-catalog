@@ -273,7 +273,7 @@ const MobileFilters: React.FC<{
         fullWidth
         size="small"
         placeholder="Номер запчастини"
-        value={universalNumberSearch}
+        value={universalNumberSearch || ''}
         onChange={(e) => onUniversalNumberSearchChange(e.target.value)}
         InputProps={{
           startAdornment: (
@@ -489,7 +489,7 @@ const CatalogPageContent = () => {
         setFilters(initialFilters);
       }
       const savedUniversalSearch = localStorage.getItem('universalNumberSearch');
-      if (savedUniversalSearch) {
+      if (savedUniversalSearch && savedUniversalSearch !== 'null') {
         setUniversalNumberSearch(savedUniversalSearch);
       } else {
         setUniversalNumberSearch('');
@@ -518,7 +518,6 @@ const CatalogPageContent = () => {
     };
     
     updateOptions();
-    setUniversalNumberSearch('');
     fetchParts(0, filters, universalNumberSearch);
   }, [filters, universalNumberSearch]);
 
@@ -1550,7 +1549,7 @@ const CatalogPageContent = () => {
   }, [filters]);
 
   useEffect(() => {
-    localStorage.setItem('universalNumberSearch', universalNumberSearch);
+    localStorage.setItem('universalNumberSearch', universalNumberSearch || '');
   }, [universalNumberSearch]);
 
   const handleNumberClick = (value: string, field: keyof Filters) => (event: React.MouseEvent) => {
@@ -1606,19 +1605,23 @@ const CatalogPageContent = () => {
 
   return (
     <Container maxWidth={false} sx={{ py: 2 }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2, flexWrap: 'wrap' }}>
-        <Chip label={rate ? `Курс $: ${rate}` : 'Курс $: ...'} sx={{ bgcolor: '#FFD600', color: '#333', fontWeight: 600 }} size="small" />
-        {dateStr && (
-          <Typography variant="caption" sx={{ color: '#555' }}>
-            {dateStr}
-          </Typography>
-        )}
-        <Chip label={`Знайдено: ${totalCount}`} size="small" sx={{ bgcolor: 'orange', color: 'white', fontWeight: 600 }} />
-        {donorNumberFromQuery && (
-          <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={() => router.back()} size="small" sx={{ ml: 'auto' }}>
-            Повернутись
-          </Button>
-        )}
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 2, flexWrap: 'nowrap', gap: 2 }}>
+        <Box>
+            <Chip label={rate ? `Курс $: ${rate}` : 'Курс $: ...'} sx={{ bgcolor: '#FFD600', color: '#333', fontWeight: 600 }} size="small" />
+            {dateStr && (
+              <Typography variant="caption" sx={{ color: '#555', display: 'block', mt: 0.5 }}>
+                {dateStr}
+              </Typography>
+            )}
+        </Box>
+        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 1 }}>
+            <Chip label={`Знайдено: ${totalCount}`} size="small" sx={{ bgcolor: 'orange', color: 'white', fontWeight: 600 }} />
+            {donorNumberFromQuery && (
+              <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={() => router.back()} size="small">
+                Повернутись
+              </Button>
+            )}
+        </Box>
       </Box>
 
       {isMobile ? (

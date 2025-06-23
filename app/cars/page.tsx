@@ -84,7 +84,7 @@ export default function CarsPage() {
     }
 
     const savedSearch = localStorage.getItem('carUniversalSearch');
-    if (savedSearch) {
+    if (savedSearch && savedSearch !== 'null') {
       setUniversalSearch(savedSearch);
     }
 
@@ -142,7 +142,7 @@ export default function CarsPage() {
   }, [loading, cars, hasMore]);
 
   useEffect(() => {
-    localStorage.setItem('carUniversalSearch', universalSearch);
+    localStorage.setItem('carUniversalSearch', universalSearch || '');
   }, [universalSearch]);
 
   return (
@@ -154,8 +154,7 @@ export default function CarsPage() {
           zIndex: 1101,
           backgroundColor: 'background.default',
           pt: 2,
-          pb: 1,
-          mb: 2,
+          pb: 2,
           display: 'flex',
           gap: 2,
           alignItems: 'center'
@@ -166,7 +165,7 @@ export default function CarsPage() {
             variant="outlined"
             label="Пошук (Марка, модель, двигун...)"
             size="small"
-            value={universalSearch}
+            value={universalSearch || ''}
             onChange={(e) => setUniversalSearch(e.target.value)}
             InputProps={{
               startAdornment: (
