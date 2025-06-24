@@ -46,29 +46,11 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({ images, fullsc
         });
         return;
       } catch (e) {
-        // Якщо не вдалося поділитися файлом, fallback на посилання
-      }
-    }
-    // Якщо не підтримується або сталася помилка — fallback
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: 'Фото запчастини',
-          url: src
-        });
+        alert('Не вдалося поділитися файлом');
         return;
-      } catch (e) {}
-    }
-    if (navigator.clipboard) {
-      try {
-        await navigator.clipboard.writeText(src);
-        alert('Посилання на фото скопійовано!');
-      } catch (e) {
-        alert('Не вдалося скопіювати посилання');
       }
-    } else {
-      alert('Ваш браузер не підтримує поділитися або копіювання');
     }
+    alert('Ваш браузер не підтримує поділитися файлом напряму.');
   };
 
   useEffect(() => {
