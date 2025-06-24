@@ -7,7 +7,8 @@ import 'swiper/css/pagination';
 import 'swiper/css/zoom';
 
 import { Box, Typography, Dialog, DialogContent, IconButton } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
+import CloseIcon from '@mui/icons-material/Close'
+import ShareIcon from '@mui/icons-material/Share';
 import ImageWithFallback from './ImageWithFallback';
 
 interface CustomImageGalleryProps {
@@ -29,6 +30,45 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({ images, fullsc
 
   const handleCloseLightbox = () => {
     setLightboxOpen(false);
+  };
+
+  const handleShare = async (src: string) => {
+    // Спроба поділитися файлом через Web Share API
+    if (navigator.canShare && navigator.canShare({ files: [new File([], '')] })) {
+      try {
+        const response = await fetch(src);
+        const blob = await response.blob();
+        const file = new File([blob], 'image.jpg', { type: blob.type });
+        await navigator.share({
+          files: [file],
+          title: 'Фото запчастини',
+          text: 'Ділюся фото запчастини'
+        });
+        return;
+      } catch (e) {
+        // Якщо не вдалося поділитися файлом, fallback на посилання
+      }
+    }
+    // Якщо не підтримується або сталася помилка — fallback
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: 'Фото запчастини',
+          url: src
+        });
+        return;
+      } catch (e) {}
+    }
+    if (navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(src);
+        alert('Посилання на фото скопійовано!');
+      } catch (e) {
+        alert('Не вдалося скопіювати посилання');
+      }
+    } else {
+      alert('Ваш браузер не підтримує поділитися або копіювання');
+    }
   };
 
   useEffect(() => {
@@ -102,18 +142,40 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({ images, fullsc
           style={{ width: '100%', height: '100%', touchAction: 'pan-y' }}
         >
           {images.map((src, i) => (
-            <SwiperSlide key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Box onClick={() => handleImageClick(i)} sx={{ cursor: fullscreen ? 'pointer' : 'default', width: '100%', height: '100%' }}>
-                <ImageWithFallback
-                  src={src}
-                  alt={`Зображення ${i + 1}`}
+            <SwiperSlide key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+              <Box sx={{ position: 'relative', width: '100%', height: '100%' }}>
+                <Box onClick={() => handleImageClick(i)} sx={{ cursor: fullscreen ? 'pointer' : 'default', width: '100%', height: '100%' }}>
+                  <ImageWithFallback
+                    src={src}
+                    alt={`Зображення ${i + 1}`}
+                    sx={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'contain',
+                      display: 'block',
+                    }}
+                  />
+                </Box>
+                <IconButton
+                  onClick={(e) => { e.stopPropagation(); handleShare(src); }}
                   sx={{
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'contain',
-                    display: 'block',
+                    position: 'absolute',
+                    top: 8,
+                    right: 8,
+                    backgroundColor: 'rgba(0,0,0,0.5)',
+                    color: '#fff',
+                    width: 32,
+                    height: 32,
+                    zIndex: 2,
+                    boxShadow: 2,
+                    '&:hover': { backgroundColor: 'rgba(0,0,0,0.7)' },
+                    borderRadius: '50%',
                   }}
-                />
+                  size="small"
+                  aria-label="Поділитися фото"
+                >
+                  <ShareIcon fontSize="small" />
+                </IconButton>
               </Box>
             </SwiperSlide>
           ))}
@@ -146,26 +208,56 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({ images, fullsc
             },
           }}
         >
-          <IconButton
-            edge="end"
-            color="inherit"
-            onClick={handleCloseLightbox}
-            aria-label="close"
-            sx={{
-              position: 'absolute',
-              top: 10,
-              right: 10,
-              zIndex: 2,
-              color: 'white',
-              backgroundColor: 'rgba(0,0,0,0.5)',
-              '&:hover': {
-                  backgroundColor: 'rgba(0,0,0,0.7)',
-              }
-            }}
-          >
-            <CloseIcon />
-          </IconButton>
-          <DialogContent sx={{ p: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <DialogContent sx={{ p: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+            <Box sx={{ position: 'absolute', top: 0, right: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 10 }}>
+              <Box sx={{ position: 'absolute', top: 16, right: 16, pointerEvents: 'auto' }}>
+                <IconButton
+                  edge="end"
+                  color="inherit"
+                  onClick={handleCloseLightbox}
+                  aria-label="close"
+                  sx={{
+                    backgroundColor: 'rgba(0,0,0,0.5)',
+                    width: 32,
+                    height: 32,
+                    padding: 0,
+                    minWidth: 0,
+                    borderRadius: '50%',
+                    boxShadow: 2,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#fff',                    
+                    '&:hover': { backgroundColor: 'rgba(0,0,0,0.7)' },
+                  }}
+                >
+                  <CloseIcon style={{ fontSize: 20 }} />
+                </IconButton>
+              </Box>
+              <Box sx={{ position: 'absolute', top: 56, right: 16, pointerEvents: 'auto' }}>
+                <IconButton
+                  onClick={(e) => { e.stopPropagation(); if (images[initialSlide]) handleShare(images[initialSlide]); }}
+                  sx={{
+                    backgroundColor: 'rgba(0,0,0,0.5)',
+                    width: 32,
+                    height: 32,
+                    padding: 0,
+                    minWidth: 0,
+                    borderRadius: '50%',
+                    boxShadow: 2,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#fff',
+                    '&:hover': { backgroundColor: 'rgba(0,0,0,0.7)' },
+                  }}
+                  size="small"
+                  aria-label="Поділитися фото"
+                >
+                  <ShareIcon fontSize="inherit" sx={{ fontSize: 20 }} />
+                </IconButton>
+              </Box>
+            </Box>
             <Swiper
               initialSlide={initialSlide}
               modules={[Navigation, Pagination, Zoom]}

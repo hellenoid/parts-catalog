@@ -1,7 +1,6 @@
 name: Deploy to Vercel
 
 env:
-  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
   VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
   MONGODB_URI: ${{ secrets.MONGODB_URI }}
   GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT }}
@@ -9,9 +8,6 @@ env:
 
 on:
   push:
-    branches:
-      - main
-  pull_request:
     branches:
       - main
 
