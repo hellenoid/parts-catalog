@@ -21,11 +21,14 @@ interface CustomImageGalleryProps {
 const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({ images, fullscreen = true, itemNumber = '', manufacturerNumber = '' }) => {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [initialSlide, setInitialSlide] = useState(0);
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [activeLightboxSlide, setActiveLightboxSlide] = useState(0);
   const [universalSearch, setUniversalSearch] = useState(null);
 
   const handleImageClick = (index: number) => {
     if (fullscreen) {
       setInitialSlide(index);
+      setActiveLightboxSlide(index);
       setLightboxOpen(true);
     }
   };
@@ -124,6 +127,7 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({ images, fullsc
       }}>
         <Swiper
           modules={[Navigation, Pagination]}
+          onSlideChange={(swiper) => setActiveSlide(swiper.activeIndex)}
           spaceBetween={10}
           slidesPerView={1}
           navigation
@@ -131,44 +135,42 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({ images, fullsc
           style={{ width: '100%', height: '100%', touchAction: 'pan-y' }}
         >
           {images.map((src, i) => (
-            <SwiperSlide key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
-              <Box sx={{ position: 'relative', width: '100%', height: '100%' }}>
-                <Box onClick={() => handleImageClick(i)} sx={{ cursor: fullscreen ? 'pointer' : 'default', width: '100%', height: '100%' }}>
-                  <ImageWithFallback
-                    src={src}
-                    alt={`Зображення ${i + 1}`}
-                    sx={{
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'contain',
-                      display: 'block',
-                    }}
-                  />
-                </Box>
-                <IconButton
-                  onClick={(e) => { e.stopPropagation(); handleShare(src); }}
+            <SwiperSlide key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Box onClick={() => handleImageClick(i)} sx={{ cursor: fullscreen ? 'pointer' : 'default', width: '100%', height: '100%' }}>
+                <ImageWithFallback
+                  src={src}
+                  alt={`Зображення ${i + 1}`}
                   sx={{
-                    position: 'absolute',
-                    top: 8,
-                    right: 8,
-                    backgroundColor: 'rgba(0,0,0,0.5)',
-                    color: '#fff',
-                    width: 32,
-                    height: 32,
-                    zIndex: 2,
-                    boxShadow: 2,
-                    '&:hover': { backgroundColor: 'rgba(0,0,0,0.7)' },
-                    borderRadius: '50%',
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'contain',
+                    display: 'block',
                   }}
-                  size="small"
-                  aria-label="Поділитися фото"
-                >
-                  <ShareIcon fontSize="small" />
-                </IconButton>
+                />
               </Box>
             </SwiperSlide>
           ))}
         </Swiper>
+        <IconButton
+          onClick={(e) => { e.stopPropagation(); handleShare(images[activeSlide]); }}
+          sx={{
+            position: 'absolute',
+            top: 8,
+            right: 8,
+            backgroundColor: 'rgba(0,0,0,0.5)',
+            color: '#fff',
+            width: 32,
+            height: 32,
+            zIndex: 10,
+            boxShadow: 2,
+            '&:hover': { backgroundColor: 'rgba(0,0,0,0.7)' },
+            borderRadius: '50%',
+          }}
+          size="small"
+          aria-label="Поділитися фото"
+        >
+          <ShareIcon fontSize="small" />
+        </IconButton>
       </Box>
 
       {fullscreen && (
@@ -225,7 +227,7 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({ images, fullsc
               </Box>
               <Box sx={{ position: 'absolute', top: 56, right: 16, pointerEvents: 'auto' }}>
                 <IconButton
-                  onClick={(e) => { e.stopPropagation(); if (images[initialSlide]) handleShare(images[initialSlide]); }}
+                  onClick={(e) => { e.stopPropagation(); if (images[activeLightboxSlide]) handleShare(images[activeLightboxSlide]); }}
                   sx={{
                     backgroundColor: 'rgba(0,0,0,0.5)',
                     width: 32,
@@ -249,6 +251,7 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({ images, fullsc
             </Box>
             <Swiper
               initialSlide={initialSlide}
+              onSlideChange={(swiper) => setActiveLightboxSlide(swiper.activeIndex)}
               modules={[Navigation, Pagination, Zoom]}
               zoom={true}
               spaceBetween={10}
