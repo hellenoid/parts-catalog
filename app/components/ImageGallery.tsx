@@ -46,7 +46,9 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({ images, fullsc
         });
         return;
       } catch (e) {
-        alert('Не вдалося поділитися файлом');
+        if (!(e instanceof DOMException && e.name === 'AbortError')) {
+          alert('Не вдалося поділитися файлом');
+        }
         return;
       }
     }

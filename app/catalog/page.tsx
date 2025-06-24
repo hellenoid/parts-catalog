@@ -33,6 +33,8 @@ import {
   CircularProgress,
   Autocomplete,
   Skeleton,
+  Switch,
+  FormControlLabel,
 } from '@mui/material';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import CloseIcon from '@mui/icons-material/Close';
@@ -258,6 +260,8 @@ const MobileFilters: React.FC<{
   onClearAll: () => void;
   onMobileFilterOpen: () => void;
   mobileFilterOpen: boolean;
+  exactMatch: boolean;
+  onExactMatchChange: (value: boolean) => void;
 }> = ({
   universalNumberSearch,
   onUniversalNumberSearchChange,
@@ -265,16 +269,19 @@ const MobileFilters: React.FC<{
   onFilterChange,
   onClearAll,
   onMobileFilterOpen,
-  mobileFilterOpen
+  mobileFilterOpen,
+  exactMatch,
+  onExactMatchChange
 }) => (
   <Box sx={{ mb: 2 }}>
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 2 }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
       <TextField
         fullWidth
         size="small"
         placeholder="Номер запчастини"
         value={universalNumberSearch || ''}
         onChange={(e) => onUniversalNumberSearchChange(e.target.value)}
+        sx={{ flexGrow: 1 }}
         InputProps={{
           startAdornment: (
             <InputAdornment position="start">
@@ -294,7 +301,19 @@ const MobileFilters: React.FC<{
           ) : null,
         }}
       />
-      <Box sx={{ display: 'flex', gap: 1 }}>
+      <FormControlLabel
+        control={
+          <Switch
+            checked={exactMatch}
+            onChange={(e) => onExactMatchChange(e.target.checked)}
+            size="small"
+          />
+        }
+        label="Повний збіг"
+        sx={{ mr: 0, ml: 'auto', whiteSpace: 'nowrap', '& .MuiTypography-root': { fontSize: '0.8rem' } }}
+      />
+    </Box>
+    <Box sx={{ display: 'flex', gap: 1 }}>
         <Button
           variant="outlined"
           size="small"
@@ -343,7 +362,6 @@ const MobileFilters: React.FC<{
             ) : null,
           }}
         />
-      </Box>
     </Box>
     {Object.entries(filters).some(([_, value]) => value) && (
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
@@ -415,6 +433,7 @@ const CatalogPageContent = () => {
   const [error, setError] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState(0);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  const [exactMatch, setExactMatch] = useState(false);
   const [nameOptions, setNameOptions] = useState<string[]>([]);
   const [colorOptions, setColorOptions] = useState<string[]>([]);
   const [bodyOptions, setBodyOptions] = useState<string[]>([]);
@@ -454,7 +473,7 @@ const CatalogPageContent = () => {
     
     fetchParts(0, filters, universalNumberSearch);
     setPage(0);
-  }, [filters, universalNumberSearch]);
+  }, [filters, universalNumberSearch, exactMatch]);
 
   // Ефект, що реагує на URL як на головне джерело істини
   useEffect(() => {
@@ -519,7 +538,7 @@ const CatalogPageContent = () => {
     
     updateOptions();
     fetchParts(0, filters, universalNumberSearch);
-  }, [filters, universalNumberSearch]);
+  }, [filters, universalNumberSearch, exactMatch]);
 
   // Оновлюємо мобільну версію фільтрів
   const renderMobileFilters = () => (
@@ -1150,6 +1169,9 @@ const CatalogPageContent = () => {
       // Додаємо універсальний пошук по номерах з аргументів
       if (currentUniversalSearch) {
         queryParams.append('numberSearch', currentUniversalSearch);
+        if (exactMatch) {
+          queryParams.append('exactMatch', 'true');
+        }
       }
       
       // Оновлюємо параметри пагінації
@@ -1634,6 +1656,8 @@ const CatalogPageContent = () => {
             onClearAll={handleClearAll}
             onMobileFilterOpen={() => setMobileFilterOpen(!mobileFilterOpen)}
             mobileFilterOpen={mobileFilterOpen}
+            exactMatch={exactMatch}
+            onExactMatchChange={(value) => setExactMatch(value)}
           />
           <Box 
             sx={{ 

@@ -89,13 +89,23 @@ export async function GET(request: Request) {
     // Універсальний пошук по номерах (OE + крос)
     if (searchParams.has('numberSearch')) {
       const value = searchParams.get('numberSearch');
+      const exactMatch = searchParams.get('exactMatch') === 'true';
+
       if (value) {
         const normalizedValue = normalizeSearchValue(value);
-        const searchRegex = new RegExp(normalizedValue.split('').join('[-\\s]*'), 'i');
-        query.$or = [
-          { manufacturerNumber: searchRegex },
-          { crossNumbers: { $in: [searchRegex] } }
-        ];
+        
+        if (exactMatch) {
+          // Точний пошук тільки по manufacturerNumber
+          const searchRegex = new RegExp('^' + normalizedValue.split('').join('[-\\s]*') + '$', 'i');
+          query.manufacturerNumber = searchRegex;
+        } else {
+          // Стандартний пошук по OE та крос-номерах
+          const searchRegex = new RegExp(normalizedValue.split('').join('[-\\s]*'), 'i');
+          query.$or = [
+            { manufacturerNumber: searchRegex },
+            { crossNumbers: { $in: [searchRegex] } }
+          ];
+        }
       }
     }
 
