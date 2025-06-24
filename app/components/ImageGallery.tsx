@@ -14,9 +14,11 @@ import ImageWithFallback from './ImageWithFallback';
 interface CustomImageGalleryProps {
   images: string[];
   fullscreen?: boolean;
+  itemNumber?: string;
+  manufacturerNumber?: string;
 }
 
-const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({ images, fullscreen = true }) => {
+const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({ images, fullscreen = true, itemNumber = '', manufacturerNumber = '' }) => {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [initialSlide, setInitialSlide] = useState(0);
   const [universalSearch, setUniversalSearch] = useState(null);
@@ -36,16 +38,19 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({ images, fullsc
     // Спроба поділитися файлом через Web Share API
     if (navigator.canShare && navigator.canShare({ files: [new File([], '')] })) {
       try {
-        const response = await fetch(src);
+        const proxyUrl = `/api/image-proxy?url=${encodeURIComponent(src)}`;
+        const response = await fetch(proxyUrl);
         const blob = await response.blob();
-        const file = new File([blob], 'image.jpg', { type: blob.type });
+        const fileName = `${itemNumber}${manufacturerNumber ? `_${manufacturerNumber}` : ''}.jpg`;
+        const file = new File([blob], fileName, { type: blob.type });
         await navigator.share({
           files: [file],
-          title: 'Фото запчастини',
-          text: 'Ділюся фото запчастини'
+          title: `${itemNumber}`,
+          text: `${manufacturerNumber}`
         });
         return;
       } catch (e) {
+        console.error('Помилка при спробі поділитися файлом:', e);
         if (!(e instanceof DOMException && e.name === 'AbortError')) {
           alert('Не вдалося поділитися файлом');
         }
