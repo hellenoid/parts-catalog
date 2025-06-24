@@ -94,7 +94,11 @@ const CarsList: React.FC<CarsListProps> = ({ cars, loading, isLoadingMore, hasMo
                   justifyContent: 'center',
                 }}
               >
-                <ImageGallery images={car.images || []} fullscreen={true} />
+                <ImageGallery 
+                  images={car.images || []} 
+                  fullscreen={true} 
+                  itemNumber={car.donorNumber} 
+                />
               </Box>
               <CardContent sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
