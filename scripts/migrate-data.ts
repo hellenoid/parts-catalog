@@ -2,13 +2,21 @@ import { google } from 'googleapis';
 import mongoose from 'mongoose';
 import * as path from 'path';
 import Part from '../app/api/models/Part';
+import { MongoClient } from 'mongodb';
+import { parse } from 'csv-parse/sync';
+import * as fs from 'fs';
 
 // Налаштування для Google Sheets
 const SPREADSHEET_ID = '1Fmhj8EFEqQXxGmh6Qad4YAJLCua0eZwpRCLQ87yUYYQ';
 const RANGE = 'Catalog!A2:AE'; // Починаємо з другого рядка, пропускаючи заголовки
 
 // MongoDB Atlas URI
-const MONGODB_URI = 'mongodb+srv://hellenoid:a8zsCDF2DQcPJC.@cluster0.mgcijwx.mongodb.net/parts-catalog?retryWrites=true&w=majority&appName=Cluster0';
+const MONGODB_URI = process.env.MONGODB_URI || '';
+
+if (!MONGODB_URI) {
+  console.error('MONGODB_URI не вказано в змінних середовища');
+  process.exit(1);
+}
 
 // Функція для отримання авторизованого клієнта Google
 async function getAuthClient() {

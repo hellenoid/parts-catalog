@@ -1,7 +1,12 @@
 import mongoose from 'mongoose';
 import Part from '../app/api/models/Part';
 
-const MONGODB_URI = 'mongodb+srv://hellenoid:a8zsCDF2DQcPJC.@cluster0.mgcijwx.mongodb.net/parts-catalog?retryWrites=true&w=majority&appName=Cluster0';
+const MONGODB_URI = process.env.MONGODB_URI || '';
+
+if (!MONGODB_URI) {
+  console.error('MONGODB_URI не вказано в змінних середовища');
+  process.exit(1);
+}
 
 async function analyzeData() {
   try {

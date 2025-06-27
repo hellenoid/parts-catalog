@@ -1,8 +1,15 @@
 import { MongoClient } from 'mongodb';
 import fetch from 'node-fetch';
 import { parse } from 'csv-parse';
+import * as fs from 'fs';
 
-const MONGODB_URI = 'mongodb+srv://hellenoid:a8zsCDF2DQcPJC.@cluster0.mgcijwx.mongodb.net/parts-catalog?retryWrites=true&w=majority&appName=Cluster0';
+const MONGODB_URI = process.env.MONGODB_URI || '';
+
+if (!MONGODB_URI) {
+  console.error('MONGODB_URI не вказано в змінних середовища');
+  process.exit(1);
+}
+
 const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSCkqgz71AYDgRVfnfWTQyFEBwrpb3e6WUlpfW4mKIuQXPXuhJzDKPTjih6v9HLBXPUDP37CI9dhadd/pub?gid=336370675&single=true&output=csv';
 
 async function importData() {

@@ -75,6 +75,8 @@ interface Part {
   images: string[];
   availability: {
     free: number;
+    reserved: number;
+    expected: number;
   };
   createdAt: string;
   updatedAt: string;
@@ -139,7 +141,7 @@ const columns = [
   { field: 'color', label: 'Колір', minWidth: 100 },
   { field: 'manufacturerNumber', label: 'Номер виробника', minWidth: 150 },
   { field: 'crossNumbers', label: 'Крос-номери', minWidth: 150 },
-  { field: 'availability', label: 'Наявність', minWidth: 100 },
+  { field: 'availability', label: 'Кількість', minWidth: 100 },
   { field: 'manufacturer', label: 'Виробник', minWidth: 120 },
   { field: 'condition', label: 'Стан', minWidth: 100 },
 ] as const;
@@ -1408,6 +1410,16 @@ const CatalogPageContent = () => {
                     <Typography variant="body1">{selectedPart.note}</Typography>
                   </Box>
                 )}
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Наявність
+                  </Typography>
+                  <Typography variant="body1">
+                    <Box component="span" sx={{ color: 'success.main', fontWeight: 'bold' }}>
+                      {selectedPart.availability?.free ?? 0} шт.
+                    </Box>
+                  </Typography>
+                </Box>
                 <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 3 }}>
                   <Chip 
                     label={`$${selectedPart.price}`}
@@ -1525,6 +1537,13 @@ const CatalogPageContent = () => {
                   </Typography>
                 </Grid>
               )}
+              <Grid item xs={12}>
+                <Typography variant="body2">
+                  <Box component="span" sx={{ color: 'success.main', fontWeight: 'bold' }}>
+                    Наявність: {part.availability?.free ?? 0}
+                  </Box>
+                </Typography>
+              </Grid>
               <Grid item xs={12} sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
                 <Chip 
                   label={`$${part.price}`}
@@ -1782,7 +1801,11 @@ const CatalogPageContent = () => {
                             column.field === 'position' 
                             ? `${part.position || ''} ${part.side || ''}`
                             : column.field === 'availability'
-                              ? `${part.availability?.free ?? 0}`
+                              ? (
+                                <Typography variant="body2" sx={{ color: 'success.main', fontWeight: 'bold' }}>
+                                  {part.availability?.free ?? 0}
+                                </Typography>
+                              )
                               : column.field === 'crossNumbers'
                                 ? part.crossNumbers?.join(', ')
                                   : part[column.field as keyof Part]
