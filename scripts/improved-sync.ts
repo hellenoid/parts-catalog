@@ -253,8 +253,17 @@ try {
     });
     // Валідація
     if (!item.itemNumber) return null;
+    // Формуємо об'єкт availability
+    item.availability = {
+      free: item.availabilityFree || 0,
+      reserved: item.availabilityReserved || 0,
+      expected: item.availabilityExpected || 0
+    };
+    delete item.availabilityFree;
+    delete item.availabilityReserved;
+    delete item.availabilityExpected;
     return item;
-      }
+  }
 
   // --- СПЕЦИФІЧНА ЛОГІКА ДЛЯ АВТОМОБІЛІВ ---
 

@@ -29,9 +29,11 @@ export interface Part {
   section: string;
   textBlock: string;
   createdAt: string;
-  availabilityFree: number;
-  availabilityReserved: number;
-  availabilityExpected: number;
+  availability: {
+    free: number;
+    reserved: number;
+    expected: number;
+  };
 }
 
 export type CsvRecord = {
@@ -135,9 +137,11 @@ export async function readCSV(filePath: string): Promise<Part[]> {
     section: record[importKeys.section],
     textBlock: record[importKeys.textBlock],
     createdAt: record[importKeys.createdAt],
-    availabilityFree: parseInt(record[importKeys.availabilityFree]) || 0,
-    availabilityReserved: parseInt(record[importKeys.availabilityReserved]) || 0,
-    availabilityExpected: parseInt(record[importKeys.availabilityExpected]) || 0
+    availability: {
+      free: parseInt(record[importKeys.availabilityFree]) || 0,
+      reserved: parseInt(record[importKeys.availabilityReserved]) || 0,
+      expected: parseInt(record[importKeys.availabilityExpected]) || 0
+    }
   }));
 }
 

@@ -29,9 +29,11 @@ export interface Part {
   section: string;
   textBlock: string;
   createdAt: string;
-  availabilityFree: number;
-  availabilityReserved: number;
-  availabilityExpected: number;
+  availability: {
+    free: number;
+    reserved: number;
+    expected: number;
+  };
 }
 
 export async function readCSV(filePath: string): Promise<Part[]> {
@@ -67,9 +69,11 @@ export async function readCSV(filePath: string): Promise<Part[]> {
     section: record['Секция'],
     textBlock: record['Текстовый блок'],
     createdAt: record['Создан'],
-    availabilityFree: parseInt(record['Украина (свободно)']) || 0,
-    availabilityReserved: parseInt(record['Украина (резерв)']) || 0,
-    availabilityExpected: parseInt(record['Украина (ожидается)']) || 0
+    availability: {
+      free: parseInt(record['Украина (свободно)']) || 0,
+      reserved: parseInt(record['Украина (резерв)']) || 0,
+      expected: parseInt(record['Украина (ожидается)']) || 0
+    }
   }));
 }
 

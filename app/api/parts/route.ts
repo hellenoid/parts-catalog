@@ -25,7 +25,6 @@ const createPartialMatchRegex = (value: string) => {
 };
 
 export async function GET(request: Request) {
-  console.log('GET /api/parts - Start');
   try {
     const { searchParams } = new URL(request.url);
     
@@ -126,22 +125,28 @@ export async function GET(request: Request) {
       }
     }
 
-    console.log('Final query:', JSON.stringify(query, null, 2));
-
     await connectDB();
     
     // Отримуємо загальну кількість документів
     const total = await Part.countDocuments(query);
-    console.log('Total documents:', total);
     
     // Отримуємо документи з пагінацією
-    const parts = await Part.find(query)
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean();
-    
-    console.log(`Found ${parts?.length || 0} parts`);
+    const parts = await Part.aggregate([
+      { $match: query },
+      { $sort: { createdAt: -1 } },
+      { $skip: skip },
+      { $limit: limit },
+      {
+        $addFields: {
+          availability: {
+            $mergeObjects: [
+              { free: 0, reserved: 0, expected: 0 },
+              { $ifNull: [ '$availability', {} ] }
+            ]
+          }
+        }
+      }
+    ]);
     
     return new NextResponse(JSON.stringify({ 
       parts,
@@ -169,10 +174,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  console.log('POST /api/parts - Start');
   try {
     const body = await request.json();
-    console.log('Request body:', JSON.stringify(body));
     
     await connectDB();
     
@@ -185,7 +188,6 @@ export async function POST(request: Request) {
     }
     
     const part = await Part.create(body);
-    console.log('Part created:', JSON.stringify(part));
     
     return new NextResponse(JSON.stringify(part), {
       status: 201,

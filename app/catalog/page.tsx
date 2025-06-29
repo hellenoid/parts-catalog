@@ -1452,7 +1452,8 @@ const CatalogPageContent = () => {
     </Dialog>
   );
 
-  const renderMobileCard = (part: Part) => (
+  const renderMobileCard = (part: Part) => {
+    return (
       <CardContent>
         <Grid container spacing={2}>
           {part.images && part.images.length > 0 && (
@@ -1572,7 +1573,8 @@ const CatalogPageContent = () => {
           </Grid>
         </Grid>
       </CardContent>
-  );
+    );
+  };
 
   // Додаю компонент для гривневої ціни
   function GrnPrice({ price, rate, size }: { price: number; rate: number | null; size: 'small' | 'medium' }) {

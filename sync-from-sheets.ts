@@ -215,7 +215,23 @@ async function main() {
     logger.info('Connected to MongoDB.');
         
     const partsData = await fetchCsvFromUrl<Part>(SHEETS_URL_PARTS!, partsMapping, partsNumericFields, partsArrayFields);
-    await syncCollection(client, 'parts', partsData.filter(p => p.itemNumber), 'itemNumber');
+    // Формуємо сучасну структуру availability
+    const partsDataWithAvailability = partsData.filter(p => p.itemNumber).map(p => {
+      return {
+        ...p,
+        availability: {
+          free: p.availabilityFree || 0,
+          reserved: p.availabilityReserved || 0,
+          expected: p.availabilityExpected || 0
+        }
+      };
+    });
+    (partsDataWithAvailability as any[]).forEach(p => {
+      if ('availabilityFree' in p) delete p.availabilityFree;
+      if ('availabilityReserved' in p) delete p.availabilityReserved;
+      if ('availabilityExpected' in p) delete p.availabilityExpected;
+    });
+    await syncCollection(client, 'parts', partsDataWithAvailability, 'itemNumber');
 
     const carsData = await fetchCsvFromUrl<Car>(SHEETS_URL_CARS!, carsMapping, carsNumericFields, carsArrayFields);
     await syncCollection(client, 'cars', carsData.filter(c => c.donorNumber), 'donorNumber');

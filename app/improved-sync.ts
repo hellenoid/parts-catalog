@@ -26,7 +26,9 @@ interface Part {
   section: string;
   textBlock: string;
   createdAt: string;
-  availabilityFree: number;
-  availabilityReserved: number;
-  availabilityExpected: number;
+  availability: {
+    free: number;
+    reserved: number;
+    expected: number;
+  };
 } 
