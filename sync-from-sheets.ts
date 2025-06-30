@@ -244,8 +244,8 @@ async function main() {
 
     const carsData = await fetchCsvFromUrl<Car>(SHEETS_URL_CARS!, carsMapping, carsNumericFields, carsArrayFields);
     const carsDataProcessed = carsData.filter(c => c.donorNumber).map(car => {
-        if (car.vin === '') {
-            car.vin = null;
+        if (car.vin === '' || car.vin === null) {
+            delete (car as any).vin;
         }
         return car;
     });

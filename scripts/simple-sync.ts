@@ -54,29 +54,37 @@ async function fetchCars(): Promise<any[]> {
     const response = await axios.get(SHEETS_URL_CARS);
     const records = parse(response.data, { columns: true, skip_empty_lines: true, trim: true });
 
-    return records.map((record: any) => ({
-        donorNumber: record['Номер донора'],
-        images: record['Превью'] ? record['Превью'].split(',').map((url: string) => url.trim()) : [],
-        storage: record['Поставка'],
-        brand: record['Марка'],
-        modelName: record['Модель'],
-        body: record['Кузов'],
-        equipment: record['Комплектация'],
-        engine: record['Двигатель'],
-        year: record['Год выпуска'],
-        color: record['Цвет'],
-        status: record['Статус'],
-        description: record['Описание'],
-        steeringWheel: record['Руль'],
-        driveTrain: record['Привід'],
-        transmissionType: record['Тип КПП'] || '',
-        transmissionModel: record['Модель КПП'] || '',
-        vin: record['VIN'] || null,
-        mileage: parseInt(record['Пробіг']) || 0,
-        note: record['Заметка'] || '',
-        price: parseFloat(record['Цена']) || null,
-        createdAt: record['Создан'] || new Date().toISOString(),
-    }));
+    return records.map((record: any) => {
+        const car: any = {
+            donorNumber: record['Номер донора'] || '',
+            images: record['Превью'] ? record['Превью'].split(',').map((url: string) => url.trim()) : [],
+            storage: record['Поставка'] || '',
+            brand: record['Марка'] || '',
+            modelName: record['Модель'] || '',
+            body: record['Кузов'] || '',
+            equipment: record['Комплектация'] || '',
+            engine: record['Двигатель'] || '',
+            year: record['Год выпуска'] || '',
+            color: record['Цвет'] || '',
+            status: record['Статус'] || '',
+            description: record['Описание'] || '',
+            steeringWheel: record['Руль'] || '',
+            driveTrain: record['Привід'] || '',
+            transmissionType: record['Тип КПП'] || '',
+            transmissionModel: record['Модель КПП'] || '',
+            vin: record['VIN'] || null,
+            mileage: parseInt(record['Пробіг']) || 0,
+            note: record['Заметка'] || '',
+            price: parseFloat(record['Цена']) || null,
+            createdAt: record['Создан'] || new Date().toISOString(),
+        };
+
+        if (!car.vin) {
+            delete car.vin;
+        }
+
+        return car;
+    });
 }
 
 // --- ОСНОВНА ФУНКЦІЯ ---
