@@ -33,19 +33,22 @@ async function fetchCsvFromUrl<T>(url: string, mapping: Record<string, keyof T>,
       const key = mapping[header] as keyof T;
       const value = record[header];
 
-      if (value === undefined || value === null || value === '') continue;
-
       if (numericFields.includes(key)) {
-        item[key] = parseFloat(value.replace(/[^\d.-]/g, '')) || 0;
+        item[key] = value === undefined || value === null || value === '' ? 0 : parseFloat(value.replace(/[^\d.-]/g, '')) || 0;
       } else if (arrayFields.includes(key)) {
-        const values = value.split(',').map((s: string) => s.trim()).filter(Boolean);
-        if (key === 'images') {
-          item[key] = values.map((url: string) => url.startsWith('http') ? url : `https://${url}`);
+        if (value === undefined || value === null || value === '') {
+          item[key] = [];
         } else {
-          item[key] = values;
+          const values = value.split(',').map((s: string) => s.trim()).filter(Boolean);
+          if (key === 'images') {
+            item[key] = values.map((url: string) => url.startsWith('http') ? url : `https://${url}`);
+          } else {
+            item[key] = values;
+          }
         }
       } else {
-        item[key] = value.trim();
+        // Для текстових полів явно підставляємо порожній рядок, якщо value порожнє
+        item[key] = value === undefined || value === null ? '' : value.trim();
       }
     }
     return item as T;
