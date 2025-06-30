@@ -106,6 +106,12 @@ async function syncCollection<T extends { [key: string]: any }>(
     await collection.deleteMany({ _id: { $in: toDelete } } as Filter<T>);
     logger.info(`Deleted ${toDelete.length} items.`);
   }
+
+  // Після вставки/оновлення видаляємо всі зайві записи
+  const newIds = newData.map(item => item[identifierKey]);
+  await collection.deleteMany({ [identifierKey]: { $nin: newIds } } as Filter<T>);
+  logger.info(`Видалено всі зайві записи з ${collectionName}.`);
+
   logger.info(`--- Sync finished for collection: ${collectionName}. ---`);
 }
 

@@ -206,11 +206,11 @@ try {
         }
       }
 
-      if (toDelete.length > 0) {
-        const idsToDelete = toDelete.map(item => item[identifier]);
-        logger.info(`Deleting ${toDelete.length} items from ${collectionName}:`, { ids: idsToDelete });
-        await collection.deleteMany({ [identifier]: { $in: idsToDelete } });
-      }
+      // Видаляємо всі записи, яких немає у новому наборі
+      const newIds = newData.map((item: any) => item[identifier]);
+      await collection.deleteMany({ [identifier]: { $nin: newIds } });
+      logger.info(`Видалено всі зайві записи з ${collectionName}.`);
+
       logger.info(`--- Sync finished for collection: ${collectionName} ---`);
   }
 
