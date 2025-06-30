@@ -297,6 +297,9 @@ try {
       });
       // Валідація
       if (!item.donorNumber && !item.vin) return null;
+      if (item.vin === '') {
+        item.vin = null;
+      }
       return item;
   }
 

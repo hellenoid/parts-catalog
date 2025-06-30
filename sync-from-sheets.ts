@@ -184,7 +184,7 @@ interface Car {
   driveTrain: string;
   transmissionType: string;
   transmissionModel: string;
-  vin: string;
+  vin: string | null;
   mileage: number;
   note: string;
   price?: number;
@@ -243,7 +243,13 @@ async function main() {
     await syncCollection(client, 'parts', partsDataWithAvailability, 'itemNumber');
 
     const carsData = await fetchCsvFromUrl<Car>(SHEETS_URL_CARS!, carsMapping, carsNumericFields, carsArrayFields);
-    await syncCollection(client, 'cars', carsData.filter(c => c.donorNumber), 'donorNumber');
+    const carsDataProcessed = carsData.filter(c => c.donorNumber).map(car => {
+        if (car.vin === '') {
+            car.vin = null;
+        }
+        return car;
+    });
+    await syncCollection(client, 'cars', carsDataProcessed, 'donorNumber');
 
     logger.info('Sync completed successfully.');
     } catch (error) {
