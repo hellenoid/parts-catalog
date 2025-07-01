@@ -263,7 +263,7 @@ try {
     delete item.availabilityReserved;
     delete item.availabilityExpected;
     return item;
-  }
+      }
 
   // --- СПЕЦИФІЧНА ЛОГІКА ДЛЯ АВТОМОБІЛІВ ---
 

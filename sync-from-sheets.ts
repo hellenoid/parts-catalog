@@ -39,11 +39,11 @@ async function fetchCsvFromUrl<T>(url: string, mapping: Record<string, keyof T>,
         if (value === undefined || value === null || value === '') {
           item[key] = [];
         } else {
-          const values = value.split(',').map((s: string) => s.trim()).filter(Boolean);
-          if (key === 'images') {
-            item[key] = values.map((url: string) => url.startsWith('http') ? url : `https://${url}`);
-          } else {
-            item[key] = values;
+        const values = value.split(',').map((s: string) => s.trim()).filter(Boolean);
+        if (key === 'images') {
+          item[key] = values.map((url: string) => url.startsWith('http') ? url : `https://${url}`);
+        } else {
+          item[key] = values;
           }
         }
       } else {
