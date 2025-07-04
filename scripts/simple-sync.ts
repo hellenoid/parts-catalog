@@ -55,6 +55,15 @@ async function fetchCars(): Promise<any[]> {
     const records = parse(response.data, { columns: true, skip_empty_lines: true, trim: true });
 
     return records.map((record: any) => {
+        const mileageRaw = record['Пробіг'] || '';
+        let mileage;
+        const mileageMatch = mileageRaw.match(/^(\d+)/);
+        if (mileageMatch) {
+            mileage = parseInt(mileageMatch[1], 10);
+        }
+        if (!mileage || mileageRaw.includes('Not Actual')) {
+            mileage = undefined;
+        }
         const car: any = {
             donorNumber: record['Номер донора'] || '',
             images: record['Превью'] ? record['Превью'].split(',').map((url: string) => url.trim()) : [],
@@ -73,16 +82,16 @@ async function fetchCars(): Promise<any[]> {
             transmissionType: record['Тип КПП'] || '',
             transmissionModel: record['Модель КПП'] || '',
             vin: record['VIN'] || null,
-            mileage: parseInt(record['Пробіг']) || 0,
             note: record['Заметка'] || '',
             price: parseFloat(record['Цена']) || null,
             createdAt: record['Создан'] || new Date().toISOString(),
         };
-
+        if (mileage !== undefined) {
+            car.mileage = mileage;
+        }
         if (!car.vin) {
             delete car.vin;
         }
-
         return car;
     });
 }

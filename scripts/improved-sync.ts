@@ -286,8 +286,20 @@ try {
                   case 'images':
                       item[key] = value ? value.split(',').map((s: string) => s.trim()).filter(Boolean) : [];
                       break;
+                  case 'mileage': {
+                      const mileageMatch = value.match(/^(\d+)/);
+                      let mileage;
+                      if (mileageMatch) {
+                          mileage = parseInt(mileageMatch[1], 10);
+                      }
+                      if (!mileage || value.includes('Not Actual')) {
+                          // не зберігати поле
+                      } else {
+                          item[key] = mileage;
+                      }
+                      break;
+                  }
                   case 'price':
-                  case 'mileage':
                       item[key] = parseFloat(value.replace(/[^\d.-]/g, '')) || 0;
                       break;
                   default:
