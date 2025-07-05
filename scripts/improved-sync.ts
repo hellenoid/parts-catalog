@@ -267,10 +267,19 @@ try {
 
   // --- СПЕЦИФІЧНА ЛОГІКА ДЛЯ АВТОМОБІЛІВ ---
 
-  function parseMileage(value: string): number | undefined {
-    if (!value || value.includes('Not Actual')) return undefined;
+  function parseMileage(value: string, donorNumber?: string): number | undefined {
+    console.log(`[parseMileage] donorNumber: ${donorNumber}, value: '${value}'`);
+    if (!value || value.includes('Not Actual')) {
+      console.log(`[parseMileage] -> undefined (empty or Not Actual)`);
+      return undefined;
+    }
     const match = value.match(/(\d+)/);
-    if (match) return parseInt(match[1], 10);
+    if (match) {
+      const parsed = parseInt(match[1], 10);
+      console.log(`[parseMileage] -> ${parsed}`);
+      return parsed;
+    }
+    console.log(`[parseMileage] -> undefined (no match)`);
     return undefined;
   }
 
@@ -294,7 +303,7 @@ try {
                       item[key] = value ? value.split(',').map((s: string) => s.trim()).filter(Boolean) : [];
                       break;
                   case 'mileage': {
-                      const mileage = parseMileage(value);
+                      const mileage = parseMileage(value, item.donorNumber);
                       if (mileage !== undefined) {
                           item[key] = mileage;
                       }
