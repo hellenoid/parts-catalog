@@ -22,8 +22,8 @@ if (!MONGODB_URI || !SHEETS_URL_PARTS || !SHEETS_URL_CARS) {
 // --- Універсальні функції ---
 
 function parseMileage(value: string): number | undefined {
-  if (!value || value.includes('Not Actual')) return undefined;
-  const match = value.match(/(\d+)/);
+  if (!value) return undefined;
+  const match = value.match(/^(\d+)/);
   if (match) return parseInt(match[1], 10);
   return undefined;
 }
