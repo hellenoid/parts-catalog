@@ -21,37 +21,34 @@ if (!MONGODB_URI || !SHEETS_URL_PARTS || !SHEETS_URL_CARS) {
 
 // --- Універсальні функції ---
 
+function parseMileage(value: string): number | undefined {
+  if (!value || value.includes('Not Actual')) return undefined;
+  const match = value.match(/(\d+)/);
+  if (match) return parseInt(match[1], 10);
+  return undefined;
+}
+
 async function fetchCsvFromUrl<T>(url: string, mapping: Record<string, keyof T>, numericFields: (keyof T)[] = [], arrayFields: (keyof T)[] = []): Promise<T[]> {
   logger.info(`Fetching data from ${url.substring(0, 80)}...`);
   const response = await axios.get(url);
   const records = parse(response.data, { columns: true, skip_empty_lines: true, trim: true });
   logger.info(`Found ${records.length} records in CSV.`);
-
   return records.map((record: any) => {
-    const item: any = {};
-    for (const header in mapping) {
-      const key = mapping[header] as keyof T;
-      const value = record[header];
-
-      if (numericFields.includes(key)) {
-        item[key] = value === undefined || value === null || value === '' ? 0 : parseFloat(value.replace(/[^\d.-]/g, '')) || 0;
-      } else if (arrayFields.includes(key)) {
-        if (value === undefined || value === null || value === '') {
-          item[key] = [];
-        } else {
-        const values = value.split(',').map((s: string) => s.trim()).filter(Boolean);
-        if (key === 'images') {
-          item[key] = values.map((url: string) => url.startsWith('http') ? url : `https://${url}`);
-        } else {
-          item[key] = values;
-          }
-        }
+    const obj: any = {};
+    for (const [csvKey, objKey] of Object.entries(mapping)) {
+      let value = record[csvKey];
+      if (arrayFields.includes(objKey as keyof T)) {
+        obj[objKey] = value ? value.split(',').map((s: string) => s.trim()).filter(Boolean) : [];
+      } else if (objKey === 'mileage') {
+        const mileage = parseMileage(value || '');
+        if (mileage !== undefined) obj[objKey] = mileage;
+      } else if (numericFields.includes(objKey as keyof T)) {
+        obj[objKey] = parseFloat(value) || 0;
       } else {
-        // Для текстових полів явно підставляємо порожній рядок, якщо value порожнє
-        item[key] = value === undefined || value === null ? '' : value.trim();
+        obj[objKey] = value ? value.trim() : '';
       }
     }
-    return item as T;
+    return obj;
   });
 }
 

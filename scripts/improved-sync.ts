@@ -267,6 +267,13 @@ try {
 
   // --- СПЕЦИФІЧНА ЛОГІКА ДЛЯ АВТОМОБІЛІВ ---
 
+  function parseMileage(value: string): number | undefined {
+    if (!value || value.includes('Not Actual')) return undefined;
+    const match = value.match(/(\d+)/);
+    if (match) return parseInt(match[1], 10);
+    return undefined;
+  }
+
   const carsFieldMapping: { [key: string]: string } = {
       'Номер донора': 'donorNumber', 'Превью': 'images', 'Марка': 'brand', 'Модель': 'modelName',
       'Кузов': 'body', 'Комплектация': 'equipment', 'Двигатель': 'engine',
@@ -287,14 +294,8 @@ try {
                       item[key] = value ? value.split(',').map((s: string) => s.trim()).filter(Boolean) : [];
                       break;
                   case 'mileage': {
-                      const mileageMatch = value.match(/^(\d+)/);
-                      let mileage;
-                      if (mileageMatch) {
-                          mileage = parseInt(mileageMatch[1], 10);
-                      }
-                      if (!mileage || value.includes('Not Actual')) {
-                          // не зберігати поле
-                      } else {
+                      const mileage = parseMileage(value);
+                      if (mileage !== undefined) {
                           item[key] = mileage;
                       }
                       break;

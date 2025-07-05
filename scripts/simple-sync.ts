@@ -48,6 +48,13 @@ async function fetchParts(): Promise<any[]> {
 }
 
 // --- ЛОГІКА ДЛЯ АВТОМОБІЛІВ ---
+function parseMileage(value: string): number | undefined {
+  if (!value || value.includes('Not Actual')) return undefined;
+  const match = value.match(/(\d+)/);
+  if (match) return parseInt(match[1], 10);
+  return undefined;
+}
+
 async function fetchCars(): Promise<any[]> {
     if (!SHEETS_URL_CARS) throw new Error('SHEETS_URL_CARS не вказано');
     console.log(`Завантаження автомобілів з: ${SHEETS_URL_CARS}`);
@@ -55,15 +62,7 @@ async function fetchCars(): Promise<any[]> {
     const records = parse(response.data, { columns: true, skip_empty_lines: true, trim: true });
 
     return records.map((record: any) => {
-        const mileageRaw = record['Пробіг'] || '';
-        let mileage;
-        const mileageMatch = mileageRaw.match(/^(\d+)/);
-        if (mileageMatch) {
-            mileage = parseInt(mileageMatch[1], 10);
-        }
-        if (!mileage || mileageRaw.includes('Not Actual')) {
-            mileage = undefined;
-        }
+        const mileage = parseMileage(record['Пробіг'] || '');
         const car: any = {
             donorNumber: record['Номер донора'] || '',
             images: record['Превью'] ? record['Превью'].split(',').map((url: string) => url.trim()) : [],
