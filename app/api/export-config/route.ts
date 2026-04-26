@@ -1,0 +1,75 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { connectToDatabase } from '../../lib/mongodb';
+
+export async function GET() {
+  try {
+    const db = await connectToDatabase();
+    if (!db) {
+      return NextResponse.json({ error: 'Database connection failed' }, { status: 500 });
+    }
+    const configs = await db.collection('exportConfigs').find({}).sort({ updatedAt: -1 }).toArray();
+    
+    console.log('Fetched configs:', configs.length);
+    
+    // Конвертуємо ObjectId в строку для серіалізації
+    const serializedConfigs = configs.map(config => ({
+      ...config,
+      _id: config._id.toString()
+    }));
+    
+    return NextResponse.json({ configs: serializedConfigs });
+  } catch (error) {
+    console.error('Error fetching export configs:', error);
+    return NextResponse.json({ error: 'Error fetching configs' }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const config = await req.json();
+    console.log('Creating export config:', config);
+    
+    const db = await connectToDatabase();
+    if (!db) {
+      return NextResponse.json({ error: 'Database connection failed' }, { status: 500 });
+    }
+    
+    // Видаляємо _id якщо є, оскільки він буде створений автоматично
+    const { _id, ...configData } = config;
+    
+    const now = new Date();
+    const dataToInsert = {
+      ...configData,
+      createdAt: now,
+      updatedAt: now
+    };
+    
+    const result = await db.collection('exportConfigs').insertOne(dataToInsert);
+    
+    console.log('Configuration created successfully:', result.insertedId);
+    
+    // Отримуємо створений документ
+    const createdConfig = await db.collection('exportConfigs').findOne({ _id: result.insertedId });
+    
+    // Серіалізуємо ObjectId
+    const serializedConfig = createdConfig ? {
+      ...createdConfig,
+      _id: createdConfig._id.toString()
+    } : createdConfig;
+    
+    return NextResponse.json({ 
+      success: true, 
+      config: serializedConfig,
+      _id: result.insertedId.toString(),
+      message: 'Configuration created'
+    });
+  } catch (error) {
+    console.error('Error creating export config:', error);
+    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+    return NextResponse.json({ 
+      error: 'Error creating config',
+      details: errorMessage 
+    }, { status: 500 });
+  }
+}
+

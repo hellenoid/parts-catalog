@@ -1,0 +1,30 @@
+name: Sync Google Sheets to MongoDB
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6-23/3 * * *' # Кожні 3 години з 6:00 до 23:00 (не виконується з 00:00 до 06:00)
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run sync script
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          SHEETS_URL_PARTS: ${{ secrets.SHEETS_URL_PARTS }}
+          SHEETS_URL_CARS: ${{ secrets.SHEETS_URL_CARS }}
+          SHEETS_URL_UARU: ${{ secrets.SHEETS_URL_UARU }}
+        run: npx ts-node sync-from-sheets.ts

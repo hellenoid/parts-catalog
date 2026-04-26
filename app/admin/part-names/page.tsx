@@ -1,0 +1,1980 @@
+'use client';
+
+import React, { useState, useEffect, useRef } from 'react';
+import { useNotificationContext } from '../../contexts/NotificationContext';
+import { useImportContext } from '../../contexts/ImportContext';
+import { Swiper, SwiperSlide } from 'swiper/react';
+import 'swiper/css';
+import Papa from 'papaparse';
+import { parseCSVLineSmart, parseCSVLineSmartWithMerge, parseCSVAlternative } from '../../lib/csv-parser';
+import {
+  Box,
+  Container,
+  Typography,
+  Button,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Paper,
+  TextField,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  IconButton,
+  Chip,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+  Grid,
+  Card,
+  CardContent,
+  CircularProgress,
+  InputAdornment,
+  Tooltip,
+  Menu,
+  AppBar,
+  Toolbar,
+  Autocomplete,
+  LinearProgress
+} from '@mui/material';
+import { ADMIN_PAGE_CONFIG } from '../../lib/admin-page-config';
+import ConfirmDialog from '../../components/ConfirmDialog';
+import ContextMenu from '../../../components/ui/ContextMenu';
+import {
+  Add as AddIcon,
+  Edit as EditIcon,
+  Delete as DeleteIcon,
+  Search as SearchIcon,
+  Save as SaveIcon,
+  Cancel as CancelIcon,
+  Refresh as RefreshIcon,
+  DeleteSweep as DeleteSweepIcon,
+  MoreVert as MoreVertIcon,
+  FilterList as FilterListIcon,
+  FileDownload as FileDownloadIcon,
+  FileUpload as FileUploadIcon,
+  Inventory as InventoryIcon,
+  ListAlt as ListAltIcon,
+  Folder as CategoryIcon,
+  FolderOpen as GroupIcon,
+  DirectionsCar as CarIcon,
+  CalendarToday as CalendarIcon,
+  Folder as FolderIcon,
+  Close as CloseIcon
+} from '@mui/icons-material';
+
+interface PartNameDirectory {
+  _id: string;
+  nameUA: string;
+  alternativeNameUA: string;
+  nameRU: string;
+  alternativeNameRU: string;
+  category: string;
+  group: string;
+  mountingSide: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const PartNamesPage = () => {
+  const { showNotification } = useNotificationContext();
+  const { startImport, stopImport, updateProgress } = useImportContext();
+  const [partNames, setPartNames] = useState<PartNameDirectory[]>([]);
+  const [userPermissions, setUserPermissions] = useState<any>(null);
+  const [permissionsLoading, setPermissionsLoading] = useState(true);
+  
+  const [groupsList, setGroupsList] = useState<{_id: string, nameUA: string, nameRU: string}[]>([]);
+  const [subgroupsList, setSubgroupsList] = useState<{_id: string, nameUA: string, nameRU: string, category?: string}[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState({ current: 0, total: 0, message: '' });
+  const [importCancelled, setImportCancelled] = useState(false);
+  const [showProgressBar, setShowProgressBar] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const importCancelledRef = useRef(false);
+
+  // Helper функція для оновлення прогресу
+  const updateProgressWithContext = (progress: { current: number; total: number; message: string }) => {
+    setImportProgress(progress);
+    updateProgress({ ...progress, section: 'довідника найменувань' });
+  };
+  const [totalCount, setTotalCount] = useState(0);
+  const [showFilters, setShowFilters] = useState(false);
+  
+  // Стан для ширини стовпців
+  const [columnWidths, setColumnWidths] = useState({
+    nameUA: 300,
+    nameRU: 300,
+    category: 150,
+    group: 150,
+    mountingSide: 150,
+    actions: 120
+  });
+  
+  // Стан для нескінченного прокручування груп
+  const [groupsPage, setGroupsPage] = useState(1);
+  const [groupsHasMore, setGroupsHasMore] = useState(true);
+  const [groupsLoading, setGroupsLoading] = useState(false);
+  const [groupsTotalCount, setGroupsTotalCount] = useState(0);
+  
+  // Стан для нескінченного прокручування підгруп
+  const [subgroupsPage, setSubgroupsPage] = useState(1);
+  const [subgroupsHasMore, setSubgroupsHasMore] = useState(true);
+  const [subgroupsLoading, setSubgroupsLoading] = useState(false);
+  const [subgroupsTotalCount, setSubgroupsTotalCount] = useState(0);
+
+  // Перевірка дозволів
+  useEffect(() => {
+    const checkPermissions = async () => {
+      try {
+        const response = await fetch('/api/users/profile');
+        if (response.ok) {
+          const data = await response.json();
+          setUserPermissions(data.permissions);
+        } else {
+          window.location.href = '/login';
+        }
+      } catch (error) {
+        window.location.href = '/login';
+      } finally {
+        setPermissionsLoading(false);
+      }
+    };
+
+    checkPermissions();
+  }, []);
+
+  // Робимо функції глобальними для доступу з хедера
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      (window as any).handleExport = handleExport;
+      (window as any).handleImportClick = () => {
+        document.getElementById('import-file-names')?.click();
+      };
+    }
+    
+    return () => {
+      if (typeof window !== 'undefined') {
+        delete (window as any).handleExport;
+        delete (window as any).handleImportClick;
+      }
+    };
+  }, []);
+
+  const [open, setOpen] = useState(false);
+  const [editingName, setEditingName] = useState<PartNameDirectory | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('');
+  const [selectedGroup, setSelectedGroup] = useState('');
+  const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null);
+  
+  // Стан для діалогу підтвердження
+  const [confirmDialog, setConfirmDialog] = useState({
+    open: false,
+    title: '',
+    message: '',
+    onConfirm: () => {},
+    type: 'warning' as 'warning' | 'info' | 'error',
+    loading: false
+  });
+  
+  // Стан для фільтрованих списків
+  const [filteredGroups, setFilteredGroups] = useState<{_id: string, nameUA: string, nameRU: string, category?: string}[]>([]);
+  const [filteredCategories, setFilteredCategories] = useState<{_id: string, nameUA: string, nameRU: string}[]>([]);
+  
+  const [formData, setFormData] = useState({
+    nameUA: '',
+    alternativeNameUA: '',
+    nameRU: '',
+    alternativeNameRU: '',
+    category: '',
+    group: '',
+    mountingSide: ''
+  });
+
+  // Функція для зміни ширини стовпців
+  const handleColumnResize = (column: string, newWidth: number) => {
+    const newWidths = {
+      ...columnWidths,
+      [column]: Math.max(80, Math.min(500, newWidth)) // Мінімум 80px, максимум 500px
+    };
+    
+    setColumnWidths(newWidths);
+    
+    // Зберігаємо в localStorage
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('part-names-column-widths', JSON.stringify(newWidths));
+    }
+  };
+
+  // Функція скасування імпорту
+  const handleCancelImport = () => {
+    setImportCancelled(true);
+    importCancelledRef.current = true;
+    setImportProgress({ current: 0, total: 0, message: 'Скасування імпорту...' });
+  };
+
+  // Завантажуємо збережені ширини стовпців після гідратації
+  useEffect(() => {
+    const saved = localStorage.getItem('part-names-column-widths');
+    if (saved) {
+      try {
+        const savedWidths = JSON.parse(saved);
+        setColumnWidths(savedWidths);
+      } catch (e) {
+        console.warn('Failed to parse saved column widths:', e);
+      }
+    }
+  }, []);
+
+  // Завантаження даних
+  const fetchPartNames = async () => {
+      setLoading(true);
+    
+    try {
+      const params = new URLSearchParams();
+      if (searchTerm) params.append('search', searchTerm);
+      if (selectedCategory) params.append('category', selectedCategory);
+      if (selectedGroup) params.append('group', selectedGroup);
+      
+      const response = await fetch(`/api/part-names?${params}`);
+      
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error('Response error:', errorText);
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      
+      const data = await response.json();
+        setPartNames(data.names || []);
+      setTotalCount(data.totalCount || 0);
+    } catch (error) {
+      console.error('Error fetching part names:', error);
+      showNotification('Помилка завантаження даних', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchGroups = async (pageNum = 1, reset = false) => {
+    if (reset) {
+      setGroupsLoading(true);
+      setGroupsPage(1);
+      setGroupsHasMore(true);
+    }
+    
+    try {
+      const params = new URLSearchParams();
+      params.append('page', pageNum.toString());
+      params.append('limit', '1000'); // Великий ліміт для модальних вікон
+      
+      const response = await fetch(`/api/categories?${params}`);
+      const data = await response.json();
+      
+      // Сортуємо за sequenceNumber
+      const sortedCategories = (data.categories || []).sort((a: any, b: any) => a.sequenceNumber - b.sequenceNumber);
+      
+      if (reset) {
+        setGroupsList(sortedCategories);
+      } else {
+        setGroupsList(prev => [...prev, ...sortedCategories]);
+      }
+      
+      setGroupsTotalCount(data.totalCount || 0);
+      setGroupsHasMore(data.categories && data.categories.length === 1000);
+    } catch (error) {
+    } finally {
+      setGroupsLoading(false);
+    }
+  };
+
+
+  const fetchSubgroups = async (pageNum = 1, reset = false, categoryFilter = '') => {
+    if (reset) {
+      setSubgroupsLoading(true);
+      setSubgroupsPage(1);
+      setSubgroupsHasMore(true);
+    }
+    
+    try {
+      const params = new URLSearchParams();
+      params.append('page', pageNum.toString());
+      params.append('limit', '1000'); // Великий ліміт для модальних вікон
+      if (categoryFilter) {
+        params.append('category', categoryFilter);
+      }
+      
+      const response = await fetch(`/api/groups?${params}`);
+      const data = await response.json();
+      
+      // Сортуємо за назвою (оскільки немає sequenceNumber)
+      const sortedGroups = (data.groups || []).sort((a: any, b: any) => a.nameUA.localeCompare(b.nameUA, 'uk'));
+      
+      if (reset) {
+        setSubgroupsList(sortedGroups);
+        setFilteredGroups(sortedGroups);
+      } else {
+        setSubgroupsList(prev => [...prev, ...sortedGroups]);
+        setFilteredGroups(prev => [...prev, ...sortedGroups]);
+      }
+      
+      setSubgroupsTotalCount(data.totalCount || 0);
+      setSubgroupsHasMore(data.groups && data.groups.length === 1000);
+    } catch (error) {
+    } finally {
+      setSubgroupsLoading(false);
+    }
+  };
+
+  // Завантаження наступної сторінки груп
+  const loadMoreGroups = () => {
+    if (!subgroupsLoading && subgroupsHasMore) {
+      const nextPage = subgroupsPage + 1;
+      setSubgroupsPage(nextPage);
+      fetchSubgroups(nextPage, false);
+    }
+  };
+
+  // Завантаження наступної сторінки підгруп
+  const loadMoreCategories = () => {
+    if (!groupsLoading && groupsHasMore) {
+      const nextPage = groupsPage + 1;
+      setGroupsPage(nextPage);
+      fetchGroups(nextPage, false);
+    }
+  };
+
+  useEffect(() => {
+    fetchPartNames();
+    fetchGroups(1, true);
+    fetchSubgroups(1, true);
+  }, [searchTerm, selectedCategory, selectedGroup]);
+
+  // Завантаження дозволів користувача
+  useEffect(() => {
+    const fetchPermissions = async () => {
+      try {
+        const response = await fetch('/api/users/profile');
+        const data = await response.json();
+        setUserPermissions(data.permissions);
+      } catch (error) {
+      } finally {
+        setPermissionsLoading(false);
+      }
+    };
+    
+    fetchPermissions();
+  }, []);
+
+  // Початкове завантаження при монтуванні компонента
+  useEffect(() => {
+    fetchPartNames();
+    fetchGroups(1, true);
+    fetchSubgroups(1, true);
+  }, []);
+
+  // Ініціалізація фільтрованих списків після завантаження даних
+  useEffect(() => {
+    if (groupsList.length > 0) {
+      // Групи вже відсортовані за sequenceNumber
+      setFilteredCategories(groupsList);
+    }
+  }, [groupsList]);
+
+  useEffect(() => {
+    if (subgroupsList.length > 0) {
+      // Сортуємо підгрупи за назвою
+      const sortedSubgroups = [...subgroupsList].sort((a: any, b: any) => a.nameUA.localeCompare(b.nameUA, 'uk'));
+      setFilteredGroups(sortedSubgroups);
+    }
+  }, [subgroupsList]);
+
+  // Обробка збереження
+  const handleSave = async () => {
+    try {
+      // Валідація відповідності між Групою та Підгрупою
+      if (formData.group && formData.category) {
+        // Знаходимо підгрупу в списку підгруп
+        const selectedSubgroup = subgroupsList.find((subgroup: any) => subgroup.nameUA === formData.category);
+        
+        if (!selectedSubgroup) {
+          showNotification('Обрана підгрупа не знайдена в базі даних', 'error');
+          return;
+        }
+        
+        // Перевіряємо, чи підгрупа належить до обраної групи
+        if (selectedSubgroup.category !== formData.group) {
+          showNotification('Підгрупа не відповідає обраній групі. Будь ласка, виберіть правильну комбінацію', 'error');
+          return;
+        }
+      }
+      
+      const url = editingName ? `/api/part-names/${editingName._id}` : '/api/part-names';
+      const method = editingName ? 'PUT' : 'POST';
+      
+      const response = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData)
+      });
+
+      if (response.ok) {
+        showNotification('Дані збережено успішно', 'success');
+        setOpen(false);
+        setEditingName(null);
+        resetForm();
+        fetchPartNames();
+      } else {
+        throw new Error('Failed to save');
+      }
+    } catch (error) {
+      showNotification('Помилка збереження', 'error');
+    }
+  };
+
+  // Обробка видалення
+  const handleDelete = async (id: string) => {
+    setConfirmDialog({
+      open: true,
+      title: 'Підтвердження видалення',
+      message: 'Ви впевнені, що хочете видалити цей запис? Цю дію неможливо скасувати.',
+      type: 'warning',
+      loading: false,
+      onConfirm: async () => {
+        setConfirmDialog(prev => ({ ...prev, loading: true }));
+        setDeleting(id);
+        try {
+          const response = await fetch(`/api/part-names/${id}`, { method: 'DELETE' });
+          
+          if (response.ok) {
+            showNotification('Запис видалено успішно', 'success');
+            fetchPartNames();
+            setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
+          } else {
+            throw new Error('Failed to delete');
+          }
+        } catch (error) {
+          showNotification('Помилка видалення', 'error');
+          setConfirmDialog(prev => ({ ...prev, loading: false }));
+        } finally {
+          setDeleting(null);
+        }
+      }
+    });
+  };
+
+  // Обробка редагування
+  const handleEdit = (name: PartNameDirectory) => {
+    setEditingName(name);
+    setFormData({
+      nameUA: name.nameUA || '',
+      alternativeNameUA: name.alternativeNameUA || '',
+      nameRU: name.nameRU || '',
+      alternativeNameRU: name.alternativeNameRU || '',
+      category: name.category || '',
+      group: name.group || '',
+      mountingSide: name.mountingSide || ''
+    });
+    setOpen(true);
+  };
+
+  // Скидання форми
+  const resetForm = () => {
+    setFormData({
+      nameUA: '',
+      alternativeNameUA: '',
+      nameRU: '',
+      alternativeNameRU: '',
+      category: '',
+      group: '',
+      mountingSide: ''
+    });
+    
+    // Сортуємо підгрупи за назвою
+    const sortedSubgroups = [...subgroupsList].sort((a: any, b: any) => a.nameUA.localeCompare(b.nameUA, 'uk'));
+    setFilteredGroups(sortedSubgroups);
+    
+    // Групи вже відсортовані за sequenceNumber
+    setFilteredCategories(groupsList);
+  };
+
+  // Обробка зміни групи
+  const handleGroupChange = (newGroup: string) => {
+    setFormData({ ...formData, group: newGroup });
+    
+    if (newGroup) {
+      // Знаходимо підгрупу для вибраної групи
+      const selectedGroup = groupsList.find((g: any) => g.nameUA === newGroup);
+      if (selectedGroup) {
+        setFormData(prev => ({ ...prev, category: '', group: newGroup }));
+        // Фільтруємо підгрупи, щоб показати тільки відповідні
+        fetchSubgroups(1, true, newGroup);
+      }
+    }
+  };
+
+  // Обробка зміни підгрупи
+  const handleCategoryChange = (newCategory: string) => {
+    setFormData({ ...formData, category: newCategory });
+    
+    if (newCategory) {
+      // Знаходимо групу для вибраної підгрупи
+      const selectedSubgroup = subgroupsList.find((g: any) => g.nameUA === newCategory);
+      if (selectedSubgroup && selectedSubgroup.category) {
+        setFormData(prev => ({ ...prev, category: newCategory, group: selectedSubgroup.category || '' }));
+      }
+    } else {
+      // Якщо підгрупа не вибрана, показуємо всі групи
+      setFilteredCategories(groupsList);
+    }
+  };
+
+  // Обробка відкриття діалогу
+  const handleOpen = () => {
+    resetForm();
+    setEditingName(null);
+    setOpen(true);
+  };
+
+  // Очищення з автоматичним експортом
+  const handleCleanup = () => {
+    if (partNames.length === 0) {
+      showNotification('База даних вже порожня', 'info');
+      return;
+    }
+
+    setConfirmDialog({
+      open: true,
+      title: 'Очищення бази даних',
+      message: `Ви впевнені, що хочете очистити базу даних? Буде видалено ${partNames.length} найменувань. Дані будуть автоматично експортовані перед видаленням.`,
+      type: 'error',
+      loading: false,
+      onConfirm: async () => {
+        setConfirmDialog(prev => ({ ...prev, loading: true }));
+        
+        // Спочатку експортуємо дані
+        handleExport();
+        
+        // Потім очищаємо базу
+        setTimeout(async () => {
+          try {
+            const response = await fetch('/api/admin/cleanup-part-names', { method: 'POST' });
+            const data = await response.json();
+            
+            if (response.ok) {
+              showNotification(`База очищена. Експортовано ${data.exportedCount || partNames.length} найменувань`, 'success');
+              fetchPartNames();
+              setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
+            } else {
+              showNotification(data.error || 'Помилка при очищенні бази', 'error');
+              setConfirmDialog(prev => ({ ...prev, loading: false }));
+            }
+          } catch (error) {
+            showNotification('Помилка при очищенні бази', 'error');
+            setConfirmDialog(prev => ({ ...prev, loading: false }));
+          }
+        }, 1000); // Затримка для завершення експорту
+      }
+    });
+  };
+
+  // Експорт довідника найменувань
+  const handleExport = async () => {
+    try {
+      // Отримуємо всі дані для експорту (без фільтрів)
+      const response = await fetch('/api/part-names/export');
+      const data = await response.json();
+      
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to fetch data for export');
+      }
+      
+      const allPartNames = data.partNames || [];
+      
+       const csvRows = [
+         ['Назва UA', 'Альтернативна назва UA', 'Назва RU', 'Альтернативна назва RU', 'Група', 'Підгрупа', 'Сторона монтажу'],
+         ...allPartNames.map((name: any) => {
+           
+           // Визначаємо групу та підгрупу з урахуванням можливих помилок в базі
+           let groupName = name.group || '';
+           let categoryName = name.category || '';
+           
+           // Якщо group порожній, спробуємо взяти з category
+           if (!groupName && categoryName) {
+             groupName = categoryName;
+             categoryName = '';
+           }
+           
+           return [
+        name.nameUA,
+           name.alternativeNameUA || '',
+        name.nameRU,
+           name.alternativeNameRU || '',
+        groupName || '',        // Група
+           categoryName || '',     // Підгрупа
+           name.mountingSide || ''
+           ];
+         })
+       ];
+       
+       // Використовуємо PapaParse для правильного експорту CSV
+       const csvContent = Papa.unparse(csvRows, {
+         delimiter: ',',
+         quoteChar: '"',
+         escapeChar: '"'
+       });
+      const exportedCount = csvRows.length - 1; // Мінус заголовок
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    link.setAttribute('href', url);
+    link.setAttribute('download', `reference_names_${new Date().toISOString().split('T')[0]}.csv`);
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    
+      showNotification(`Експортовано ${exportedCount} найменувань`, 'success');
+      
+    } catch (error) {
+      console.error('Export error:', error);
+      showNotification('Помилка експорту', 'error');
+    }
+  };
+
+  // Імпорт довідника найменувань
+  const handleImport = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    startImport('довідника найменувань'); // Оповіщаємо контекст про початок імпорту
+    setImporting(true);
+    setImportCancelled(false);
+    importCancelledRef.current = false;
+    setImportProgress({ current: 0, total: 0, message: 'Читання файлу...' });
+    updateProgress({ current: 0, total: 0, message: 'Читання файлу...', section: 'довідника найменувань' });
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      try {
+        const csv = e.target?.result as string;
+         
+         // Спочатку спробуємо стандартний парсинг
+         let parseResult = Papa.parse(csv, {
+           header: false,
+           skipEmptyLines: true,
+           delimiter: ',',
+           quoteChar: '"',
+           escapeChar: '"'
+         });
+         
+         // Якщо є помилки або кількість колонок не відповідає очікуваній (7), спробуємо інший підхід
+         let lines = parseResult.data as string[][];
+         const expectedColumns = 7;
+         
+         if (parseResult.errors.length > 0 || lines.some(line => line.length !== expectedColumns)) {
+           
+           // Альтернативний підхід: парсимо рядок за рядком з більш розумною логікою
+           const csvLines = csv.split('\n').filter(line => line.trim());
+           lines = [];
+           
+          for (const line of csvLines) {
+            const parsedLine = parseCSVLineSmartWithMerge(line, expectedColumns);
+            if (parsedLine.length > 0) {
+              lines.push(parsedLine);
+            }
+          }
+          
+         }
+         
+         if (lines.length === 0) {
+           throw new Error('Файл порожній');
+         }
+         
+         const headers = lines[0];
+        
+         // Валідація заголовків - повна перевірка всіх 7 колонок
+         const expectedHeaders = ['Назва UA', 'Альтернативна назва UA', 'Назва RU', 'Альтернативна назва RU', 'Група', 'Підгрупа', 'Сторона монтажу'];
+         
+         // Перевіряємо точну кількість колонок
+         if (headers.length !== 7) {
+           throw new Error(`Невірний формат файлу. Очікується 7 колонок, знайдено: ${headers.length}`);
+         }
+         
+         // Перевіряємо всі колонки
+         for (let i = 0; i < expectedHeaders.length; i++) {
+           if (headers[i] !== expectedHeaders[i]) {
+             throw new Error(`Невірний формат файлу. Очікується колонка "${expectedHeaders[i]}", знайдено: "${headers[i]}"`);
+           }
+         }
+         
+         // Визначаємо фактичну кількість колонок
+         const actualColumns = headers.length;
+         
+         setImportProgress({ current: 0, total: lines.length - 1, message: 'Обробка даних...' });
+         updateProgress({ current: 0, total: lines.length - 1, message: 'Обробка даних...', section: 'довідника найменувань' });
+
+        const importedNames = [];
+         const totalRows = lines.length - 1;
+         
+        for (let i = 1; i < lines.length; i++) {
+          // Перевіряємо чи скасовано імпорт
+          if (importCancelledRef.current) {
+            setImportProgress({ current: 0, total: 0, message: 'Імпорт скасовано' });
+            return;
+          }
+          
+          const values = lines[i];
+           
+           if (values[0] && values[0].trim()) {
+             // Безпечно отримуємо значення з масиву
+             const getValue = (index: number) => values[index]?.trim() || '';
+             
+             // Створюємо об'єкт з урахуванням фактичної кількості колонок
+             const nameData: any = {
+               nameUA: getValue(0),
+               alternativeNameUA: '',
+               nameRU: '',
+               alternativeNameRU: '',
+               category: '',
+               group: '',
+               mountingSide: ''
+             };
+             
+             // Заповнюємо поля залежно від кількості колонок
+             // Порядок колонок: Назва UA, Альтернативна назва UA, Назва RU, Альтернативна назва RU, Група, Підгрупа, Сторона монтажу
+             if (actualColumns >= 2) nameData.alternativeNameUA = getValue(1);
+             if (actualColumns >= 3) nameData.nameRU = getValue(2);
+             if (actualColumns >= 4) nameData.alternativeNameRU = getValue(3);
+             if (actualColumns >= 5) nameData.group = getValue(4);        // Група → group
+             if (actualColumns >= 6) nameData.category = getValue(5);   // Підгрупа → category
+             if (actualColumns >= 7) nameData.mountingSide = getValue(6);
+             
+             importedNames.push(nameData);
+           }
+           
+           // Оновлюємо прогрес для кожного рядка з невеликою затримкою для візуального ефекту
+           const progress = i;
+           const percentage = Math.round((progress / totalRows) * 100);
+           
+           setImportProgress({ 
+             current: progress, 
+             total: totalRows, 
+             message: `Оброблено ${progress} з ${totalRows} рядків (${percentage}%)` 
+           });
+           
+           // Невелика затримка для візуального ефекту (тільки для перших 50 рядків)
+           if (i <= 50 && i % 5 === 0) {
+             await new Promise(resolve => setTimeout(resolve, 50));
+           }
+         }
+        
+        // Відправляємо на сервер з покроковим прогресом
+        setImportProgress({ 
+          current: totalRows, 
+          total: totalRows, 
+          message: 'Підготовка до відправки...' 
+        });
+        
+        // Перевіряємо чи скасовано імпорт перед відправкою
+        if (importCancelledRef.current) {
+          setImportProgress({ current: 0, total: 0, message: 'Імпорт скасовано' });
+          return;
+        }
+        
+        // Невелика затримка для візуального ефекту
+        await new Promise(resolve => setTimeout(resolve, 200));
+        
+        setImportProgress({ 
+          current: totalRows, 
+          total: totalRows, 
+          message: 'Відправка на сервер...' 
+        });
+        
+        const response = await fetch('/api/part-names/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ partNames: importedNames })
+        });
+
+        if (response.ok) {
+          const responseData = await response.json();
+          
+          // Перевіряємо чи скасовано імпорт після успішної відповіді
+          if (importCancelledRef.current) {
+            setImportProgress({ current: 0, total: 0, message: 'Імпорт скасовано' });
+            return;
+          }
+          
+          setImportProgress({ 
+            current: totalRows, 
+            total: totalRows, 
+            message: 'Завершення імпорту...' 
+          });
+          
+          // Невелика затримка перед завершенням
+          await new Promise(resolve => setTimeout(resolve, 300));
+          
+          setImportProgress({ 
+            current: totalRows, 
+            total: totalRows, 
+            message: 'Завершено!' 
+          });
+          
+          const message = `Оброблено ${responseData.total || 0} найменувань: імпортовано ${responseData.imported || 0}${responseData.updated ? `, оновлено ${responseData.updated}` : ''}${responseData.skipped ? `, пропущено ${responseData.skipped}` : ''}`;
+          showNotification(message, 'success');
+          fetchPartNames();
+        } else {
+          const errorData = await response.json();
+          throw new Error(errorData.error || 'Помилка імпорту');
+        }
+      } catch (error) {
+        console.error('Import error:', error);
+        showNotification(error instanceof Error ? error.message : 'Помилка імпорту файлу', 'error');
+      } finally {
+        stopImport(); // Оповіщаємо контекст про завершення імпорту
+        setImporting(false);
+        setImportCancelled(false);
+        importCancelledRef.current = false;
+        setImportProgress({ current: 0, total: 0, message: '' });
+        setShowProgressBar(false); // Ховаємо індикатор прогресу після завершення імпорту
+        // Очищаємо input
+        event.target.value = '';
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  // Отримання унікальних значень для фільтрів
+  // Використовуємо відсортовані списки з бази даних
+  // Групи сортуємо за sequenceNumber як в адмін-панелі
+  const sortedGroupsForFilter = [...groupsList].sort((a: any, b: any) => a.sequenceNumber - b.sequenceNumber).map((g: any) => g.nameUA);
+  // Підгрупи - унікальні назви, відсортовані за алфавітом
+  const sortedCategoriesForFilter = [...new Set(subgroupsList.map((c: any) => c.nameUA))].sort((a, b) => a.localeCompare(b, 'uk'));
+
+  // Перевірка дозволів
+  if (permissionsLoading) {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
+        <CircularProgress />
+      </Box>
+    );
+  }
+
+  if (!userPermissions?.tools) {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
+        <Typography variant="h6" color="error">
+          Доступ заборонено. Необхідний дозвіл "Інструменти".
+        </Typography>
+      </Box>
+    );
+  }
+
+  return (
+    <Box sx={ADMIN_PAGE_CONFIG.containerStyles}>
+      <Container maxWidth="xl" sx={ADMIN_PAGE_CONFIG.contentStyles}>
+        <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <Box sx={{ 
+          display: 'flex', 
+          flexDirection: { xs: 'column', md: 'row' },
+          justifyContent: 'space-between', 
+          alignItems: { xs: 'stretch', md: 'center' }, 
+          gap: 2,
+          mb: 2 
+        }}>
+          {/* Навігація між сторінками */}
+          <Swiper
+            modules={[]}
+            spaceBetween={8}
+            slidesPerView="auto"
+            style={{ width: '100%' }}
+          >
+            <SwiperSlide style={{ width: 'auto' }}>
+              <Card 
+                sx={{ 
+                  cursor: 'pointer',
+                  width: '140px',
+                  height: '64px',
+                  '&:hover': {
+                    boxShadow: 1,
+                    backgroundColor: 'action.hover'
+                  },
+                  transition: 'all 0.2s ease-in-out'
+                }}
+                onClick={() => window.location.href = '/admin/part-references'}
+              >
+                <CardContent sx={{ 
+                  display: 'flex', 
+                  flexDirection: 'column', 
+                  alignItems: 'center', 
+                  justifyContent: 'center',
+                  py: 0.5,
+                  px: 1,
+                  height: '100%'
+                }}>
+                  <InventoryIcon sx={{ fontSize: 20, color: 'text.secondary', mb: 0.25 }} />
+                  <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'text.primary' }}>
+                    OE номери запчастин
+                  </Typography>
+                </CardContent>
+              </Card>
+            </SwiperSlide>
+            
+            <SwiperSlide style={{ width: 'auto' }}>
+              <Card 
+                sx={{ 
+                  cursor: 'pointer',
+                  width: '140px',
+                  height: '64px',
+                  backgroundColor: 'primary.main',
+                  color: 'white',
+                  '&:hover': {
+                    boxShadow: 1,
+                    backgroundColor: 'primary.dark'
+                  },
+                  transition: 'background-color 0.2s ease-in-out'
+                }}
+                onClick={() => window.location.href = '/admin/part-names'}
+              >
+                <CardContent sx={{ 
+                  display: 'flex', 
+                  flexDirection: 'column', 
+                  alignItems: 'center', 
+                  justifyContent: 'center',
+                  py: 0.5,
+                  px: 1,
+                  height: '100%'
+                }}>
+                  <ListAltIcon sx={{ fontSize: 20, color: 'white', mb: 0.25 }} />
+                  <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'white' }}>
+                    Довідник найменувань
+                  </Typography>
+                </CardContent>
+              </Card>
+            </SwiperSlide>
+            
+            <SwiperSlide style={{ width: 'auto' }}>
+              <Card 
+                sx={{ 
+                  cursor: 'pointer',
+                  width: '140px',
+                  height: '64px',
+                  '&:hover': {
+                    boxShadow: 1,
+                    backgroundColor: 'action.hover'
+                  },
+                  transition: 'all 0.2s ease-in-out'
+                }}
+                onClick={() => window.location.href = '/admin/groups'}
+              >
+                <CardContent sx={{ 
+                  display: 'flex', 
+                  flexDirection: 'column', 
+                  alignItems: 'center', 
+                  justifyContent: 'center',
+                  py: 0.5,
+                  px: 1,
+                  height: '100%'
+                }}>
+                  <CategoryIcon sx={{ fontSize: 20, color: 'text.secondary', mb: 0.25 }} />
+                  <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'text.primary' }}>
+                    Групи
+                  </Typography>
+                </CardContent>
+              </Card>
+            </SwiperSlide>
+            
+            <SwiperSlide style={{ width: 'auto' }}>
+              <Card 
+                sx={{ 
+                  cursor: 'pointer',
+                  width: '140px',
+                  height: '64px',
+                  '&:hover': {
+                    boxShadow: 1,
+                    backgroundColor: 'action.hover'
+                  },
+                  transition: 'all 0.2s ease-in-out'
+                }}
+                onClick={() => window.location.href = '/admin/groups'}
+              >
+                <CardContent sx={{ 
+                  display: 'flex', 
+                  flexDirection: 'column', 
+                  alignItems: 'center', 
+                  justifyContent: 'center',
+                  py: 0.5,
+                  px: 1,
+                  height: '100%'
+                }}>
+                  <GroupIcon sx={{ fontSize: 20, color: 'text.secondary', mb: 0.25 }} />
+                  <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'text.primary' }}>
+                    Підгрупи
+                  </Typography>
+                </CardContent>
+              </Card>
+            </SwiperSlide>
+            
+            <SwiperSlide style={{ width: 'auto' }}>
+              <Card 
+                sx={{ 
+                  cursor: 'pointer',
+                  width: '140px',
+                  height: '64px',
+                  '&:hover': {
+                    boxShadow: 1,
+                    backgroundColor: 'action.hover'
+                  },
+                  transition: 'all 0.2s ease-in-out'
+                }}
+                onClick={() => window.location.href = '/admin/brand-models'}
+              >
+                <CardContent sx={{ 
+                  display: 'flex', 
+                  flexDirection: 'column', 
+                  alignItems: 'center', 
+                  justifyContent: 'center',
+                  py: 0.5,
+                  px: 1,
+                  height: '100%'
+                }}>
+                  <CarIcon sx={{ fontSize: 20, color: 'text.secondary', mb: 0.25 }} />
+                  <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'text.primary' }}>
+                    Марки та Моделі
+                  </Typography>
+                </CardContent>
+              </Card>
+            </SwiperSlide>
+            
+            <SwiperSlide style={{ width: 'auto' }}>
+              <Card 
+                sx={{ 
+                  cursor: 'pointer',
+                  width: '140px',
+                  height: '64px',
+                  '&:hover': {
+                    boxShadow: 1,
+                    backgroundColor: 'action.hover'
+                  },
+                  transition: 'all 0.2s ease-in-out'
+                }}
+                onClick={() => window.location.href = '/admin/years'}
+              >
+                <CardContent sx={{ 
+                  display: 'flex', 
+                  flexDirection: 'column', 
+                  alignItems: 'center', 
+                  justifyContent: 'center',
+                  py: 0.5,
+                  px: 1,
+                  height: '100%'
+                }}>
+                  <CalendarIcon sx={{ fontSize: 20, color: 'text.secondary', mb: 0.25 }} />
+                  <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'text.primary' }}>
+                    Роки випуску
+                  </Typography>
+                </CardContent>
+              </Card>
+            </SwiperSlide>
+            
+            <SwiperSlide style={{ width: 'auto' }}>
+              <Card 
+                sx={{ 
+                  cursor: 'pointer',
+                  width: '140px',
+                  height: '64px',
+                  '&:hover': {
+                    boxShadow: 1,
+                    backgroundColor: 'action.hover'
+                  },
+                  transition: 'all 0.2s ease-in-out'
+                }}
+                onClick={() => window.location.href = '/admin/site-sections'}
+              >
+                <CardContent sx={{ 
+                  display: 'flex', 
+                  flexDirection: 'column', 
+                  alignItems: 'center', 
+                  justifyContent: 'center',
+                  py: 0.5,
+                  px: 1,
+                  height: '100%'
+                }}>
+                  <FolderIcon sx={{ fontSize: 20, color: 'text.secondary', mb: 0.25 }} />
+                  <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'text.primary' }}>
+                    Розділи сайту
+                  </Typography>
+                </CardContent>
+              </Card>
+            </SwiperSlide>
+          </Swiper>
+          
+            {/* Кнопки дій */}
+            <Box sx={{ 
+              display: 'flex', 
+              gap: 1,
+              justifyContent: 'flex-end'
+            }}>
+              <IconButton
+                sx={{ 
+                  backgroundColor: 'error.main',
+                  color: 'white',
+                  '&:hover': {
+                    backgroundColor: 'error.dark'
+                  },
+                  transition: 'background-color 0.2s ease-in-out',
+                  width: 48,
+                  height: 48
+                }}
+                onClick={handleCleanup}
+              >
+                <DeleteSweepIcon />
+              </IconButton>
+              
+              <IconButton
+                sx={{ 
+                  backgroundColor: 'primary.main',
+                  color: 'white',
+                  '&:hover': {
+                    backgroundColor: 'primary.dark'
+                  },
+                  transition: 'background-color 0.2s ease-in-out',
+                  width: 48,
+                  height: 48
+                }}
+                onClick={handleOpen}
+              >
+                <AddIcon />
+              </IconButton>
+            </Box>
+        </Box>
+
+        {/* Фільтри */}
+        <Card sx={{ mb: 1 }}>
+          <CardContent>
+            {/* Кнопка розгортання фільтрів на мобільних */}
+            <Box sx={{ 
+              display: { xs: 'flex', md: 'none' }, 
+              justifyContent: 'space-between', 
+              alignItems: 'center', 
+              mb: 2 
+            }}>
+              <Typography variant="h6">Фільтри</Typography>
+              <Button
+                variant="outlined"
+                startIcon={<FilterListIcon />}
+                onClick={() => setShowFilters(!showFilters)}
+                sx={{
+                  fontWeight: 500,
+                  textTransform: 'none',
+                  fontSize: '0.875rem',
+                  borderColor: 'text.secondary',
+                  color: 'text.primary',
+                  '&:hover': {
+                    borderColor: 'text.primary',
+                    backgroundColor: 'action.hover'
+                  }
+                }}
+              >
+                {showFilters ? 'Приховати' : 'Показати'}
+              </Button>
+            </Box>
+
+            {/* Поля фільтрів */}
+            <Box sx={{ 
+              display: { xs: showFilters ? 'block' : 'none', md: 'block' }
+            }}>
+              <Grid container spacing={2} alignItems="center">
+                <Grid item xs={12} sm={6} md={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Пошук"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    InputProps={{
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchIcon />
+                        </InputAdornment>
+                      )
+                    }}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6} md={3}>
+                  <Autocomplete
+                    fullWidth
+                    size="small"
+                    options={['', ...sortedGroupsForFilter]}
+                    value={selectedGroup}
+                    onChange={(event, newValue) => {
+                      setSelectedGroup(newValue || '');
+                    }}
+                    renderInput={(params) => (
+                      <TextField 
+                        {...params} 
+                        label="Група"
+                        InputProps={{
+                          ...params.InputProps,
+                          endAdornment: undefined // Прибираємо хрестик Clear
+                        }}
+                      />
+                    )}
+                    renderOption={(props, option, index) => (
+                      <li {...props} key={`${option}-${index}`}>
+                        {option || 'Всі групи'}
+                      </li>
+                    )}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6} md={3}>
+                  <Autocomplete
+                    fullWidth
+                    size="small"
+                    options={['', ...sortedCategoriesForFilter]}
+                    value={selectedCategory}
+                    onChange={(event, newValue) => {
+                      setSelectedCategory(newValue || '');
+                    }}
+                    renderInput={(params) => (
+                      <TextField 
+                        {...params} 
+                        label="Підгрупа"
+                        InputProps={{
+                          ...params.InputProps,
+                          endAdornment: undefined // Прибираємо хрестик Clear
+                        }}
+                      />
+                    )}
+                    renderOption={(props, option, index) => (
+                      <li {...props} key={`${option}-${index}`}>
+                        {option || 'Всі підгрупи'}
+                      </li>
+                    )}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6} md={2}>
+                  <Button
+                    fullWidth
+                    size="small"
+                    variant="outlined"
+                    startIcon={<RefreshIcon />}
+                    onClick={() => fetchPartNames()}
+                    disabled={loading}
+                    sx={{
+                      fontWeight: 500,
+                      textTransform: 'none',
+                      fontSize: '0.875rem',
+                      borderColor: 'text.secondary',
+                      color: 'text.primary',
+                      '&:hover': {
+                        borderColor: 'text.primary',
+                        backgroundColor: 'action.hover'
+                      }
+                    }}
+                  >
+                    Оновити
+                  </Button>
+                </Grid>
+              </Grid>
+            </Box>
+          </CardContent>
+        </Card>
+
+        {/* Звичайна таблиця з пагінацією */}
+        <Paper sx={ADMIN_PAGE_CONFIG.paperStyles}>
+          <TableContainer 
+            sx={{ 
+              maxHeight: 'calc(100vh - 300px)',
+              '&::-webkit-scrollbar': {
+                width: '8px',
+              },
+              '&::-webkit-scrollbar-track': {
+                background: '#f1f1f1',
+              },
+              '&::-webkit-scrollbar-thumb': {
+                background: '#c1c1c1',
+                borderRadius: '4px',
+              },
+              '&::-webkit-scrollbar-thumb:hover': {
+                background: '#a8a8a8',
+              }
+            }}
+          >
+            <Table stickyHeader>
+              <TableHead>
+                <TableRow sx={{ 
+                  height: '48px',
+                  '& .MuiTableCell-root': {
+                    padding: '8px 16px',
+                    fontWeight: 'bold',
+                    backgroundColor: 'background.paper',
+                    borderBottom: '1px solid',
+                    borderBottomColor: 'divider',
+                    position: 'sticky',
+                    top: 0,
+                    zIndex: 1
+                  }
+                }}>
+                  <TableCell sx={{ width: columnWidths.nameUA, minWidth: 80, maxWidth: 500 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span>Назва UA</span>
+                      <Box
+                        sx={{
+                          width: '4px',
+                          height: '20px',
+                          backgroundColor: 'grey.300',
+                          cursor: 'col-resize',
+                          '&:hover': { backgroundColor: 'primary.main' }
+                        }}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const startX = e.clientX;
+                          const startWidth = columnWidths.nameUA;
+                          
+                          const handleMouseMove = (e: MouseEvent) => {
+                            const newWidth = startWidth + (e.clientX - startX);
+                            handleColumnResize('nameUA', newWidth);
+                          };
+                          
+                          const handleMouseUp = () => {
+                            document.removeEventListener('mousemove', handleMouseMove);
+                            document.removeEventListener('mouseup', handleMouseUp);
+                          };
+                          
+                          document.addEventListener('mousemove', handleMouseMove);
+                          document.addEventListener('mouseup', handleMouseUp);
+                        }}
+                      />
+                    </Box>
+                  </TableCell>
+                  <TableCell sx={{ width: columnWidths.nameRU, minWidth: 80, maxWidth: 500 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span>Назва RU</span>
+                      <Box
+                        sx={{
+                          width: '4px',
+                          height: '20px',
+                          backgroundColor: 'grey.300',
+                          cursor: 'col-resize',
+                          '&:hover': { backgroundColor: 'primary.main' }
+                        }}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const startX = e.clientX;
+                          const startWidth = columnWidths.nameRU;
+                          
+                          const handleMouseMove = (e: MouseEvent) => {
+                            const newWidth = startWidth + (e.clientX - startX);
+                            handleColumnResize('nameRU', newWidth);
+                          };
+                          
+                          const handleMouseUp = () => {
+                            document.removeEventListener('mousemove', handleMouseMove);
+                            document.removeEventListener('mouseup', handleMouseUp);
+                          };
+                          
+                          document.addEventListener('mousemove', handleMouseMove);
+                          document.addEventListener('mouseup', handleMouseUp);
+                        }}
+                      />
+                    </Box>
+                  </TableCell>
+                  <TableCell sx={{ width: columnWidths.category, minWidth: 80, maxWidth: 500 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span>Група</span>
+                      <Box
+                        sx={{
+                          width: '4px',
+                          height: '20px',
+                          backgroundColor: 'grey.300',
+                          cursor: 'col-resize',
+                          '&:hover': { backgroundColor: 'primary.main' }
+                        }}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const startX = e.clientX;
+                          const startWidth = columnWidths.category;
+                          
+                          const handleMouseMove = (e: MouseEvent) => {
+                            const newWidth = startWidth + (e.clientX - startX);
+                            handleColumnResize('category', newWidth);
+                          };
+                          
+                          const handleMouseUp = () => {
+                            document.removeEventListener('mousemove', handleMouseMove);
+                            document.removeEventListener('mouseup', handleMouseUp);
+                          };
+                          
+                          document.addEventListener('mousemove', handleMouseMove);
+                          document.addEventListener('mouseup', handleMouseUp);
+                        }}
+                      />
+                    </Box>
+                  </TableCell>
+                  <TableCell sx={{ width: columnWidths.group, minWidth: 80, maxWidth: 500 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span>Підгрупа</span>
+                      <Box
+                        sx={{
+                          width: '4px',
+                          height: '20px',
+                          backgroundColor: 'grey.300',
+                          cursor: 'col-resize',
+                          '&:hover': { backgroundColor: 'primary.main' }
+                        }}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const startX = e.clientX;
+                          const startWidth = columnWidths.group;
+                          
+                          const handleMouseMove = (e: MouseEvent) => {
+                            const newWidth = startWidth + (e.clientX - startX);
+                            handleColumnResize('group', newWidth);
+                          };
+                          
+                          const handleMouseUp = () => {
+                            document.removeEventListener('mousemove', handleMouseMove);
+                            document.removeEventListener('mouseup', handleMouseUp);
+                          };
+                          
+                          document.addEventListener('mousemove', handleMouseMove);
+                          document.addEventListener('mouseup', handleMouseUp);
+                        }}
+                      />
+                    </Box>
+                  </TableCell>
+                  <TableCell sx={{ width: columnWidths.mountingSide, minWidth: 80, maxWidth: 500 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span>Сторона монтажу</span>
+                      <Box
+                        sx={{
+                          width: '4px',
+                          height: '20px',
+                          backgroundColor: 'grey.300',
+                          cursor: 'col-resize',
+                          '&:hover': { backgroundColor: 'primary.main' }
+                        }}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const startX = e.clientX;
+                          const startWidth = columnWidths.mountingSide;
+                          
+                          const handleMouseMove = (e: MouseEvent) => {
+                            const newWidth = startWidth + (e.clientX - startX);
+                            handleColumnResize('mountingSide', newWidth);
+                          };
+                          
+                          const handleMouseUp = () => {
+                            document.removeEventListener('mousemove', handleMouseMove);
+                            document.removeEventListener('mouseup', handleMouseUp);
+                          };
+                          
+                          document.addEventListener('mousemove', handleMouseMove);
+                          document.addEventListener('mouseup', handleMouseUp);
+                        }}
+                      />
+                    </Box>
+                  </TableCell>
+                  <TableCell align="right" sx={{ width: columnWidths.actions, minWidth: 80, maxWidth: 500 }}>
+                    Дії
+                  </TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {loading ? (
+                  <TableRow>
+                    <TableCell colSpan={6} align="center">
+                      <CircularProgress />
+                    </TableCell>
+                  </TableRow>
+                ) : partNames.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={6} align="center">
+                        <Typography variant="body2" color="text.secondary">
+                        Немає даних для відображення
+                        </Typography>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  partNames.map((name, index) => (
+                    <TableRow 
+                      key={`${name._id}-${index}`}
+                      hover
+                      sx={{ 
+                        height: '48px',
+                        '& .MuiTableCell-root': {
+                          padding: '8px 16px',
+                          verticalAlign: 'middle'
+                        }
+                      }}
+                    >
+                      <TableCell sx={{ width: columnWidths.nameUA, maxWidth: columnWidths.nameUA }}>
+                        <Tooltip title={name.nameUA} placement="top" arrow enterDelay={300}>
+                          <Typography 
+                            variant="body2" 
+                            sx={{ 
+                              fontWeight: 500,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              display: 'block'
+                            }}
+                          >
+                            {name.nameUA}
+                          </Typography>
+                        </Tooltip>
+                      </TableCell>
+                      <TableCell sx={{ width: columnWidths.nameRU, maxWidth: columnWidths.nameRU }}>
+                        <Tooltip title={name.nameRU || '-'} placement="top" arrow enterDelay={300}>
+                          <Typography 
+                            variant="body2"
+                            sx={{ 
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              display: 'block'
+                            }}
+                          >
+                            {name.nameRU || '-'}
+                          </Typography>
+                        </Tooltip>
+                      </TableCell>
+                      <TableCell sx={{ width: columnWidths.category, maxWidth: columnWidths.category }}>
+                        <Tooltip title={name.group || '-'} placement="top" arrow enterDelay={300}>
+                          <Typography 
+                            variant="body2"
+                            sx={{ 
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              display: 'block'
+                            }}
+                          >
+                            {name.group || '-'}
+                          </Typography>
+                        </Tooltip>
+                      </TableCell>
+                      <TableCell sx={{ width: columnWidths.group, maxWidth: columnWidths.group }}>
+                        <Tooltip title={name.category || '-'} placement="top" arrow enterDelay={300}>
+                          <Typography 
+                            variant="body2"
+                            sx={{ 
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              display: 'block'
+                            }}
+                          >
+                            {name.category || '-'}
+                          </Typography>
+                        </Tooltip>
+                      </TableCell>
+                      <TableCell sx={{ width: columnWidths.mountingSide, maxWidth: columnWidths.mountingSide }}>
+                        <Tooltip title={name.mountingSide || '-'} placement="top" arrow enterDelay={300}>
+                          <Typography 
+                            variant="body2"
+                            sx={{ 
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              display: 'block'
+                            }}
+                          >
+                            {name.mountingSide || '-'}
+                          </Typography>
+                        </Tooltip>
+                      </TableCell>
+                      <TableCell align="right" sx={{ width: columnWidths.actions, maxWidth: columnWidths.actions }}>
+                        <ContextMenu
+                          actions={[
+                            {
+                              id: 'edit',
+                              label: 'Редагувати',
+                              icon: <EditIcon />,
+                              onClick: () => handleEdit(name),
+                              color: 'info'
+                            },
+                            {
+                              id: 'delete',
+                              label: deleting === name._id ? 'Видалення...' : 'Видалити',
+                              icon: deleting === name._id ? null : <DeleteIcon />,
+                              onClick: () => handleDelete(name._id),
+                              loading: deleting === name._id,
+                              disabled: deleting === name._id,
+                              color: 'error',
+                              danger: true,
+                              divider: true
+                            }
+                          ]}
+                          menuId={`part-name-menu-${name._id}`}
+                          tooltip="Дії з назвою"
+                          buttonSize="small"
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+          {totalCount > 0 && (
+            <Box sx={{ p: 2, textAlign: 'center', borderTop: 1, borderColor: 'divider' }}>
+              <Typography variant="body2" color="text.secondary">
+                Показано {partNames.length} з {totalCount} найменувань
+              </Typography>
+            </Box>
+          )}
+        </Paper>
+
+        {/* Діалог редагування */}
+        <Dialog open={open} onClose={() => setOpen(false)} maxWidth="lg" fullWidth>
+          <DialogTitle>
+            {editingName ? 'Редагувати найменування' : 'Додати найменування'}
+          </DialogTitle>
+          <DialogContent>
+            <Grid container spacing={2} sx={{ mt: 1 }}>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Назва UA"
+                  value={formData.nameUA}
+                  onChange={(e) => setFormData({ ...formData, nameUA: e.target.value })}
+                  required
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Альтернативна назва UA"
+                  value={formData.alternativeNameUA}
+                  onChange={(e) => setFormData({ ...formData, alternativeNameUA: e.target.value })}
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Назва RU"
+                  value={formData.nameRU}
+                  onChange={(e) => setFormData({ ...formData, nameRU: e.target.value })}
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Альтернативна назва RU"
+                  value={formData.alternativeNameRU}
+                  onChange={(e) => setFormData({ ...formData, alternativeNameRU: e.target.value })}
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <Autocomplete
+                  fullWidth
+                  options={filteredCategories.length > 0 ? [...new Set(filteredCategories.map((category: any) => category.nameUA))] : [...new Set(groupsList.map((category: any) => category.nameUA))]}
+                  value={formData.group}
+                  onChange={(event, newValue) => {
+                    handleGroupChange(newValue || '');
+                  }}
+                  ListboxProps={{
+                    onScroll: (event) => {
+                      const { target } = event;
+                      const listboxNode = target as HTMLElement;
+                      if (listboxNode.scrollTop + listboxNode.clientHeight >= listboxNode.scrollHeight - 10) {
+                        loadMoreCategories();
+                      }
+                    }
+                  }}
+                  renderInput={(params) => (
+                    <TextField 
+                      {...params} 
+                      label="Група" 
+                      required 
+                      InputProps={{
+                        ...params.InputProps,
+                        endAdornment: (
+                          <>
+                            {groupsLoading && <CircularProgress color="inherit" size={20} />}
+                            {params.InputProps.endAdornment}
+                          </>
+                        )
+                      }}
+                    />
+                  )}
+                  renderOption={(props, option) => (
+                    <li {...props} key={option}>
+                      {option}
+                    </li>
+                  )}
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <Autocomplete
+                  fullWidth
+                  options={filteredGroups.length > 0 ? [...new Set(filteredGroups.map((group: any) => group.nameUA))] : [...new Set(subgroupsList.map((group: any) => group.nameUA))]}
+                  value={formData.category}
+                  onChange={(event, newValue) => {
+                    handleCategoryChange(newValue || '');
+                  }}
+                  onScroll={(event) => {
+                    const { target } = event;
+                    const listboxNode = target as HTMLElement;
+                    if (listboxNode.scrollTop + listboxNode.clientHeight >= listboxNode.scrollHeight - 10) {
+                      loadMoreGroups();
+                    }
+                  }}
+                  ListboxProps={{
+                    onScroll: (event) => {
+                      const { target } = event;
+                      const listboxNode = target as HTMLElement;
+                      if (listboxNode.scrollTop + listboxNode.clientHeight >= listboxNode.scrollHeight - 10) {
+                        loadMoreGroups();
+                      }
+                    }
+                  }}
+                  renderInput={(params) => (
+                    <TextField 
+                      {...params} 
+                      label="Підгрупа" 
+                      required 
+                      InputProps={{
+                        ...params.InputProps,
+                        endAdornment: (
+                          <>
+                            {subgroupsLoading && <CircularProgress color="inherit" size={20} />}
+                            {params.InputProps.endAdornment}
+                          </>
+                        )
+                      }}
+                    />
+                  )}
+                  renderOption={(props, option) => (
+                    <li {...props} key={option}>
+                      {option}
+                    </li>
+                  )}
+                />
+              </Grid>
+              <Grid item xs={12}>
+                <Autocomplete
+                  multiple
+                  fullWidth
+                  disableCloseOnSelect
+                  options={[
+                    'ліворуч спереду',
+                    'праворуч спереду',
+                    'ліворуч ззаду',
+                    'праворуч ззаду',
+                    'спереду',
+                    'ззаду',
+                    'ліворуч',
+                    'праворуч',
+                    'посередині',
+                    'знизу',
+                    'зверху',
+                    'праворуч зверху',
+                    'ліворуч зверху',
+                    'праворуч знизу',
+                    'ліворуч знизу'
+                  ]}
+                  value={formData.mountingSide ? formData.mountingSide.split('; ').filter(Boolean) : []}
+                  onChange={(event, newValue) => {
+                    setFormData({ ...formData, mountingSide: newValue.join('; ') });
+                  }}
+                  renderInput={(params) => (
+                    <TextField {...params} label="Сторона монтажу" />
+                  )}
+                />
+              </Grid>
+            </Grid>
+          </DialogContent>
+          <DialogActions sx={{ gap: 1 }}>
+            <Button 
+              onClick={() => setOpen(false)} 
+              variant="outlined"
+              sx={{
+                textTransform: 'none',
+                fontWeight: 500,
+                borderColor: 'text.secondary',
+                color: 'text.primary',
+                '&:hover': {
+                  borderColor: 'text.primary',
+                  backgroundColor: 'action.hover'
+                }
+              }}
+            >
+              Скасувати
+            </Button>
+            <Button 
+              onClick={handleSave} 
+              variant="contained" 
+              color="primary"
+              sx={{
+                textTransform: 'none',
+                fontWeight: 500
+              }}
+            >
+              Зберегти
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Меню з трьома крапками */}
+        <Menu
+          anchorEl={menuAnchor}
+          open={Boolean(menuAnchor)}
+          onClose={() => setMenuAnchor(null)}
+        >
+          <MenuItem onClick={() => {
+            handleExport();
+            setMenuAnchor(null);
+          }}>
+            <FileDownloadIcon sx={{ mr: 1 }} />
+            Завантажити CSV
+          </MenuItem>
+          <MenuItem 
+            onClick={() => {
+              setMenuAnchor(null);
+              document.getElementById('import-file-names')?.click();
+            }}
+            disabled={importing}
+          >
+            {importing ? (
+              <CircularProgress size={20} sx={{ mr: 1 }} />
+            ) : (
+              <FileUploadIcon sx={{ mr: 1 }} />
+            )}
+            {importing ? 'Імпорт...' : 'Оновити БД з файлу'}
+          </MenuItem>
+        </Menu>
+
+        {/* Індикатор прогресу імпорту */}
+        {importing && (
+          <Dialog 
+            open={importing} 
+            maxWidth="sm" 
+            fullWidth
+            onClose={() => {
+              if (!importCancelled) {
+                // Закриваємо діалог, але показуємо індикатор прогресу у статус-барі
+                setImporting(false);
+                setShowProgressBar(true);
+              }
+            }}
+          >
+            <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              Імпорт довідника найменувань
+              <IconButton
+                onClick={() => {
+                  if (!importCancelled) {
+                    setImporting(false);
+                    setShowProgressBar(true);
+                  }
+                }}
+                size="small"
+                sx={{ color: 'text.secondary' }}
+              >
+                <CloseIcon />
+              </IconButton>
+            </DialogTitle>
+            <DialogContent>
+              <Box sx={{ mt: 2 }}>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                  {importProgress.message}
+                </Typography>
+                <LinearProgress 
+                  variant={importProgress.total > 0 ? "determinate" : "indeterminate"}
+                  value={importProgress.total > 0 ? (importProgress.current / importProgress.total) * 100 : 0}
+                  sx={{ mb: 1 }}
+                />
+                {importProgress.total > 0 && (
+                  <Typography variant="caption" color="text.secondary">
+                    {importProgress.current} з {importProgress.total} ({Math.round((importProgress.current / importProgress.total) * 100)}%)
+                  </Typography>
+                )}
+              </Box>
+            </DialogContent>
+            <DialogActions>
+              <Button 
+                onClick={handleCancelImport} 
+                color="error"
+                disabled={importCancelled}
+              >
+                Скасувати
+              </Button>
+            </DialogActions>
+          </Dialog>
+        )}
+
+        {/* Індикатор прогресу імпорту після закриття діалогу */}
+        {showProgressBar && importProgress.total > 0 && !importCancelled && (
+          <Box sx={{ 
+            position: 'fixed', 
+            top: 16, 
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 9999,
+            backgroundColor: 'rgba(255, 255, 255, 0.98)',
+            backdropFilter: 'blur(8px)',
+            p: 1.5,
+            borderRadius: 2,
+            boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+            minWidth: 300,
+            maxWidth: 500
+          }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 500 }}>
+                Імпорт довідника найменувань...
+              </Typography>
+              <IconButton
+                onClick={handleCancelImport}
+                size="small"
+                color="error"
+                disabled={importCancelled}
+                sx={{ ml: 'auto' }}
+              >
+                <CloseIcon />
+              </IconButton>
+            </Box>
+            <LinearProgress 
+              variant="determinate" 
+              value={(importProgress.current / importProgress.total) * 100}
+              sx={{ mb: 0.5, height: 6, borderRadius: 3 }}
+            />
+            <Typography variant="caption" sx={{ textAlign: 'center', color: 'text.secondary', display: 'block' }}>
+              {importProgress.current} з {importProgress.total} ({Math.round((importProgress.current / importProgress.total) * 100)}%)
+            </Typography>
+          </Box>
+        )}
+
+        {/* Прихований input для імпорту */}
+        <input
+          type="file"
+          accept=".csv"
+          onChange={handleImport}
+          style={{ display: 'none' }}
+          id="import-file-names"
+        />
+
+        {/* Діалог підтвердження */}
+        <ConfirmDialog
+          open={confirmDialog.open}
+          onClose={() => setConfirmDialog(prev => ({ ...prev, open: false }))}
+          onConfirm={confirmDialog.onConfirm}
+          title={confirmDialog.title}
+          message={confirmDialog.message}
+          type={confirmDialog.type}
+          loading={confirmDialog.loading}
+        />
+        </Box>
+      </Container>
+    </Box>
+  );
+};
+
+export default PartNamesPage;

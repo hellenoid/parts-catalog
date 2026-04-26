@@ -1,0 +1,692 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import {
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  TextField,
+  Button,
+  Box,
+  Typography,
+  Autocomplete,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+  Chip,
+  CircularProgress,
+  Alert,
+  Grid,
+  Divider,
+  IconButton,
+  Stack,
+} from '@mui/material';
+import { Add as AddIcon, Search as SearchIcon, CameraAlt as CameraIcon, Delete as DeleteIcon } from '@mui/icons-material';
+import { IncomingPart, OEPartData } from '../types';
+import CameraCapture from './CameraCapture';
+
+interface AddPartDialogProps {
+  open: boolean;
+  onClose: () => void;
+  onAdd: (partData: Omit<IncomingPart, 'id' | 'createdAt'>) => void;
+  initialData?: IncomingPart | null;
+}
+
+export default function AddPartDialog({
+  open,
+  onClose,
+  onAdd,
+  initialData
+}: AddPartDialogProps) {
+  const [partNumber, setPartNumber] = useState('');
+  const [oeSuggestions, setOeSuggestions] = useState<OEPartData[]>([]);
+  const [selectedOEPart, setSelectedOEPart] = useState<OEPartData | null>(null);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [partFound, setPartFound] = useState(false);
+  const [isUserEditing, setIsUserEditing] = useState(false);
+  const [fieldsLocked, setFieldsLocked] = useState(false);
+
+  // Поля форми
+  const [formData, setFormData] = useState({
+    partNumber: '',
+    name: '',
+    catalogNumber: '',
+    crossNumbers: [] as string[],
+    mountingSide: '',
+    engineCode: '',
+    gearboxCode: '',
+    category: '',
+    group: '',
+    paintCode: '',
+    condition: 'used' as 'used' | 'new',
+    quantity: 1,
+    price: 0,
+    description: '',
+    notes: '',
+    images: [] as string[] // Додаємо масив зображень
+  });
+
+  // Стан для камери
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [uploadingImages, setUploadingImages] = useState(false);
+
+  // Очищення форми при закритті або заповнення при редагуванні
+  useEffect(() => {
+    if (!open) {
+      // Очищення форми при закритті
+      setFormData({
+        partNumber: '',
+        name: '',
+        catalogNumber: '',
+        crossNumbers: [],
+        mountingSide: '',
+        engineCode: '',
+        gearboxCode: '',
+        category: '',
+        group: '',
+        paintCode: '',
+        condition: 'used' as 'used' | 'new',
+        quantity: 1,
+        price: 0,
+        description: '',
+        notes: '',
+        images: []
+      });
+      setPartNumber('');
+      setOeSuggestions([]);
+      setSelectedOEPart(null);
+      setSearchError('');
+      setPartFound(false);
+      setIsUserEditing(false);
+      setFieldsLocked(false);
+    } else if (initialData) {
+      // Заповнення форми при редагуванні
+      setFormData({
+        partNumber: initialData.partNumber,
+        name: initialData.name,
+        catalogNumber: initialData.catalogNumber || '',
+        crossNumbers: initialData.crossNumbers || [],
+        mountingSide: initialData.mountingSide || '',
+        engineCode: initialData.engineCode || '',
+        gearboxCode: initialData.gearboxCode || '',
+        category: initialData.category || '',
+        group: initialData.group || '',
+        paintCode: initialData.paintCode || '',
+        condition: initialData.condition || 'used',
+        quantity: initialData.quantity,
+        price: initialData.price || 0,
+        description: initialData.description || '',
+        notes: initialData.notes || '',
+        images: (initialData as any).images || []
+      });
+      setPartNumber(initialData.partNumber);
+      setOeSuggestions([]);
+      setSelectedOEPart(null);
+      setSearchError('');
+      setPartFound(false);
+      setIsUserEditing(false);
+      setFieldsLocked(false);
+    }
+  }, [open, initialData]);
+
+  // Пошук в OE базі
+  const searchOEParts = async (query: string) => {
+    if (query.length < 2) {
+      setOeSuggestions([]);
+      return;
+    }
+
+    setIsSearching(true);
+    setSearchError('');
+
+    try {
+      const response = await fetch(`/api/oe-parts?q=${encodeURIComponent(query)}&limit=10`, {
+        credentials: 'include'
+      });
+      
+      
+      if (!response.ok) {
+        throw new Error('Помилка пошуку');
+      }
+      
+      const data = await response.json();
+      
+      if (data.success) {
+        setOeSuggestions(data.data);
+      } else {
+        setSearchError(data.error || 'Помилка пошуку');
+      }
+    } catch (error) {
+      setSearchError('Помилка пошуку в OE базі');
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  // Нормалізація номера запчастини (тільки латинські букви та цифри)
+  const normalizePartNumber = (input: string): string => {
+    return input.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  };
+
+  // Обробка зміни номера запчастини
+  const handlePartNumberChange = (value: string) => {
+    setPartNumber(value);
+    handleFieldChange('partNumber', value); // Синхронізуємо з формою
+    setIsUserEditing(true); // Позначаємо, що користувач редагує
+    setFieldsLocked(false); // Розблоковуємо поля при редагуванні
+    
+    // Очищуємо автоматично заповнені поля при редагуванні номера
+    if (selectedOEPart) {
+      setFormData(prev => ({
+        ...prev,
+        partNumber: value,
+        name: '',
+        catalogNumber: '',
+        crossNumbers: [],
+        mountingSide: '',
+        engineCode: '',
+        gearboxCode: '',
+        category: '',
+        group: ''
+      }));
+      setPartFound(false);
+      setSelectedOEPart(null);
+    }
+    
+    // Нормалізуємо номер для пошуку
+    const normalizedValue = normalizePartNumber(value);
+    
+    // Пошук тільки якщо користувач вводить новий текст
+    if (normalizedValue.length >= 2) {
+      searchOEParts(normalizedValue);
+    } else {
+      setOeSuggestions([]);
+      setPartFound(false);
+      setSelectedOEPart(null);
+    }
+  };
+
+
+  // Вибір запчастини з OE бази
+  const handleOEPartSelect = (oePart: OEPartData) => {
+    setSelectedOEPart(oePart);
+    setPartFound(true);
+    setIsUserEditing(false); // Скидаємо прапор редагування
+    setFieldsLocked(true); // Блокуємо автоматично заповнені поля
+    
+    // Оновлюємо номер запчастини на оригінальний з бази
+    setPartNumber(oePart.partNumber);
+    setFormData(prev => ({
+      ...prev,
+      partNumber: oePart.partNumber, // Оригінальний номер з бази (з дефісами)
+      name: oePart.name,
+      catalogNumber: oePart.catalogNumber || '',
+      crossNumbers: oePart.crossNumbers || [],
+      mountingSide: oePart.mountingSide || '',
+      engineCode: oePart.engineCode || '',
+      gearboxCode: oePart.gearboxCode || '',
+      category: oePart.category || '',
+      group: oePart.group || ''
+    }));
+    setOeSuggestions([]);
+  };
+
+  // Обробка зміни полів форми
+  const handleFieldChange = (field: string, value: any) => {
+    setFormData(prev => ({
+      ...prev,
+      [field]: value
+    }));
+  };
+
+  // Обробка фотографування
+  const handleCapture = async (file: File, dataUrl: string) => {
+    setUploadingImages(true);
+    try {
+      // Завантажуємо зображення на сервер
+      const uploadFormData = new FormData();
+      uploadFormData.append('image', file);
+
+      const response = await fetch('/api/upload/image', {
+        method: 'POST',
+        credentials: 'include',
+        body: uploadFormData,
+      });
+
+      if (!response.ok) {
+        throw new Error('Помилка завантаження зображення');
+      }
+
+      const result = await response.json();
+      
+      // Додаємо URL зображення до форми
+      setFormData(prev => ({
+        ...prev,
+        images: [...prev.images, result.url]
+      }));
+    } catch (error) {
+      console.error('Помилка завантаження зображення:', error);
+      // Якщо завантаження не вдалося, використовуємо base64
+      setFormData(prev => ({
+        ...prev,
+        images: [...prev.images, dataUrl]
+      }));
+    } finally {
+      setUploadingImages(false);
+    }
+  };
+
+  // Видалення зображення
+  const handleRemoveImage = (index: number) => {
+    setFormData(prev => ({
+      ...prev,
+      images: prev.images.filter((_, i) => i !== index)
+    }));
+  };
+
+  // Додавання запчастини
+  const handleAdd = () => {
+    // Для нових запчастин ціна повинна бути більше 0, для редагування може бути 0
+    const isNewPart = !initialData;
+    const priceValid = isNewPart ? formData.price > 0 : formData.price >= 0;
+    
+    if (!formData.partNumber.trim() || !formData.name.trim() || !priceValid || !formData.condition) {
+      return;
+    }
+
+    const partData = {
+      ...formData,
+      crossNumbers: formData.crossNumbers.filter(num => num.trim())
+    };
+
+    onAdd(partData);
+    onClose();
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      maxWidth="md"
+      fullWidth
+      PaperProps={{
+        sx: {
+          borderRadius: 2,
+        }
+      }}
+    >
+      <DialogTitle>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <AddIcon color="primary" />
+          <Typography variant="h6">
+            {initialData ? 'Редагувати запчастину' : 'Додати запчастину'}
+          </Typography>
+        </Box>
+      </DialogTitle>
+      
+      <DialogContent>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3, pt: 1 }}>
+          {/* Пошук номера запчастини */}
+          <Box>
+            <Typography variant="subtitle2" gutterBottom>
+              Номер запчастини (OE) *
+            </Typography>
+            <Box sx={{ position: 'relative' }}>
+              <TextField
+                value={partNumber}
+                onChange={(e) => handlePartNumberChange(e.target.value)}
+                placeholder="Введіть номер запчастини"
+                fullWidth
+                InputProps={{
+                  endAdornment: isSearching ? <CircularProgress size={20} /> : <SearchIcon />
+                }}
+              />
+              
+              {/* Список пропозицій */}
+              {oeSuggestions.length > 0 && (
+                <Box sx={{
+                  position: 'absolute',
+                  top: '100%',
+                  left: 0,
+                  right: 0,
+                  zIndex: 9999,
+                  backgroundColor: 'background.paper',
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  borderRadius: 1,
+                  mt: 0.5,
+                  maxHeight: 200,
+                  overflow: 'auto',
+                  boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)'
+                }}>
+                  {oeSuggestions.map((suggestion, index) => (
+                    <Box
+                      key={index}
+                      onClick={() => handleOEPartSelect(suggestion)}
+                      sx={{
+                        p: 2,
+                        cursor: 'pointer',
+                        '&:hover': {
+                          backgroundColor: 'action.hover'
+                        },
+                        borderBottom: index < oeSuggestions.length - 1 ? '1px solid' : 'none',
+                        borderColor: 'divider'
+                      }}
+                    >
+                      <Typography variant="body2" fontWeight="bold">
+                        {suggestion.partNumber}
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {suggestion.name}
+                      </Typography>
+                    </Box>
+                  ))}
+                </Box>
+              )}
+            </Box>
+            
+            {searchError && (
+              <Alert severity="error" sx={{ mt: 1 }}>
+                {searchError}
+              </Alert>
+            )}
+            
+            {oeSuggestions.length > 0 && !partFound && (
+              <Alert severity="info" sx={{ mt: 1 }}>
+                🔍 Знайдено {oeSuggestions.length} запчастин(и)
+              </Alert>
+            )}
+          </Box>
+
+          <Divider />
+
+          {/* Автоматично заповнені поля */}
+          <Box>
+            <Typography variant="subtitle2" gutterBottom color="primary">
+              Автоматично заповнені поля з OE бази
+            </Typography>
+            <Grid container spacing={2}>
+              <Grid item xs={12}>
+                <TextField
+                  label="Назва запчастини"
+                  value={formData.name}
+                  onChange={(e) => handleFieldChange('name', e.target.value)}
+                  fullWidth
+                  required
+                  disabled={fieldsLocked}
+                />
+              </Grid>
+              
+              <Grid item xs={6}>
+                <TextField
+                  label="Каталожний номер"
+                  value={formData.catalogNumber}
+                  onChange={(e) => handleFieldChange('catalogNumber', e.target.value)}
+                  fullWidth
+                  disabled={fieldsLocked}
+                />
+              </Grid>
+              
+              <Grid item xs={6}>
+                <TextField
+                  label="Сторона монтажу"
+                  value={formData.mountingSide}
+                  onChange={(e) => handleFieldChange('mountingSide', e.target.value)}
+                  fullWidth
+                  disabled={fieldsLocked}
+                />
+              </Grid>
+              
+              <Grid item xs={6}>
+                <TextField
+                  label="Код двигуна"
+                  value={formData.engineCode}
+                  onChange={(e) => handleFieldChange('engineCode', e.target.value)}
+                  fullWidth
+                  disabled={fieldsLocked}
+                />
+              </Grid>
+              
+              <Grid item xs={6}>
+                <TextField
+                  label="Код коробки передач"
+                  value={formData.gearboxCode}
+                  onChange={(e) => handleFieldChange('gearboxCode', e.target.value)}
+                  fullWidth
+                  disabled={fieldsLocked}
+                />
+              </Grid>
+              
+              <Grid item xs={6}>
+                <TextField
+                  label="Група"
+                  value={formData.group}
+                  onChange={(e) => handleFieldChange('group', e.target.value)}
+                  fullWidth
+                  disabled={fieldsLocked}
+                />
+              </Grid>
+              
+              <Grid item xs={6}>
+                <TextField
+                  label="Підгрупа"
+                  value={formData.category}
+                  onChange={(e) => handleFieldChange('category', e.target.value)}
+                  fullWidth
+                  disabled={fieldsLocked}
+                />
+              </Grid>
+              
+              <Grid item xs={12}>
+                <TextField
+                  label="Крос-номери"
+                  value={formData.crossNumbers.join(', ')}
+                  onChange={(e) => handleFieldChange('crossNumbers', e.target.value.split(',').map(n => n.trim()).filter(n => n))}
+                  fullWidth
+                  placeholder="Введіть крос-номери через кому"
+                  disabled={fieldsLocked}
+                />
+              </Grid>
+            </Grid>
+          </Box>
+
+          <Divider />
+
+          {/* Основні параметри */}
+          <Box>
+            <Typography variant="subtitle2" gutterBottom color="primary">
+              Основні параметри
+            </Typography>
+            <Grid container spacing={2}>
+              <Grid item xs={6}>
+                <TextField
+                  label="Кількість"
+                  type="number"
+                  value={formData.quantity}
+                  onChange={(e) => handleFieldChange('quantity', parseInt(e.target.value) || 1)}
+                  fullWidth
+                  required
+                  inputProps={{
+                    min: 1
+                  }}
+                />
+              </Grid>
+              
+              <Grid item xs={6}>
+                <TextField
+                  label="Ціна ($)"
+                  type="number"
+                  value={formData.price}
+                  onChange={(e) => handleFieldChange('price', parseFloat(e.target.value) || 0)}
+                  fullWidth
+                  required={!initialData}
+                  inputProps={{
+                    min: 0,
+                    step: 0.01
+                  }}
+                />
+              </Grid>
+              
+              <Grid item xs={6}>
+                <FormControl fullWidth required>
+                  <InputLabel>Стан</InputLabel>
+                  <Select
+                    value={formData.condition}
+                    onChange={(e) => handleFieldChange('condition', e.target.value)}
+                    label="Стан"
+                  >
+                    <MenuItem value="used">Б/В</MenuItem>
+                    <MenuItem value="new">Нова</MenuItem>
+                  </Select>
+                </FormControl>
+              </Grid>
+            </Grid>
+          </Box>
+
+          <Divider />
+
+          {/* Додаткові поля */}
+          <Box>
+            <Typography variant="subtitle2" gutterBottom>
+              Додаткові поля
+            </Typography>
+            <Grid container spacing={2}>
+              <Grid item xs={6}>
+                <TextField
+                  label="Код фарби"
+                  value={formData.paintCode}
+                  onChange={(e) => handleFieldChange('paintCode', e.target.value)}
+                  fullWidth
+                />
+              </Grid>
+              
+              <Grid item xs={12}>
+                <TextField
+                  label="Опис"
+                  multiline
+                  rows={2}
+                  value={formData.description}
+                  onChange={(e) => handleFieldChange('description', e.target.value)}
+                  fullWidth
+                />
+              </Grid>
+              
+              <Grid item xs={12}>
+                <TextField
+                  label="Примітки"
+                  multiline
+                  rows={2}
+                  value={formData.notes}
+                  onChange={(e) => handleFieldChange('notes', e.target.value)}
+                  fullWidth
+                />
+              </Grid>
+            </Grid>
+          </Box>
+
+          {/* Секція зображень */}
+          <Divider />
+          <Box>
+            <Typography variant="subtitle2" gutterBottom>
+              Зображення запчастини
+            </Typography>
+            <Stack spacing={2}>
+              {/* Кнопка відкриття камери */}
+              <Button
+                variant="outlined"
+                startIcon={<CameraIcon />}
+                onClick={() => setCameraOpen(true)}
+                disabled={uploadingImages}
+                fullWidth
+                sx={{ mt: 1 }}
+              >
+                {uploadingImages ? 'Завантаження...' : 'Зробити фото'}
+              </Button>
+
+              {/* Галерея зображень */}
+              {formData.images.length > 0 && (
+                <Grid container spacing={1}>
+                  {formData.images.map((imageUrl, index) => (
+                    <Grid item xs={6} sm={4} key={index}>
+                      <Box
+                        sx={{
+                          position: 'relative',
+                          width: '100%',
+                          paddingTop: '100%', // Квадратне співвідношення
+                          borderRadius: 1,
+                          overflow: 'hidden',
+                          border: '1px solid',
+                          borderColor: 'divider',
+                        }}
+                      >
+                        <img
+                          src={imageUrl}
+                          alt={`Зображення ${index + 1}`}
+                          style={{
+                            position: 'absolute',
+                            top: 0,
+                            left: 0,
+                            width: '100%',
+                            height: '100%',
+                            objectFit: 'cover',
+                          }}
+                        />
+                        <IconButton
+                          size="small"
+                          onClick={() => handleRemoveImage(index)}
+                          sx={{
+                            position: 'absolute',
+                            top: 4,
+                            right: 4,
+                            bgcolor: 'rgba(0,0,0,0.5)',
+                            color: 'white',
+                            '&:hover': { bgcolor: 'rgba(0,0,0,0.7)' },
+                          }}
+                        >
+                          <DeleteIcon fontSize="small" />
+                        </IconButton>
+                      </Box>
+                    </Grid>
+                  ))}
+                </Grid>
+              )}
+            </Stack>
+          </Box>
+        </Box>
+      </DialogContent>
+      
+      <DialogActions sx={{ p: 3, pt: 1 }}>
+        <Button
+          onClick={onClose}
+          color="inherit"
+        >
+          Скасувати
+        </Button>
+        <Button
+          onClick={handleAdd}
+          variant="contained"
+          disabled={(() => {
+            const isNewPart = !initialData;
+            const priceValid = isNewPart ? formData.price > 0 : formData.price >= 0;
+            return !formData.partNumber.trim() || !formData.name.trim() || !priceValid || !formData.condition;
+          })()}
+          startIcon={<AddIcon />}
+        >
+          {initialData ? 'Зберегти зміни' : 'Додати запчастину'}
+        </Button>
+      </DialogActions>
+
+      {/* Діалог камери */}
+      <CameraCapture
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={handleCapture}
+        multiple={true}
+        maxImages={10}
+      />
+    </Dialog>
+  );
+}

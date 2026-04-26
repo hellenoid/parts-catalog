@@ -1,0 +1,17 @@
+# Ігноруємо важкі папки
+node_modules/
+.next/
+.git/
+.vercel/
+out/
+build/
+
+# Ігноруємо великі медіа-файли
+public/assets/
+*.mp4
+*.zip
+
+# Ігноруємо технічні логі та конфіги, які не треба міняти
+package-lock.json
+yarn.lock
+.env*

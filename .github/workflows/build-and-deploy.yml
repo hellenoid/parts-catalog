@@ -1,0 +1,152 @@
+name: Build and Deploy
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - 'README.md'
+      - 'docs/**'
+      - '.gitignore'
+  workflow_dispatch:
+    inputs:
+      version_type:
+        description: 'Type of version update'
+        required: true
+        default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+          - none
+      force_version:
+        description: 'Force specific version (format: x.xx.xxx)'
+        required: false
+        type: string
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v5
+      with:
+        fetch-depth: 0
+        token: ${{ secrets.GITHUB_TOKEN }}
+        
+    - name: Setup Node.js
+      uses: actions/setup-node@v5
+      with:
+        node-version: '24'
+        cache: 'npm'
+        
+    - name: Install dependencies
+      run: |
+        if ! npm ci; then
+          echo "npm ci failed, trying npm install..."
+          npm install
+        fi
+      
+    - name: Update version
+      if: github.event.inputs.version_type != 'none' || github.event_name == 'push'
+      run: |
+        VERSION_TYPE="${{ github.event.inputs.version_type || 'patch' }}"
+        FORCE_VERSION="${{ github.event.inputs.force_version }}"
+        
+        if [ -n "$FORCE_VERSION" ]; then
+          echo "Setting version to: $FORCE_VERSION"
+          npm version --no-git-tag-version $FORCE_VERSION
+        else
+          case $VERSION_TYPE in
+            "patch")
+              echo "Updating patch version"
+              npm run update-version
+              ;;
+            "minor")
+              echo "Updating minor version"
+              npm run update-minor
+              ;;
+            "major")
+              echo "Updating major version"
+              npm run update-major
+              ;;
+            *)
+              echo "No version update"
+              ;;
+          esac
+        fi
+      
+    - name: Get version info
+      id: version
+      run: |
+        VERSION=$(node -p "require('./package.json').version")
+        echo "version=$VERSION" >> $GITHUB_OUTPUT
+        echo "Current version: $VERSION"
+        
+    - name: Build application
+      run: |
+        echo "Building version: ${{ steps.version.outputs.version }}"
+        export NODE_OPTIONS="--max-old-space-size=8192"
+        npm run build
+        
+    - name: Commit version update
+      if: github.event.inputs.version_type != 'none' || github.event_name == 'push'
+      run: |
+        if git diff --quiet package.json; then
+          echo "No version changes to commit"
+        else
+          git config --global user.name "GitHub Actions"
+          git config --global user.email "actions@github.com"
+          
+          git add package.json
+          git commit -m "Build version ${{ steps.version.outputs.version }}" || exit 0
+          git push origin main || exit 0
+        fi
+        
+    - name: Create tag
+      if: github.event.inputs.version_type != 'none' || github.event_name == 'push'
+      run: |
+        VERSION="${{ steps.version.outputs.version }}"
+        if [ -n "$VERSION" ] && ! git rev-parse "v$VERSION" >/dev/null 2>&1; then
+          git config --global user.name "GitHub Actions"
+          git config --global user.email "actions@github.com"
+          git tag -a "v$VERSION" -m "Release version $VERSION"
+          git push origin "v$VERSION" || echo "Tag push failed (may already exist)"
+        fi
+        
+    - name: Deploy to production
+      run: |
+        echo "Deploying version ${{ steps.version.outputs.version }} to production"
+        echo "⚠️  Add your deployment commands here"
+        echo "Example: rsync, scp, docker deploy, etc."
+        # Example commands:
+        # rsync -avz --delete build/ user@server:/path/to/app/
+        # docker build -t myapp:${{ steps.version.outputs.version }} .
+        # docker push myapp:${{ steps.version.outputs.version }}
+        
+    - name: Create Release
+      if: github.event.inputs.version_type != 'none' || github.event_name == 'push'
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: v${{ steps.version.outputs.version }}
+        name: Release v${{ steps.version.outputs.version }}
+        draft: false
+        prerelease: false
+        body: |
+          ## Changes in v${{ steps.version.outputs.version }}
+          
+          ### Version Type: ${{ github.event.inputs.version_type || 'patch' }}
+          
+          ### Build Information
+          - **Commit**: ${{ github.sha }}
+          - **Branch**: ${{ github.ref_name }}
+          - **Build Date**: ${{ github.event.head_commit.timestamp }}
+          
+          ### Deployment
+          - **Environment**: Production
+          - **Status**: ${{ job.status }}
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

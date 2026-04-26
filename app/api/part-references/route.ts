@@ -1,0 +1,425 @@
+import { NextRequest, NextResponse } from 'next/server';
+import connect from '../lib/mongodb';
+import PartReference from '../models/PartReference';
+import PartNameDirectory from '../models/PartNameDirectory';
+
+interface ImageData {
+  url: string;
+  publicId: string;
+  width: number;
+  height: number;
+  size: number;
+  format?: string;
+  isMain?: boolean;
+}
+
+// Функція для автоматичного заповнення відсутніх даних
+async function autoFillMissingData(partData: any) {
+  console.log('autoFillMissingData input:', JSON.stringify(partData, null, 2));
+  
+  // Якщо є назва UA, спробуємо знайти відповідні дані в довіднику
+  if (partData.nameUA && !partData.alternativeNameUA) {
+    const partName = await PartNameDirectory.findOne({ nameUA: partData.nameUA });
+    if (partName) {
+      partData.alternativeNameUA = partName.alternativeNameUA || '';
+      partData.nameRU = partName.nameRU || '';
+      partData.alternativeNameRU = partName.alternativeNameRU || '';
+      partData.category = partName.category || '';
+      partData.group = partName.group || '';
+      partData.mountingSide = partName.mountingSide || '';
+    }
+  }
+  
+  // Перевіряємо compatibleCars
+  if (partData.compatibleCars && typeof partData.compatibleCars === 'string') {
+    console.log('autoFillMissingData compatibleCars length:', partData.compatibleCars.length);
+    console.log('autoFillMissingData compatibleCars preview:', partData.compatibleCars.substring(0, 100));
+  }
+  
+  console.log('autoFillMissingData output:', JSON.stringify(partData, null, 2));
+  return partData;
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    await connect();
+    
+    const { searchParams } = new URL(request.url);
+    const page = parseInt(searchParams.get('page') || '0');
+    const limit = parseInt(searchParams.get('limit') || '50');
+    const search = searchParams.get('search') || '';
+    const category = searchParams.get('category') || '';
+    const brand = searchParams.get('brand') || '';
+    
+    // Побудова фільтрів
+    const filters: any = {};
+    
+    if (search) {
+      filters.$or = [
+        { partNumber: { $regex: search, $options: 'i' } },
+        { catalogNumber: { $regex: search, $options: 'i' } },
+        { nameUA: { $regex: search, $options: 'i' } },
+        { nameRU: { $regex: search, $options: 'i' } },
+        { crossNumbers: { $in: [new RegExp(search, 'i')] } }
+      ];
+    }
+    
+    if (category) {
+      filters.category = category;
+    }
+    
+    if (brand) {
+      filters.brand = brand;
+    }
+    
+    const parts = await PartReference.aggregate([
+      { $match: filters },
+      {
+        $addFields: {
+          sortOrder: {
+            $cond: [
+              { $regexMatch: { input: "$partNumber", regex: /A10/ } },
+              1,
+              { $cond: [
+                { $regexMatch: { input: "$partNumber", regex: /A11/ } },
+                2,
+                3
+              ]}
+            ]
+          }
+        }
+      },
+      { $sort: { sortOrder: 1, createdAt: -1 } },
+      { $skip: page * limit },
+      { $limit: limit },
+      { $project: { sortOrder: 0 } } // Видаляємо тимчасове поле
+    ]);
+    
+    // Логуємо перший елемент для перевірки
+    if (parts.length > 0) {
+      const firstPart = parts[0];
+      console.log('First part from list:', {
+        partNumber: firstPart.partNumber,
+        hasCompatibleCars: 'compatibleCars' in firstPart,
+        compatibleCars: firstPart.compatibleCars,
+        allFields: Object.keys(firstPart)
+      });
+    }
+    
+    const totalCount = await PartReference.countDocuments(filters);
+    
+    return NextResponse.json({
+      parts,
+      totalCount,
+      hasMore: (page + 1) * limit < totalCount
+    });
+    
+  } catch (error) {
+    return NextResponse.json(
+      { error: 'Failed to fetch part references' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: NextRequest): Promise<NextResponse> {
+  let body: any = null;
+  
+  try {
+    await connect();
+    
+    // Debug: перевіряємо змінні середовища
+    console.log('Cloudinary env vars:', {
+      CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME ? 'SET' : 'NOT SET',
+      CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY ? 'SET' : 'NOT SET',
+      CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET ? 'SET' : 'NOT SET'
+    });
+    
+    const contentType = request.headers.get('content-type');
+    
+    // Обробка multipart/form-data для завантаження зображень
+    if (contentType?.includes('multipart/form-data')) {
+      const formData = await request.formData();
+      const file = formData.get('file') as File;
+      const partId = formData.get('partId') as string;
+      
+      if (!file || !partId) {
+        return NextResponse.json(
+          { error: 'Missing file or partId' },
+          { status: 400 }
+        );
+      }
+
+      // Імпортуємо Cloudinary динамічно
+      const { v2: cloudinary } = await import('cloudinary');
+      
+      cloudinary.config({
+        cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+        api_key: process.env.CLOUDINARY_API_KEY,
+        api_secret: process.env.CLOUDINARY_API_SECRET,
+      });
+
+      // Конвертація файлу в buffer
+      const bytes = await file.arrayBuffer();
+      const buffer = Buffer.from(bytes);
+
+      // Створення унікальної назви файлу
+      const timestamp = Date.now();
+      const publicId = `parts/${partId}_${timestamp}`;
+
+      // Завантаження в Cloudinary
+      const result = await new Promise((resolve, reject) => {
+        cloudinary.uploader.upload_stream(
+          {
+            public_id: publicId,
+            folder: 'parts-catalog',
+            resource_type: 'image',
+            format: 'webp',
+            quality: 'auto:good',
+            fetch_format: 'auto',
+          },
+          (error, result) => {
+            if (error) reject(error);
+            else resolve(result);
+          }
+        ).end(buffer);
+      });
+
+      const imageData = {
+        url: (result as any).secure_url,
+        publicId: (result as any).public_id,
+        width: (result as any).width,
+        height: (result as any).height,
+        size: (result as any).bytes,
+        format: 'webp',
+        isMain: false
+      };
+
+      // Додавання зображення до запчастини
+      const part = await PartReference.findById(partId);
+      if (!part) {
+        return NextResponse.json(
+          { error: 'Part not found' },
+          { status: 404 }
+        );
+      }
+
+      // Якщо це перше зображення, робимо його головним
+      if (!part.images || part.images.length === 0) {
+        imageData.isMain = true;
+      }
+
+      part.images = part.images || [];
+      part.images.push(imageData);
+      await part.save();
+
+      return NextResponse.json({
+        success: true,
+        image: imageData,
+        part
+      });
+    }
+    
+    // Звичайна обробка JSON
+    body = await request.json();
+    
+    console.log('POST received body:', JSON.stringify(body, null, 2));
+    
+    // Валідація тільки номера запчастини (мінімально необхідне поле)
+    if (!body.partNumber) {
+      return NextResponse.json(
+        { error: 'Missing required field: partNumber' },
+        { status: 400 }
+      );
+    }
+    
+    // Якщо це не копія, перевіряємо унікальність номера запчастини
+    if (!body.isCopy) {
+      // Функція нормалізації номерів запчастин
+      const normalizePartNumber = (partNumber: string): string => {
+        return partNumber.replace(/-/g, '').toUpperCase();
+      };
+      
+      // Перевіряємо унікальність номера запчастини
+      const normalizedPartNumber: string = normalizePartNumber(body.partNumber);
+      const existingPart: any = await PartReference.findOne({
+        partNumber: { $regex: new RegExp(`^${normalizedPartNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }
+      });
+      
+      if (existingPart) {
+        return NextResponse.json(
+          { error: `Номер запчастини "${body.partNumber}" вже існує (${existingPart.partNumber})` },
+          { status: 400 }
+        );
+      }
+    }
+    
+    // Автоматично заповнюємо відсутні дані
+    const filledData = await autoFillMissingData(body);
+    
+    console.log('POST after autoFillMissingData:', JSON.stringify(filledData, null, 2));
+    
+    // Якщо nameUA порожнє, встановлюємо значення за замовчуванням
+    if (!filledData.nameUA || filledData.nameUA.trim() === '') {
+      filledData.nameUA = `Запчастина ${filledData.partNumber}`;
+    }
+    
+    // Ініціалізуємо масив зображень, якщо його немає
+    if (!filledData.images) {
+      filledData.images = [];
+    }
+    
+    const partReference = new PartReference(filledData);
+    await partReference.save();
+    
+    console.log('POST saved part reference:', {
+      _id: partReference._id,
+      partNumber: partReference.partNumber,
+      hasCompatibleCars: 'compatibleCars' in partReference,
+      compatibleCarsLength: partReference.compatibleCars ? partReference.compatibleCars.length : 0,
+      compatibleCarsPreview: partReference.compatibleCars ? partReference.compatibleCars.substring(0, 100) : ''
+    });
+    
+    return NextResponse.json(partReference, { status: 201 });
+    
+  } catch (error) {
+    
+    // Обробка помилок MongoDB
+    if (error && typeof error === 'object' && 'code' in error && error.code === 11000) {
+      // Якщо це копія і є дублікат, це нормально, повертаємо існуючий запис
+      if (body && body.isCopy) {
+        const existingPart = await PartReference.findOne({ partNumber: body.partNumber });
+        if (existingPart) {
+          return NextResponse.json(existingPart, { status: 200 });
+        }
+      }
+      return NextResponse.json(
+        { error: 'Номер запчастини вже існує' },
+        { status: 400 }
+      );
+    }
+    
+    // Обробка помилок валідації
+    if (error && typeof error === 'object' && 'name' in error && error.name === 'ValidationError') {
+      const validationErrors = Object.values((error as any).errors).map((err: any) => err.message);
+      return NextResponse.json(
+        { error: `Помилка валідації: ${validationErrors.join(', ')}` },
+        { status: 400 }
+      );
+    }
+    
+    return NextResponse.json(
+      { error: (error as any)?.message || 'Failed to create part reference' },
+      { status: 500 }
+    );
+  }
+}
+
+// DELETE метод для видалення зображень
+export async function DELETE(request: NextRequest) {
+  try {
+    await connect();
+    
+    const { searchParams } = new URL(request.url);
+    const partId = searchParams.get('partId');
+    const imagePublicId = searchParams.get('imagePublicId');
+    
+    if (!partId || !imagePublicId) {
+      return NextResponse.json(
+        { error: 'Missing partId or imagePublicId' },
+        { status: 400 }
+      );
+    }
+
+    // Видалення з Cloudinary
+    const { v2: cloudinary } = await import('cloudinary');
+    
+    cloudinary.config({
+      cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+      api_key: process.env.CLOUDINARY_API_KEY,
+      api_secret: process.env.CLOUDINARY_API_SECRET,
+    });
+
+    const deleteResult = await cloudinary.uploader.destroy(imagePublicId);
+
+    // Видалення з бази даних
+    const part = await PartReference.findById(partId);
+    if (!part) {
+      return NextResponse.json(
+        { error: 'Part not found' },
+        { status: 404 }
+      );
+    }
+
+    const originalImagesLength = part.images?.length || 0;
+    part.images = part.images?.filter((img: ImageData) => img.publicId !== imagePublicId) || [];
+    
+    // Якщо видалено головне зображення, робимо перше зображення головним
+    if (part.images.length > 0 && !part.images.some((img: ImageData) => img.isMain)) {
+      part.images[0].isMain = true;
+    }
+    
+    await part.save();
+
+    return NextResponse.json({
+      success: true,
+      deleted: originalImagesLength > part.images.length,
+      cloudinaryResult: deleteResult,
+      part
+    });
+
+  } catch (error) {
+    console.error('Delete image error:', error);
+    return NextResponse.json(
+      { error: 'Failed to delete image' },
+      { status: 500 }
+    );
+  }
+}
+
+// PUT метод для оновлення зображень (наприклад, зміна головного зображення)
+export async function PUT(request: NextRequest) {
+  try {
+    await connect();
+    
+    const body = await request.json();
+    const { partId, imageUpdates } = body;
+    
+    if (!partId || !imageUpdates) {
+      return NextResponse.json(
+        { error: 'Missing partId or imageUpdates' },
+        { status: 400 }
+      );
+    }
+
+    const part = await PartReference.findById(partId);
+    if (!part) {
+      return NextResponse.json(
+        { error: 'Part not found' },
+        { status: 404 }
+      );
+    }
+
+    // Оновлення зображень
+    if (imageUpdates.setMainImage) {
+      part.images = part.images?.map((img: ImageData) => ({
+        ...img,
+        isMain: img.publicId === imageUpdates.setMainImage
+      }));
+    }
+
+    await part.save();
+
+    return NextResponse.json({
+      success: true,
+      part
+    });
+
+  } catch (error) {
+    console.error('Update image error:', error);
+    return NextResponse.json(
+      { error: 'Failed to update image' },
+      { status: 500 }
+    );
+  }
+}

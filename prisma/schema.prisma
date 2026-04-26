@@ -1,0 +1,105 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+model Part {
+  id                String   @id @default(auto()) @map("_id") @db.ObjectId
+  itemNumber        String
+  name              String
+  nameUa            String?
+  brand             String
+  model             String
+  body              String?
+  equipment         String?
+  engine            String?
+  year              String?
+  positionId        String?  // ObjectId як рядок
+  donorNumber       String?
+  price             Float
+  storage           String?
+  color             String?
+  manufacturer      String?
+  manufacturerNumber String?
+  crossNumbers      String[]
+  comment           String?
+  note              String?
+  condition         String?
+  marking           String?
+  images            String[]
+  availabilityId    String?  // ObjectId як рядок
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model Position {
+  id        String @id @default(auto()) @map("_id") @db.ObjectId
+  frontRear String?
+  leftRight String?
+}
+
+model Availability {
+  id       String @id @default(auto()) @map("_id") @db.ObjectId
+  free     Int
+  reserved Int
+  expected Int
+} 
+
+model Car {
+  id                String   @id @default(auto()) @map("_id") @db.ObjectId
+  donorNumber       String?
+  images            String[]
+  storage           String?  // Поставка
+  brand             String
+  modelName         String
+  body              String?
+  equipment         String?  // Комплектація
+  engine            String?
+  year              String?
+  color             String?
+  status            String?
+  description       String?
+  steeringWheel     String?  // Руль
+  driveTrain        String?  // Привід
+  transmissionType  String?  // Тип КПП
+  transmissionModel String?  // Модель КПП
+  vin               String?  @unique
+  mileage           Int?     // Пробіг
+  note              String?  // Заметка
+  price             Float?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+} 
+
+model Sale {
+  id                String   @id @default(auto()) @map("_id") @db.ObjectId
+  carId             String?  // ID автомобіля (якщо продається автомобіль)
+  partIds           String[] // ID запчастин (якщо продаються запчастини)
+  customerName      String?  // Ім'я клієнта
+  customerPhone     String?  // Телефон клієнта
+  customerEmail     String?  // Email клієнта
+  saleDate          DateTime // Дата продажу
+  amount            Float    // Сума продажу
+  currency          String   @default("USD") // Валюта (USD, EUR, UAH)
+  amountInUSD       Float    // Сума в USD
+  status            String   @default("completed") // Статус: pending, completed, cancelled
+  paymentMethod     String?  // Спосіб оплати: cash, card, transfer
+  notes             String?  // Примітки
+  createdBy         String?  // ID користувача, який створив угоду
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model CurrencyRate {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  date      DateTime // Дата курсу
+  currency  String   // Валюта: USD, EUR, EUR/USD
+  buyRate   Float    // Курс купівлі
+  sellRate  Float    // Курс продажу
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

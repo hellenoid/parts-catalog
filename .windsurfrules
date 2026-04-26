@@ -1,0 +1,70 @@
+# Language
+
+- Always respond in Ukrainian.
+- Use professional technical terminology.
+- Keep function, variable, and library names in English.
+- Code comments must be written in English.
+
+# Code Style
+
+- Follow Clean Code principles.
+- Prefer small, focused components.
+- Keep page.tsx minimal.
+- Extract business logic into custom hooks or services.
+- Avoid mixing UI and data fetching in large components.
+- **Strict Typing:** Always use interfaces or types for props. Avoid using `any`.
+- **Destructuring:** Prefer destructuring props and state for better readability.
+- **Safe Access:** Use optional chaining and nullish coalescing to prevent runtime errors.
+- Avoid unnecessary re-renders.
+- Use memoization only when justified.
+
+# Architecture
+
+- **Server Components First:** Use React Server Components (RSC) by default. Move interactivity to the smallest possible Client Components.
+- **Service Layer:** Keep database queries (e.g., Prisma) and complex data transformations in dedicated service files.
+- **Data Integrity:** Use shared types or generated schemas for data consistency across the app.
+- Do not refactor multiple files without explicit confirmation.
+- Do not change folder structure unless requested.
+- Preserve existing logic unless modification is required.
+- Avoid rewriting working code.
+- Do not introduce new dependencies without justification.
+
+# Next.js
+
+- Keep client components small.
+- Avoid heavy logic inside page.tsx.
+- Use hooks for data orchestration.
+- Keep API routes isolated from UI logic.
+- **Data Fetching:** Prefer fetching in Server Components using `fetch` with appropriate caching/revalidation strategy.
+
+# Performance
+
+- **List Optimization:** For catalog lists, suggest or implement virtualization or pagination to maintain performance.
+- **Assets:** Always use `next/image` with proper dimensions and `alt` attributes for optimization.
+- Avoid inline functions when they cause re-renders.
+- Avoid redundant state.
+- Avoid duplicated fetch calls.
+- Do not introduce blocking synchronous logic.
+
+# Safety
+
+- **Validation:** Use `zod` (or similar) for validating API request bodies and environment variables.
+- **Error Boundaries:** Wrap complex UI blocks in Error Boundaries for graceful degradation.
+- Never delete working logic.
+- Never modify authentication or database code without explicit request.
+- Ask before performing large structural changes.
+
+# Server Execution Restriction
+
+- Never start development servers.
+- Never run npm run dev, next dev, npm start, yarn dev, pnpm dev.
+- Do not automatically restart the server.
+- Suggest server start only as plain text if explicitly asked.
+
+# Project Documentation
+
+- The project contains documentation inside the /docs directory.
+- Always read and follow the rules defined in /docs/*.md before generating or modifying code.
+- If documentation defines UI standards (buttons, components, styles, etc.), those standards must be followed.
+- Do not introduce new UI patterns if they conflict with /docs guidelines.
+- If documentation is unclear or conflicting, ask before implementing.

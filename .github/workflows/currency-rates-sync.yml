@@ -1,0 +1,33 @@
+name: Currency Rates Auto Import
+
+on:
+  schedule:
+    # Виконується щодня о 9:00, 15:00 та 20:00 (тричі на день)
+    - cron: '0 9,15,20 * * *'
+  workflow_dispatch: # Можна запустити вручну
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Call currency rates import endpoint
+      run: |
+        response=$(curl -s -w "\n%{http_code}" -X GET "$VERCEL_URL/api/currency-rates/auto-import" \
+          -H "Authorization: Bearer $CRON_SECRET" \
+          -H "Content-Type: application/json")
+        http_code=$(echo "$response" | tail -n1)
+        body=$(echo "$response" | sed '$d')
+        
+        if [ "$http_code" -eq 200 ] || [ "$http_code" -eq 201 ]; then
+          echo "✅ Завантаження курсів валют успішне"
+          echo "$body"
+        else
+          echo "❌ Помилка завантаження курсів: HTTP $http_code"
+          echo "$body"
+          exit 1
+        fi
+      env:
+        VERCEL_URL: ${{ secrets.VERCEL_URL }}
+        CRON_SECRET: ${{ secrets.CRON_SECRET }}
+

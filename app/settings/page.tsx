@@ -1,0 +1,499 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import packageJson from '../../package.json';
+import {
+  Box,
+  Container,
+  Typography,
+  Grid,
+  Card,
+  CardContent,
+  CardActions,
+  Chip,
+  Tabs,
+  Tab,
+  useMediaQuery,
+  useTheme
+} from '@mui/material';
+import {
+  Inventory as InventoryIcon,
+  ListAlt as ListAltIcon,
+  Folder as CategoryIcon,
+  FolderOpen as GroupIcon,
+  DirectionsCar as CarIcon,
+  CalendarToday as CalendarIcon,
+  Web as WebIcon,
+  FileDownload as FileDownloadIcon,
+  AccountBalance as AccountBalanceIcon,
+  CurrencyExchange as CurrencyExchangeIcon,
+  MonetizationOn as MonetizationOnIcon
+} from '@mui/icons-material';
+import { Buttons } from '../components/buttons';
+import VersionFooter from '../components/VersionFooter';
+
+const ToolsPage = () => {
+  // Тимчасове рішення - використовуємо alert замість контексту сповіщень
+  const showNotification = (message: string, severity: 'success' | 'error' | 'info' | 'warning' = 'info') => {
+    // Можна також використовувати alert для критичних повідомлень
+    if (severity === 'error') {
+      alert(`Помилка: ${message}`);
+    }
+  };
+  
+  // Встановлюємо заголовок сторінки
+  useEffect(() => {
+    document.title = 'Налаштування - Каталог AT';
+  }, []);
+  
+  const [userPermissions, setUserPermissions] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [versionInfo, setVersionInfo] = useState<any>(null);
+  const [activeTab, setActiveTab] = useState(0);
+  const router = useRouter();
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+
+  useEffect(() => {
+    const fetchVersionInfo = async () => {
+      try {
+        const response = await fetch('/api/version');
+        if (response.ok) {
+          const data = await response.json();
+          setVersionInfo(data);
+        }
+      } catch (error) {
+      }
+    };
+
+    const fetchUserPermissions = async () => {
+      try {
+        const response = await fetch('/api/users/verify', {
+          method: 'GET',
+          credentials: 'include',
+        });
+        
+        if (response.ok) {
+          const data = await response.json();
+          setUserPermissions(data.user.permissions);
+          
+          // Перевіряємо дозвіл на доступ до інструментів
+          if (!data.user.permissions?.tools) {
+            const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
+            router.push(`/login?returnUrl=${returnUrl}`);
+            return;
+          }
+        } else {
+          const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
+          router.push(`/login?returnUrl=${returnUrl}`);
+          return;
+        }
+      } catch (error) {
+        const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
+        router.push(`/login?returnUrl=${returnUrl}`);
+        return;
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchVersionInfo();
+    fetchUserPermissions();
+  }, [router]);
+
+  // Показуємо завантаження поки перевіряємо дозволи
+  if (loading) {
+    return (
+      <Container maxWidth="xl">
+        <Box sx={{ py: 3, textAlign: 'center' }}>
+          <Typography variant="h6">Перевірка дозволів...</Typography>
+        </Box>
+      </Container>
+    );
+  }
+
+  // Якщо немає дозволу, не показуємо контент
+  if (!userPermissions?.tools) {
+    return (
+      <Container maxWidth="xl">
+        <Box sx={{ py: 3, textAlign: 'center' }}>
+          <Typography variant="h6" color="error">
+            У вас немає дозволу на доступ до цього розділу
+          </Typography>
+        </Box>
+      </Container>
+    );
+  }
+
+  const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
+    setActiveTab(newValue);
+  };
+
+  return (
+    <Container maxWidth="xl">
+      <Box sx={{ py: 3 }}>
+        <Tabs 
+          value={activeTab} 
+          onChange={handleTabChange}
+          variant={isMobile ? "scrollable" : "standard"}
+          scrollButtons="auto"
+          allowScrollButtonsMobile
+          sx={{ 
+            borderBottom: 1, 
+            borderColor: 'divider',
+            mb: 3,
+            '& .MuiTab-root': {
+              minWidth: isMobile ? 'auto' : 120,
+              fontSize: isMobile ? '0.75rem' : '0.875rem',
+              padding: isMobile ? '12px 8px' : '12px 16px'
+            }
+          }}
+        >
+          <Tab label="Дані" />
+          <Tab label="Класифікація" />
+          <Tab label="Розділи для сайту" />
+          <Tab label="Експорт та інтеграції" />
+          <Tab label="Облік" />
+        </Tabs>
+
+        {/* Вкладка: Дані */}
+        {activeTab === 0 && (
+          <Box>
+            <Typography variant="h5" gutterBottom sx={{ mb: 3 }}>
+              Дані
+            </Typography>
+            
+            <Grid container spacing={3}>
+              <Grid item xs={12} md={6}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <InventoryIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">OE база запчастин</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Додати запчастини з номерами, назвами та технічними характеристиками
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/admin/part-references" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+
+              <Grid item xs={12} md={6}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <ListAltIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Довідник найменувань</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Найменування запчастин для заповнення полів при створенні товарів
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/admin/part-names" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+
+              <Grid item xs={12} md={6}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <CurrencyExchangeIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Курси валют</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Управління курсами валют (USD, EUR, EUR/USD) за датами з курсами купівлі та продажу
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/admin/currency-rates" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+            </Grid>
+          </Box>
+        )}
+
+        {/* Вкладка: Класифікація */}
+        {activeTab === 1 && (
+          <Box>
+            <Typography variant="h5" gutterBottom sx={{ mb: 3 }}>
+              Класифікація
+            </Typography>
+            
+            <Grid container spacing={3}>
+              <Grid item xs={12} md={6}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <CategoryIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Групи запчастин</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Управління групами запчастин для класифікації та організації
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/admin/groups" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+
+              <Grid item xs={12} md={6}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <GroupIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Підгрупи запчастин</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Управління підгрупами запчастин для детальної класифікації
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/admin/categories" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+            </Grid>
+          </Box>
+        )}
+
+        {/* Вкладка: Розділи для сайту */}
+        {activeTab === 2 && (
+          <Box>
+            <Typography variant="h5" gutterBottom sx={{ mb: 3 }}>
+              Розділи для сайту
+            </Typography>
+            
+            <Grid container spacing={3}>
+              <Grid item xs={12} md={4}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <CarIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Марки та Моделі</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Управління марками та моделями автомобілів для каталогу
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/admin/brand-models" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+
+              <Grid item xs={12} md={4}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <CalendarIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Роки випуску</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Управління роками випуску автомобілів для фільтрації
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/admin/years" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+
+              <Grid item xs={12} md={4}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <WebIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Розділи сайту</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Управління додатковими розділами для структури сайту
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/admin/site-sections" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+            </Grid>
+          </Box>
+        )}
+
+        {/* Вкладка: Експорт та інтеграції */}
+        {activeTab === 3 && (
+          <Box>
+            <Typography variant="h5" gutterBottom sx={{ mb: 3 }}>
+              Експорт та інтеграції
+            </Typography>
+            
+            <Grid container spacing={3}>
+              <Grid item xs={12} md={6}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <FileDownloadIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Налаштування експорту CSV</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Створення та налаштування конфігурацій для експорту даних у формат CSV для зовнішніх систем
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/admin/export-config" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+            </Grid>
+          </Box>
+        )}
+
+        {/* Вкладка: Облік */}
+        {activeTab === 4 && (
+          <Box>
+            <Typography variant="h5" gutterBottom sx={{ mb: 3 }}>
+              Облік
+            </Typography>
+            
+            <Grid container spacing={3}>
+              <Grid item xs={12} md={4}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <AccountBalanceIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Зарплатна відомість</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Ведення обліку зарплати
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/settings/payroll" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+
+              <Grid item xs={12} md={4}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <MonetizationOnIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Витрати на рекламу</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Облік витрат на рекламні кампанії та маркетинг
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/settings/advertising-expenses" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+
+              <Grid item xs={12} md={4}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <CurrencyExchangeIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Аукціани (виграні машини)</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Ведення обліку аукціонів
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/auctions" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+            </Grid>
+          </Box>
+        )}
+
+        {/* Інформація про систему */}
+        <Typography variant="h5" gutterBottom sx={{ mt: 4, mb: 2 }}>
+          Інформація про систему
+        </Typography>
+        
+        <Card>
+          <CardContent>
+            <Grid container spacing={2}>
+              <Grid item xs={12} md={3}>
+                <Typography variant="subtitle2" color="text.secondary">
+                  Версія системи
+                </Typography>
+                <Typography variant="body1">
+                  v{versionInfo?.version || packageJson.version}
+                </Typography>
+                {versionInfo?.commitHash && (
+                  <Typography variant="caption" color="text.secondary">
+                    Коміт: {versionInfo.commitHash}
+                  </Typography>
+                )}
+              </Grid>
+              <Grid item xs={12} md={3}>
+                <Typography variant="subtitle2" color="text.secondary">
+                  Останнє оновлення
+                </Typography>
+                <Typography variant="body1">
+                  {versionInfo?.buildTime 
+                    ? new Date(versionInfo.buildTime).toLocaleDateString('uk-UA')
+                    : new Date().toLocaleDateString('uk-UA')
+                  }
+                </Typography>
+              </Grid>
+              <Grid item xs={12} md={3}>
+                <Typography variant="subtitle2" color="text.secondary">
+                  Статус системи
+                </Typography>
+                <Chip label="Активна" color="success" size="small" />
+              </Grid>
+              <Grid item xs={12} md={3}>
+                <Typography variant="subtitle2" color="text.secondary">
+                  Next.js версія
+                </Typography>
+                <Typography variant="body1">
+                  {packageJson.dependencies.next.replace('^', '')}
+                </Typography>
+              </Grid>
+            </Grid>
+          </CardContent>
+        </Card>
+      </Box>
+      <VersionFooter />
+    </Container>
+  );
+};
+
+export default ToolsPage;

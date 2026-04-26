@@ -1,0 +1,8227 @@
+'use client';
+
+import React, { useState, useEffect, useLayoutEffect, useRef, Suspense, memo, useCallback, useMemo } from 'react';
+import { useNotificationContext } from '../contexts/NotificationContext';
+import {
+  Box,
+  Container,
+  TextField,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Paper,
+  Typography,
+  InputAdornment,
+  useMediaQuery,
+  useTheme,
+  Card,
+  CardContent,
+  Grid,
+  Chip,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogActions,
+  IconButton,
+  ImageList,
+  ImageListItem,
+  Button,
+  Menu,
+  MenuItem,
+  Divider,
+  CircularProgress,
+  Autocomplete,
+  Skeleton,
+  Switch,
+  FormControlLabel,
+  List,
+  ListItem,
+  ListItemButton,
+  ListItemText,
+  Tooltip,
+  Select,
+  FormControl,
+  InputLabel,
+  Fab,
+  Badge,
+  Zoom,
+  Popover
+} from '@mui/material';
+import FilterListIcon from '@mui/icons-material/FilterList';
+import CloseIcon from '@mui/icons-material/Close';
+import TuneIcon from '@mui/icons-material/Tune';
+import SearchIcon from '@mui/icons-material/Search';
+import AddBrandForm from '../components/AddBrandForm';
+import AddPartForm from '../components/AddPartForm';
+import ProductImageGallery from '../components/ImageGallery';
+import ImageGallery from '../components/ImageGallery';
+import ImageWithFallback from '../components/ImageWithFallback';
+import { useSearchParams, useRouter } from 'next/navigation';
+import Link from 'next/link';
+import ScrollToTop from '../components/ScrollToTop';
+import { useAuth } from '../hooks/useAuth';
+import VirtualizedTable from '../components/VirtualizedTable';
+import { formatDateTime } from '../lib/date-utils';
+import ClearIcon from '@mui/icons-material/Clear';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import FormatQuoteIcon from '@mui/icons-material/FormatQuote';
+import ViewListIcon from '@mui/icons-material/ViewList';
+import ViewModuleIcon from '@mui/icons-material/ViewModule';
+import EditIcon from '@mui/icons-material/Edit';
+import ShareIcon from '@mui/icons-material/Share';
+import BookmarkIcon from '@mui/icons-material/Bookmark';
+import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder';
+import DeleteIcon from '@mui/icons-material/Delete';
+import AddIcon from '@mui/icons-material/Add';
+import InfoIcon from '@mui/icons-material/Info';
+
+// === Універсальний мобільний селектор для фільтрів ===
+// (імпорти useState, TextField, Dialog, DialogContent, DialogTitle, IconButton, CloseIcon видалені, бо вже є у груповому імпорті)
+
+interface MobileSelectDialogProps {
+  open: boolean;
+  onClose: () => void;
+  options: string[];
+  value: string;
+  onChange: (val: string) => void;
+  label: string;
+  translationsMap?: Record<string, string>; // Додаємо опціональну мапу перекладів для пошуку по обох мовах
+}
+
+const MobileSelectDialog = ({ open, onClose, options, value, onChange, label, translationsMap = {} }: MobileSelectDialogProps) => {
+  const [search, setSearch] = useState('');
+  // Створюємо обернену мапу: ua -> ru (для пошуку)
+  const uaToRuMap: Record<string, string> = {};
+  Object.entries(translationsMap).forEach(([ru, ua]) => {
+    uaToRuMap[ua.toLowerCase().trim()] = ru;
+  });
+  
+  const filteredOptions = options.filter(opt => {
+    const optLower = opt.toLowerCase();
+    const searchLower = search.toLowerCase();
+    // Перевіряємо українську назву
+    if (optLower.includes(searchLower)) return true;
+    // Перевіряємо відповідну російську назву
+    const ruName = uaToRuMap[optLower];
+    if (ruName && ruName.toLowerCase().includes(searchLower)) return true;
+    return false;
+  });
+  // Додаю стиль для скролу списку опцій у MobileSelectDialog
+  const optionsListStyle = {
+    maxHeight: 'calc(100vh - 140px)', // 140px — запас на заголовок і поле пошуку
+    overflowY: 'auto',
+  };
+  return (
+    <Dialog open={open} onClose={onClose} fullScreen>
+      <DialogTitle sx={{ display: 'flex', alignItems: 'center', pr: 4 }}>
+        {label}
+        <IconButton
+          aria-label="close"
+          onClick={onClose}
+          sx={{ position: 'absolute', right: 8, top: 8 }}
+        >
+          <CloseIcon />
+        </IconButton>
+      </DialogTitle>
+      <DialogContent>
+        <TextField
+          autoFocus
+          fullWidth
+          label={label}
+          placeholder="Введіть для часткового пошуку або виберіть зі списку для точного збігу"
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          onKeyPress={(e) => {
+            if (e.key === 'Enter' && search.trim()) {
+              // Якщо значення в лапках, залишаємо як є для точного збігу
+              if (search.trim().startsWith('"') && search.trim().endsWith('"')) {
+                onChange(search.trim());
+              } else {
+                // Дозволяємо вводити часткові значення
+                onChange(search.trim());
+              }
+              onClose();
+            }
+          }}
+          sx={{ mb: 2 }}
+        />
+        <List sx={optionsListStyle}>
+          {filteredOptions.map(opt => {
+            // Знаходимо російську назву для відображення
+            const ruName = uaToRuMap[opt.toLowerCase().trim()];
+            return (
+            <ListItemButton
+              key={opt}
+              selected={value === opt}
+              onClick={() => {
+                onChange(opt);
+                onClose();
+              }}
+            >
+                <ListItemText
+                  primary={
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                      <Typography variant="body2">{opt}</Typography>
+                      {ruName && label === 'Назва' && (
+                        <Typography 
+                          variant="body2" 
+                          sx={{ 
+                            fontSize: '0.75rem', 
+                            color: 'text.secondary',
+                            opacity: 0.7
+                          }}
+                        >
+                          ({ruName})
+                        </Typography>
+                      )}
+                    </Box>
+                  }
+                />
+            </ListItemButton>
+            );
+          })}
+          {/* Додаємо опцію для введеного значення, якщо воно не є в списку */}
+          {search.trim() && !options.includes(search.trim()) && (
+            <ListItemButton
+              onClick={() => {
+                onChange(search.trim());
+                onClose();
+              }}
+              sx={{ 
+                backgroundColor: 'action.hover',
+                '&:hover': {
+                  backgroundColor: 'action.selected'
+                }
+              }}
+            >
+              <Typography variant="body2" color="text.secondary">
+                Використати: "{search.trim()}"
+              </Typography>
+            </ListItemButton>
+          )}
+        </List>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+interface Part {
+  _id: string;
+  itemNumber: string;
+  name: string;
+  nameUa?: string;
+  brand: string;
+  model: string;
+  body: string | null;
+  equipment: string | null;
+  engine: string | null;
+  year: string | null;
+  position: string | null;
+  side: string | null;
+  donorNumber: string | null;
+  price: number;
+  supply: string | null;
+  color: string | null;
+  manufacturer: string | null;
+  manufacturerNumber: string | null;
+  crossNumbers: string[];
+  comment: string | null;
+  note: string | null;
+  condition: string | null;
+  conditionAssessment: string | null;
+  marking: string | null;
+  images: string[];
+  availability: {
+    free: number;
+    reserved: number;
+    expected: number;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface Filters {
+  name: string;
+  brand: string;
+  model: string;
+  year: string;
+  condition: string;
+  conditionAssessment: string;
+  itemNumber: string;
+  body: string;
+  equipment: string;
+  engine: string;
+  price: string;
+  supply: string;
+  manufacturer: string;
+  manufacturerNumber: string;
+  crossNumbers: string;
+  position: string;
+  side: string;
+  color: string;
+  donorNumber: string;
+}
+
+const initialFilters: Filters = {
+  name: '',
+  brand: '',
+  model: '',
+  year: '',
+  condition: '',
+  conditionAssessment: '',
+  itemNumber: '',
+  body: '',
+  equipment: '',
+  engine: '',
+  price: '',
+  supply: '',
+  manufacturer: '',
+  manufacturerNumber: '',
+  crossNumbers: '',
+  position: '',
+  side: '',
+  color: '',
+  donorNumber: ''
+};
+
+// Функція для нормалізації номерів (видалення дефісів)
+const normalizeNumber = (number: string) => number.replace(/-/g, '');
+
+// Функція для генерації URL з параметрами фільтрів
+const generateShareUrl = (filters: Filters, universalNumberSearch: string, exactMatch: boolean, inStockOnly: boolean): string => {
+  const params = new URLSearchParams();
+  
+  // Додаємо фільтри
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value && value.trim()) {
+      params.append(key, value.trim());
+    }
+  });
+  
+  // Додаємо пошук
+  if (universalNumberSearch && universalNumberSearch.trim()) {
+    params.append('search', universalNumberSearch.trim());
+  }
+  
+  // Додаємо опції
+  if (exactMatch) {
+    params.append('exactMatch', 'true');
+  }
+  if (inStockOnly) {
+    params.append('inStockOnly', 'true');
+  }
+  
+  const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
+  const queryString = params.toString();
+  return queryString ? `${baseUrl}/catalog?${queryString}` : `${baseUrl}/catalog`;
+};
+
+// Функція для генерації URL для конкретної запчастини за номером товару
+const generatePartShareUrl = (itemNumber: string): string => {
+  const params = new URLSearchParams();
+  params.append('itemNumber', itemNumber);
+  const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
+  return `${baseUrl}/catalog?${params.toString()}`;
+};
+
+// Функція для застосування параметрів з URL до фільтрів
+const applyUrlParamsToFilters = (searchParams: URLSearchParams): {
+  filters: Filters;
+  universalNumberSearch: string;
+  exactMatch: boolean;
+  inStockOnly: boolean;
+  selectedParts?: string[];
+  itemNumber?: string;
+} => {
+  const newFilters = { ...initialFilters };
+  let universalNumberSearch = '';
+  let exactMatch = false;
+  let inStockOnly = false;
+  let selectedParts: string[] | undefined = undefined;
+  let itemNumber: string | undefined = undefined;
+  
+  // Застосовуємо фільтри з URL
+  Object.keys(initialFilters).forEach((key) => {
+    const value = searchParams.get(key);
+    if (value) {
+      (newFilters as any)[key] = value;
+    }
+  });
+  
+  // Застосовуємо пошук
+  const search = searchParams.get('search');
+  if (search) {
+    universalNumberSearch = search;
+  }
+  
+  // Застосовуємо опції
+  exactMatch = searchParams.get('exactMatch') === 'true';
+  inStockOnly = searchParams.get('inStockOnly') === 'true';
+  
+  // Застосовуємо відмічені запчастини
+  const selectedPartsParam = searchParams.get('selectedParts');
+  if (selectedPartsParam) {
+    selectedParts = selectedPartsParam.split(',').filter(id => id.trim());
+  }
+  
+  // Застосовуємо номер товару для конкретної запчастини
+  const itemNumberParam = searchParams.get('itemNumber');
+  if (itemNumberParam) {
+    itemNumber = itemNumberParam;
+  }
+  
+  return { filters: newFilters, universalNumberSearch, exactMatch, inStockOnly, selectedParts, itemNumber };
+};
+
+// Функція для перекладу conditionAssessment (RU -> UA)
+const translateConditionAssessment = (value: string | null | undefined, toUA: boolean = true): string => {
+  if (!value) return '';
+  const trimmed = value.trim();
+  
+  if (toUA) {
+    // Переклад з RU на UA
+    if (trimmed === 'С дефектами' || trimmed === 'с дефектами') {
+      return 'Має дефекти';
+    }
+    if (trimmed === 'Требует ремонта' || trimmed === 'требует ремонта') {
+      return 'Потребує ремонту';
+    }
+    // Якщо вже UA, повертаємо як є
+    return trimmed;
+  } else {
+    // Переклад з UA на RU
+    if (trimmed === 'Має дефекти' || trimmed === 'має дефекти') {
+      return 'С дефектами';
+    }
+    if (trimmed === 'Потребує ремонту' || trimmed === 'потребує ремонту') {
+      return 'Требует ремонта';
+    }
+    // Якщо вже RU, повертаємо як є
+    return trimmed;
+  }
+};
+
+const columns = [
+  { field: 'itemNumber', label: 'Номер', minWidth: 100 },
+  { field: 'preview', label: 'Фото', minWidth: 80 },
+  { field: 'name', label: 'Назва', minWidth: 200 },
+  { field: 'brand', label: 'Марка', minWidth: 100 },
+  { field: 'model', label: 'Модель', minWidth: 100 },
+  { field: 'body', label: 'Кузов', minWidth: 100 },
+  { field: 'equipment', label: 'Комплектація', minWidth: 150 },
+  { field: 'engine', label: 'Двигун', minWidth: 100 },
+  { field: 'year', label: 'Рік', minWidth: 80 },
+  { field: 'position', label: 'Передн./Задн.', minWidth: 100 },
+  { field: 'side', label: 'Лів./Прав.', minWidth: 100 },
+  { field: 'donorNumber', label: 'Номер донора', minWidth: 120 },
+  { field: 'price', label: 'Ціна', minWidth: 100 },
+  { field: 'supply', label: 'Поставка', minWidth: 100 },
+  { field: 'color', label: 'Колір', minWidth: 100 },
+  { field: 'manufacturerNumber', label: 'Номер виробника', minWidth: 150 },
+  { field: 'crossNumbers', label: 'Крос-номери', minWidth: 150 },
+  { field: 'availability', label: 'Кількість', minWidth: 100 },
+  { field: 'manufacturer', label: 'Виробник', minWidth: 120 },
+  { field: 'condition', label: 'Стан', minWidth: 100 },
+  { field: 'conditionAssessment', label: 'Оцінка стану', minWidth: 120 },
+] as const;
+
+// Спрощені колонки для компактного режиму
+const simpleColumns = [
+  { field: 'itemNumber', label: 'Номер', minWidth: 100 },
+  { field: 'preview', label: 'Фото', minWidth: 80 },
+  { field: 'name', label: 'Назва', minWidth: 250 },
+  { field: 'manufacturerNumber', label: 'Код запчастини', minWidth: 150 },
+  { field: 'brand', label: 'Марка Модель', minWidth: 150 },
+  { field: 'availability', label: 'Наявність', minWidth: 100 },
+] as const;
+
+// Додаю компонент для курсу долара
+// function DollarRateWidget() { ... }
+
+// Додаємо типи для фільтрів та функцій
+export type FilterField = keyof Filters;
+
+interface FilterProps {
+  field: FilterField;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  onClear: () => void;
+}
+
+interface FilterMenuProps {
+  anchorEl: HTMLElement | null;
+  field: FilterField | null;
+  onClose: () => void;
+  onSelect: (value: string) => void;
+  values: string[];
+  searchValue: string;
+  onSearchChange: (value: string) => void;
+}
+
+// Додаємо новий компонент для фільтра з автокомплітом
+const FilterWithAutocomplete: React.FC<{
+  field: FilterField;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: string[];
+}> = ({ field, label, value, onChange, options }) => (
+  <Autocomplete
+    freeSolo
+    options={options}
+    value={value}
+    id={`filter-autocomplete-${field}`}
+    clearIcon={false}
+    onChange={(_, newValue) => {
+      // Якщо вибрано зі списку, додаємо лапки для точного пошуку
+      if (newValue && options.includes(newValue)) {
+        onChange(`"${newValue}"`);
+      } else {
+        onChange(newValue || '');
+      }
+    }}
+    onInputChange={(_, newValue) => {
+      onChange(newValue);
+    }}
+    renderInput={(params) => (
+      <TextField
+        {...params}
+        size="small"
+        label={label}
+        fullWidth
+        variant="outlined"
+        autoFocus
+        sx={{
+          '& .MuiOutlinedInput-root': {
+            '& fieldset': {
+              border: 'none'
+            }
+          }
+        }}
+      />
+    )}
+  />
+);
+
+// Функція-хелпер для додавання обробки Enter до автокомплітів
+const addEnterHandler = (onFilterChange: (field: FilterField, value: string) => void, field: FilterField) => {
+  return (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const input = e.target as HTMLInputElement;
+    if (e.key === 'Enter' && input.value.trim()) {
+      onFilterChange(field, input.value.trim());
+    }
+  };
+};
+
+// Оновлюємо функцію для отримання унікальних значень з урахуванням всіх активних фільтрів
+const fetchUniqueValues = async (field: string, currentFilters: Filters) => {
+  try {
+    const queryParams = new URLSearchParams();
+    queryParams.append('field', field);
+    
+    // Додаємо всі активні фільтри, крім того, для якого отримуємо унікальні значення
+    Object.entries(currentFilters).forEach(([key, value]) => {
+      if (value && key !== field) {
+        // Додаємо фільтр тільки якщо він не порожній
+        if (typeof value === 'string' && value.trim() !== '') {
+          queryParams.append(key, value);
+        }
+      }
+    });
+    
+    const response = await fetch(`/api/parts/unique-values?${queryParams}`);
+    if (response.status === 401) {
+      const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
+      window.location.href = `/login?returnUrl=${returnUrl}`;
+      return [];
+    }
+    if (!response.ok) throw new Error('Помилка завантаження даних');
+    const data = await response.json();
+    return data.values || [];
+  } catch (error) {
+    return [];
+  }
+};
+
+// Оновлюємо функції для отримання унікальних значень
+const fetchAllNameOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('name', currentFilters);
+};
+
+const fetchAllColorOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('color', currentFilters);
+};
+
+const fetchAllBrandOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('brand', currentFilters);
+};
+
+const fetchAllModelOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('model', currentFilters);
+};
+
+const fetchAllBodyOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('body', currentFilters);
+};
+
+const fetchAllEngineOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('engine', currentFilters);
+};
+
+const fetchAllYearOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('year', currentFilters);
+};
+
+const fetchAllPositionOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('position', currentFilters);
+};
+
+const fetchAllSideOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('side', currentFilters);
+};
+
+const fetchAllSupplyOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('supply', currentFilters);
+};
+
+const fetchAllManufacturerOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('manufacturer', currentFilters);
+};
+
+const fetchAllConditionOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('condition', currentFilters);
+};
+
+const fetchAllConditionAssessmentOptions = async (currentFilters: Filters) => {
+  return fetchUniqueValues('conditionAssessment', currentFilters);
+};
+
+// Компонент для мобільних фільтрів
+const MobileFilters: React.FC<{
+  universalNumberSearch: string;
+  onUniversalNumberSearchChange: (value: string) => void;
+  filters: Filters;
+  onFilterChange: (field: FilterField, value: string) => void;
+  onClearAll: () => void;
+  onMobileFilterOpen: () => void;
+  mobileFilterOpen: boolean;
+  exactMatch: boolean;
+  onExactMatchChange: (value: boolean) => void;
+  inStockOnly: boolean;
+  onInStockOnlyChange: (value: boolean) => void;
+  showNotification: (message: string, severity?: 'success' | 'error' | 'info' | 'warning') => void;
+}> = ({
+  universalNumberSearch,
+  onUniversalNumberSearchChange,
+  filters,
+  onFilterChange,
+  onClearAll,
+  onMobileFilterOpen,
+  mobileFilterOpen,
+  exactMatch,
+  onExactMatchChange,
+  inStockOnly,
+  onInStockOnlyChange,
+  showNotification
+}) => (
+  <Box sx={{ mb: 2 }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+      <TextField
+        fullWidth
+        size="small"
+        placeholder="Номер запчастини"
+        value={universalNumberSearch || ''}
+        onChange={(e) => {
+          // Дозволяємо введення лише латинських літер, цифр та символів
+          const value = e.target.value.replace(/[^a-zA-Z0-9\s\-_.,;:()\[\]\/\\]/g, '');
+          onUniversalNumberSearchChange(value);
+        }}
+        onBlur={() => {
+          // Негайно запускаємо пошук при втраті фокусу
+          if (universalNumberSearch.trim()) {
+            onUniversalNumberSearchChange(universalNumberSearch.trim());
+          }
+        }}
+        onKeyDown={(e) => {
+          // Запускаємо пошук при натисканні Enter
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            if (universalNumberSearch.trim()) {
+              onUniversalNumberSearchChange(universalNumberSearch.trim());
+            }
+          }
+        }}
+        sx={{ 
+          flexGrow: 1, 
+          minWidth: 0,
+          '& .MuiInputBase-input': {
+            color: 'text.secondary !important',
+            '&::placeholder': {
+              color: 'text.secondary',
+              opacity: 1
+            }
+          }
+        }}
+        InputProps={{
+          startAdornment: (
+            <InputAdornment position="start">
+              <SearchIcon />
+            </InputAdornment>
+          ),
+          endAdornment: universalNumberSearch ? (
+            <InputAdornment position="end">
+              <IconButton
+                edge="end"
+                size="small"
+                onClick={() => onUniversalNumberSearchChange('')}
+              >
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </InputAdornment>
+          ) : null,
+        }}
+      />
+      <IconButton
+          size="small"
+        onClick={() => {
+          onInStockOnlyChange(!inStockOnly);
+          showNotification(!inStockOnly ? 'Фільтр "В наявності" увімкнено' : 'Фільтр "В наявності" вимкнено', 'info');
+        }}
+        color={inStockOnly ? 'success' : 'default'}
+        aria-label="Показати лише в наявності"
+      >
+        <CheckCircleIcon />
+      </IconButton>
+      <IconButton
+          size="small"
+        onClick={() => {
+          onExactMatchChange(!exactMatch);
+          showNotification(!exactMatch ? 'Фільтр "Повний збіг" увімкнено' : 'Фільтр "Повний збіг" вимкнено', 'info');
+        }}
+        color={exactMatch ? 'primary' : 'default'}
+        aria-label="Повний збіг"
+      >
+        <FormatQuoteIcon />
+      </IconButton>
+    </Box>
+    <Box sx={{ display: 'flex', gap: 1 }}>
+        <TextField
+          size="small"
+          label="Номер товару"
+          value={filters.itemNumber || ''}
+          onChange={(e) => onFilterChange('itemNumber', e.target.value)}
+          onBlur={() => {
+            // Негайно запускаємо пошук при втраті фокусу
+            if (filters.itemNumber && filters.itemNumber.trim()) {
+              onFilterChange('itemNumber', filters.itemNumber.trim());
+            }
+          }}
+          onKeyDown={(e) => {
+            // Запускаємо пошук при натисканні Enter
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              if (filters.itemNumber && filters.itemNumber.trim()) {
+                onFilterChange('itemNumber', filters.itemNumber.trim());
+              }
+            }
+          }}
+          variant="outlined"
+          sx={{ 
+            flexGrow: 1,
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
+            '& .MuiInputLabel-root': {
+              color: 'text.secondary'
+            }
+          }}
+          InputProps={{
+            endAdornment: filters.itemNumber ? (
+              <InputAdornment position="end">
+                <IconButton
+                  edge="end"
+                  size="small"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onFilterChange('itemNumber', '');
+                  }}
+                  aria-label="Очистити номер товару"
+                >
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null,
+          }}
+        />
+        <IconButton
+          onClick={onMobileFilterOpen}
+          sx={{
+            backgroundColor: mobileFilterOpen ? 'action.selected' : 'transparent',
+            border: '1px solid',
+            borderColor: 'divider',
+            ml: 1
+          }}
+          aria-label="Фільтри"
+        >
+          <FilterListIcon 
+            sx={{
+              transition: 'transform 0.3s',
+              transform: mobileFilterOpen ? 'rotate(180deg)' : 'rotate(0deg)'
+            }}
+          />
+        </IconButton>
+        <IconButton
+          onClick={onClearAll}
+          color="secondary"
+          sx={{
+            backgroundColor: 'transparent',
+            border: '1px solid',
+            borderColor: 'divider',
+            ml: 1
+          }}
+          aria-label="Очистити фільтри"
+        >
+          <ClearIcon />
+        </IconButton>
+    </Box>
+    {Object.entries(filters).some(([_, value]) => value) && (
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
+        {Object.entries(filters).map(([key, value]) => 
+          value ? (
+            <Chip
+              key={`filter-chip-${key}`}
+              label={`${columns.find(col => col.field === key)?.label || key}: ${value}`}
+              onDelete={() => onFilterChange(key as FilterField, '')}
+              size="small"
+            />
+          ) : null
+        )}
+      </Box>
+    )}
+  </Box>
+);
+
+// Компонент для фільтра
+const Filter: React.FC<FilterProps> = ({ field, label, value, onChange, onClear }) => {
+  const [isHovered, setIsHovered] = useState(false);
+  const [hoverTimeout, setHoverTimeout] = useState<NodeJS.Timeout | null>(null);
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+
+  const handleMouseLeave = () => {
+    const timeout = setTimeout(() => setIsHovered(false), 100);
+    setHoverTimeout(timeout);
+  };
+
+  const handleMouseEnter = () => {
+    if (hoverTimeout) {
+      clearTimeout(hoverTimeout);
+      setHoverTimeout(null);
+    }
+    setIsHovered(true);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimeout) {
+        clearTimeout(hoverTimeout);
+      }
+    };
+  }, [hoverTimeout]);
+  
+  return (
+    <Box 
+      sx={{ position: 'relative' }}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      onMouseOver={() => setIsHovered(true)}
+    >
+  <TextField
+    size="small"
+    value={value}
+    onChange={(e) => onChange(e.target.value)}
+    onBlur={() => {
+      // Негайно запускаємо пошук при втраті фокусу
+      if (value && value.trim()) {
+        onChange(value.trim());
+      }
+    }}
+    onKeyDown={(e) => {
+      // Запускаємо пошук при натисканні Enter
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (value && value.trim()) {
+          onChange(value.trim());
+        }
+      }
+    }}
+    label={label}
+    variant="outlined"
+    fullWidth
+    autoFocus
+    placeholder={
+      (field === 'manufacturerNumber' || field === 'crossNumbers') 
+        ? 'Можна ввести кілька значень через кому' 
+        : undefined
+    }
+    sx={{
+      '& .MuiOutlinedInput-root': {
+        backgroundColor: 'background.paper',
+        '& fieldset': {
+          border: 'none'
+        }
+      }
+    }}
+  />
+      
+      {/* Кнопка очистити що з'являється при наведенні на десктопі */}
+      {!isMobile && value && isHovered && (
+        <Box
+          sx={{
+            position: 'absolute',
+            top: '100%',
+            left: 0,
+            right: 0,
+            backgroundColor: 'background.paper',
+            border: 1,
+            borderColor: 'divider',
+            borderRadius: 1,
+            borderTopLeftRadius: 0,
+            borderTopRightRadius: 0,
+            p: 0.5,
+            zIndex: 9999,
+            boxShadow: '0 2px 8px rgba(0,0,0,0.15)'
+          }}
+        >
+          <Button
+            fullWidth
+            size="small" 
+            variant="outlined"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onClear();
+            }}
+            sx={{
+              fontSize: '0.7rem',
+              py: 0.5,
+              color: 'error.main',
+              borderColor: 'error.light',
+              '&:hover': {
+                backgroundColor: 'error.light',
+                color: 'white',
+                borderColor: 'error.main'
+              }
+            }}
+          >
+            Очистити
+          </Button>
+        </Box>
+      )}
+    </Box>
+  );
+};
+
+// Хук для debounce
+const useDebounce = (value: string, delay: number) => {
+  const [debouncedValue, setDebouncedValue] = useState(value);
+
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedValue(value);
+    }, delay);
+
+    return () => {
+      clearTimeout(handler);
+    };
+  }, [value, delay]);
+
+  return debouncedValue;
+};
+
+// Компонент для прев'ю зображення з hover-ефектом
+const PreviewCell: React.FC<{ part: Part; onRowClick: (part: Part) => void }> = memo(({ part, onRowClick }) => {
+  const [hovered, setHovered] = useState(false);
+  
+  if (!part.images || part.images.length === 0) {
+    return (
+      <Box sx={{ width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'grey.100', borderRadius: 1 }}>
+        <Typography variant="caption" color="text.secondary">Немає</Typography>
+      </Box>
+    );
+  }
+  
+  return (
+    <Box
+      sx={{
+        position: 'relative',
+        width: 40,
+        height: 40,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center'
+      }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
+      <Box
+        component="img"
+        src={part.images[0]}
+        alt="Прев'ю"
+        sx={{
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          borderRadius: 1,
+          cursor: 'pointer',
+          border: '1px solid',
+          borderColor: 'divider',
+          transition: 'transform 0.2s',
+          '&:hover': {
+            transform: 'scale(1.05)'
+          }
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          onRowClick(part);
+        }}
+      />
+      
+      {/* Hover панель з усіма зображеннями */}
+      {hovered && part.images.length > 0 && (
+        <Box
+          sx={{
+            position: 'absolute',
+            left: '100%',
+            top: 0,
+            marginLeft: 1,
+            zIndex: 9999,
+            bgcolor: 'transparent',
+            border: 'none',
+            borderRadius: 0,
+            p: 0.5,
+            boxShadow: 'none',
+            display: 'flex',
+            flexDirection: 'row',
+            gap: 0.25,
+            alignItems: 'flex-start',
+            whiteSpace: 'nowrap'
+          }}
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
+        >
+          {part.images.map((img, idx) => (
+            <Box
+              key={idx}
+              sx={{
+                flex: '0 0 auto',
+                width: '250px',
+                bgcolor: 'white',
+                p: 0.5,
+                borderRadius: 1,
+                boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <Box
+                component="img"
+                src={img}
+                alt={`Зображення ${idx + 1}`}
+                sx={{
+                  width: '100%',
+                  height: 'auto',
+                  borderRadius: 1,
+                  objectFit: 'contain',
+                  maxHeight: '250px',
+                  display: 'block'
+                }}
+              />
+            </Box>
+          ))}
+        </Box>
+      )}
+    </Box>
+  );
+}, (prevProps, nextProps) => {
+  // Мемоізація: перерендер тільки якщо змінився part._id або images
+  return prevProps.part._id === nextProps.part._id && 
+         JSON.stringify(prevProps.part.images) === JSON.stringify(nextProps.part.images);
+});
+
+const CatalogPageContent = () => {
+  const { showNotification } = useNotificationContext();
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const router = useRouter();
+  const [selectedPart, setSelectedPart] = useState<Part | null>(null);
+  const [editPartDialogOpen, setEditPartDialogOpen] = useState(false);
+  const [partToEdit, setPartToEdit] = useState<Part | null>(null);
+  const [relatedParts, setRelatedParts] = useState<Part[]>([]);
+  const [applyToAll, setApplyToAll] = useState(false);
+  const [editData, setEditData] = useState<Partial<Part>>({});
+  const [isSaving, setIsSaving] = useState(false);
+  const [filters, setFilters] = useState<Filters>(initialFilters);
+  const [parts, setParts] = useState<(Part | null)[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const [page, setPage] = useState(0);
+  const [filterAnchorEl, setFilterAnchorEl] = useState<null | HTMLElement>(null);
+  const [activeFilter, setActiveFilter] = useState<keyof Filters | null>(null);
+  const [filterSearchValue, setFilterSearchValue] = useState('');
+  const [filteredValues, setFilteredValues] = useState<string[]>([]);
+  const [brandOptions, setBrandOptions] = useState<string[]>([]);
+  const [modelOptions, setModelOptions] = useState<string[]>([]);
+  const [universalNumberSearch, setUniversalNumberSearch] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('universalNumberSearch');
+      return saved && saved !== 'null' ? saved : '';
+    }
+    return '';
+  });
+  const debouncedUniversalNumberSearch = useDebounce(universalNumberSearch, 800);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [totalCount, setTotalCount] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragStart, setDragStart] = useState<{ x: number; y: number; scrollTop: number; scrollLeft: number }>({ x: 0, y: 0, scrollTop: 0, scrollLeft: 0 });
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  const [exactMatch, setExactMatch] = useState(false);
+  const [nameOptions, setNameOptions] = useState<string[]>([]);
+  const [colorOptions, setColorOptions] = useState<string[]>([]);
+  const [bodyOptions, setBodyOptions] = useState<string[]>([]);
+  const [engineOptions, setEngineOptions] = useState<string[]>([]);
+  const [yearOptions, setYearOptions] = useState<string[]>([]);
+  const [positionOptions, setPositionOptions] = useState<string[]>([]);
+  const [sideOptions, setSideOptions] = useState<string[]>([]);
+  const [supplyOptions, setSupplyOptions] = useState<string[]>([]);
+  const [manufacturerOptions, setManufacturerOptions] = useState<string[]>([]);
+  const [conditionOptions, setConditionOptions] = useState<string[]>([]);
+  const [conditionAssessmentOptions, setConditionAssessmentOptions] = useState<string[]>([]);
+  const [rate, setRate] = useState<number | null>(null);
+  const [lastUpdate, setLastUpdate] = useState<number | null>(null);
+  // Мапа перекладів: російська назва (lowercase) -> українська назва
+  const [translationsMap, setTranslationsMap] = useState<Record<string, string>>({});
+  const searchParams = useSearchParams();
+  const donorNumberFromQuery = searchParams?.get('donorNumber');
+
+  // Рефи для скрол-контейнерів
+  const mobileContainerRef = useRef<HTMLDivElement>(null);
+  const desktopContainerRef = useRef<HTMLDivElement>(null);
+  const activeContainerRef = isMobile ? mobileContainerRef : desktopContainerRef;
+  
+  // Ref для відстеження, чи фільтри вже завантажені з localStorage
+  const filtersLoadedRef = useRef(false);
+  // Ref для відстеження, чи користувач активно вводить дані
+  const userInputRef = useRef(false);
+
+  // Кеш для завантажених сторінок
+  // Ключ: JSON.stringify({ filters, universalSearch, inStockOnly, pageNum })
+  // Значення: { parts: Part[], total: number, timestamp: number }
+  // ВАЖЛИВО: Кеш зберігається тільки в RAM (пам'ять JavaScript), не на диску
+  // Очищається автоматично при перезавантаженні сторінки
+  const partsCacheRef = useRef<Map<string, { parts: Part[]; total: number; timestamp: number }>>(new Map());
+  const MAX_CACHE_SIZE = 50; // Максимальна кількість сторінок в кеші (зменшено для безпеки)
+  const CACHE_TTL = 15 * 60 * 1000; // 15 хвилин (зменшено для швидшого очищення)
+  const MAX_MEMORY_ESTIMATE = 50 * 1024 * 1024; // ~50MB приблизна оцінка (20 частин * 2KB * 50 сторінок)
+
+  // Додаю стейт для мобільного діалогу кузова
+  const [mobileBodyDialogOpen, setMobileBodyDialogOpen] = useState(false);
+
+  // Додаю стейти для діалогів мобільних фільтрів
+  const [mobileNameDialogOpen, setMobileNameDialogOpen] = useState(false);
+  const [mobileBrandDialogOpen, setMobileBrandDialogOpen] = useState(false);
+  const [mobileModelDialogOpen, setMobileModelDialogOpen] = useState(false);
+  const [mobileColorDialogOpen, setMobileColorDialogOpen] = useState(false);
+  const [mobileEngineDialogOpen, setMobileEngineDialogOpen] = useState(false);
+  const [mobileYearDialogOpen, setMobileYearDialogOpen] = useState(false);
+  const [mobilePositionDialogOpen, setMobilePositionDialogOpen] = useState(false);
+  const [mobileSideDialogOpen, setMobileSideDialogOpen] = useState(false);
+  const [mobileSupplyDialogOpen, setMobileSupplyDialogOpen] = useState(false);
+  const [mobileManufacturerDialogOpen, setMobileManufacturerDialogOpen] = useState(false);
+  const [mobileConditionDialogOpen, setMobileConditionDialogOpen] = useState(false);
+  const [mobileConditionAssessmentDialogOpen, setMobileConditionAssessmentDialogOpen] = useState(false);
+
+  // Додаю стейт для фільтра "В наявності"
+  const [inStockOnly, setInStockOnly] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('catalogInStockOnly');
+      return saved !== null ? JSON.parse(saved) : false;
+    }
+    return false;
+  });
+
+  // Додаю стейт для переключення між режимами відображення (повний/спрощений)
+  const [isSimpleView, setIsSimpleView] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('catalogSimpleView');
+      return saved !== null ? JSON.parse(saved) : false;
+    }
+    return false;
+  });
+
+  // Додаю стейт для переходу між режимами перегляду та редагування (тільки для десктопу)
+  const [isEditMode, setIsEditMode] = useState(false);
+  
+  // Додаю стейт для зберігання локальних змін при редагуванні
+  const [localChanges, setLocalChanges] = useState<{[key: string]: {[field: string]: string}}>({});
+  
+  // Стейти для модального вікна донора
+  const [donorDialogOpen, setDonorDialogOpen] = useState(false);
+  const [donorInfo, setDonorInfo] = useState<any>(null);
+  const [donorLoading, setDonorLoading] = useState(false);
+  
+  // Стейт для активної комірки, що редагується
+  const [activeCell, setActiveCell] = useState<{
+    partId: string;
+    field: string;
+  } | null>(null);
+  
+  // Стейт для збереження значення активної комірки
+  const [activeCellValue, setActiveCellValue] = useState<string>('');
+  
+  // Стейт для розмірів стовпців (завантажуємо з localStorage)
+  const [columnWidths, setColumnWidths] = useState<{[key: string]: number}>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('catalogColumnWidths');
+      return saved ? JSON.parse(saved) : {};
+    }
+    return {};
+  });
+  
+  // Стейт для перевірки прав доступу
+  const [hasEditPermission, setHasEditPermission] = useState(false);
+  
+  // Стейт для перевірки прав користувача на редагування каталогу
+  const [userCanEditCatalog, setUserCanEditCatalog] = useState(false);
+  
+  // Стейт для відмічених запчастин (тільки для мобільної версії)
+  const [selectedParts, setSelectedParts] = useState<Set<string>>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('catalogSelectedParts');
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          return new Set(Array.isArray(parsed) ? parsed : []);
+        } catch (e) {
+          return new Set();
+        }
+      }
+    }
+    return new Set();
+  });
+  // Зберігаємо повну інформацію про відмічені запчастини
+  const [selectedPartsData, setSelectedPartsData] = useState<Map<string, Part>>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('catalogSelectedPartsData');
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          const map = new Map<string, Part>();
+          if (Array.isArray(parsed)) {
+            parsed.forEach((part: Part) => {
+              if (part && part._id) {
+                map.set(part._id, part);
+              }
+            });
+          }
+          return map;
+        } catch (e) {
+          return new Map();
+        }
+      }
+    }
+    return new Map();
+  });
+  const [selectedPartsDialogOpen, setSelectedPartsDialogOpen] = useState(false);
+  
+  // Стейт для груп відмічених запчастин (максимум 3 списки)
+  const [partGroups, setPartGroups] = useState<Record<string, { parts: Map<string, Part>; name: string }>>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('catalogPartGroups');
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          const groups: Record<string, { parts: Map<string, Part>; name: string }> = {};
+          // Фільтруємо тільки стандартні списки (list_*) і обмежуємо до 3 груп
+          const listGroups = Object.entries(parsed)
+            .filter(([groupId]) => groupId.startsWith('list_'))
+            .slice(0, 3);
+          listGroups.forEach(([groupId, groupData]: [string, any], index) => {
+            if (groupData && groupData.parts && Array.isArray(groupData.parts)) {
+              const partsMap = new Map<string, Part>();
+              groupData.parts.forEach((part: Part) => {
+                if (part && part._id) {
+                  partsMap.set(part._id, part);
+                }
+              });
+              groups[`list_${index + 1}`] = {
+                parts: partsMap,
+                name: groupData.name || `Список ${index + 1}`
+              };
+            }
+          });
+          // Якщо груп менше 3, додаємо порожні
+          for (let i = Object.keys(groups).length; i < 3; i++) {
+            groups[`list_${i + 1}`] = { parts: new Map(), name: `Список ${i + 1}` };
+          }
+          return groups;
+        } catch (e) {
+          // Створюємо 3 порожні списки
+          return {
+            list_1: { parts: new Map(), name: 'Список 1' },
+            list_2: { parts: new Map(), name: 'Список 2' },
+            list_3: { parts: new Map(), name: 'Список 3' }
+          };
+        }
+      }
+    }
+    // Створюємо 3 порожні списки за замовчуванням
+    return {
+      list_1: { parts: new Map(), name: 'Список 1' },
+      list_2: { parts: new Map(), name: 'Список 2' },
+      list_3: { parts: new Map(), name: 'Список 3' }
+    };
+  });
+  
+  // Поточна активна група
+  const [currentGroupId, setCurrentGroupId] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('catalogCurrentGroupId');
+      return saved && (saved === 'list_1' || saved === 'list_2' || saved === 'list_3') ? saved : 'list_1';
+    }
+    return 'list_1';
+  });
+  
+  // Відстеження створених груп (які були активовані хоча б раз)
+  const [createdGroups, setCreatedGroups] = useState<Set<string>>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('catalogCreatedGroups');
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          return new Set(parsed.filter((id: string) => ['list_1', 'list_2', 'list_3'].includes(id)));
+        } catch (e) {
+          return new Set(['list_1']);
+        }
+      }
+    }
+    return new Set(['list_1']);
+  });
+  
+  // Підтвердження видалення
+  const [deleteAllConfirmOpen, setDeleteAllConfirmOpen] = useState(false);
+  const [deleteGroupConfirmOpen, setDeleteGroupConfirmOpen] = useState(false);
+  const [groupToDelete, setGroupToDelete] = useState<string | null>(null);
+  
+  // Popover для перемикання списків
+  const [listsPopoverAnchor, setListsPopoverAnchor] = useState<HTMLElement | null>(null);
+  const listsPopoverOpen = Boolean(listsPopoverAnchor);
+  const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Зберігаю зміни у localStorage при зміні стану
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('catalogInStockOnly', JSON.stringify(inStockOnly));
+    }
+  }, [inStockOnly]);
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('catalogExactMatch', JSON.stringify(exactMatch));
+    }
+  }, [exactMatch]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('catalogSimpleView', JSON.stringify(isSimpleView));
+    }
+  }, [isSimpleView]);
+
+  // Зберігаємо ширину стовпців у localStorage при зміні
+  useEffect(() => {
+    if (typeof window !== 'undefined' && Object.keys(columnWidths).length > 0) {
+      localStorage.setItem('catalogColumnWidths', JSON.stringify(columnWidths));
+    }
+  }, [columnWidths]);
+  
+  // Зберігаємо групи в localStorage
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const groupsToSave: Record<string, any> = {};
+      // Зберігаємо тільки стандартні списки (list_1, list_2, list_3), виключаємо тимчасові групи share_*
+      Object.entries(partGroups).forEach(([groupId, group]) => {
+        if (groupId.startsWith('list_')) {
+          groupsToSave[groupId] = {
+            name: group.name,
+            parts: Array.from(group.parts.values())
+          };
+        }
+      });
+      localStorage.setItem('catalogPartGroups', JSON.stringify(groupsToSave));
+      // Зберігаємо currentGroupId тільки якщо це стандартний список, інакше зберігаємо list_1
+      const groupIdToSave = currentGroupId.startsWith('list_') ? currentGroupId : 'list_1';
+      localStorage.setItem('catalogCurrentGroupId', groupIdToSave);
+      localStorage.setItem('catalogCreatedGroups', JSON.stringify(Array.from(createdGroups)));
+    }
+  }, [partGroups, currentGroupId, createdGroups]);
+  
+  // Ініціалізуємо групи, якщо їх немає
+  useEffect(() => {
+    const groupIds = ['list_1', 'list_2', 'list_3'];
+    let needsUpdate = false;
+    const updatedGroups = { ...partGroups };
+    
+    groupIds.forEach((id, index) => {
+      if (!updatedGroups[id]) {
+        updatedGroups[id] = { parts: new Map(), name: `Список ${index + 1}` };
+        needsUpdate = true;
+      }
+    });
+    
+    if (needsUpdate) {
+      setPartGroups(updatedGroups);
+    }
+    
+    if (!groupIds.includes(currentGroupId)) {
+      setCurrentGroupId('list_1');
+    }
+  }, []);
+  
+  // Обчислюємо selectedParts та selectedPartsData на основі поточної групи
+  // Використовуємо useMemo для синхронізації з partGroups
+  const computedSelectedParts = useMemo(() => {
+    const currentGroup = partGroups[currentGroupId];
+    if (currentGroup && currentGroup.parts) {
+      return new Set(currentGroup.parts.keys());
+    }
+    return new Set<string>();
+  }, [currentGroupId, partGroups]);
+
+  const computedSelectedPartsData = useMemo(() => {
+    const currentGroup = partGroups[currentGroupId];
+    if (currentGroup && currentGroup.parts) {
+      return new Map(currentGroup.parts);
+    }
+    return new Map<string, Part>();
+  }, [currentGroupId, partGroups]);
+
+  // Синхронізуємо selectedParts та selectedPartsData з обчисленими значеннями
+  useLayoutEffect(() => {
+    setSelectedParts(computedSelectedParts);
+    setSelectedPartsData(computedSelectedPartsData);
+  }, [computedSelectedParts, computedSelectedPartsData]);
+  
+  // Очищення таймера довгого натискання при розмонтуванні
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current) {
+        clearTimeout(longPressTimerRef.current);
+      }
+    };
+  }, []);
+  
+  // Функції для роботи з групами
+  const deleteGroup = (groupId: string) => {
+    setPartGroups(prev => {
+      const newGroups = { ...prev };
+      newGroups[groupId] = { parts: new Map(), name: prev[groupId]?.name || `Список ${groupId.replace('list_', '')}` };
+      return newGroups;
+    });
+    // Видаляємо групу зі створених, якщо вона порожня
+    setCreatedGroups(prev => {
+      const newSet = new Set(prev);
+      newSet.delete(groupId);
+      // Завжди залишаємо list_1
+      if (newSet.size === 0) {
+        newSet.add('list_1');
+      }
+      return newSet;
+    });
+    if (currentGroupId === groupId) {
+      // Переключаємося на першу доступну групу
+      const remainingGroups = Array.from(createdGroups).filter(id => id !== groupId);
+      if (remainingGroups.length > 0) {
+        setCurrentGroupId(remainingGroups[0]);
+      } else {
+        setCurrentGroupId('list_1');
+        setCreatedGroups(new Set(['list_1']));
+      }
+    }
+    showNotification('Список очищено', 'info');
+  };
+  
+  const deleteAllGroups = () => {
+    setPartGroups({
+      list_1: { parts: new Map(), name: 'Список 1' },
+      list_2: { parts: new Map(), name: 'Список 2' },
+      list_3: { parts: new Map(), name: 'Список 3' }
+    });
+    setCurrentGroupId('list_1');
+    setCreatedGroups(new Set(['list_1']));
+    showNotification('Всі списки очищено', 'info');
+  };
+  
+  const switchGroup = (groupId: string) => {
+    setCurrentGroupId(groupId);
+    // Додаємо групу до створених, якщо її там немає (тільки для стандартних списків list_*)
+    if (groupId.startsWith('list_')) {
+      setCreatedGroups(prev => {
+        const newSet = new Set(prev);
+        newSet.add(groupId);
+        return newSet;
+      });
+    }
+  };
+  
+  // Функції для роботи з відміченими запчастинами
+  const togglePartSelection = (partId: string, part?: Part) => {
+    const currentGroup = partGroups[currentGroupId] || { parts: new Map(), name: 'За замовчуванням' };
+    
+    setPartGroups(prev => {
+      const newGroups = { ...prev };
+      if (!newGroups[currentGroupId]) {
+        newGroups[currentGroupId] = { parts: new Map(), name: currentGroup.name };
+      }
+      
+      const groupParts = new Map(newGroups[currentGroupId].parts);
+      if (groupParts.has(partId)) {
+        groupParts.delete(partId);
+      } else {
+        if (part) {
+          groupParts.set(partId, part);
+        }
+      }
+      
+      newGroups[currentGroupId] = {
+        ...newGroups[currentGroupId],
+        parts: groupParts
+      };
+      
+      return newGroups;
+    });
+  };
+  
+  const clearSelectedParts = () => {
+    // Очищаємо selectedParts та selectedPartsData спочатку для миттєвого оновлення UI
+    setSelectedParts(new Set());
+    setSelectedPartsData(new Map());
+    
+    // Потім оновлюємо partGroups
+    setPartGroups(prev => {
+      const newGroups = { ...prev };
+      if (newGroups[currentGroupId]) {
+        newGroups[currentGroupId] = {
+          ...newGroups[currentGroupId],
+          parts: new Map()
+        };
+      }
+      return newGroups;
+    });
+    
+    showNotification('Список відмічених запчастин очищено', 'info');
+  };
+  
+  // Оновлюємо збережені дані про відмічені запчастини, коли parts змінюються
+  useEffect(() => {
+    const currentGroup = partGroups[currentGroupId];
+    if (!currentGroup || currentGroup.parts.size === 0) return;
+    
+    const updated = new Map(currentGroup.parts);
+    let hasChanges = false;
+    
+    currentGroup.parts.forEach((_, partId) => {
+      // Якщо немає в збережених даних, шукаємо в поточних parts
+      const currentPart = parts.find(p => p !== null && p._id === partId);
+      if (currentPart && (!updated.has(partId) || JSON.stringify(updated.get(partId)) !== JSON.stringify(currentPart))) {
+        updated.set(partId, currentPart);
+        hasChanges = true;
+      }
+    });
+    
+    if (hasChanges) {
+      setPartGroups(prev => ({
+        ...prev,
+        [currentGroupId]: {
+          ...prev[currentGroupId],
+          parts: updated
+        }
+      }));
+    }
+  }, [parts, currentGroupId, partGroups]);
+  
+  // Отримуємо відсортовані відмічені запчастини з поточної групи
+  const getSelectedPartsList = useMemo(() => {
+    const currentGroup = partGroups[currentGroupId];
+    if (!currentGroup) return [];
+    
+    const selectedList: Part[] = Array.from(currentGroup.parts.values());
+    
+    // Сортуємо за номером товару
+    return selectedList.sort((a, b) => {
+      if (a.itemNumber && b.itemNumber) {
+        return a.itemNumber.localeCompare(b.itemNumber);
+      }
+      return 0;
+    });
+  }, [partGroups, currentGroupId]);
+
+  // Перевіряємо автентифікацію та дозволи на доступ до catalog
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) {
+      const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
+      router.push(`/login?returnUrl=${returnUrl}`);
+      return;
+    }
+
+    // Перевіряємо дозволи на доступ до catalog
+    if (isAuthenticated && !authLoading) {
+      const checkCatalogAccess = async () => {
+        try {
+          const response = await fetch('/api/users/verify', {
+            method: 'GET',
+            credentials: 'include',
+          });
+
+          if (response.ok) {
+            const userData = await response.json();
+            const userPermissions = userData.user?.permissions;
+
+            // Перевіряємо, чи користувач має доступ до catalog
+            if (!userPermissions?.catalog) {
+              // Знаходимо першу доступну сторінку
+              const getFirstAvailableRoute = (permissions: any): string => {
+                const routeOrder = [
+                  { path: '/catalog', permission: 'catalog' },
+                  { path: '/donors', permission: 'carsDonors' },
+                  { path: '/restored', permission: 'carsRestored' },
+                  { path: '/incoming', permission: 'incoming' },
+                  { path: '/admin', permission: 'admin' },
+                  { path: '/settings', permission: 'settings' },
+                  { path: '/telegram', permission: 'telegram' },
+                  { path: '/profile', permission: 'profile' },
+                ];
+
+                for (const route of routeOrder) {
+                  if (permissions?.[route.permission]) {
+                    return route.path;
+                  }
+                }
+                return '/profile';
+              };
+
+              const availableRoute = getFirstAvailableRoute(userPermissions);
+              router.push(availableRoute);
+              return;
+            }
+          }
+        } catch (error) {
+          // Якщо помилка, не робимо нічого - middleware обробить це
+        }
+      };
+
+      checkCatalogAccess();
+    }
+  }, [authLoading, isAuthenticated, router]);
+
+  // Перевіряємо права користувача на редагування каталогу через API
+  useEffect(() => {
+    const checkUserPermissions = async () => {
+      try {
+        const response = await fetch('/api/users/profile', {
+          credentials: 'include'
+        });
+        
+        if (response.status === 401) {
+          const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
+          router.push(`/login?returnUrl=${returnUrl}`);
+          return;
+        }
+        
+        if (response.ok) {
+          const userData = await response.json();
+          const hasPermission = userData.permissions?.catalogEdit === true;
+          setUserCanEditCatalog(hasPermission);
+          setHasEditPermission(hasPermission);
+          
+          // Якщо користувач не має прав і знаходиться в режимі редагування - повертаємося до перегляду
+          if (!hasPermission && isEditMode) {
+            setIsEditMode(false);
+            showNotification('У вас немає прав на редагування каталогу', 'warning');
+          }
+        } else {
+          setUserCanEditCatalog(false);
+          setHasEditPermission(false);
+        }
+      } catch (error) {
+        setUserCanEditCatalog(false);
+        setHasEditPermission(false);
+      }
+    };
+    
+    if (isAuthenticated) {
+    checkUserPermissions();
+    }
+  }, [isAuthenticated, isEditMode, router, showNotification]);
+
+  // Права редагування тепер контролюються дозволами користувача через API
+
+  useEffect(() => {
+    async function fetchRate() {
+      try {
+        const res = await fetch('/api/dollar-rate');
+        if (res.status === 401) {
+          const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
+          router.push(`/login?returnUrl=${returnUrl}`);
+          return;
+        }
+        const data = await res.json();
+        setRate(data.rate);
+        setLastUpdate(data.lastUpdate);
+      } catch (e) {
+        setRate(null);
+        setLastUpdate(null);
+      }
+    }
+    if (isAuthenticated) {
+    fetchRate();
+    }
+  }, [isAuthenticated, router]);
+
+  // Ефект для ручного керування фільтрами (коли НЕМАЄ номера донора в URL)
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    
+    const isDonorMode = !!searchParams?.get('donorNumber');
+    if (isDonorMode) {
+      // В "режимі донора" цей ефект не працює. Головний — ефект, що слідкує за URL.
+      return;
+    }
+    
+    // Не завантажуємо дані, якщо фільтри ще не завантажені з localStorage/URL
+    if (!filtersLoadedRef.current) {
+      return;
+    }
+    
+    // Позначаємо, що це зміна від користувача
+    userInputRef.current = true;
+    
+    fetchParts(0, filters, debouncedUniversalNumberSearch, inStockOnly);
+    setPage(0);
+    
+    // Скидаємо прапорець через невелику затримку
+    setTimeout(() => {
+      userInputRef.current = false;
+    }, 1000);
+  }, [filters, debouncedUniversalNumberSearch, exactMatch, inStockOnly, isAuthenticated]);
+
+  // Ефект для завантаження фільтрів з URL або localStorage при монтуванні (тільки один раз)
+  useEffect(() => {
+    if (!isAuthenticated || filtersLoadedRef.current) return;
+    
+    const donorNumber = searchParams?.get('donorNumber');
+
+    // Якщо є номер донора в URL, не завантажуємо фільтри з localStorage
+    if (donorNumber) {
+      filtersLoadedRef.current = true;
+      return;
+    }
+    
+    // Перевіряємо, чи є параметри в URL (крім donorNumber)
+    const hasUrlParams = searchParams && Array.from(searchParams.keys()).some(key => key !== 'donorNumber');
+    
+    // Перевіряємо, чи фільтри були очищені користувачем
+    const filtersCleared = localStorage.getItem('catalogFiltersCleared') === 'true';
+    
+    if (hasUrlParams && searchParams) {
+      // Перевіряємо, чи фільтри були очищені користувачем перед застосуванням URL параметрів
+      // Якщо фільтри були очищені, не застосовуємо параметри з URL навіть якщо вони є
+      if (filtersCleared) {
+        console.log('Фільтри були очищені користувачем, пропускаємо застосування параметрів з URL');
+        // Видаляємо прапорець очищення і продовжуємо з очищеними фільтрами
+        localStorage.removeItem('catalogFiltersCleared');
+        filtersLoadedRef.current = true;
+        return;
+      }
+      
+      // Якщо є параметри в URL, завжди застосовуємо їх (навіть якщо фільтри були очищені)
+      // Це дозволяє користувачам переходити за посиланнями з фільтрами
+      const urlParams = new URLSearchParams(searchParams.toString());
+      const { filters: urlFilters, universalNumberSearch: urlSearch, exactMatch: urlExactMatch, inStockOnly: urlInStockOnly, selectedParts: urlSelectedParts, itemNumber: urlItemNumber } = applyUrlParamsToFilters(urlParams);
+      
+      // Позначаємо, що це завантаження з URL, а не введення користувача
+      userInputRef.current = false;
+      
+      setFilters(urlFilters);
+      setUniversalNumberSearch(urlSearch);
+      setExactMatch(urlExactMatch);
+      setInStockOnly(urlInStockOnly);
+      
+      // Якщо є itemNumber в URL, завантажуємо та відкриваємо діалог з деталями запчастини
+      if (urlItemNumber) {
+        const loadPartByItemNumber = async () => {
+          try {
+            // Шукаємо запчастину за itemNumber через API
+            const response = await fetch(`/api/parts?itemNumber=${encodeURIComponent(urlItemNumber)}&limit=1`);
+            if (response.ok) {
+              const data = await response.json();
+              if (data.parts && data.parts.length > 0) {
+                setSelectedPart(data.parts[0]);
+              } else {
+                showNotification(`Запчастина з номером товару #${urlItemNumber} не знайдена`, 'warning');
+              }
+            } else {
+              showNotification('Помилка завантаження запчастини', 'error');
+            }
+          } catch (error) {
+            showNotification('Помилка при завантаженні запчастини', 'error');
+          }
+        };
+        
+        // Запускаємо завантаження після невеликої затримки
+        setTimeout(loadPartByItemNumber, 100);
+      }
+      
+      // Застосовуємо відмічені запчастини з URL
+      if (urlSelectedParts && urlSelectedParts.length > 0) {
+        const groupName = searchParams.get('groupName') || 'З посилання';
+        // Використовуємо окремий фіксований ID для групи з посилань
+        // Це окремий список, який не впливає на стандартні 3 списки (list_1, list_2, list_3)
+        // При кожному новому переході за посиланням ця група просто оновлюється
+        const shareGroupId = 'share_current';
+        
+        // Створюємо або оновлюємо тільки групу share_current, не чіпаючи інші групи
+        // Стандартні списки (list_1, list_2, list_3) залишаються незмінними
+        setPartGroups(prev => ({
+          ...prev,
+          [shareGroupId]: {
+            parts: new Map<string, Part>(),
+            name: groupName
+          }
+        }));
+        setCurrentGroupId(shareGroupId);
+        
+        // Асинхронно завантажуємо запчастини за ID через API
+        const loadPartsByIds = async () => {
+          const shareGroupParts = new Map<string, Part>();
+          const notFoundIds: string[] = [];
+          
+          // Завантажуємо кожну запчастину через API
+          for (const partId of urlSelectedParts) {
+            try {
+              const response = await fetch(`/api/parts/${partId}`);
+              if (response.ok) {
+                const part: Part = await response.json();
+                shareGroupParts.set(partId, part);
+              } else if (response.status === 404) {
+                // Запчастина не знайдена (видалена з бази)
+                notFoundIds.push(partId);
+              } else {
+                // Інша помилка
+                notFoundIds.push(partId);
+              }
+            } catch (error) {
+              notFoundIds.push(partId);
+            }
+          }
+          
+          // Оновлюємо групу з завантаженими запчастинами
+          setPartGroups(prev => ({
+            ...prev,
+            [shareGroupId]: {
+              parts: shareGroupParts,
+              name: groupName
+            }
+          }));
+          
+          // Показуємо повідомлення про відсутні запчастини
+          if (notFoundIds.length > 0) {
+            const foundCount = urlSelectedParts.length - notFoundIds.length;
+            if (foundCount > 0) {
+              showNotification(
+                `Завантажено ${foundCount} з ${urlSelectedParts.length} запчастин. ${notFoundIds.length} запчастин не знайдено (можливо, видалені з бази).`,
+                'warning'
+              );
+            } else {
+              showNotification(
+                `Жодна з ${urlSelectedParts.length} запчастин не знайдена. Можливо, вони були видалені з бази.`,
+                'error'
+              );
+            }
+          }
+        };
+        
+        // Запускаємо завантаження після невеликої затримки, щоб не блокувати рендеринг
+        setTimeout(loadPartsByIds, 100);
+      }
+      
+      // Завантажуємо дані з параметрами з URL
+      fetchParts(0, urlFilters, urlSearch, urlInStockOnly);
+      filtersLoadedRef.current = true;
+      return;
+    }
+    
+    // Встановлюємо прапорець ПЕРЕД завантаженням, щоб уникнути збереження щойно завантажених фільтрів
+    filtersLoadedRef.current = true;
+    
+    // Позначаємо, що це завантаження з localStorage, а не введення користувача
+    userInputRef.current = false;
+    
+    // Якщо фільтри були очищені користувачем, використовуємо початкові фільтри
+    if (filtersCleared) {
+      setFilters(initialFilters);
+      setUniversalNumberSearch('');
+      setExactMatch(false);
+      setInStockOnly(false);
+      fetchParts(0, initialFilters, '', false);
+      return;
+    }
+    
+    // Завантажуємо фільтри з localStorage тільки один раз
+      const savedFilters = localStorage.getItem('catalogFilters');
+      const savedSearch = localStorage.getItem('universalNumberSearch');
+      const finalSearch = savedSearch && savedSearch !== 'null' ? savedSearch : universalNumberSearch;
+      
+      if (savedFilters) {
+        try {
+          const parsedFilters = JSON.parse(savedFilters);
+          setFilters(parsedFilters);
+          // Завантажуємо дані з збереженими фільтрами
+          fetchParts(0, parsedFilters, finalSearch, inStockOnly);
+        } catch (e) {
+          localStorage.removeItem('catalogFilters');
+          setFilters(initialFilters);
+          fetchParts(0, initialFilters, finalSearch, inStockOnly);
+        }
+      } else {
+        setFilters(initialFilters);
+        fetchParts(0, initialFilters, finalSearch, inStockOnly);
+      }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, searchParams]);
+
+  // Додатковий useEffect для початкового завантаження даних
+  useEffect(() => {
+    // Якщо дані ще не завантажені і є автентифікація, завантажуємо їх
+    if (isAuthenticated && parts.length === 0 && !loading && filtersLoadedRef.current) {
+      fetchParts(0, filters, universalNumberSearch, inStockOnly);
+    }
+  }, [isAuthenticated, parts.length, loading, filters, universalNumberSearch, inStockOnly]);
+
+  // Ефект, що реагує на URL як на головне джерело істини
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    
+    const donorNumber = searchParams?.get('donorNumber');
+
+    if (donorNumber) {
+      // Перевіряємо, чи фільтри були очищені користувачем перед обробкою donorNumber
+      const filtersCleared = localStorage.getItem('catalogFiltersCleared') === 'true';
+      
+      if (filtersCleared) {
+        // Якщо фільтри були очищені, ігноруємо donorNumber і залишаємо сторінку чистою
+        console.log('Фільтри були очищені користувачем, ігноруємо donorNumber з URL');
+        localStorage.removeItem('catalogFiltersCleared');
+        filtersLoadedRef.current = true;
+        return;
+      }
+      
+      // "Режим донора": URL є головним. Примусово оновлюємо стан.
+      const newFilters = { ...initialFilters, donorNumber };
+      setFilters(newFilters);
+      setUniversalNumberSearch('');
+      setParts([]);
+      setPage(0);
+      setHasMore(true);
+      
+      // І негайно завантажуємо дані на основі URL.
+      fetchParts(0, newFilters, '', inStockOnly);
+
+      // Очищуємо localStorage від попередньої ручної сесії.
+      localStorage.removeItem('catalogFilters');
+      localStorage.removeItem('universalNumberSearch');
+      filtersLoadedRef.current = true;
+    }
+  }, [searchParams, isAuthenticated, inStockOnly]);
+
+  // Завантажуємо переклади при монтуванні
+  useEffect(() => {
+    const loadTranslations = async () => {
+      try {
+        const response = await fetch('/api/translations?all=true');
+        if (response.status === 401) {
+          const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
+          router.push(`/login?returnUrl=${returnUrl}`);
+          return;
+        }
+        if (response.ok) {
+          const translations = await response.json();
+          setTranslationsMap(translations);
+        }
+      } catch (error) {
+        // Помилка при завантаженні перекладів
+      }
+    };
+    if (isAuthenticated) {
+    loadTranslations();
+    }
+  }, [isAuthenticated, router]);
+
+  // Оновлюємо опції при монтуванні компонента та при зміні фільтрів
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    
+    const updateOptions = async () => {
+      // Завантажуємо всі унікальні значення з урахуванням поточних фільтрів
+      const names = await fetchAllNameOptions(filters);
+      setNameOptions(names);
+
+      const colors = await fetchAllColorOptions(filters);
+      setColorOptions(colors);
+
+      const brands = await fetchAllBrandOptions(filters);
+      setBrandOptions(brands);
+      
+      const models = await fetchAllModelOptions(filters);
+        setModelOptions(models);
+
+      const bodies = await fetchAllBodyOptions(filters);
+      setBodyOptions(bodies);
+
+      const engines = await fetchAllEngineOptions(filters);
+      setEngineOptions(engines);
+
+      const years = await fetchAllYearOptions(filters);
+      setYearOptions(years);
+
+      const positions = await fetchAllPositionOptions(filters);
+      setPositionOptions(positions);
+
+      const sides = await fetchAllSideOptions(filters);
+      setSideOptions(sides);
+
+      const supplies = await fetchAllSupplyOptions(filters);
+      setSupplyOptions(supplies);
+
+      const manufacturers = await fetchAllManufacturerOptions(filters);
+      setManufacturerOptions(manufacturers);
+
+      const conditions = await fetchAllConditionOptions(filters);
+      setConditionOptions(conditions);
+
+      const conditionAssessments = await fetchAllConditionAssessmentOptions(filters);
+      setConditionAssessmentOptions(conditionAssessments);
+    };
+    
+    updateOptions();
+    // НЕ викликаємо fetchParts тут, бо це робить основний useEffect
+    // Це дозволяє уникнути подвійних запитів та конфліктів
+  }, [filters, debouncedUniversalNumberSearch, exactMatch, inStockOnly, isAuthenticated]);
+
+  // Оновлюємо мобільну версію фільтрів
+  const renderMobileFilters = () => (
+    <Box sx={{ 
+      p: 2, 
+      height: '280px', // Фіксована висота для 5-6 полів
+          overflowY: 'auto',
+      boxSizing: 'border-box',
+          '&::-webkit-scrollbar': {
+        width: '6px',
+          },
+          '&::-webkit-scrollbar-track': {
+        background: '#f1f1f1',
+        borderRadius: '3px',
+          },
+          '&::-webkit-scrollbar-thumb': {
+        background: '#c1c1c1',
+        borderRadius: '3px',
+      },
+      '&::-webkit-scrollbar-thumb:hover': {
+        background: '#a8a8a8',
+      }
+    }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+        {/* Основні фільтри з діалогами */}
+            <TextField
+          label={filters.name && filters.name.startsWith('"') && filters.name.endsWith('"') ? "Назва (точний збіг)" : "Назва"}
+          value={filters.name ? (filters.name.startsWith('"') && filters.name.endsWith('"') ? filters.name.slice(1, -1) : filters.name) : ''}
+          onClick={() => setMobileNameDialogOpen(true)}
+              fullWidth
+          size="small"
+          placeholder="Введіть назву або виберіть зі списку для точного збігу"
+          sx={{ 
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+            }
+          }}
+          InputProps={{ 
+            readOnly: true,
+            endAdornment: filters.name ? (
+              <InputAdornment position="end">
+                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('name', ''); setMobileNameDialogOpen(false); }}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null
+          }}
+        />
+        <MobileSelectDialog
+          key={`name-${filters.name}`}
+          open={mobileNameDialogOpen}
+          onClose={() => setMobileNameDialogOpen(false)}
+          options={nameOptions}
+          value={filters.name ? (filters.name.startsWith('"') && filters.name.endsWith('"') ? filters.name.slice(1, -1) : filters.name) : ''}
+          onChange={(val: string) => {
+            // Якщо вибрано зі списку опцій, додаємо лапки для точного збігу
+            if (nameOptions.includes(val)) {
+              onFilterChange('name', `"${val}"`);
+            } else {
+              onFilterChange('name', val);
+            }
+          }}
+          label="Назва"
+          translationsMap={translationsMap}
+        />
+        
+            <TextField
+              label="Марка"
+          value={filters.brand || ''}
+          onClick={() => setMobileBrandDialogOpen(true)}
+              fullWidth
+          size="small"
+          sx={{ 
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+            }
+          }}
+          InputProps={{ 
+            readOnly: true,
+            endAdornment: filters.brand ? (
+              <InputAdornment position="end">
+                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('brand', ''); setMobileBrandDialogOpen(false); }}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null
+          }}
+        />
+        <MobileSelectDialog
+          key={`brand-${filters.brand}`}
+          open={mobileBrandDialogOpen}
+          onClose={() => setMobileBrandDialogOpen(false)}
+          options={brandOptions}
+          value={filters.brand || ''}
+          onChange={(val: string) => {
+            onFilterChange('brand', val);
+            if (!val) onFilterChange('model', '');
+          }}
+              label="Марка"
+          translationsMap={translationsMap}
+        />
+        
+            <TextField
+          label="Модель"
+          value={filters.model || ''}
+          onClick={() => setMobileModelDialogOpen(true)}
+          fullWidth
+          size="small"
+          sx={{ 
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+            }
+          }}
+          InputProps={{ 
+            readOnly: true,
+            endAdornment: filters.model ? (
+              <InputAdornment position="end">
+                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('model', ''); setMobileModelDialogOpen(false); }}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null
+          }}
+        />
+        <MobileSelectDialog
+          open={mobileModelDialogOpen}
+          onClose={() => setMobileModelDialogOpen(false)}
+          options={modelOptions}
+          value={filters.model || ''}
+          onChange={(val: string) => {
+            onFilterChange('model', val);
+            if (!val) onFilterChange('brand', '');
+          }}
+          label="Модель"
+          translationsMap={translationsMap}
+        />
+        
+            <TextField
+              label="Кузов"
+          value={filters.body || ''}
+          onClick={() => setMobileBodyDialogOpen(true)}
+              fullWidth
+          size="small"
+          sx={{ 
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+            }
+          }}
+          InputProps={{ 
+            readOnly: true,
+            endAdornment: filters.body ? (
+              <InputAdornment position="end">
+                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('body', ''); setMobileBodyDialogOpen(false); }}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null
+          }}
+        />
+        <MobileSelectDialog
+          key={`body-${filters.body}`}
+          open={mobileBodyDialogOpen}
+          onClose={() => setMobileBodyDialogOpen(false)}
+          options={bodyOptions}
+          value={filters.body || ''}
+          onChange={(val: string) => onFilterChange('body', val)}
+              label="Кузов"
+        />
+        
+            <TextField
+              label="Колір"
+          value={filters.color || ''}
+          onClick={() => setMobileColorDialogOpen(true)}
+              fullWidth
+          size="small"
+          sx={{ 
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+            }
+          }}
+          InputProps={{ 
+            readOnly: true,
+            endAdornment: filters.color ? (
+              <InputAdornment position="end">
+                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('color', ''); setMobileColorDialogOpen(false); }}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null
+          }}
+        />
+        <MobileSelectDialog
+          key={`color-${filters.color}`}
+          open={mobileColorDialogOpen}
+          onClose={() => setMobileColorDialogOpen(false)}
+          options={colorOptions}
+          value={filters.color || ''}
+          onChange={(val: string) => onFilterChange('color', val)}
+              label="Колір"
+        />
+        
+        {/* Двигун */}
+        <TextField
+          label="Двигун"
+          value={filters.engine || ''}
+          onClick={() => setMobileEngineDialogOpen(true)}
+          fullWidth
+          size="small"
+          sx={{ 
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+            }
+          }}
+          InputProps={{ 
+            readOnly: true,
+            endAdornment: filters.engine ? (
+              <InputAdornment position="end">
+                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('engine', ''); setMobileEngineDialogOpen(false); }}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null
+          }}
+        />
+        <MobileSelectDialog
+          key={`engine-${filters.engine}`}
+          open={mobileEngineDialogOpen}
+          onClose={() => setMobileEngineDialogOpen(false)}
+          options={engineOptions}
+          value={filters.engine || ''}
+          onChange={(val: string) => onFilterChange('engine', val)}
+          label="Двигун"
+        />
+        
+        {/* Рік */}
+        <TextField
+          label="Рік"
+          value={filters.year || ''}
+          onClick={() => setMobileYearDialogOpen(true)}
+          fullWidth
+          size="small"
+          sx={{ 
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+            }
+          }}
+          InputProps={{ 
+            readOnly: true,
+            endAdornment: filters.year ? (
+              <InputAdornment position="end">
+                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('year', ''); setMobileYearDialogOpen(false); }}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null
+          }}
+        />
+        <MobileSelectDialog
+          key={`year-${filters.year}`}
+          open={mobileYearDialogOpen}
+          onClose={() => setMobileYearDialogOpen(false)}
+          options={yearOptions}
+          value={filters.year || ''}
+          onChange={(val: string) => onFilterChange('year', val)}
+          label="Рік"
+        />
+        
+        {/* Передн./Задн. */}
+        <TextField
+          label="Передн./Задн."
+          value={filters.position || ''}
+          onClick={() => setMobilePositionDialogOpen(true)}
+          fullWidth
+          size="small"
+          sx={{ 
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+            }
+          }}
+          InputProps={{ 
+            readOnly: true,
+            endAdornment: filters.position ? (
+              <InputAdornment position="end">
+                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('position', ''); setMobilePositionDialogOpen(false); }}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null
+          }}
+        />
+        <MobileSelectDialog
+          key={`position-${filters.position}`}
+          open={mobilePositionDialogOpen}
+          onClose={() => setMobilePositionDialogOpen(false)}
+          options={positionOptions}
+          value={filters.position || ''}
+          onChange={(val: string) => onFilterChange('position', val)}
+          label="Передн./Задн."
+        />
+        
+        {/* Лів./Прав. */}
+        <TextField
+          label="Лів./Прав."
+          value={filters.side || ''}
+          onClick={() => setMobileSideDialogOpen(true)}
+          fullWidth
+          size="small"
+          sx={{ 
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+            }
+          }}
+          InputProps={{ 
+            readOnly: true,
+            endAdornment: filters.side ? (
+              <InputAdornment position="end">
+                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('side', ''); setMobileSideDialogOpen(false); }}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null
+          }}
+        />
+        <MobileSelectDialog
+          key={`side-${filters.side}`}
+          open={mobileSideDialogOpen}
+          onClose={() => setMobileSideDialogOpen(false)}
+          options={sideOptions}
+          value={filters.side || ''}
+          onChange={(val: string) => onFilterChange('side', val)}
+          label="Лів./Прав."
+        />
+        
+        {/* Поставка */}
+        <TextField
+          label="Поставка"
+          value={filters.supply || ''}
+          onClick={() => setMobileSupplyDialogOpen(true)}
+          fullWidth
+          size="small"
+          sx={{ 
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+            }
+          }}
+          InputProps={{ 
+            readOnly: true,
+            endAdornment: filters.supply ? (
+              <InputAdornment position="end">
+                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('supply', ''); setMobileSupplyDialogOpen(false); }}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null
+          }}
+        />
+        <MobileSelectDialog
+          key={`supply-${filters.supply}`}
+          open={mobileSupplyDialogOpen}
+          onClose={() => setMobileSupplyDialogOpen(false)}
+          options={supplyOptions}
+          value={filters.supply || ''}
+          onChange={(val: string) => onFilterChange('supply', val)}
+          label="Поставка"
+        />
+        
+        {/* Виробник */}
+        <TextField
+          label="Виробник"
+          value={filters.manufacturer || ''}
+          onClick={() => setMobileManufacturerDialogOpen(true)}
+          fullWidth
+          size="small"
+          sx={{ 
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+            }
+          }}
+          InputProps={{ 
+            readOnly: true,
+            endAdornment: filters.manufacturer ? (
+              <InputAdornment position="end">
+                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('manufacturer', ''); setMobileManufacturerDialogOpen(false); }}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null
+          }}
+        />
+        <MobileSelectDialog
+          key={`manufacturer-${filters.manufacturer}`}
+          open={mobileManufacturerDialogOpen}
+          onClose={() => setMobileManufacturerDialogOpen(false)}
+          options={manufacturerOptions}
+          value={filters.manufacturer || ''}
+          onChange={(val: string) => onFilterChange('manufacturer', val)}
+          label="Виробник"
+        />
+        
+        {/* Стан */}
+        <TextField
+          label="Стан"
+          value={filters.condition || ''}
+          onClick={() => setMobileConditionDialogOpen(true)}
+          fullWidth
+          size="small"
+          sx={{ 
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+            }
+          }}
+          InputProps={{ 
+            readOnly: true,
+            endAdornment: filters.condition ? (
+              <InputAdornment position="end">
+                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('condition', ''); setMobileConditionDialogOpen(false); }}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null
+          }}
+        />
+        <MobileSelectDialog
+          key={`condition-${filters.condition}`}
+          open={mobileConditionDialogOpen}
+          onClose={() => setMobileConditionDialogOpen(false)}
+          options={['-Всі-', ...conditionOptions]}
+          value={filters.condition || ''}
+          onChange={(val: string) => {
+            // Якщо вибрано "-Всі-", очищаємо фільтр
+            if (val === '-Всі-') {
+              onFilterChange('condition', '');
+            } else {
+              onFilterChange('condition', val);
+            }
+          }}
+          label="Стан"
+        />
+        
+        {/* Оцінка стану */}
+        <TextField
+          label="Оцінка стану"
+          value={filters.conditionAssessment || ''}
+          onClick={() => setMobileConditionAssessmentDialogOpen(true)}
+          fullWidth
+          size="small"
+          sx={{ 
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+            }
+          }}
+          InputProps={{ 
+            readOnly: true,
+            endAdornment: filters.conditionAssessment ? (
+              <InputAdornment position="end">
+                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('conditionAssessment', ''); setMobileConditionAssessmentDialogOpen(false); }}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null
+          }}
+        />
+        <MobileSelectDialog
+          key={`conditionAssessment-${filters.conditionAssessment}`}
+          open={mobileConditionAssessmentDialogOpen}
+          onClose={() => setMobileConditionAssessmentDialogOpen(false)}
+          options={['-Всі-', ...conditionAssessmentOptions]}
+          value={filters.conditionAssessment || ''}
+          onChange={(val: string) => {
+            // Якщо вибрано "-Всі-", очищаємо фільтр
+            if (val === '-Всі-') {
+              onFilterChange('conditionAssessment', '');
+            } else {
+              onFilterChange('conditionAssessment', val);
+            }
+          }}
+          label="Оцінка стану"
+        />
+        
+        {/* Номер виробника */}
+        <TextField
+          key="filter-manufacturerNumber"
+          fullWidth
+          size="small"
+          label="Номер виробника"
+          value={filters.manufacturerNumber || ''}
+          onChange={(e) => onFilterChange('manufacturerNumber', e.target.value)}
+          variant="outlined"
+          placeholder="Можна ввести кілька значень через кому"
+          sx={{ 
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+            }
+          }}
+          InputProps={{
+            endAdornment: filters.manufacturerNumber ? (
+              <InputAdornment position="end">
+                <IconButton
+                  edge="end"
+                  size="small"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onFilterChange('manufacturerNumber', '');
+                  }}
+                >
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null,
+          }}
+        />
+        
+        {/* Крос-номери */}
+        <TextField
+          key="filter-crossNumbers"
+          fullWidth
+          size="small"
+          label="Крос-номери"
+          value={filters.crossNumbers || ''}
+          onChange={(e) => onFilterChange('crossNumbers', e.target.value)}
+          variant="outlined"
+          placeholder="Можна ввести кілька значень через кому"
+          sx={{ 
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+            }
+          }}
+          InputProps={{
+            endAdornment: filters.crossNumbers ? (
+              <InputAdornment position="end">
+                <IconButton
+                  edge="end"
+                  size="small"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onFilterChange('crossNumbers', '');
+                  }}
+                >
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null,
+          }}
+        />
+        
+        {/* Решта полів як TextField */}
+        {columns.filter(col => !['itemNumber', 'name', 'brand', 'model', 'body', 'color', 'engine', 'year', 'position', 'side', 'supply', 'manufacturer', 'condition', 'conditionAssessment', 'manufacturerNumber', 'crossNumbers', 'availability', 'preview'].includes(col.field)).map((column) => (
+          <TextField
+            key={`filter-${column.field}`}
+            fullWidth
+            size="small"
+            label={column.label}
+            value={filters[column.field as FilterField] || ''}
+            onChange={(e) => onFilterChange(column.field as FilterField, e.target.value)}
+            variant="outlined"
+            sx={{ 
+              '& .MuiOutlinedInput-root': {
+                backgroundColor: 'background.paper',
+                '& fieldset': {
+                  border: 'none'
+                }
+              }
+            }}
+            InputProps={{
+              endAdornment: filters[column.field as FilterField] ? (
+                <InputAdornment position="end">
+                  <IconButton
+                    edge="end"
+                    size="small"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onFilterChange(column.field as FilterField, '');
+                    }}
+                  >
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                </InputAdornment>
+              ) : null,
+            }}
+          />
+        ))}
+      </Box>
+    </Box>
+  );
+
+  // Оновлюємо десктопну версію Autocomplete
+  const renderFilterComponent = (column: { field: string; label: string; minWidth: number }) => {
+    if (column.field === 'brand') {
+      // Додаємо опцію "-Всі-" в початок списку
+      const brandOptionsWithAll = ['-Всі-', ...brandOptions];
+      return (
+        <Autocomplete
+          freeSolo
+          options={brandOptionsWithAll}
+          value={filters.brand || ''}
+          id={`filter-autocomplete-brand`}
+          clearIcon={false}
+      onChange={(_, newValue) => {
+            // Якщо вибрано "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('brand', '');
+              onFilterChange('model', '');
+              setActiveFilter(null);
+            } else {
+              onFilterChange('brand', newValue || '');
+              if (!newValue) {
+                // Очищаємо модель при зміні марки
+                onFilterChange('model', '');
+              }
+              // Закриваємо фільтр після вибору зі списку
+              if (newValue && brandOptions.includes(newValue)) {
+                setActiveFilter(null);
+              }
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            // Якщо введено "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('brand', '');
+            } else {
+              onFilterChange('brand', newValue);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLInputElement).value.trim()) {
+              const value = (e.target as HTMLInputElement).value.trim();
+              if (value === '-Всі-') {
+                onFilterChange('brand', '');
+              } else {
+                onFilterChange('brand', value);
+              }
+            }
+          }}
+          onBlur={(e) => {
+            // Негайно запускаємо пошук при втраті фокусу
+            const value = (e.target as HTMLInputElement).value.trim();
+            if (value === '-Всі-') {
+              onFilterChange('brand', '');
+            } else if (value) {
+              onFilterChange('brand', value);
+            }
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              // "-Всі-" завжди на першому місці
+              if (a === '-Всі-') return -1;
+              if (b === '-Всі-') return 1;
+              
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Марка"
+              fullWidth
+              variant="outlined"
+              autoFocus
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  '& fieldset': {
+                    border: 'none'
+                  }
+                }
+              }}
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllBrandOptions(filters).then(setBrandOptions);
+          }}
+        />
+      );
+    } else if (column.field === 'model') {
+      // Додаємо опцію "-Всі-" в початок списку
+      const modelOptionsWithAll = ['-Всі-', ...modelOptions];
+      return (
+        <Autocomplete
+          freeSolo
+          options={modelOptionsWithAll}
+          value={filters.model ? (filters.model.startsWith('"') && filters.model.endsWith('"') ? filters.model.slice(1, -1) : filters.model) : ''}
+          id={`filter-autocomplete-model`}
+          clearIcon={false}
+          onChange={(_, newValue) => {
+            // Якщо вибрано "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('model', '');
+              onFilterChange('brand', '');
+              setActiveFilter(null);
+            } else {
+              // Автоматично додаємо лапки для коротких назв моделей (до 4 символів)
+              const processedValue = newValue || '';
+              const finalValue = processedValue.length <= 4 && processedValue.length > 0 
+                ? `"${processedValue}"` 
+                : processedValue;
+              onFilterChange('model', finalValue);
+              if (!newValue) {
+                // Очищаємо марку при зміні моделі
+                onFilterChange('brand', '');
+              }
+              // Закриваємо фільтр після вибору зі списку
+              if (newValue && modelOptions.includes(newValue)) {
+                setActiveFilter(null);
+              }
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            // Якщо введено "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('model', '');
+            } else {
+              // Автоматично додаємо лапки для коротких назв моделей (до 4 символів)
+              const processedValue = newValue || '';
+              const finalValue = processedValue.length <= 4 && processedValue.length > 0 
+                ? `"${processedValue}"` 
+                : processedValue;
+              onFilterChange('model', finalValue);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLInputElement).value.trim()) {
+              const value = (e.target as HTMLInputElement).value.trim();
+              if (value === '-Всі-') {
+                onFilterChange('model', '');
+              } else {
+                const finalValue = value.length <= 4 && value.length > 0 
+                  ? `"${value}"` 
+                  : value;
+                onFilterChange('model', finalValue);
+              }
+            }
+          }}
+          onBlur={(e) => {
+            // Негайно запускаємо пошук при втраті фокусу
+            const value = (e.target as HTMLInputElement).value.trim();
+            if (value === '-Всі-') {
+              onFilterChange('model', '');
+            } else if (value) {
+              const finalValue = value.length <= 4 && value.length > 0 
+                ? `"${value}"` 
+                : value;
+              onFilterChange('model', finalValue);
+            }
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              // "-Всі-" завжди на першому місці
+              if (a === '-Всі-') return -1;
+              if (b === '-Всі-') return 1;
+              
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Модель (короткі назви автоматично точні)"
+              fullWidth
+              variant="outlined"
+              autoFocus
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  '& fieldset': {
+                    border: 'none'
+                  }
+                }
+              }}
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllModelOptions(filters).then(setModelOptions);
+          }}
+        />
+      );
+    } else if (column.field === 'name') {
+      // Додаємо опцію "-Всі-" в початок списку
+      const nameOptionsWithAll = ['-Всі-', ...nameOptions];
+      return (
+        <Autocomplete
+          freeSolo
+          options={nameOptionsWithAll}
+          value={filters.name ? (filters.name.startsWith('"') && filters.name.endsWith('"') ? filters.name.slice(1, -1) : filters.name) : ''}
+          id={`filter-autocomplete-name`}
+          clearIcon={false}
+          onChange={(_, newValue) => {
+            // Якщо вибрано "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('name', '');
+              setActiveFilter(null);
+            } else if (newValue && nameOptions.includes(newValue)) {
+              // Якщо вибрано зі списку опцій, додаємо лапки для точного збігу
+              onFilterChange('name', `"${newValue}"`);
+              setActiveFilter(null);
+            } else {
+              onFilterChange('name', newValue || '');
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            // Якщо введено "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('name', '');
+            } else if (newValue.startsWith('"') && newValue.endsWith('"')) {
+              // Якщо користувач вводить лапки, залишаємо як є
+              onFilterChange('name', newValue);
+            } else {
+              onFilterChange('name', newValue);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLInputElement).value.trim()) {
+              const value = (e.target as HTMLInputElement).value.trim();
+              if (value === '-Всі-') {
+                onFilterChange('name', '');
+              } else if (value.startsWith('"') && value.endsWith('"')) {
+                // Якщо значення в лапках, залишаємо як є для точного збігу
+                onFilterChange('name', value);
+              } else {
+                onFilterChange('name', value);
+              }
+            }
+          }}
+          onBlur={(e) => {
+            // Негайно запускаємо пошук при втраті фокусу
+            const value = (e.target as HTMLInputElement).value.trim();
+            if (value === '-Всі-') {
+              onFilterChange('name', '');
+            } else if (value) {
+              // Якщо значення в лапках, залишаємо як є для точного збігу
+              if (value.startsWith('"') && value.endsWith('"')) {
+                onFilterChange('name', value);
+              } else {
+                onFilterChange('name', value);
+              }
+            }
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase().trim();
+            // Створюємо обернену мапу: ua -> ru (для пошуку)
+            const uaToRuMap: Record<string, string> = {};
+            // Створюємо пряму мапу: ru -> ua (для пошуку російської назви)
+            // Ключ - російська назва в нижньому регістрі, значення - українська назва в нижньому регістрі
+            const ruToUaMapLower: Record<string, string> = {};
+            
+            Object.entries(translationsMap).forEach(([ru, ua]) => {
+              const ruLower = ru.toLowerCase().trim();
+              const uaLower = ua.toLowerCase().trim();
+              // Зберігаємо мапи
+              uaToRuMap[uaLower] = ru;
+              ruToUaMapLower[ruLower] = uaLower;
+            });
+            
+            return options.filter(option => {
+              // "-Всі-" завжди показуємо
+              if (option === '-Всі-') return true;
+              const optionLower = option.toLowerCase().trim();
+              
+              // 1. Перевіряємо українську назву напряму
+              if (optionLower.includes(inputValue)) return true;
+              
+              // 2. Перевіряємо відповідну російську назву для цієї опції
+              const ruName = uaToRuMap[optionLower];
+              if (ruName && ruName.toLowerCase().includes(inputValue)) return true;
+              
+              // 3. Головна перевірка: чи введений текст відповідає російській назві
+              // Якщо так, знаходимо відповідну українську назву і перевіряємо, чи вона є в опціях
+              const correspondingUaLower = ruToUaMapLower[inputValue];
+              if (correspondingUaLower && optionLower === correspondingUaLower) {
+                return true;
+              }
+              
+              // 4. Перевіряємо частковий збіг: чи введений текст міститься в російській назві
+              for (const ruKey of Object.keys(ruToUaMapLower)) {
+                if (ruKey.includes(inputValue)) {
+                  const correspondingUa = ruToUaMapLower[ruKey];
+                  // Порівнюємо нормалізовані значення (обидва в нижньому регістрі)
+                  if (correspondingUa && optionLower === correspondingUa) {
+                    return true;
+                  }
+                }
+              }
+              
+              return false;
+            }).sort((a, b) => {
+              // "-Всі-" завжди на першому місці
+              if (a === '-Всі-') return -1;
+              if (b === '-Всі-') return 1;
+              
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              const aRu = uaToRuMap[aLower] || '';
+              const bRu = uaToRuMap[bLower] || '';
+              
+              // Точні збіги мають найвищий пріоритет
+              const aMatchUA = aLower === inputValue;
+              const aMatchRU = aRu && aRu.toLowerCase() === inputValue;
+              const bMatchUA = bLower === inputValue;
+              const bMatchRU = bRu && bRu.toLowerCase() === inputValue;
+              
+              if ((aMatchUA || aMatchRU) && !(bMatchUA || bMatchRU)) return -1;
+              if (!(aMatchUA || aMatchRU) && (bMatchUA || bMatchRU)) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue) || (aRu && aRu.toLowerCase().startsWith(inputValue));
+              const bStartsWith = bLower.startsWith(inputValue) || (bRu && bRu.toLowerCase().startsWith(inputValue));
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label={filters.name && filters.name.startsWith('"') && filters.name.endsWith('"') ? "Назва (точний збіг)" : "Назва"}
+              placeholder="Введіть назву або виберіть зі списку для точного збігу"
+              fullWidth
+              variant="outlined"
+              autoFocus
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  '& fieldset': {
+                    border: 'none'
+                  }
+                }
+              }}
+            />
+          )}
+          renderOption={(props, option) => {
+            // Знаходимо російську назву для відображення
+            const uaToRuMap: Record<string, string> = {};
+            Object.entries(translationsMap).forEach(([ru, ua]) => {
+              uaToRuMap[ua.toLowerCase().trim()] = ru;
+            });
+            const ruName = uaToRuMap[option.toLowerCase().trim()];
+            
+            return (
+              <li {...props} key={option}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                  <Typography variant="body2">{option}</Typography>
+                  {ruName && (
+                    <Typography 
+                      variant="body2" 
+                      sx={{ 
+                        fontSize: '0.75rem', 
+                        color: 'text.secondary',
+                        opacity: 0.7
+                      }}
+                    >
+                      ({ruName})
+                    </Typography>
+                  )}
+                </Box>
+              </li>
+            );
+          }}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllNameOptions(filters).then(setNameOptions);
+          }}
+        />
+      );
+    } else if (column.field === 'color') {
+      // Додаємо опцію "-Всі-" в початок списку
+      const colorOptionsWithAll = ['-Всі-', ...colorOptions];
+      return (
+        <Autocomplete
+          freeSolo
+          options={colorOptionsWithAll}
+          value={filters.color || ''}
+          id={`filter-autocomplete-color`}
+          clearIcon={false}
+          onChange={(_, newValue) => {
+            // Якщо вибрано "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('color', '');
+              setActiveFilter(null);
+            } else {
+              onFilterChange('color', newValue || '');
+              // Закриваємо фільтр після вибору зі списку
+              if (newValue && colorOptions.includes(newValue)) {
+                setActiveFilter(null);
+              }
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            // Якщо введено "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('color', '');
+            } else {
+              onFilterChange('color', newValue);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLInputElement).value.trim()) {
+              const value = (e.target as HTMLInputElement).value.trim();
+              if (value === '-Всі-') {
+                onFilterChange('color', '');
+              } else {
+                onFilterChange('color', value);
+              }
+            }
+          }}
+          onBlur={(e) => {
+            // Негайно запускаємо пошук при втраті фокусу
+            const value = (e.target as HTMLInputElement).value.trim();
+            if (value === '-Всі-') {
+              onFilterChange('color', '');
+            } else if (value) {
+              onFilterChange('color', value);
+            }
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              // "-Всі-" завжди на першому місці
+              if (a === '-Всі-') return -1;
+              if (b === '-Всі-') return 1;
+              
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Колір"
+              fullWidth
+              variant="outlined"
+              autoFocus
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  '& fieldset': {
+                    border: 'none'
+                  }
+                }
+              }}
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllColorOptions(filters).then(setColorOptions);
+          }}
+        />
+      );
+    } else if (column.field === 'body') {
+      // Додаємо опцію "-Всі-" в початок списку
+      const bodyOptionsWithAll = ['-Всі-', ...bodyOptions];
+      return (
+        <Autocomplete
+          freeSolo
+          options={bodyOptionsWithAll}
+          value={filters.body || ''}
+          id={`filter-autocomplete-body`}
+          clearIcon={false}
+          onChange={(_, newValue) => {
+            // Якщо вибрано "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('body', '');
+              setActiveFilter(null);
+            } else {
+              onFilterChange('body', newValue || '');
+              // Закриваємо фільтр після вибору зі списку
+              if (newValue && bodyOptions.includes(newValue)) {
+                setActiveFilter(null);
+              }
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            // Якщо введено "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('body', '');
+            } else {
+              onFilterChange('body', newValue);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLInputElement).value.trim()) {
+              const value = (e.target as HTMLInputElement).value.trim();
+              if (value === '-Всі-') {
+                onFilterChange('body', '');
+              } else {
+                onFilterChange('body', value);
+              }
+            }
+          }}
+          onBlur={(e) => {
+            // Негайно запускаємо пошук при втраті фокусу
+            const value = (e.target as HTMLInputElement).value.trim();
+            if (value === '-Всі-') {
+              onFilterChange('body', '');
+            } else if (value) {
+              onFilterChange('body', value);
+            }
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              // "-Всі-" завжди на першому місці
+              if (a === '-Всі-') return -1;
+              if (b === '-Всі-') return 1;
+              
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Кузов"
+              fullWidth
+              variant="outlined"
+              autoFocus
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  '& fieldset': {
+                    border: 'none'
+                  }
+                }
+              }}
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllBodyOptions(filters).then(setBodyOptions);
+          }}
+        />
+      );
+    } else if (column.field === 'engine') {
+      // Додаємо опцію "-Всі-" в початок списку
+      const engineOptionsWithAll = ['-Всі-', ...engineOptions];
+      return (
+        <Autocomplete
+          freeSolo
+          options={engineOptionsWithAll}
+          value={filters.engine || ''}
+          id={`filter-autocomplete-engine`}
+          clearIcon={false}
+          onChange={(_, newValue) => {
+            // Якщо вибрано "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('engine', '');
+              setActiveFilter(null);
+            } else {
+              onFilterChange('engine', newValue || '');
+              // Закриваємо фільтр після вибору зі списку
+              if (newValue && engineOptions.includes(newValue)) {
+                setActiveFilter(null);
+              }
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            // Якщо введено "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('engine', '');
+            } else {
+              onFilterChange('engine', newValue);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLInputElement).value.trim()) {
+              const value = (e.target as HTMLInputElement).value.trim();
+              if (value === '-Всі-') {
+                onFilterChange('engine', '');
+              } else {
+                onFilterChange('engine', value);
+              }
+            }
+          }}
+          onBlur={(e) => {
+            // Негайно запускаємо пошук при втраті фокусу
+            const value = (e.target as HTMLInputElement).value.trim();
+            if (value === '-Всі-') {
+              onFilterChange('engine', '');
+            } else if (value) {
+              onFilterChange('engine', value);
+            }
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              // "-Всі-" завжди на першому місці
+              if (a === '-Всі-') return -1;
+              if (b === '-Всі-') return 1;
+              
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Двигун"
+              fullWidth
+              variant="outlined"
+              autoFocus
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  '& fieldset': {
+                    border: 'none'
+                  }
+                }
+              }}
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllEngineOptions(filters).then(setEngineOptions);
+          }}
+        />
+      );
+    } else if (column.field === 'year') {
+      // Додаємо опцію "-Всі-" в початок списку
+      const yearOptionsWithAll = ['-Всі-', ...yearOptions];
+      return (
+        <Autocomplete
+          freeSolo
+          options={yearOptionsWithAll}
+          value={filters.year || ''}
+          id={`filter-autocomplete-year`}
+          clearIcon={false}
+          onChange={(_, newValue) => {
+            // Якщо вибрано "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('year', '');
+              setActiveFilter(null);
+            } else {
+              onFilterChange('year', newValue || '');
+              // Закриваємо фільтр після вибору зі списку
+              if (newValue && yearOptions.includes(newValue)) {
+                setActiveFilter(null);
+              }
+            }
+      }}
+          onInputChange={(_, newValue) => {
+            // Якщо введено "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('year', '');
+            } else {
+              onFilterChange('year', newValue);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLInputElement).value.trim()) {
+              const value = (e.target as HTMLInputElement).value.trim();
+              if (value === '-Всі-') {
+                onFilterChange('year', '');
+              } else {
+                onFilterChange('year', value);
+              }
+            }
+          }}
+          onBlur={(e) => {
+            // Негайно запускаємо пошук при втраті фокусу
+            const value = (e.target as HTMLInputElement).value.trim();
+            if (value === '-Всі-') {
+              onFilterChange('year', '');
+            } else if (value) {
+              onFilterChange('year', value);
+            }
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              // "-Всі-" завжди на першому місці
+              if (a === '-Всі-') return -1;
+              if (b === '-Всі-') return 1;
+              
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Рік"
+              fullWidth
+              variant="outlined"
+              autoFocus
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  '& fieldset': {
+                    border: 'none'
+                  }
+                }
+              }}
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllYearOptions(filters).then(setYearOptions);
+          }}
+        />
+      );
+    } else if (column.field === 'position') {
+      // Додаємо опцію "-Всі-" в початок списку
+      const positionOptionsWithAll = ['-Всі-', ...positionOptions];
+      return (
+        <Autocomplete
+          freeSolo
+          options={positionOptionsWithAll}
+          value={filters.position || ''}
+          id={`filter-autocomplete-position`}
+          clearIcon={false}
+          onChange={(_, newValue) => {
+            // Якщо вибрано "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('position', '');
+              setActiveFilter(null);
+            } else {
+              onFilterChange('position', newValue || '');
+              // Закриваємо фільтр після вибору зі списку
+              if (newValue && positionOptions.includes(newValue)) {
+                setActiveFilter(null);
+              }
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            // Якщо введено "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('position', '');
+            } else {
+              onFilterChange('position', newValue);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLInputElement).value.trim()) {
+              const value = (e.target as HTMLInputElement).value.trim();
+              if (value === '-Всі-') {
+                onFilterChange('position', '');
+              } else {
+                onFilterChange('position', value);
+              }
+            }
+          }}
+          onBlur={(e) => {
+            // Негайно запускаємо пошук при втраті фокусу
+            const value = (e.target as HTMLInputElement).value.trim();
+            if (value === '-Всі-') {
+              onFilterChange('position', '');
+            } else if (value) {
+              onFilterChange('position', value);
+            }
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              // "-Всі-" завжди на першому місці
+              if (a === '-Всі-') return -1;
+              if (b === '-Всі-') return 1;
+              
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Передн./Задн."
+              fullWidth
+              variant="outlined"
+              autoFocus
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  '& fieldset': {
+                    border: 'none'
+                  }
+                }
+              }}
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllPositionOptions(filters).then(setPositionOptions);
+          }}
+        />
+      );
+    } else if (column.field === 'side') {
+      // Додаємо опцію "-Всі-" в початок списку
+      const sideOptionsWithAll = ['-Всі-', ...sideOptions];
+      return (
+        <Autocomplete
+          freeSolo
+          options={sideOptionsWithAll}
+          value={filters.side || ''}
+          id={`filter-autocomplete-side`}
+          clearIcon={false}
+          onChange={(_, newValue) => {
+            // Якщо вибрано "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('side', '');
+              setActiveFilter(null);
+            } else {
+              onFilterChange('side', newValue || '');
+              // Закриваємо фільтр після вибору зі списку
+              if (newValue && sideOptions.includes(newValue)) {
+                setActiveFilter(null);
+              }
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            // Якщо введено "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('side', '');
+            } else {
+              onFilterChange('side', newValue);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLInputElement).value.trim()) {
+              const value = (e.target as HTMLInputElement).value.trim();
+              if (value === '-Всі-') {
+                onFilterChange('side', '');
+              } else {
+                onFilterChange('side', value);
+              }
+            }
+          }}
+          onBlur={(e) => {
+            // Негайно запускаємо пошук при втраті фокусу
+            const value = (e.target as HTMLInputElement).value.trim();
+            if (value === '-Всі-') {
+              onFilterChange('side', '');
+            } else if (value) {
+              onFilterChange('side', value);
+            }
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              // "-Всі-" завжди на першому місці
+              if (a === '-Всі-') return -1;
+              if (b === '-Всі-') return 1;
+              
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Лів./Прав."
+              fullWidth
+              variant="outlined"
+              autoFocus
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  '& fieldset': {
+                    border: 'none'
+                  }
+                }
+              }}
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllSideOptions(filters).then(setSideOptions);
+          }}
+        />
+      );
+    } else if (column.field === 'supply') {
+      // Додаємо опцію "-Всі-" в початок списку
+      const supplyOptionsWithAll = ['-Всі-', ...supplyOptions];
+      return (
+        <Autocomplete
+          freeSolo
+          options={supplyOptionsWithAll}
+          value={filters.supply || ''}
+          id={`filter-autocomplete-supply`}
+          clearIcon={false}
+          onChange={(_, newValue) => {
+            // Якщо вибрано "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('supply', '');
+              setActiveFilter(null);
+            } else {
+              onFilterChange('supply', newValue || '');
+              // Закриваємо фільтр після вибору зі списку
+              if (newValue && supplyOptions.includes(newValue)) {
+                setActiveFilter(null);
+              }
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            // Якщо введено "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('supply', '');
+            } else {
+              onFilterChange('supply', newValue);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLInputElement).value.trim()) {
+              const value = (e.target as HTMLInputElement).value.trim();
+              if (value === '-Всі-') {
+                onFilterChange('supply', '');
+              } else {
+                onFilterChange('supply', value);
+              }
+            }
+          }}
+          onBlur={(e) => {
+            // Негайно запускаємо пошук при втраті фокусу
+            const value = (e.target as HTMLInputElement).value.trim();
+            if (value === '-Всі-') {
+              onFilterChange('supply', '');
+            } else if (value) {
+              onFilterChange('supply', value);
+            }
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              // "-Всі-" завжди на першому місці
+              if (a === '-Всі-') return -1;
+              if (b === '-Всі-') return 1;
+              
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Поставка"
+              fullWidth
+              variant="outlined"
+              autoFocus
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  '& fieldset': {
+                    border: 'none'
+                  }
+                }
+              }}
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllSupplyOptions(filters).then(setSupplyOptions);
+          }}
+        />
+      );
+    } else if (column.field === 'manufacturer') {
+      // Додаємо опцію "-Всі-" в початок списку
+      const manufacturerOptionsWithAll = ['-Всі-', ...manufacturerOptions];
+      return (
+        <Autocomplete
+          freeSolo
+          options={manufacturerOptionsWithAll}
+          value={filters.manufacturer || ''}
+          id={`filter-autocomplete-manufacturer`}
+          clearIcon={false}
+          onChange={(_, newValue) => {
+            // Якщо вибрано "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('manufacturer', '');
+              setActiveFilter(null);
+            } else {
+              onFilterChange('manufacturer', newValue || '');
+              // Закриваємо фільтр після вибору зі списку
+              if (newValue && manufacturerOptions.includes(newValue)) {
+                setActiveFilter(null);
+              }
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            // Якщо введено "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('manufacturer', '');
+            } else {
+              onFilterChange('manufacturer', newValue);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLInputElement).value.trim()) {
+              const value = (e.target as HTMLInputElement).value.trim();
+              if (value === '-Всі-') {
+                onFilterChange('manufacturer', '');
+              } else {
+                onFilterChange('manufacturer', value);
+              }
+            }
+          }}
+          onBlur={(e) => {
+            // Негайно запускаємо пошук при втраті фокусу
+            const value = (e.target as HTMLInputElement).value.trim();
+            if (value === '-Всі-') {
+              onFilterChange('manufacturer', '');
+            } else if (value) {
+              onFilterChange('manufacturer', value);
+            }
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              // "-Всі-" завжди на першому місці
+              if (a === '-Всі-') return -1;
+              if (b === '-Всі-') return 1;
+              
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Виробник"
+              fullWidth
+              variant="outlined"
+              autoFocus
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  '& fieldset': {
+                    border: 'none'
+                  }
+                }
+              }}
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllManufacturerOptions(filters).then(setManufacturerOptions);
+          }}
+        />
+      );
+    } else if (column.field === 'condition') {
+      // Додаємо опцію "-Всі-" в початок списку
+      const conditionOptionsWithAll = ['-Всі-', ...conditionOptions];
+      return (
+        <Autocomplete
+          freeSolo
+          options={conditionOptionsWithAll}
+          value={filters.condition || ''}
+          id={`filter-autocomplete-condition`}
+          clearIcon={false}
+          onChange={(_, newValue) => {
+            // Якщо вибрано "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('condition', '');
+              setActiveFilter(null);
+            } else {
+            onFilterChange('condition', newValue || '');
+              // Закриваємо фільтр після вибору зі списку
+              if (newValue && conditionOptions.includes(newValue)) {
+                setActiveFilter(null);
+              }
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            // Якщо введено "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('condition', '');
+            } else {
+            onFilterChange('condition', newValue);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLInputElement).value.trim()) {
+              const value = (e.target as HTMLInputElement).value.trim();
+              if (value === '-Всі-') {
+                onFilterChange('condition', '');
+              } else {
+                onFilterChange('condition', value);
+              }
+            }
+          }}
+          onBlur={(e) => {
+            // Негайно запускаємо пошук при втраті фокусу
+            const value = (e.target as HTMLInputElement).value.trim();
+            if (value === '-Всі-') {
+              onFilterChange('condition', '');
+            } else if (value) {
+              onFilterChange('condition', value);
+            }
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              // "-Всі-" завжди на першому місці
+              if (a === '-Всі-') return -1;
+              if (b === '-Всі-') return 1;
+              
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Стан"
+              fullWidth
+              variant="outlined"
+              autoFocus
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  '& fieldset': {
+                    border: 'none'
+                  }
+                }
+              }}
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllConditionOptions(filters).then(setConditionOptions);
+          }}
+        />
+      );
+    } else if (column.field === 'availability') {
+      // Для availability просто показуємо назву без фільтру (як для preview)
+      return (
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+          {column.label}
+        </Typography>
+      );
+    } else if (column.field === 'conditionAssessment') {
+      // Обробка для conditionAssessment з опцією "-Всі-" та реальними значеннями з бази
+      const conditionAssessmentOptionsWithAll = ['-Всі-', ...conditionAssessmentOptions];
+      return (
+        <Autocomplete
+          freeSolo
+          options={conditionAssessmentOptionsWithAll}
+          value={filters.conditionAssessment || ''}
+          id={`filter-autocomplete-conditionAssessment`}
+          clearIcon={false}
+          onChange={(_, newValue) => {
+            // Якщо вибрано "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('conditionAssessment', '');
+              setActiveFilter(null);
+            } else {
+              onFilterChange('conditionAssessment', newValue || '');
+              // Закриваємо фільтр після вибору зі списку
+              if (newValue && conditionAssessmentOptions.includes(newValue)) {
+                setActiveFilter(null);
+              }
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            // Якщо введено "-Всі-", очищаємо фільтр
+            if (newValue === '-Всі-') {
+              onFilterChange('conditionAssessment', '');
+            } else {
+              onFilterChange('conditionAssessment', newValue);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLInputElement).value.trim()) {
+              const value = (e.target as HTMLInputElement).value.trim();
+              if (value === '-Всі-') {
+                onFilterChange('conditionAssessment', '');
+              } else {
+                onFilterChange('conditionAssessment', value);
+              }
+            }
+          }}
+          onBlur={(e) => {
+            // Негайно запускаємо пошук при втраті фокусу
+            const value = (e.target as HTMLInputElement).value.trim();
+            if (value === '-Всі-') {
+              onFilterChange('conditionAssessment', '');
+            } else if (value) {
+              onFilterChange('conditionAssessment', value);
+            }
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              // "-Всі-" завжди на першому місці
+              if (a === '-Всі-') return -1;
+              if (b === '-Всі-') return 1;
+              
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Оцінка стану"
+              fullWidth
+              variant="outlined"
+              autoFocus
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  '& fieldset': {
+                    border: 'none'
+                  }
+                }
+              }}
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchAllConditionAssessmentOptions(filters).then(setConditionAssessmentOptions);
+          }}
+        />
+      );
+    } else if (column.field === 'itemNumber') {
+      // Спеціальний обробник для itemNumber з можливістю кліку по комірці
+      return (
+        <Box 
+          sx={{ position: 'relative' }}
+          onMouseDown={(e) => {
+            // Зупиняємо поширення події, щоб не спрацював drag контейнера
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            // Зупиняємо поширення події
+            e.stopPropagation();
+          }}
+        >
+          <TextField
+            size="small"
+            label="Номер товару"
+            value={filters.itemNumber || ''}
+            autoFocus
+            onChange={(e) => {
+              // Дозволяємо введення цифр та ком для розділення значень
+              // Видаляємо все, крім цифр та ком
+              const value = e.target.value.replace(/[^\d,]/g, '');
+              const newFilters = { ...filters, itemNumber: value };
+              setFilters(newFilters);
+            }}
+            onMouseDown={(e) => {
+              // Зупиняємо поширення події, щоб TextField міг отримати фокус
+              e.stopPropagation();
+            }}
+            inputProps={{
+              onMouseDown: (e) => {
+                // Зупиняємо поширення події для input
+                e.stopPropagation();
+              },
+              onClick: (e) => {
+                // Зупиняємо поширення події для input
+                e.stopPropagation();
+              }
+            }}
+            InputProps={{
+              endAdornment: filters.itemNumber ? (
+                <InputAdornment position="end">
+                  <IconButton
+                    edge="end"
+                    size="small"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const newFilters = { ...filters, itemNumber: '' };
+                      setFilters(newFilters);
+                      setPage(0);
+                      
+                      // Видаляємо параметр itemNumber з URL
+                      const currentUrl = new URL(window.location.href);
+                      if (currentUrl.searchParams.has('itemNumber')) {
+                        currentUrl.searchParams.delete('itemNumber');
+                        const newUrl = currentUrl.pathname + (currentUrl.search ? currentUrl.search : '');
+                        router.replace(newUrl, { scroll: false });
+                      }
+                      
+                      fetchParts(0, newFilters, '', inStockOnly);
+                    }}
+                    aria-label="Очистити номер товару"
+                  >
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                </InputAdornment>
+              ) : undefined,
+              onMouseDown: (e) => {
+                // Зупиняємо поширення події для input контейнера
+                e.stopPropagation();
+              },
+              onClick: (e) => {
+                // Зупиняємо поширення події для input контейнера
+                e.stopPropagation();
+              }
+            }}
+            onBlur={() => {
+              // Негайно запускаємо пошук при втраті фокусу з точним збігом
+              if (filters.itemNumber && filters.itemNumber.trim()) {
+                const trimmedValue = filters.itemNumber.trim();
+                const newFilters = { ...filters, itemNumber: trimmedValue };
+                setFilters(newFilters);
+                setPage(0);
+                fetchParts(0, newFilters, '', inStockOnly);
+              }
+              // Закриваємо фільтр при втраті фокусу
+              setActiveFilter(null);
+            }}
+            onKeyDown={(e) => {
+              // Запускаємо пошук при натисканні Enter з точним збігом
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                const currentValue = (e.target as HTMLInputElement).value.replace(/\D/g, '').trim();
+                if (currentValue) {
+                  const newFilters = { ...filters, itemNumber: currentValue };
+                  setFilters(newFilters);
+                  setPage(0);
+                  fetchParts(0, newFilters, '', inStockOnly);
+                }
+              }
+            }}
+            variant="outlined"
+            fullWidth
+            placeholder="Введіть номер(и) через кому для точного збігу"
+            sx={{
+              '& .MuiOutlinedInput-root': {
+                '& fieldset': {
+                  border: 'none'
+                }
+              }
+            }}
+          />
+        </Box>
+      );
+    } else if (column.field === 'manufacturerNumber' || column.field === 'crossNumbers') {
+      // Спеціальна обробка для manufacturerNumber та crossNumbers з можливістю введення кількох значень через кому
+      return (
+        <Box 
+          sx={{ position: 'relative' }}
+          onMouseDown={(e) => {
+            // Зупиняємо поширення події, щоб не спрацював drag контейнера
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            // Зупиняємо поширення події
+            e.stopPropagation();
+          }}
+        >
+          <TextField
+            size="small"
+            label={column.label}
+            value={filters[column.field as FilterField] || ''}
+            autoFocus
+            onChange={(e) => {
+              const value = e.target.value;
+              onFilterChange(column.field as FilterField, value);
+            }}
+            onMouseDown={(e) => {
+              // Зупиняємо поширення події, щоб TextField міг отримати фокус
+              e.stopPropagation();
+            }}
+            inputProps={{
+              onMouseDown: (e) => {
+                // Зупиняємо поширення події для input
+                e.stopPropagation();
+              },
+              onClick: (e) => {
+                // Зупиняємо поширення події для input
+                e.stopPropagation();
+              }
+            }}
+            InputProps={{
+              onMouseDown: (e) => {
+                // Зупиняємо поширення події для input контейнера
+                e.stopPropagation();
+              },
+              onClick: (e) => {
+                // Зупиняємо поширення події для input контейнера
+                e.stopPropagation();
+              }
+            }}
+            onBlur={() => {
+              // Негайно запускаємо пошук при втраті фокусу
+              if (filters[column.field as FilterField] && filters[column.field as FilterField].trim()) {
+                const trimmedValue = filters[column.field as FilterField].trim();
+                onFilterChange(column.field as FilterField, trimmedValue);
+              }
+              // Закриваємо фільтр при втраті фокусу
+              setActiveFilter(null);
+            }}
+            onKeyDown={(e) => {
+              // Запускаємо пошук при натисканні Enter
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                const currentValue = (e.target as HTMLInputElement).value.trim();
+                if (currentValue) {
+                  onFilterChange(column.field as FilterField, currentValue);
+                }
+                // Закриваємо фільтр після натискання Enter
+                setActiveFilter(null);
+              }
+            }}
+            variant="outlined"
+            fullWidth
+            placeholder="Можна ввести кілька значень через кому"
+            sx={{
+              '& .MuiOutlinedInput-root': {
+                backgroundColor: 'background.paper',
+                '& fieldset': {
+                  border: 'none'
+                }
+              },
+            }}
+          />
+        </Box>
+      );
+    } else {
+      return (
+        <Filter
+          field={column.field as FilterField}
+          label={column.label}
+          value={filters[column.field as FilterField] || ''}
+          onChange={(value) => onFilterChange(column.field as FilterField, value)}
+          onClear={() => onFilterChange(column.field as FilterField, '')}
+        />
+  );
+    }
+  };
+  
+  // Функція для генерації ключа кешу
+  const getCacheKey = (
+    currentFilters: Filters,
+    currentUniversalSearch: string,
+    currentInStockOnly: boolean,
+    pageNum: number
+  ): string => {
+    return JSON.stringify({
+      filters: currentFilters,
+      universalSearch: currentUniversalSearch,
+      exactMatch,
+      inStockOnly: currentInStockOnly,
+      pageNum
+    });
+  };
+
+  // Функція для очищення старого кешу
+  const cleanCache = () => {
+    const now = Date.now();
+    const cache = partsCacheRef.current;
+    
+    // Видаляємо застарілі записи (старіше за TTL)
+    for (const [key, value] of cache.entries()) {
+      if (now - value.timestamp > CACHE_TTL) {
+        cache.delete(key);
+      }
+    }
+    
+    // Якщо кеш все ще занадто великий, видаляємо найстаріші записи
+    if (cache.size > MAX_CACHE_SIZE) {
+      const entries = Array.from(cache.entries())
+        .sort((a, b) => a[1].timestamp - b[1].timestamp);
+      
+      // Видаляємо найстаріші записи, залишаючи тільки MAX_CACHE_SIZE найновіших
+      const toDelete = entries.slice(0, cache.size - MAX_CACHE_SIZE);
+      toDelete.forEach(([key]) => cache.delete(key));
+    }
+    
+    // Додаткова перевірка: якщо кеш дуже великий, очищаємо половину найстаріших
+    if (cache.size > MAX_CACHE_SIZE * 1.5) {
+      const entries = Array.from(cache.entries())
+        .sort((a, b) => a[1].timestamp - b[1].timestamp);
+      
+      const toDelete = entries.slice(0, Math.floor(cache.size / 2));
+      toDelete.forEach(([key]) => cache.delete(key));
+    }
+  };
+
+  // Функція для повного очищення кешу (викликається при зміні фільтрів)
+  const clearCache = () => {
+    partsCacheRef.current.clear();
+  };
+  
+  const fetchParts = async (
+    pageNum: number = 0,
+    currentFilters: Filters,
+    currentUniversalSearch: string,
+    currentInStockOnly: boolean = inStockOnly
+  ) => {
+    // Генеруємо ключ кешу
+    const cacheKey = getCacheKey(currentFilters, currentUniversalSearch, currentInStockOnly, pageNum);
+    
+    // Перевіряємо кеш
+    const cached = partsCacheRef.current.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
+      // Використовуємо дані з кешу
+      const limit = 20;
+      
+      if (pageNum === 0) {
+        setTotalCount(cached.total);
+        const newParts: (Part | null)[] = new Array(cached.total).fill(null);
+        cached.parts.forEach((part: Part, idx: number) => {
+          newParts[idx] = part;
+        });
+        setParts(newParts);
+      } else {
+        setParts(prev => {
+          const newParts = [...prev];
+          const startIndex = pageNum * limit;
+          // Ensure the array is large enough to accommodate new data
+          while (newParts.length < startIndex + cached.parts.length) {
+            newParts.push(null);
+          }
+          cached.parts.forEach((part: Part, idx: number) => {
+            if (startIndex + idx < newParts.length) {
+              newParts[startIndex + idx] = part;
+            }
+          });
+          return newParts;
+        });
+      }
+      
+      setHasMore(pageNum * 20 + cached.parts.length < cached.total);
+      setIsLoading(false);
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const queryParams = new URLSearchParams();
+      
+      // Додаємо всі активні фільтри з аргументів, а не зі стану
+      Object.entries(currentFilters).forEach(([key, value]) => {
+        if (value) queryParams.append(key, value);
+      });
+      
+      // Додаємо універсальний пошук по номерах з аргументів
+      if (currentUniversalSearch) {
+        queryParams.append('numberSearch', currentUniversalSearch);
+        if (exactMatch) {
+          queryParams.append('exactMatch', 'true');
+        }
+      }
+
+      // Додаємо фільтр "В наявності"
+      if (currentInStockOnly) {
+        queryParams.append('inStockOnly', 'true');
+      }
+      
+      // Оновлюємо параметри пагінації
+      const limit = 20;
+      const skip = pageNum * limit;
+      queryParams.append('skip', skip.toString());
+      queryParams.append('limit', limit.toString());
+      
+      // Для курсор-пагінації (skip > 1000) передаємо курсор з попередньої сторінки, якщо є в кеші
+      if (skip > 1000 && pageNum > 0) {
+        const previousPageNum = pageNum - 1;
+        const previousCacheKey = getCacheKey(currentFilters, currentUniversalSearch, currentInStockOnly, previousPageNum);
+        const previousCached = partsCacheRef.current.get(previousCacheKey);
+        if (previousCached && previousCached.parts.length > 0) {
+          const lastCreatedAt = previousCached.parts[previousCached.parts.length - 1].createdAt;
+          if (lastCreatedAt) {
+            queryParams.append('lastCreatedAt', lastCreatedAt);
+          }
+        }
+      }
+
+      const response = await fetch(`/api/parts?${queryParams}`);
+      
+      if (response.status === 401) {
+        const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
+        router.push(`/login?returnUrl=${returnUrl}`);
+        return;
+      }
+      
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        const errorMessage = errorData.error || errorData.details || 'Помилка завантаження даних';
+        throw new Error(errorMessage);
+      }
+      
+      const data = await response.json();
+      
+      // Зберігаємо в кеш
+      partsCacheRef.current.set(cacheKey, {
+        parts: data.parts,
+        total: data.total,
+        timestamp: Date.now()
+      });
+      
+      // Очищаємо старий кеш
+      cleanCache();
+      
+      // Оновлюємо totalCount тільки на першій сторінці
+      if (pageNum === 0) {
+        setTotalCount(data.total);
+        // Створюємо масив з правильними індексами для віртуалізації
+        const newParts: (Part | null)[] = new Array(data.total).fill(null);
+        data.parts.forEach((part: Part, idx: number) => {
+          newParts[idx] = part;
+        });
+        setParts(newParts);
+      } else {
+        // Додаємо дані в правильну позицію
+        setParts(prev => {
+          const newParts = [...prev];
+          const startIndex = pageNum * limit;
+          // Переконаємося, що масив достатньо великий
+          while (newParts.length < startIndex + data.parts.length) {
+            newParts.push(null);
+          }
+          data.parts.forEach((part: Part, idx: number) => {
+            if (startIndex + idx < newParts.length) {
+              newParts[startIndex + idx] = part;
+            }
+          });
+          return newParts;
+        });
+      }
+      
+      setHasMore(data.parts.length === limit);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Невідома помилка');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    const { scrollTop, clientHeight, scrollHeight } = event.currentTarget;
+    if (scrollHeight - scrollTop <= clientHeight * 1.5 && !loading && hasMore) {
+      const nextPage = page + 1;
+      setPage(nextPage);
+      // Передаємо актуальні фільтри і при довантаженні
+      fetchParts(nextPage, filters, debouncedUniversalNumberSearch, inStockOnly);
+    }
+  };
+
+  // Обробники подій для перетягування таблиці
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (e.button === 0 && desktopContainerRef.current) { // Тільки ліва кнопка миші
+      setIsDragging(true);
+      setDragStart({ 
+        x: e.clientX, 
+        y: e.clientY,
+        scrollTop: desktopContainerRef.current.scrollTop,
+        scrollLeft: desktopContainerRef.current.scrollLeft
+      });
+      e.preventDefault();
+    }
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (isDragging && desktopContainerRef.current) {
+      const deltaX = e.clientX - dragStart.x;
+      const deltaY = e.clientY - dragStart.y;
+      
+      // Прокручуємо контейнер замість фізичного переміщення
+      desktopContainerRef.current.scrollLeft = dragStart.scrollLeft - deltaX;
+      desktopContainerRef.current.scrollTop = dragStart.scrollTop - deltaY;
+    }
+  };
+
+  const handleMouseUp = () => {
+    setIsDragging(false);
+  };
+
+  // Додаємо обробники подій до window для перетягування за межами елемента
+  useEffect(() => {
+    if (isDragging) {
+      const handleGlobalMouseMove = (e: MouseEvent) => {
+        if (desktopContainerRef.current) {
+          const deltaX = e.clientX - dragStart.x;
+          const deltaY = e.clientY - dragStart.y;
+          
+          // Прокручуємо контейнер замість фізичного переміщення
+          desktopContainerRef.current.scrollLeft = dragStart.scrollLeft - deltaX;
+          desktopContainerRef.current.scrollTop = dragStart.scrollTop - deltaY;
+        }
+      };
+
+      const handleGlobalMouseUp = () => {
+        setIsDragging(false);
+      };
+
+      document.addEventListener('mousemove', handleGlobalMouseMove);
+      document.addEventListener('mouseup', handleGlobalMouseUp);
+
+      return () => {
+        document.removeEventListener('mousemove', handleGlobalMouseMove);
+        document.removeEventListener('mouseup', handleGlobalMouseUp);
+      };
+    }
+  }, [isDragging, dragStart]);
+
+  // Типізовані функції для обробки фільтрів
+  const onFilterChange = (field: FilterField, value: string) => {
+    // Скидаємо прапорець очищення фільтрів, оскільки користувач вводить нові дані
+    localStorage.removeItem('catalogFiltersCleared');
+    
+    // Якщо поле очищено, видаляємо відповідний параметр з URL
+    if (!value || value.trim() === '') {
+      const currentUrl = new URL(window.location.href);
+      if (currentUrl.searchParams.has(field)) {
+        currentUrl.searchParams.delete(field);
+        const newUrl = currentUrl.pathname + (currentUrl.search ? currentUrl.search : '');
+        router.replace(newUrl, { scroll: false });
+      }
+    } else {
+      // Оновлюємо URL з новим значенням фільтра
+      const currentUrl = new URL(window.location.href);
+      currentUrl.searchParams.set(field, value.trim());
+      router.replace(currentUrl.pathname + currentUrl.search, { scroll: false });
+    }
+    // Позначаємо, що це введення користувача
+    userInputRef.current = true;
+    
+    const newFilters = { ...filters };
+    if (field === 'itemNumber') {
+      newFilters[field] = value.replace(/\D/g, '');
+    } else {
+      newFilters[field] = value;
+    }
+    setFilters(newFilters);
+    setPage(0);
+    
+    // Скидаємо прапорець через затримку
+    setTimeout(() => {
+      userInputRef.current = false;
+    }, 1500);
+  };
+
+  const handleRowClick = (part: Part, event?: React.MouseEvent) => {
+    // Якщо є активна комірка, не відкриваємо діалог
+    if (activeCell) {
+      return;
+    }
+    
+    // Перевіряємо, чи клік був на елементі з номером товару (копіювання)
+    if (event) {
+      const target = event.target as HTMLElement;
+      // Перевіряємо, чи клік був на елементі з номером товару або його батьківському елементі
+      const isItemNumberClick = target.closest('[data-item-number]') !== null || 
+                                target.closest('[data-copy-item-number]') !== null ||
+                                target.hasAttribute('data-item-number') ||
+                                target.hasAttribute('data-copy-item-number');
+      if (isItemNumberClick) {
+        // Якщо клік був на номері товару, не відкриваємо діалог і не підсвічуємо картку
+        return;
+      }
+    }
+    
+    if (isEditMode) {
+      // В режимі редагування відкриваємо діалог редагування
+      setPartToEdit(part);
+      // Знаходимо всі запчастини з однаковим номером виробника
+      const related = parts.filter(p => 
+        p && 
+        p.manufacturerNumber && 
+        p.manufacturerNumber === part.manufacturerNumber &&
+        p._id !== part._id
+      ) as Part[];
+      setRelatedParts(related);
+      setApplyToAll(false);
+      setEditPartDialogOpen(true);
+    } else {
+      // В режимі перегляду відкриваємо діалог перегляду
+    setSelectedPart(part);
+    }
+  };
+
+  const handleCloseDialog = () => {
+    setSelectedPart(null);
+  };
+
+  // Функція для генерації URL з відміченими запчастинами
+  const generateSelectedPartsShareUrl = (): string => {
+    const params = new URLSearchParams();
+    const currentGroup = partGroups[currentGroupId];
+    if (currentGroup) {
+      const partIds = Array.from(currentGroup.parts.keys());
+      if (partIds.length > 0) {
+        params.append('selectedParts', partIds.join(','));
+        params.append('groupName', currentGroup.name);
+      }
+    }
+    const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
+    const queryString = params.toString();
+    return queryString ? `${baseUrl}/catalog?${queryString}` : `${baseUrl}/catalog`;
+  };
+
+  // Діалог з відсортованими відміченими запчастинами
+  const renderSelectedPartsDialog = () => (
+    <Dialog
+      open={selectedPartsDialogOpen}
+      onClose={() => setSelectedPartsDialogOpen(false)}
+      fullScreen={isMobile}
+      maxWidth="md"
+      fullWidth
+    >
+      <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, position: 'relative', pt: 3 }}>
+        <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center', flexWrap: 'wrap', mt: 5 }}>
+          {/* Іконки з цифрами для вибору списку - показуємо тільки створені списки */}
+          {(() => {
+            // Сортуємо створені групи за порядком
+            const sortedCreatedGroups = Array.from(createdGroups).sort((a, b) => {
+              const numA = parseInt(a.replace('list_', ''));
+              const numB = parseInt(b.replace('list_', ''));
+              return numA - numB;
+            });
+
+            // Знаходимо наступний доступний список для "+"
+            const allLists = ['list_1', 'list_2', 'list_3'];
+            const nextAvailableList = allLists.find(listId => !createdGroups.has(listId));
+
+            return (
+              <>
+                {/* Показуємо всі створені списки */}
+                {sortedCreatedGroups.map((listId) => {
+                  const group = partGroups[listId];
+                  const isActive = currentGroupId === listId;
+                  const count = group ? group.parts.size : 0;
+                  const index = parseInt(listId.replace('list_', '')) - 1;
+                  
+                  return (
+                    <Box key={listId} sx={{ position: 'relative' }}>
+                      <Tooltip title={`Список ${index + 1}${count > 0 ? ` (${count})` : ''}`}>
+                        <Badge badgeContent={count > 0 ? count : undefined} color="error">
+                          <IconButton
+                            onClick={() => switchGroup(listId)}
+                            size="small"
+                            sx={{
+                              width: 36,
+                              height: 36,
+                              border: isActive ? 2 : 1,
+                              borderColor: isActive ? 'primary.main' : 'divider',
+                              backgroundColor: isActive ? 'primary.light' : 'transparent',
+                              color: isActive ? 'primary.contrastText' : 'text.primary',
+                              fontWeight: 'bold',
+                              fontSize: '0.9rem',
+                              '&:hover': {
+                                backgroundColor: isActive ? 'primary.main' : 'action.hover'
+                              }
+                            }}
+                          >
+                            {index + 1}
+                          </IconButton>
+                        </Badge>
+                      </Tooltip>
+                      {/* Хрестик для видалення списку */}
+                      {count > 0 && (
+                        <IconButton
+                          size="small"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setGroupToDelete(listId);
+                            setDeleteGroupConfirmOpen(true);
+                          }}
+                          sx={{
+                            position: 'absolute',
+                            bottom: -8,
+                            left: -8,
+                            width: 18,
+                            height: 18,
+                            minWidth: 18,
+                            backgroundColor: 'error.main',
+                            color: 'error.contrastText',
+                            '&:hover': {
+                              backgroundColor: 'error.dark'
+                            },
+                            fontSize: '0.7rem',
+                            zIndex: 10
+                          }}
+                        >
+                          <CloseIcon sx={{ fontSize: 12 }} />
+                        </IconButton>
+                      )}
+                    </Box>
+                  );
+                })}
+                {/* Іконка "+" для додавання нового списку - завжди праворуч */}
+                {nextAvailableList && (
+                  <Tooltip title="Додати список">
+                    <IconButton
+                      onClick={() => {
+                        // Додаємо групу до створених і переключаємося на неї
+                        setCreatedGroups(prev => {
+                          const newSet = new Set(prev);
+                          newSet.add(nextAvailableList);
+                          return newSet;
+                        });
+                        setCurrentGroupId(nextAvailableList);
+                      }}
+                      size="small"
+                      sx={{
+                        width: 36,
+                        height: 36,
+                        border: 1,
+                        borderColor: 'divider',
+                        backgroundColor: 'transparent',
+                        color: 'text.primary',
+                        '&:hover': {
+                          backgroundColor: 'action.hover'
+                        }
+                      }}
+                    >
+                      <AddIcon />
+                    </IconButton>
+                  </Tooltip>
+                )}
+              </>
+            );
+          })()}
+        </Box>
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+          {/* Іконка очищення всіх списків */}
+          {(() => {
+            const totalCount = ['list_1', 'list_2', 'list_3'].reduce((sum, listId) => {
+              const group = partGroups[listId];
+              return sum + (group ? group.parts.size : 0);
+            }, 0);
+            return totalCount > 0 ? (
+              <Tooltip title="Очистити всі списки">
+                <IconButton
+                  onClick={() => setDeleteAllConfirmOpen(true)}
+                  size="small"
+                  color="error"
+                  sx={{
+                    border: 1,
+                    borderColor: 'error.main'
+                  }}
+                >
+                  <DeleteIcon />
+                </IconButton>
+              </Tooltip>
+            ) : null;
+          })()}
+          {/* Іконка поділу - по правому краю */}
+          {getSelectedPartsList.length > 0 && (
+            <Tooltip title="Поділитися списком">
+              <IconButton
+                onClick={async () => {
+                  try {
+                    const shareUrl = generateSelectedPartsShareUrl();
+                    
+                    if (navigator.share) {
+                      try {
+                        await navigator.share({
+                          title: 'Відмічені запчастини',
+                          url: shareUrl
+                        });
+                        showNotification('Посилання створено!', 'success');
+                      } catch (err: any) {
+                        if (err.name !== 'AbortError') {
+                          await navigator.clipboard.writeText(shareUrl);
+                          showNotification('Посилання скопійовано в буфер обміну!', 'success');
+                        }
+                      }
+                    } else {
+                      await navigator.clipboard.writeText(shareUrl);
+                      showNotification('Посилання скопійовано в буфер обміну!', 'success');
+                    }
+                  } catch (error) {
+                    showNotification('Помилка при створенні посилання', 'error');
+                  }
+                }}
+              >
+                <ShareIcon />
+              </IconButton>
+            </Tooltip>
+          )}
+          {/* Хрестик для закривання вікна - праворуч вверх */}
+          <IconButton 
+            onClick={() => setSelectedPartsDialogOpen(false)}
+            sx={{
+              position: 'absolute',
+              top: 8,
+              right: 8
+            }}
+          >
+            <CloseIcon />
+          </IconButton>
+        </Box>
+      </DialogTitle>
+      <DialogContent sx={{ pt: 1 }}>
+        {getSelectedPartsList.length === 0 ? (
+          <Box sx={{ textAlign: 'center', py: 4 }}>
+            <Typography variant="body1" color="text.secondary">
+              Немає відмічених запчастин
+            </Typography>
+          </Box>
+        ) : (
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {getSelectedPartsList.map((part: Part, index: number) => (
+              <Card 
+                key={part._id} 
+                sx={{ 
+                  cursor: 'pointer',
+                  pt: index === 0 ? 1 : 0  // Додаємо padding зверху для першої картки
+                }} 
+                onClick={() => {
+                  setSelectedPart(part);
+                  setSelectedPartsDialogOpen(false);
+                }}
+              >
+                {isMobile ? (
+                  isSimpleView ? renderSimpleMobileCard(part) : renderMobileCard(part)
+                ) : (
+                  <CardContent>
+                    <Grid container spacing={2}>
+                      <Grid item xs={12} sm={3}>
+                        {part.images && part.images.length > 0 && (
+                          <ImageWithFallback
+                            src={part.images[0]}
+                            alt={part.nameUa || part.name || ''}
+                            sx={{ width: '100%', height: '120px', objectFit: 'cover', borderRadius: 1 }}
+                          />
+                        )}
+                      </Grid>
+                      <Grid item xs={12} sm={9}>
+                        <Typography variant="h6">{part.nameUa || part.name}</Typography>
+                        <Typography variant="body2" color="text.secondary">
+                          Номер: {part.itemNumber}
+                        </Typography>
+                        {part.manufacturerNumber && (
+                          <Typography variant="body2" color="primary">
+                            Код: {part.manufacturerNumber}
+                          </Typography>
+                        )}
+                        <Typography variant="body2">
+                          Ціна: {part.price}$ {rate && `(${Math.ceil((rate + 0.5) * part.price / 10) * 10} грн)`}
+                        </Typography>
+                        <Typography variant="body2" color={part.availability?.free ? 'success.main' : 'error.main'}>
+                          Наявність: {part.availability?.free ?? 0}
+                        </Typography>
+                      </Grid>
+                    </Grid>
+                  </CardContent>
+                )}
+              </Card>
+            ))}
+          </Box>
+        )}
+      </DialogContent>
+      
+      {/* Діалог підтвердження видалення списку */}
+      <Dialog
+        open={deleteGroupConfirmOpen}
+        onClose={() => {
+          setDeleteGroupConfirmOpen(false);
+          setGroupToDelete(null);
+        }}
+      >
+        <DialogTitle>Підтвердження</DialogTitle>
+        <DialogContent>
+          <Typography>
+            Ви впевнені, що хочете очистити "{groupToDelete && partGroups[groupToDelete]?.name}"?
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => {
+            setDeleteGroupConfirmOpen(false);
+            setGroupToDelete(null);
+          }}>
+            Скасувати
+          </Button>
+          <Button
+            onClick={() => {
+              if (groupToDelete) {
+                deleteGroup(groupToDelete);
+                setDeleteGroupConfirmOpen(false);
+                setGroupToDelete(null);
+              }
+            }}
+            variant="contained"
+            color="error"
+          >
+            Очистити
+          </Button>
+        </DialogActions>
+      </Dialog>
+      
+      {/* Діалог підтвердження видалення всіх списків */}
+      <Dialog
+        open={deleteAllConfirmOpen}
+        onClose={() => setDeleteAllConfirmOpen(false)}
+      >
+        <DialogTitle>Підтвердження</DialogTitle>
+        <DialogContent>
+          <Typography>
+            Ви впевнені, що хочете очистити всі списки? Це видалить всі відмічені запчастини з усіх трьох списків.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteAllConfirmOpen(false)}>
+            Скасувати
+          </Button>
+          <Button
+            onClick={() => {
+              deleteAllGroups();
+              setDeleteAllConfirmOpen(false);
+            }}
+            variant="contained"
+            color="error"
+          >
+            Очистити всі
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Dialog>
+  );
+
+  const renderPartDialog = () => (
+    <Dialog
+      open={!!selectedPart}
+      onClose={(event, reason) => {
+        // Закриваємо діалог тільки при натисканні на кнопку закриття
+        // Ігноруємо backdrop clicks та Escape key
+        if (reason === 'backdropClick' || reason === 'escapeKeyDown') {
+          return;
+        }
+        handleCloseDialog();
+      }}
+      maxWidth="lg"
+      fullWidth
+      disableEscapeKeyDown
+      sx={{
+        '& .MuiDialog-paper': {
+          margin: { xs: 1, sm: 2 }, // Зменшені відступи з боків
+          maxHeight: '90vh', // Максимальна висота
+          width: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 32px)' }, // Ширина з урахуванням відступів
+          maxWidth: { xs: 'none', sm: '1000px' } // Максимальна ширина для великих екранів
+        }
+      }}
+    >
+      {selectedPart && (
+        <>
+          <DialogTitle>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Typography component="div" variant="h5" sx={{ fontWeight: 700, fontSize: { xs: '1.2rem', sm: '1.5rem' } }}>
+                {(() => {
+                  const name = selectedPart.nameUa || selectedPart.name || '';
+                  const nameFormatted = name && name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : '';
+                  const positionSide = [selectedPart.position, selectedPart.side].filter(Boolean).join(' ');
+                  return positionSide ? `${nameFormatted} ${positionSide}` : nameFormatted;
+                })()}
+              </Typography>
+              <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                <Tooltip title="Поділитися запчастиною">
+                  <IconButton
+                    onClick={async () => {
+                      try {
+                        const shareUrl = generatePartShareUrl(selectedPart.itemNumber);
+                        const partName = selectedPart.nameUa || selectedPart.name || 'Запчастина';
+                        const partNumber = selectedPart.manufacturerNumber || '';
+                        const brandModel = [selectedPart.brand, selectedPart.model].filter(Boolean).join(' ');
+                        const partInfo = partNumber 
+                          ? `${partName}${brandModel ? ` ${brandModel}` : ''} (${partNumber}) #${selectedPart.itemNumber}`
+                          : `${partName}${brandModel ? ` ${brandModel}` : ''} #${selectedPart.itemNumber}`;
+                        
+                        let shared = false;
+                        
+                        // Спроба поділитися з фото, якщо воно є (використовуємо логіку з ImageGallery)
+                        if (selectedPart.images && selectedPart.images.length > 0 && navigator.canShare) {
+                          try {
+                            // Перевіряємо, чи можна поділитися файлами
+                            let canShareFiles = false;
+                            try {
+                              canShareFiles = navigator.canShare({ files: [new File([], 'test')] });
+                            } catch (checkError) {
+                              // Якщо перевірка не вдалася, продовжуємо без фото
+                              canShareFiles = false;
+                            }
+                            
+                            if (canShareFiles) {
+                              const imageUrl = selectedPart.images[0];
+                              const proxyUrl = `/api/image-proxy?url=${encodeURIComponent(imageUrl)}`;
+                              const response = await fetch(proxyUrl);
+                              
+                              if (response.ok) {
+                                const blob = await response.blob();
+                                const fileName = `${selectedPart.itemNumber}${partNumber ? `_${partNumber}` : ''}.jpg`;
+                                const file = new File([blob], fileName, { type: blob.type || 'image/jpeg' });
+                                
+                                await navigator.share({
+                                  files: [file],
+                                  title: partInfo,
+                                  text: partInfo,
+                                  url: shareUrl
+                                });
+                                shared = true;
+                                showNotification(`Посилання створено! ${partInfo}`, 'success');
+                              }
+                            }
+                          } catch (imageError: any) {
+                            // Якщо не вдалося завантажити фото або поділитися, продовжуємо без нього
+                            if (imageError.name === 'AbortError') {
+                              return; // Користувач скасував поділ
+                            }
+                          }
+                        }
+                        
+                        // Fallback: поділ без фото (якщо ще не поділилися)
+                        if (!shared && navigator.share) {
+                          try {
+                            await navigator.share({
+                              title: partInfo,
+                              text: partInfo,
+                              url: shareUrl
+                            });
+                            shared = true;
+                            showNotification(`Посилання створено! ${partInfo}`, 'success');
+                          } catch (err: any) {
+                            if (err.name === 'AbortError') {
+                              return; // Користувач скасував поділ
+                            }
+                            // Якщо помилка інша, копіюємо в буфер обміну
+                            await navigator.clipboard.writeText(shareUrl);
+                            showNotification(`Посилання скопійовано! ${partInfo}`, 'success');
+                          }
+                        } else if (!shared) {
+                          // Якщо Web Share API недоступний, копіюємо в буфер обміну
+                          await navigator.clipboard.writeText(shareUrl);
+                          showNotification(`Посилання скопійовано! ${partInfo}`, 'success');
+                        }
+                      } catch (error) {
+                        // У випадку будь-якої помилки все одно намагаємося скопіювати посилання
+                        try {
+                          const shareUrl = generatePartShareUrl(selectedPart.itemNumber);
+                          await navigator.clipboard.writeText(shareUrl);
+                          showNotification('Посилання скопійовано в буфер обміну', 'success');
+                        } catch (clipboardError) {
+                          showNotification('Помилка при створенні посилання', 'error');
+                        }
+                      }
+                    }}
+                    size="small"
+                    sx={{
+                      border: '1px solid',
+                      borderColor: 'divider',
+                      backgroundColor: 'transparent',
+                      width: 32,
+                      height: 32,
+                      minWidth: 32,
+                      '& .MuiSvgIcon-root': {
+                        fontSize: '1rem'
+                      }
+                    }}
+                    aria-label="Поділитися запчастиною"
+                  >
+                    <ShareIcon />
+                  </IconButton>
+                </Tooltip>
+                <IconButton onClick={handleCloseDialog} size="small">
+                  <CloseIcon />
+                </IconButton>
+              </Box>
+            </Box>
+          </DialogTitle>
+          <DialogContent sx={{
+            bgcolor: (selectedPart.availability?.free ?? 0) === 0 ? 'grey.100' : 'background.paper',
+            opacity: (selectedPart.availability?.free ?? 0) === 0 ? 0.7 : 1,
+            transition: 'background 0.2s, opacity 0.2s'
+          }}>
+            <Grid container spacing={2}>
+              <Grid item xs={12} md={6} sx={{ width: '100%', height: 'auto' }}>
+                {selectedPart.images && selectedPart.images.length > 0 ? (
+                  <Box sx={{
+                    filter: (selectedPart.availability?.free ?? 0) === 0 ? 'grayscale(1) brightness(0.85)' : 'none',
+                    transition: 'filter 0.2s'
+                  }}>
+                  <ProductImageGallery 
+                    images={selectedPart.images} 
+                    itemNumber={selectedPart.itemNumber}
+                    manufacturerNumber={selectedPart.manufacturerNumber || ''}
+                  />
+                  </Box>
+                ) : (
+                  <Box sx={{ 
+                    width: '100%', 
+                    height: 200, 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    justifyContent: 'center',
+                    bgcolor: 'grey.100',
+                    borderRadius: 1
+                  }}>
+                    <Typography color="text.secondary">
+                      Зображення відсутні
+                    </Typography>
+                  </Box>
+                )}
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Номер товару
+                  </Typography>
+                  <Typography variant="body1">
+                    <Box component="span" sx={{ color: 'error.main', fontWeight: 'bold', mr: 1 }}>#</Box>
+                    <Box 
+                      component="span" 
+                      sx={{ 
+                        color: 'error.main', 
+                        fontWeight: 'bold',
+                        cursor: 'pointer',
+                        '&:hover': {
+                          color: 'error.dark'
+                        }
+                      }}
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(selectedPart.itemNumber);
+                            showNotification('Номер товару скопійовано!', 'success');
+                          } catch (error) {
+                            // Fallback для старих браузерів
+                            const textArea = document.createElement('textarea');
+                            textArea.value = selectedPart.itemNumber;
+                            document.body.appendChild(textArea);
+                            textArea.select();
+                            document.execCommand('copy');
+                            document.body.removeChild(textArea);
+                            showNotification('Номер товару скопійовано!', 'success');
+                          }
+                        }}
+                    >
+                      {selectedPart.itemNumber}
+                    </Box>
+                  </Typography>
+                  {selectedPart.manufacturerNumber && (
+                    <Box sx={{ mt: 2 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                        <Typography variant="body2" color="text.secondary">
+                          Номер запчастини:
+                        </Typography>
+                      </Box>
+                      <Typography 
+                        variant="body2" 
+                        sx={{ 
+                          color: 'primary.main', 
+                          fontWeight: 'bold',
+                          cursor: 'pointer',
+                          '&:hover': {
+                            color: 'primary.dark'
+                          }
+                        }}
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(selectedPart.manufacturerNumber!);
+                            showNotification('Номер запчастини скопійовано!', 'success');
+                          } catch (error) {
+                            // Fallback для старих браузерів
+                            const textArea = document.createElement('textarea');
+                            textArea.value = selectedPart.manufacturerNumber!;
+                            document.body.appendChild(textArea);
+                            textArea.select();
+                            document.execCommand('copy');
+                            document.body.removeChild(textArea);
+                            showNotification('Номер запчастини скопійовано!', 'success');
+                          }
+                        }}
+                      >
+                        {selectedPart.manufacturerNumber}
+                      </Typography>
+                    </Box>
+                  )}
+                  {selectedPart.crossNumbers && selectedPart.crossNumbers.length > 0 && (
+                    <Box sx={{ mt: 2 }}>
+                      <Typography variant="subtitle2" color="text.secondary">
+                        Крос-номери:
+                      </Typography>
+                      <Typography variant="body2">
+                        <Box component="span" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+                          {selectedPart.crossNumbers.map((crossNumber, idx) => (
+                            <Box
+                              key={`mobile-cross-${selectedPart._id}-${idx}`}
+                              component="span"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                          try {
+                                  await navigator.clipboard.writeText(crossNumber);
+                                  showNotification(`Крос-номер "${crossNumber}" скопійовано!`, 'success');
+                          } catch (error) {
+                            // Fallback для старих браузерів
+                            const textArea = document.createElement('textarea');
+                                  textArea.value = crossNumber;
+                            document.body.appendChild(textArea);
+                            textArea.select();
+                            document.execCommand('copy');
+                            document.body.removeChild(textArea);
+                                  showNotification(`Крос-номер "${crossNumber}" скопійовано!`, 'success');
+                                }
+                              }}
+                              sx={{
+                                cursor: 'pointer',
+                                color: 'primary.main',
+                                '&:hover': {
+                                  color: 'primary.dark'
+                          }
+                        }}
+                      >
+                              {crossNumber}{idx < selectedPart.crossNumbers.length - 1 ? ',' : ''}
+                            </Box>
+                          ))}
+                        </Box>
+                      </Typography>
+                    </Box>
+                  )}
+                </Box>
+                
+                {/* Автомобіль - додати кузов після моделі */}
+                {(selectedPart.brand || selectedPart.model || selectedPart.body || selectedPart.year) && (
+                    <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                        Автомобіль
+                        </Typography>
+                        <Typography variant="body1">
+                        {[selectedPart.brand, selectedPart.model, selectedPart.body, selectedPart.year].filter(Boolean).join(' ')}
+                        </Typography>
+                    </Box>
+                )}
+                
+                {/* Двигун */}
+                {selectedPart.engine && (
+                    <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                        Двигун
+                        </Typography>
+                        <Typography variant="body1">{selectedPart.engine}</Typography>
+                    </Box>
+                )}
+                
+                {/* Колір */}
+                {selectedPart.color && (
+                    <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                        Колір
+                        </Typography>
+                        <Typography variant="body1">
+                        {selectedPart.color}
+                    </Typography>
+                    </Box>
+                )}
+                
+                {/* Номер донора */}
+                {selectedPart.donorNumber && (
+                    <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" color="text.secondary">
+                        Номер донора
+                        </Typography>
+                        <Typography 
+                          variant="body1" 
+                          sx={{ 
+                            cursor: 'pointer', 
+                            color: 'primary.main', 
+                            '&:hover': {
+                              color: 'primary.dark'
+                            }
+                          }}
+                          onClick={async (e) => {
+                            if (e.ctrlKey || e.metaKey) {
+                              // Ctrl+Click або Cmd+Click - копіюємо номер
+                              e.preventDefault();
+                              try {
+                                await navigator.clipboard.writeText(selectedPart.donorNumber!);
+                                showNotification('Номер донора скопійовано!', 'success');
+                              } catch (error) {
+                                // Fallback для старих браузерів
+                                const textArea = document.createElement('textarea');
+                                textArea.value = selectedPart.donorNumber!;
+                                document.body.appendChild(textArea);
+                                textArea.select();
+                                document.execCommand('copy');
+                                document.body.removeChild(textArea);
+                                showNotification('Номер донора скопійовано!', 'success');
+                              }
+                            } else {
+                              // Звичайний клік - переходимо до каталогу
+                              handleCloseDialog();
+                              router.push(`/catalog?donorNumber=${selectedPart.donorNumber}`);
+                            }
+                          }}
+                          title="Клік - перейти до каталогу, Ctrl+Клік - скопіювати номер"
+                        >
+                        {selectedPart.donorNumber}
+                        </Typography>
+                    </Box>
+                )}
+                
+                {/* Комплектація */}
+                {selectedPart.equipment && (
+                  <Box sx={{ mb: 2 }}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                        Комплектація
+                        </Typography>
+                        <Typography variant="body1">{selectedPart.equipment}</Typography>
+                  </Box>
+                )}
+                {selectedPart.comment && (
+                  <Box sx={{ mb: 2 }}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      Коментар
+                    </Typography>
+                    <Typography variant="body1">{selectedPart.comment}</Typography>
+                  </Box>
+                )}
+                {selectedPart.note && (
+                  <Box sx={{ mb: 2 }}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      Примітка
+                    </Typography>
+                    <Typography variant="body1">{selectedPart.note}</Typography>
+                  </Box>
+                )}
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Наявність
+                  </Typography>
+                  <Typography variant="body1">
+                    <Box component="span" sx={{ color: (selectedPart.availability?.free ?? 0) === 0 ? 'error.main' : 'success.main', fontWeight: 'bold' }}>
+                      {selectedPart.availability?.free ?? 0} шт.
+                    </Box>
+                  </Typography>
+                </Box>
+                <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center', mt: 3 }}>
+                  <Chip 
+                    label={`$${selectedPart.price}`}
+                    color="success"
+                    size="small"
+                    sx={{ fontSize: '0.7rem', height: '20px' }}
+                  />
+                  <GrnPrice price={selectedPart.price} rate={rate} size="small" />
+                </Box>
+                <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
+                  {selectedPart.condition && (
+                    <Chip 
+                      label={selectedPart.condition}
+                      color="secondary"
+                      size="small"
+                      sx={{ fontSize: '0.7rem', height: '20px' }}
+                    />
+                  )}
+                  {selectedPart.supply && (
+                    <Chip 
+                      label={selectedPart.supply}
+                      variant="outlined"
+                      size="small"
+                      sx={{ fontSize: '0.7rem', height: '20px' }}
+                    />
+                  )}
+                </Box>
+              </Grid>
+            </Grid>
+          </DialogContent>
+        </>
+      )}
+    </Dialog>
+  );
+
+  // Оновлюємо editData коли змінюється partToEdit
+  useEffect(() => {
+    if (partToEdit) {
+      setEditData(partToEdit);
+    }
+  }, [partToEdit]);
+
+  const renderEditPartDialog = () => {
+    if (!partToEdit) return null;
+
+    const handleSave = async () => {
+      setIsSaving(true);
+      try {
+        const partIds = applyToAll && relatedParts.length > 0
+          ? [partToEdit._id, ...relatedParts.map(p => p._id)]
+          : [partToEdit._id];
+
+        const fieldsToSave: Record<string, any> = {};
+        
+        // Збираємо тільки змінені поля
+        Object.keys(editData).forEach(key => {
+          if (key !== '_id' && key !== 'createdAt' && key !== 'updatedAt' && key !== 'availability') {
+            const originalValue = partToEdit[key as keyof Part];
+            const newValue = editData[key as keyof Part];
+            
+            if (JSON.stringify(originalValue) !== JSON.stringify(newValue)) {
+              fieldsToSave[key] = newValue;
+            }
+          }
+        });
+
+        if (Object.keys(fieldsToSave).length === 0) {
+          showNotification('Немає змін для збереження', 'info');
+          setIsSaving(false);
+          return;
+        }
+
+        const success = await savePartFields(partIds, fieldsToSave);
+        if (success) {
+          setEditPartDialogOpen(false);
+          setPartToEdit(null);
+          setRelatedParts([]);
+          setApplyToAll(false);
+        }
+      } catch (error) {
+      } finally {
+        setIsSaving(false);
+      }
+    };
+
+    const handleFieldChange = (field: keyof Part, value: any) => {
+      setEditData(prev => ({ ...prev, [field]: value }));
+    };
+
+    const editableFields = [
+      { key: 'name' as keyof Part, label: 'Назва', type: 'text' },
+      { key: 'price' as keyof Part, label: 'Ціна', type: 'number' },
+      { key: 'manufacturerNumber' as keyof Part, label: 'Номер виробника', type: 'text' },
+      { key: 'crossNumbers' as keyof Part, label: 'Крос-номери (через кому)', type: 'text' },
+      { key: 'comment' as keyof Part, label: 'Коментар', type: 'text' },
+      { key: 'note' as keyof Part, label: 'Примітка', type: 'text' },
+      { key: 'condition' as keyof Part, label: 'Стан', type: 'text' },
+    ];
+
+    return (
+      <Dialog
+        open={editPartDialogOpen}
+        onClose={() => {
+          setEditPartDialogOpen(false);
+          setPartToEdit(null);
+          setRelatedParts([]);
+          setApplyToAll(false);
+        }}
+        maxWidth="md"
+        fullWidth
+        sx={{
+          '& .MuiDialog-paper': {
+            maxHeight: '90vh'
+          }
+        }}
+      >
+        <DialogTitle>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Typography variant="h6">
+              Редагування запчастини
+            </Typography>
+            <IconButton 
+              onClick={() => {
+                setEditPartDialogOpen(false);
+                setPartToEdit(null);
+                setRelatedParts([]);
+                setApplyToAll(false);
+              }}
+              size="small"
+            >
+              <CloseIcon />
+            </IconButton>
+          </Box>
+        </DialogTitle>
+        <DialogContent>
+          <Box sx={{ mb: 2 }}>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+              Номер товару: <strong>{partToEdit.itemNumber}</strong>
+            </Typography>
+            {relatedParts.length > 0 && (
+              <Box sx={{ mt: 2, mb: 2, p: 2, bgcolor: 'info.light', borderRadius: 1 }}>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={applyToAll}
+                      onChange={(e) => setApplyToAll(e.target.checked)}
+                    />
+                  }
+                  label={
+                    <Typography variant="body2">
+                      Застосувати зміни до всіх запчастин з номером виробника <strong>{partToEdit.manufacturerNumber}</strong> ({relatedParts.length + 1} запчастин)
+                    </Typography>
+                  }
+                />
+              </Box>
+            )}
+          </Box>
+
+          <Grid container spacing={2}>
+            {editableFields.map(({ key, label, type }) => (
+              <Grid item xs={12} key={String(key)}>
+                <TextField
+                  fullWidth
+                  label={label}
+                  type={type}
+                  value={
+                    key === 'crossNumbers'
+                      ? Array.isArray(editData[key]) 
+                        ? (editData[key] as string[]).join(', ')
+                        : editData[key] || ''
+                      : editData[key] || ''
+                  }
+                  onChange={(e) => {
+                    if (key === 'crossNumbers') {
+                      handleFieldChange(key, e.target.value);
+                    } else if (key === 'price') {
+                      handleFieldChange(key, parseFloat(e.target.value) || 0);
+                    } else {
+                      handleFieldChange(key, e.target.value);
+                    }
+                  }}
+                  multiline={key === 'comment' || key === 'note'}
+                  rows={key === 'comment' || key === 'note' ? 3 : 1}
+                  variant="outlined"
+                  size="small"
+                />
+              </Grid>
+            ))}
+          </Grid>
+        </DialogContent>
+        <Box sx={{ p: 2, display: 'flex', justifyContent: 'flex-end', gap: 1, borderTop: 1, borderColor: 'divider' }}>
+          <Button
+            onClick={() => {
+              setEditPartDialogOpen(false);
+              setPartToEdit(null);
+              setRelatedParts([]);
+              setApplyToAll(false);
+            }}
+            disabled={isSaving}
+          >
+            Скасувати
+          </Button>
+          <Button
+            variant="contained"
+            onClick={handleSave}
+            disabled={isSaving}
+          >
+            {isSaving ? 'Збереження...' : 'Зберегти'}
+          </Button>
+        </Box>
+      </Dialog>
+    );
+  };
+
+  const renderMobileCard = (part: Part) => {
+    const isOutOfStock = (part.availability?.free ?? 0) === 0;
+    const currentGroup = partGroups[currentGroupId];
+    const isSelected = currentGroup?.parts?.has(part._id) ?? false;
+    return (
+      <CardContent sx={{
+        bgcolor: isOutOfStock ? 'grey.100' : 'background.paper',
+        opacity: isOutOfStock ? 0.7 : 1,
+        transition: 'background 0.2s, opacity 0.2s',
+        position: 'relative'
+      }}>
+        {/* Чекбокс для відмітки */}
+        <IconButton
+          size="small"
+          onClick={(e) => {
+            e.stopPropagation();
+            togglePartSelection(part._id, part);
+          }}
+          sx={{
+            position: 'absolute',
+            top: 8,
+            right: 8,
+            zIndex: 10,
+            color: isSelected ? 'primary.main' : 'action.disabled'
+          }}
+        >
+          {isSelected ? <BookmarkIcon /> : <BookmarkBorderIcon />}
+        </IconButton>
+        <Grid container spacing={2}>
+          {part.images && part.images.length > 0 && (
+            <Grid item xs={4}>
+              <Box sx={{ position: 'relative' }}>
+                <ImageWithFallback
+                  src={part.images[0]}
+                  alt={(() => {
+                    const name = part.nameUa || part.name || '';
+                    return name && name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : '';
+                  })()}
+                  sx={{
+                    width: '100%',
+                    height: '120px',
+                    objectFit: 'cover',
+                    borderRadius: 1,
+                    filter: isOutOfStock ? 'grayscale(1) brightness(0.85)' : 'none',
+                    transition: 'filter 0.2s'
+                  }}
+                />
+                {/* Чіп стану на фото */}
+                {part.condition && (
+                  <Chip 
+                    label={part.condition}
+                    color="secondary"
+                    size="small"
+                    sx={{ 
+                      position: 'absolute',
+                      top: 4,
+                      left: 4,
+                      fontSize: '0.65rem', 
+                      height: '18px',
+                      backgroundColor: 'rgba(255, 152, 0, 0.9)',
+                      color: 'white',
+                      fontWeight: 'bold'
+                    }}
+                  />
+                )}
+              </Box>
+              {/* Чіпи з цінами під фото */}
+              <Grid item xs={12} sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
+                <Chip 
+                  label={`$${part.price}`}
+                  color="success"
+                  size="small"
+                  sx={{ fontSize: '0.7rem', height: '20px' }}
+                />
+                <GrnPrice price={part.price} rate={rate} size="small" />
+                {part.supply && (
+                  <Chip 
+                    label={part.supply}
+                    variant="outlined"
+                    size="small"
+                    sx={{ fontSize: '0.7rem', height: '20px' }}
+                  />
+                )}
+              </Grid>
+            </Grid>
+          )}
+          <Grid item xs={part.images && part.images.length > 0 ? 8 : 12}>
+            <Grid container spacing={1}>
+              <Grid item xs={12}>
+                <Typography variant="subtitle1" component="div" sx={{ fontWeight: 'bold' }}>
+                  {(() => {
+                    const name = part.nameUa || part.name || '';
+                    const nameFormatted = name && name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : '';
+                    const conditionAssessment = translateConditionAssessment(part.conditionAssessment, true);
+                    const positionSide = [part.position, part.side].filter(Boolean).join(' ');
+                    const nameWithCondition = conditionAssessment ? `${nameFormatted} ${conditionAssessment}` : nameFormatted;
+                    return positionSide ? `${nameWithCondition} ${positionSide}` : nameWithCondition;
+                  })()}
+                </Typography>
+              </Grid>
+              <Grid item xs={12}>
+                <Typography variant="body2" color="text.secondary">
+                <Box component="span" sx={{ color: 'red', fontWeight: 'bold', mr: 1 }}>#</Box>
+                <Box 
+                  component="span" 
+                  data-item-number={part.itemNumber}
+                  data-copy-item-number="true"
+                  sx={{ 
+                    color: 'red', 
+                    fontWeight: 'bold',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    WebkitUserSelect: 'none',
+                    '&:hover': {
+                      color: 'error.dark'
+                    }
+                  }}
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                  }}
+                  onClick={async (e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    try {
+                      await navigator.clipboard.writeText(part.itemNumber);
+                      showNotification('Номер товару скопійовано!', 'success');
+                    } catch (error) {
+                      // Fallback для старих браузерів
+                      const textArea = document.createElement('textarea');
+                      textArea.value = part.itemNumber;
+                      document.body.appendChild(textArea);
+                      textArea.select();
+                      document.execCommand('copy');
+                      document.body.removeChild(textArea);
+                      showNotification('Номер товару скопійовано!', 'success');
+                    }
+                  }}
+                >
+                  {part.itemNumber}
+                </Box>
+                </Typography>
+              </Grid>
+              {part.manufacturerNumber && (
+                <Grid item xs={12}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
+                    <Typography variant="body2" color="text.secondary">
+                      Номер запчастини:
+                    </Typography>
+                  </Box>
+                  <Typography 
+                    variant="body2" 
+                    sx={{ 
+                      color: 'primary.main', 
+                      fontWeight: 'bold',
+                      cursor: 'pointer',
+                      display: 'inline-block',
+                      width: 'fit-content',
+                      userSelect: 'none',
+                      WebkitUserSelect: 'none',
+                      '&:hover': {
+                        color: 'primary.dark'
+                      }
+                    }}
+                    onMouseDown={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                    }}
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      try {
+                        await navigator.clipboard.writeText(part.manufacturerNumber!);
+                        showNotification('Номер запчастини скопійовано!', 'success');
+                      } catch (error) {
+                        // Fallback для старих браузерів
+                        const textArea = document.createElement('textarea');
+                        textArea.value = part.manufacturerNumber!;
+                        document.body.appendChild(textArea);
+                        textArea.select();
+                        document.execCommand('copy');
+                        document.body.removeChild(textArea);
+                        showNotification('Номер запчастини скопійовано!', 'success');
+                      }
+                    }}
+                  >
+                    {part.manufacturerNumber}
+                  </Typography>
+                </Grid>
+              )}
+              {part.crossNumbers && part.crossNumbers.length > 0 && (
+                <Grid item xs={12}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Крос-номери:
+                  </Typography>
+                  <Typography variant="body2">
+                    <Box component="span" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+                      {part.crossNumbers.map((crossNumber, idx) => (
+                        <Box
+                          key={`dialog-cross-${part._id}-${idx}`}
+                    component="span"
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      try {
+                              await navigator.clipboard.writeText(crossNumber);
+                              showNotification(`Крос-номер "${crossNumber}" скопійовано!`, 'success');
+                      } catch (error) {
+                        // Fallback для старих браузерів
+                        const textArea = document.createElement('textarea');
+                              textArea.value = crossNumber;
+                        document.body.appendChild(textArea);
+                        textArea.select();
+                        document.execCommand('copy');
+                        document.body.removeChild(textArea);
+                              showNotification(`Крос-номер "${crossNumber}" скопійовано!`, 'success');
+                            }
+                          }}
+                          sx={{
+                            cursor: 'pointer',
+                            color: 'primary.main',
+                            '&:hover': {
+                              color: 'primary.dark'
+                      }
+                    }}
+                  >
+                          {crossNumber}{idx < part.crossNumbers.length - 1 ? ',' : ''}
+                        </Box>
+                      ))}
+                  </Box>
+                  </Typography>
+                </Grid>
+              )}
+              {(part.brand || part.model || part.body || part.year) && (
+                <Grid item xs={12}>
+                    <Typography variant="body2">
+                    {[part.brand, part.model, part.body, part.year].filter(Boolean).join(' ')}
+                    </Typography>
+                </Grid>
+              )}
+              {(part.engine) && (
+                <Grid item xs={12}>
+                    <Typography variant="body2">
+                    {[part.engine].filter(Boolean).join(' ')}
+                    </Typography>
+                </Grid>
+              )}
+              {part.manufacturer && (
+                <Grid item xs={12}>
+                  <Typography variant="body2">
+                    Виробник: {part.manufacturer}
+                  </Typography>
+                </Grid>
+              )}
+              {part.donorNumber && (
+                <Grid item xs={12}>
+                    <Typography variant="body2">
+                    Донор: <Box 
+                      component="span" 
+                      sx={{ 
+                        cursor: 'pointer', 
+                        color: 'primary.main', 
+                        '&:hover': {
+                          color: 'primary.dark'
+                        }
+                      }}
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        if (e.ctrlKey || e.metaKey) {
+                          // Ctrl+Click або Cmd+Click - копіюємо номер
+                          try {
+                            await navigator.clipboard.writeText(part.donorNumber!);
+                            showNotification('Номер донора скопійовано!', 'success');
+                          } catch (error) {
+                            // Fallback для старих браузерів
+                            const textArea = document.createElement('textarea');
+                            textArea.value = part.donorNumber!;
+                            document.body.appendChild(textArea);
+                            textArea.select();
+                            document.execCommand('copy');
+                            document.body.removeChild(textArea);
+                            showNotification('Номер донора скопійовано!', 'success');
+                          }
+                        } else {
+                          // Звичайний клік - переходимо до каталогу
+                          router.push(`/catalog?donorNumber=${part.donorNumber}`);
+                        }
+                      }}
+                    >
+                      {part.donorNumber}
+                    </Box>
+                    </Typography>
+                </Grid>
+              )}
+              {part.color && (
+                <Grid item xs={12}>
+                  <Typography variant="body2">
+                    Колір: {part.color}
+                  </Typography>
+                </Grid>
+              )}
+              <Grid item xs={12}>
+                <Typography variant="body2">
+                  <Box component="span" sx={{ color: isOutOfStock ? 'error.main' : 'success.main', fontWeight: 'bold' }}>
+                    Наявність: {part.availability?.free ?? 0}
+                  </Box>
+                </Typography>
+              </Grid>
+            </Grid>
+          </Grid>
+        </Grid>
+      </CardContent>
+  );
+  };
+
+  const renderSimpleMobileCard = (part: Part) => {
+    const isOutOfStock = (part.availability?.free ?? 0) === 0;
+    const currentGroup = partGroups[currentGroupId];
+    const isSelected = currentGroup?.parts?.has(part._id) ?? false;
+    return (
+      <CardContent sx={{
+        bgcolor: isOutOfStock ? 'grey.100' : 'background.paper',
+        opacity: isOutOfStock ? 0.7 : 1,
+        transition: 'background 0.2s, opacity 0.2s',
+        py: 1, // Зменшуємо вертикальний padding
+        position: 'relative'
+      }}>
+        {/* Чекбокс для відмітки */}
+        <IconButton
+          size="small"
+          onClick={(e) => {
+            e.stopPropagation();
+            togglePartSelection(part._id, part);
+          }}
+          sx={{
+            position: 'absolute',
+            top: 4,
+            right: 4,
+            zIndex: 10,
+            color: isSelected ? 'primary.main' : 'action.disabled'
+          }}
+        >
+          {isSelected ? <BookmarkIcon /> : <BookmarkBorderIcon />}
+        </IconButton>
+        <Grid container spacing={2}>
+          {/* Фото та чіпи під ним */}
+          {part.images && part.images.length > 0 && (
+            <Grid item xs={12}>
+              <Box sx={{ position: 'relative' }}>
+                <ImageWithFallback
+                  src={part.images[0]}
+                  alt={(() => {
+                    const name = part.nameUa || part.name || '';
+                    return name && name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : '';
+                  })()}
+                  sx={{
+                    width: '100%',
+                    height: '120px',
+                    objectFit: 'cover',
+                    borderRadius: 1,
+                    filter: isOutOfStock ? 'grayscale(1) brightness(0.85)' : 'none',
+                    transition: 'filter 0.2s'
+                  }}
+                />
+                {/* Чіп стану на фото */}
+                {part.condition && (
+                  <Chip 
+                    label={part.condition}
+                    color="secondary"
+                    size="small"
+                    sx={{ 
+                      position: 'absolute',
+                      top: 4,
+                      left: 4,
+                      fontSize: '0.65rem', 
+                      height: '18px',
+                      backgroundColor: 'rgba(255, 152, 0, 0.9)',
+                      color: 'white',
+                      fontWeight: 'bold'
+                    }}
+                  />
+                )}
+              </Box>
+              {/* Чіпи з цінами під фото */}
+              <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
+                {/* Ціна в доларах */}
+                <Chip 
+                  label={`$${part.price}`}
+                  color="success"
+                  size="small"
+                  sx={{ fontSize: '0.7rem', height: '20px' }}
+                />
+                
+                {/* Ціна в гривнях */}
+                {rate && (
+                  <Chip
+                    label={`${Math.ceil((rate + 0.5) * part.price / 10) * 10} грн`}
+                    color="primary"
+                    size="small"
+                    sx={{ fontSize: '0.7rem', height: '20px' }}
+                  />
+                )}
+              </Box>
+            </Grid>
+          )}
+          
+          {/* Інформація про товар */}
+          <Grid item xs={12}>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+              {/* Номер товару */}
+              <Typography 
+                variant="body2" 
+                color="error.main" 
+                data-item-number={part.itemNumber}
+                data-copy-item-number="true"
+                sx={{ 
+                  fontWeight: 'bold',
+                  cursor: 'pointer',
+                  userSelect: 'none',
+                  WebkitUserSelect: 'none',
+                  '&:hover': {
+                    color: 'error.dark'
+                  }
+                }}
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                }}
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  try {
+                    await navigator.clipboard.writeText(part.itemNumber);
+                    showNotification('Номер товару скопійовано!', 'success');
+                  } catch (error) {
+                    // Fallback для старих браузерів
+                    const textArea = document.createElement('textarea');
+                    textArea.value = part.itemNumber;
+                    document.body.appendChild(textArea);
+                    textArea.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(textArea);
+                    showNotification('Номер товару скопійовано!', 'success');
+                  }
+                }}
+              >
+                #{part.itemNumber}
+              </Typography>
+              
+              {/* Назва */}
+              <Typography variant="subtitle2" component="div" sx={{ fontWeight: 'bold', lineHeight: 1.2 }}>
+                {(() => {
+                  const name = part.nameUa || part.name || '';
+                  const nameFormatted = name && name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : '';
+                  const conditionAssessment = translateConditionAssessment(part.conditionAssessment, true);
+                  const positionSide = [part.position, part.side].filter(Boolean).join(' ');
+                  const nameWithCondition = conditionAssessment ? `${nameFormatted} ${conditionAssessment}` : nameFormatted;
+                  return positionSide ? `${nameWithCondition} ${positionSide}` : nameWithCondition;
+                })()}
+              </Typography>
+              
+              {/* Код запчастини */}
+              {part.manufacturerNumber && (
+                <>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
+                  <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.8rem' }}>
+                      Номер запчастини:
+                    </Typography>
+                  </Box>
+                  <Typography 
+                    variant="body2" 
+                    sx={{ 
+                      fontSize: '0.8rem',
+                      color: 'primary.main', 
+                      fontWeight: 'bold',
+                      cursor: 'pointer',
+                      display: 'inline-block',
+                      width: 'fit-content',
+                      userSelect: 'none',
+                      WebkitUserSelect: 'none',
+                      '&:hover': {
+                        color: 'primary.dark'
+                      }
+                    }}
+                    onMouseDown={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                    }}
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      try {
+                        await navigator.clipboard.writeText(part.manufacturerNumber!);
+                        showNotification('Номер запчастини скопійовано!', 'success');
+                      } catch (error) {
+                        // Fallback для старих браузерів
+                        const textArea = document.createElement('textarea');
+                        textArea.value = part.manufacturerNumber!;
+                        document.body.appendChild(textArea);
+                        textArea.select();
+                        document.execCommand('copy');
+                        document.body.removeChild(textArea);
+                        showNotification('Номер запчастини скопійовано!', 'success');
+                      }
+                    }}
+                  >
+                    {part.manufacturerNumber}
+                </Typography>
+                </>
+              )}
+              
+              {/* Марка Модель Кузов Рік */}
+              {(part.brand || part.model || part.body || part.year) && (
+                <Typography variant="body2" sx={{ fontSize: '0.8rem' }}>
+                  {[part.brand, part.model, part.body, part.year].filter(Boolean).join(' ')}
+                </Typography>
+              )}
+              
+              {/* Наявність */}
+              <Typography variant="body2">
+                <Box component="span" sx={{ 
+                  color: isOutOfStock ? 'error.main' : 'success.main', 
+                  fontWeight: 'bold',
+                  fontSize: '0.8rem'
+                }}>
+                  Наявність: {part.availability?.free ?? 0}
+                </Box>
+              </Typography>
+            </Box>
+          </Grid>
+        </Grid>
+      </CardContent>
+  );
+  };
+
+  // Додаю компонент для гривневої ціни
+  function GrnPrice({ price, rate, size }: { price: number; rate: number | null; size: 'small' | 'medium' }) {
+    if (!rate) return null;
+    const grn = Math.ceil((rate + 0.5) * price / 10) * 10;
+    return (
+      <Chip
+        label={`${grn} грн`}
+        color="primary"
+        size={size}
+        sx={{ fontSize: '0.7rem', height: '20px' }}
+      />
+    );
+  }
+
+  // Зберігаємо фільтри при їх зміні (тільки після того, як вони завантажені з localStorage)
+  useEffect(() => {
+    // Не зберігаємо фільтри, якщо вони ще не завантажені з localStorage
+    if (!filtersLoadedRef.current) {
+      return;
+    }
+    
+    // Не зберігаємо фільтри, якщо користувач активно вводить дані
+    if (userInputRef.current) {
+      return;
+    }
+    
+    // Не зберігаємо фільтри, якщо є номер донора в URL
+    const donorNumber = searchParams?.get('donorNumber');
+    if (donorNumber) {
+      return;
+    }
+    
+    // Використовуємо debounce для збереження, щоб не зберігати під час активного введення
+    const timeoutId = setTimeout(() => {
+      // Перевіряємо ще раз перед збереженням
+      if (!userInputRef.current) {
+        try {
+          const filtersJson = JSON.stringify(filters);
+          localStorage.setItem('catalogFilters', filtersJson);
+        } catch (e) {
+        }
+      }
+    }, 500); // Затримка 500мс перед збереженням
+    
+    return () => clearTimeout(timeoutId);
+  }, [filters, searchParams]);
+
+  useEffect(() => {
+    // Не зберігаємо universalNumberSearch, якщо користувач активно вводить дані
+    if (userInputRef.current) {
+      return;
+    }
+    
+    // Використовуємо debounce для збереження
+    const timeoutId = setTimeout(() => {
+      if (!userInputRef.current) {
+        localStorage.setItem('universalNumberSearch', universalNumberSearch || '');
+      }
+    }, 500);
+    
+    return () => clearTimeout(timeoutId);
+  }, [universalNumberSearch]);
+
+  const handleNumberClick = (value: string, field: keyof Filters) => (event: React.MouseEvent) => {
+    event.stopPropagation();
+    handleCloseDialog(); // Закриваємо діалог деталей
+    
+    // Скидаємо прапорець очищення фільтрів, оскільки користувач вводить нові дані
+    localStorage.removeItem('catalogFiltersCleared');
+    
+    // Зберігаємо поточні фільтри, не очищаємо їх
+    const currentFilters = { ...filters };
+    if (field === 'manufacturerNumber') {
+      setUniversalNumberSearch(value);
+    } else if (field === 'crossNumbers') {
+      setUniversalNumberSearch(value);
+    } else if (field === 'itemNumber') {
+      setUniversalNumberSearch(value);
+    }
+    
+    // Оновлюємо URL, зберігаючи поточні фільтри
+    const currentUrl = new URL(window.location.href);
+    const donorNumber = currentUrl.searchParams.get('donorNumber');
+    const newParams = new URLSearchParams();
+    
+    // Зберігаємо поточні фільтри в URL
+    Object.entries(currentFilters).forEach(([key, val]) => {
+      if (val && val.trim()) {
+        newParams.set(key, val.trim());
+      }
+    });
+    
+    if (donorNumber) {
+      newParams.set('donorNumber', donorNumber);
+    }
+    newParams.set('search', value);
+    router.push(`/catalog?${newParams.toString()}`, { scroll: false });
+    
+    // Використовуємо поточні фільтри разом з новим пошуком
+    fetchParts(0, currentFilters, value, inStockOnly);
+  };
+
+  const handleDonorClick = (donorNumber: string) => (event: React.MouseEvent) => {
+    event.stopPropagation();
+    handleCloseDialog(); // Закриваємо діалог деталей
+    setFilters(initialFilters); // Очищаємо всі фільтри
+    const newFilters = {
+      ...initialFilters,
+      donorNumber: donorNumber
+    };
+    setFilters(newFilters);
+    setUniversalNumberSearch('');
+    // Використовуємо нові фільтри та порожній пошук безпосередньо
+    fetchParts(0, newFilters, '', inStockOnly);
+  };
+
+  const handleClearAll = () => {
+    // Повністю очищуємо всі фільтри і стан
+    setFilters(initialFilters);
+    setUniversalNumberSearch('');
+    setExactMatch(false);
+    setInStockOnly(false);
+    setPage(0);
+    localStorage.removeItem('catalogFilters');
+    localStorage.removeItem('universalNumberSearch');
+    localStorage.removeItem('catalogExactMatch');
+    localStorage.removeItem('catalogInStockOnly');
+    // Встановлюємо прапорець, що фільтри були очищені користувачем
+    localStorage.setItem('catalogFiltersCleared', 'true');
+    setMobileFilterOpen(false);
+    
+    // Очищаємо кеш при зміні фільтрів
+    clearCache();
+    
+    // Очищаємо URL від всіх параметрів фільтрів
+    const currentUrl = new URL(window.location.href);
+    const hasUrlParams = currentUrl.searchParams.toString().length > 0;
+    
+    if (hasUrlParams) {
+      // Повністю очищаємо всі параметри з URL, включаючи donorNumber
+      // Оскільки користувач скинув фільтри, ми не зберігаємо жодних параметрів
+      router.push('/catalog', { scroll: false });
+    }
+    
+    // Показуємо повідомлення про очищення
+    showNotification('Всі фільтри очищено', 'info');
+    
+    // Завантажуємо дані з очищеними фільтрами
+    fetchParts(0, initialFilters, '', false);
+  };
+
+  // Функція для збереження змін поля запчастини
+  // Функція для збереження змін з можливістю групового редагування
+  const savePartFields = async (partIds: string[], fields: Record<string, any>) => {
+    try {
+      const promises = partIds.map(async (partId) => {
+        const requestData: any = {};
+        
+        Object.entries(fields).forEach(([field, value]) => {
+          if (field === 'crossNumbers') {
+            requestData[field] = typeof value === 'string' 
+              ? value.split(',').map((n: string) => n.trim()).filter((n: string) => n)
+              : value;
+          } else if (field === 'price') {
+            requestData[field] = parseFloat(String(value)) || 0;
+          } else if (field === 'name') {
+            requestData.nameUa = value;
+            requestData.name = value;
+          } else {
+            requestData[field] = value;
+          }
+        });
+
+        const response = await fetch(`/api/parts/${partId}`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(requestData),
+        });
+
+        if (response.status === 401) {
+          const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
+          router.push(`/login?returnUrl=${returnUrl}`);
+          throw new Error('Unauthorized');
+        }
+
+        if (!response.ok) {
+          const errorData = await response.json();
+          throw new Error(`Помилка збереження: ${errorData.error || response.statusText}`);
+        }
+
+        return response.json();
+      });
+
+      await Promise.all(promises);
+
+      // Оновлюємо локальні дані
+      setParts(prevParts => 
+        prevParts.map(p => {
+          if (p && partIds.includes(p._id)) {
+            const updatedPart = { ...p };
+            Object.entries(fields).forEach(([field, value]) => {
+              if (field === 'crossNumbers') {
+                updatedPart.crossNumbers = typeof value === 'string' 
+                  ? value.split(',').map((n: string) => n.trim()).filter((n: string) => n)
+                  : value;
+              } else if (field === 'name') {
+                updatedPart.nameUa = value;
+                (updatedPart as any).name = value;
+              } else {
+                (updatedPart as any)[field] = field === 'price' ? parseFloat(String(value)) || 0 : value;
+              }
+            });
+            return updatedPart;
+          }
+          return p;
+        })
+      );
+
+      showNotification(`Зміни збережено для ${partIds.length} запчастин!`, 'success');
+      return true;
+    } catch (error) {
+      showNotification(`Помилка збереження: ${error instanceof Error ? error.message : 'Невідома помилка'}`, 'error');
+      return false;
+    }
+  };
+
+  const savePartField = async (partId: string, field: string, value: string) => {
+    try {
+      const requestData: any = {};
+      if (field === 'crossNumbers') {
+        requestData[field] = value.split(',').map(n => n.trim()).filter(n => n);
+      } else if (field === 'price') {
+        requestData[field] = parseFloat(value) || 0;
+      } else if (field === 'name') {
+        // Для поля 'name' зберігаємо в nameUa, оскільки воно має пріоритет при відображенні
+        // Також зберігаємо в name для сумісності
+        requestData.nameUa = value;
+        requestData.name = value;
+      } else {
+        requestData[field] = value;
+      }
+
+      const response = await fetch(`/api/parts/${partId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(requestData),
+      });
+
+      if (response.status === 401) {
+        const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
+        router.push(`/login?returnUrl=${returnUrl}`);
+        return;
+      }
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(`Помилка збереження: ${errorData.error || response.statusText}`);
+      }
+
+      const result = await response.json();
+
+      // Оновлюємо локальні дані для відображення змін
+      setParts(prevParts => 
+        prevParts.map(p => {
+          if (p && p._id === partId) {
+            const updatedPart = { ...p };
+            if (field === 'crossNumbers') {
+              updatedPart.crossNumbers = value.split(',').map(n => n.trim()).filter(n => n);
+            } else if (field === 'name') {
+              // Оновлюємо обидва поля для сумісності
+              updatedPart.nameUa = value;
+              (updatedPart as any).name = value;
+            } else {
+              (updatedPart as any)[field] = field === 'price' ? parseFloat(value) || 0 : value;
+            }
+            return updatedPart;
+          }
+          return p;
+        })
+      );
+
+      // Видаляємо з локальних змін після успішного збереження
+      setLocalChanges(prev => {
+        const newChanges = { ...prev };
+        if (newChanges[partId]) {
+          delete newChanges[partId][field];
+          if (Object.keys(newChanges[partId]).length === 0) {
+            delete newChanges[partId];
+          }
+        }
+        return newChanges;
+      });
+
+      showNotification('Зміни збережено!', 'success');
+
+    } catch (error) {
+      showNotification(`Помилка збереження: ${error instanceof Error ? error.message : 'Невідома помилка'}`, 'error');
+      
+      // Якщо збереження не вдалось, повертаємо поле до попереднього стану
+      setLocalChanges(prev => {
+        const newChanges = { ...prev };
+        delete newChanges[partId]?.[field];
+        return newChanges;
+      });
+    }
+  };
+
+  // Очищаємо активну комірку при зміні режиму редагування
+  useEffect(() => {
+    setActiveCell(null);
+    setActiveCellValue('');
+  }, [isEditMode]);
+
+  // Обробка кліку поза активною коміркою для скасування редагування (після визначення savePartField)
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (activeCell && isEditMode) {
+        const target = event.target as HTMLElement;
+        
+        // Перевіряємо, чи клік був на елементах редагування комірки
+        const isEditingCellClick = 
+          target.closest('[data-editing-cell]') ||
+          target.closest('[data-editing-actions]') ||
+          target.closest('.MuiTextField-root') ||
+          target.closest('.MuiInputBase-root') ||
+          target.closest('.MuiInput-root') ||
+          target.closest('.MuiSelect-root') ||
+          target.closest('.MuiFormControl-root') ||
+          target.closest('.MuiOutlinedInput-root') ||
+          target.closest('input') ||
+          target.closest('textarea') ||
+          target.closest('.MuiMenuItem-root') ||
+          target.closest('.MuiPaper-root') ||
+          target.closest('.MuiPopover-root') ||
+          target.closest('.MuiMenu-root');
+        
+        if (!isEditingCellClick) {
+          // Скасовуємо редагування - відновлюємо оригінальне значення
+          const partId = activeCell.partId;
+          const field = activeCell.field;
+          
+          // Відновлюємо оригінальне значення з локальних змін
+          if (partId && localChanges[partId] && localChanges[partId][field] !== undefined) {
+            setLocalChanges(prev => {
+              const newChanges = { ...prev };
+              if (newChanges[partId]) {
+                delete newChanges[partId][field];
+                if (Object.keys(newChanges[partId]).length === 0) {
+                  delete newChanges[partId];
+                }
+              }
+              return newChanges;
+            });
+          }
+          
+          setActiveCell(null);
+          setActiveCellValue('');
+        }
+      }
+    };
+
+    if (activeCell && isEditMode) {
+      // Використовуємо setTimeout, щоб не спрацював одразу при активації комірки
+      const timeoutId = setTimeout(() => {
+        document.addEventListener('mousedown', handleClickOutside, true); // Використовуємо capture phase
+      }, 100);
+      
+      return () => {
+        clearTimeout(timeoutId);
+        document.removeEventListener('mousedown', handleClickOutside, true);
+      };
+    }
+  }, [activeCell, isEditMode, localChanges]);
+
+  // Обробка кліку поза межами фільтра для закриття фільтра
+  useEffect(() => {
+    const handleClickOutsideFilter = (event: MouseEvent) => {
+      if (activeFilter) {
+        const target = event.target as HTMLElement;
+        
+        // Перевіряємо, чи клік був на вмісті фільтра або на елементах фільтра
+        const isFilterClick = 
+          target.closest('[data-filter-content]') ||
+          target.closest('.MuiAutocomplete-root') || 
+          target.closest('.MuiTextField-root') || 
+          target.closest('button') ||
+          target.closest('.MuiInputBase-root') ||
+          target.closest('.MuiInput-root') ||
+          target.closest('.MuiPopper-root') ||
+          target.closest('[role="listbox"]') ||
+          target.closest('.MuiPaper-root') ||
+          target.closest('.MuiPopover-root') ||
+          target.closest('.MuiMenu-root');
+        
+        if (!isFilterClick) {
+          setActiveFilter(null);
+        }
+      }
+    };
+
+    if (activeFilter) {
+      // Використовуємо setTimeout, щоб не спрацював одразу при активації фільтра
+      const timeoutId = setTimeout(() => {
+        document.addEventListener('mousedown', handleClickOutsideFilter, true); // Використовуємо capture phase
+      }, 100);
+      
+      return () => {
+        clearTimeout(timeoutId);
+        document.removeEventListener('mousedown', handleClickOutsideFilter, true);
+      };
+    }
+  }, [activeFilter]);
+
+  // Мемоізуємо renderCell з правильними залежностями (після визначення savePartField)
+  const renderCell = useCallback((part: Part | null, column: { field: string; label: string; minWidth: number }, colIndex: number, index: number) => {
+    if (!part) {
+      return <Skeleton animation="wave" />;
+    }
+    
+    const partKey = part._id;
+    const hasLocalChange = partKey && localChanges[partKey] && localChanges[partKey][column.field] !== undefined;
+    
+    // Обробка колонки preview
+    if (column.field === 'preview') {
+      if (!part.images || part.images.length === 0) {
+        return (
+          <Box sx={{ width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'grey.100', borderRadius: 1 }}>
+            <Typography variant="caption" color="text.secondary">Немає</Typography>
+          </Box>
+        );
+      }
+      
+      return (
+        <PreviewCell 
+          part={part} 
+          onRowClick={handleRowClick}
+        />
+      );
+    }
+    
+    // У режимі редагування: якщо комірка активна - показуємо TextField, інакше - звичайний текст
+    if (isEditMode) {
+      const isActiveCell = activeCell?.partId === part._id && activeCell?.field === column.field;
+      const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview'];
+      const isEditable = !nonEditableFields.includes(column.field);
+      
+      // Якщо комірка активна і редагована - показуємо TextField
+      if (isActiveCell && isEditable) {
+        // Це активна комірка в режимі редагування - показуємо TextField
+        const getCurrentValue = () => {
+          if (hasLocalChange) {
+            return localChanges[partKey][column.field];
+          }
+          
+          switch (column.field) {
+            case 'position':
+              return part.position || '';
+            case 'side':
+              return part.side || '';
+            case 'availability':
+              return part.availability?.free ?? 0;
+            case 'brand':
+              return isSimpleView ? `${part.brand} ${part.model} ${part.body}`.trim() : part.brand || '';
+            case 'crossNumbers':
+              return part.crossNumbers?.join(', ') || '';
+            case 'name':
+              const nameValue = part.nameUa || part.name || '';
+              return nameValue;
+            default:
+              return part[column.field as keyof Part] || '';
+          }
+        };
+        
+        const value = getCurrentValue();
+        const fieldType = column.field === 'price' ? 'number' : 'text';
+        const isManufacturerField = column.field === 'manufacturerNumber';
+        const isCrossNumbersField = column.field === 'crossNumbers';
+        const isConditionAssessmentField = column.field === 'conditionAssessment';
+        
+        const handleChange = (newValue: string) => {
+          let processedValue = newValue;
+          
+          if (isManufacturerField) {
+            processedValue = newValue
+              .replace(/[^0-9A-Za-z-]/g, '')
+              .replace(/[,]+/g, '')
+              .replace(/\s+/g, '')
+              .toUpperCase();
+            const match = processedValue.match(/^([A-Z0-9]+-[A-Z0-9]+-[A-Z0-9]-[A-Z]+)/);
+            if (match) {
+              processedValue = match[1];
+            } else {
+              const withoutCommas = processedValue.split(',')[0];
+              processedValue = withoutCommas.substring(0, 20);
+            }
+          } else if (isCrossNumbersField) {
+            let currentValue = '';
+            try {
+              const partKey = part._id;
+              const hasLocalChange = partKey && localChanges[partKey] && localChanges[partKey][column.field] !== undefined;
+              if (hasLocalChange) {
+                currentValue = localChanges[partKey][column.field];
+              } else {
+                currentValue = part.crossNumbers?.join(', ') || '';
+              }
+            } catch (e) {
+              currentValue = '';
+            }
+            
+            processedValue = newValue
+              .replace(/[^0-9A-Za-z-,\s]/g, '')
+              .replace(/\s+/g, ' ')
+              .replace(/,+/g, ',')
+              .replace(/^,+|,+$/g, '');
+            
+            if (processedValue.includes(',')) {
+              processedValue = processedValue.replace(/\s*,\s*/g, ',');
+            }
+          } else if (column.field === 'price') {
+            // Для ціни дозволяємо тільки цифри та крапку/кому для десяткових чисел
+            processedValue = newValue
+              .replace(/[^0-9.,]/g, '') // Тільки цифри, крапка, кома
+              .replace(/,/g, '.') // Замінюємо кому на крапку
+              .replace(/\./g, (match, offset, string) => {
+                // Залишаємо тільки першу крапку
+                const beforeDot = string.substring(0, offset);
+                return beforeDot.includes('.') ? '' : match;
+              });
+          }
+          
+          if (partKey) {
+            setLocalChanges(prev => ({
+              ...prev,
+              [partKey]: {
+                ...prev[partKey],
+                [column.field]: processedValue
+              }
+            }));
+            
+            setActiveCell({
+              partId: partKey,
+              field: column.field
+            });
+            setActiveCellValue(processedValue);
+          }
+        };
+        
+        // Якщо це поле conditionAssessment - показуємо Select
+        if (isConditionAssessmentField) {
+          const conditionAssessmentOptions = ['', 'Має дефекти', 'Потребує ремонту'];
+          const currentValue = activeCellValue !== undefined && activeCellValue !== null 
+            ? activeCellValue 
+            : (value !== undefined && value !== null ? String(value) : '');
+        
+        return (
+            <Box 
+              sx={{ position: 'relative' }}
+              onClick={(e) => {
+                // Зупиняємо поширення кліку на Box, щоб не спрацьовував TableRow onClick
+                e.stopPropagation();
+              }}
+              onMouseDown={(e) => {
+                // Зупиняємо поширення кліку на Box
+                e.stopPropagation();
+              }}
+              data-editing-cell="true"
+            >
+              <FormControl size="small" fullWidth>
+                <Select
+                  value={currentValue}
+                  onChange={(e) => {
+                    const newValue = e.target.value;
+                    if (partKey) {
+                      setLocalChanges(prev => ({
+                        ...prev,
+                        [partKey]: {
+                          ...prev[partKey],
+                          [column.field]: newValue
+                        }
+                      }));
+                      setActiveCell({
+                        partId: partKey,
+                        field: column.field
+                      });
+                      setActiveCellValue(newValue);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (activeCell) {
+                        const valueToSave = activeCellValue !== undefined && activeCellValue !== null ? activeCellValue : String(value);
+                        savePartField(activeCell.partId, activeCell.field, valueToSave);
+                        setActiveCell(null);
+                        setActiveCellValue('');
+                      }
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setActiveCell(null);
+                      setActiveCellValue('');
+                      if (partKey && localChanges[partKey] && localChanges[partKey][column.field] !== undefined) {
+                        setLocalChanges(prev => {
+                          const newChanges = { ...prev };
+                          if (newChanges[partKey]) {
+                            delete newChanges[partKey][column.field];
+                            if (Object.keys(newChanges[partKey]).length === 0) {
+                              delete newChanges[partKey];
+                            }
+                          }
+                          return newChanges;
+                        });
+                      }
+                    }
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                  }}
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                  }}
+                  sx={{
+                    height: '32px',
+                    fontSize: '0.875rem',
+                    backgroundColor: '#f5f5f5',
+                  }}
+                  autoFocus={true}
+                >
+                  <MenuItem value="">(Порожньо)</MenuItem>
+                  <MenuItem value="Має дефекти">Має дефекти</MenuItem>
+                  <MenuItem value="Потребує ремонту">Потребує ремонту</MenuItem>
+                </Select>
+              </FormControl>
+              
+              <Box 
+                data-editing-actions
+                sx={{
+                  position: 'absolute',
+                  top: '100%',
+                  left: 0,
+                  right: 0,
+                  zIndex: 1000,
+                  backgroundColor: 'white',
+                  border: '1px solid #e0e0e0',
+                  borderRadius: '4px',
+                  p: 0.5,
+                  display: 'flex',
+                  justifyContent: 'center',
+                  gap: 0.5,
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                  mt: 0.5
+                }}
+              >
+                <Button
+                  variant="contained"
+                  size="small"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const valueToSave = activeCellValue !== undefined && activeCellValue !== null ? activeCellValue : String(value);
+                    savePartField(part._id!, column.field, valueToSave);
+                    setActiveCell(null);
+                    setActiveCellValue('');
+                  }}
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                  }}
+                  sx={{
+                    minWidth: 'auto',
+                    px: 1.5,
+                    py: 0.5,
+                    fontSize: '0.75rem'
+                  }}
+                >
+                  Зберегти
+                </Button>
+              </Box>
+            </Box>
+          );
+        }
+        
+        return (
+          <Box 
+            sx={{ position: 'relative' }}
+            onClick={(e) => {
+              // Зупиняємо поширення кліку на Box, щоб не спрацьовував TableRow onClick
+              e.stopPropagation();
+            }}
+            onMouseDown={(e) => {
+              // Зупиняємо поширення кліку на Box
+              e.stopPropagation();
+            }}
+            data-editing-cell="true"
+          >
+            <TextField
+              type={fieldType}
+              size="small"
+              variant="outlined"
+              value={activeCellValue !== undefined && activeCellValue !== null ? activeCellValue : (value !== undefined && value !== null ? String(value) : '')}
+              onChange={(e) => {
+                const newValue = e.target.value;
+                handleChange(newValue);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  if (activeCell) {
+                    const valueToSave = activeCellValue !== undefined && activeCellValue !== null ? activeCellValue : String(value);
+                    savePartField(activeCell.partId, activeCell.field, valueToSave);
+                    setActiveCell(null);
+                    setActiveCellValue('');
+                  }
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setActiveCell(null);
+                  setActiveCellValue('');
+                  // Відновлюємо оригінальне значення
+                  if (partKey && localChanges[partKey] && localChanges[partKey][column.field] !== undefined) {
+                    setLocalChanges(prev => {
+                      const newChanges = { ...prev };
+                      if (newChanges[partKey]) {
+                        delete newChanges[partKey][column.field];
+                        if (Object.keys(newChanges[partKey]).length === 0) {
+                          delete newChanges[partKey];
+                        }
+                      }
+                      return newChanges;
+                    });
+                  }
+                }
+                e.stopPropagation();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+              }}
+              onMouseDown={(e) => {
+                e.stopPropagation();
+              }}
+              onFocus={(e) => {
+                e.stopPropagation();
+              }}
+              onBlur={(e) => {
+                // Не закриваємо автоматично при blur, щоб користувач міг клікнути на кнопку "Зберегти"
+                e.stopPropagation();
+              }}
+              autoFocus={true}
+              inputProps={{
+                ...(column.field === 'price' && {
+                  inputMode: 'decimal',
+                  step: '0.01',
+                  min: '0'
+                })
+              }}
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  height: '32px',
+                  fontSize: '0.875rem',
+                  backgroundColor: '#f5f5f5',
+                  '& input[type=number]': {
+                    MozAppearance: 'textfield',
+                    WebkitAppearance: 'none',
+                  },
+                  '& input[type=number]::-webkit-outer-spin-button, & input[type=number]::-webkit-inner-spin-button': {
+                    WebkitAppearance: 'none',
+                    margin: 0,
+                  },
+                  '& input[type=number]::-moz-number-spin-box': {
+                    MozAppearance: 'textfield',
+                  }
+                }
+              }}
+            />
+            
+            <Box 
+              data-editing-actions
+              sx={{
+                position: 'absolute',
+                top: '100%',
+                left: 0,
+                right: 0,
+                zIndex: 1000,
+                backgroundColor: 'white',
+                border: '1px solid #e0e0e0',
+                borderRadius: '4px',
+                p: 0.5,
+                display: 'flex',
+                justifyContent: 'center',
+                gap: 0.5,
+                boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                mt: 0.5
+              }}
+            >
+              <Button
+                variant="contained"
+                size="small"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const valueToSave = activeCellValue !== undefined && activeCellValue !== null ? activeCellValue : String(value);
+                  savePartField(part._id!, column.field, valueToSave);
+                  setActiveCell(null);
+                  setActiveCellValue('');
+                }}
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                }}
+                sx={{
+                  minWidth: 'auto',
+                  px: 1.5,
+                  py: 0.5,
+                  fontSize: '0.75rem'
+                }}
+              >
+                Зберегти
+              </Button>
+            </Box>
+          </Box>
+        );
+      }
+      
+      // Якщо комірка не активна - показуємо звичайний текст (але клікабельний для активації)
+      if (!isEditable) {
+        const getCurrentValue = () => {
+          if (hasLocalChange) {
+            return localChanges[partKey][column.field];
+          }
+          
+          switch (column.field) {
+            case 'position':
+              return `${part.position || ''} ${part.side || ''}`;
+            case 'availability':
+              return part.availability?.free ?? 0;
+            case 'brand':
+              return isSimpleView ? `${part.brand} ${part.model} ${part.body}`.trim() : part.brand || '';
+            case 'crossNumbers':
+              return part.crossNumbers?.join(', ') || '';
+            case 'name':
+              const nameValue = part.nameUa || part.name || '';
+              const position = part.position || '';
+              const side = part.side || '';
+              let additionalInfo = '';
+              if (position) {
+                additionalInfo += position;
+              }
+              if (side) {
+                additionalInfo += (additionalInfo ? ' ' : '') + side;
+              }
+              return (nameValue + (additionalInfo ? ' ' + additionalInfo : '')).trim();
+            case 'conditionAssessment':
+              return translateConditionAssessment(part.conditionAssessment, true);
+            default:
+              return part[column.field as keyof Part] || '';
+          }
+        };
+        
+        const value = getCurrentValue();
+        const displayValueStr = typeof value === 'object' ? JSON.stringify(value) : String(value);
+        
+        const AvailabilityTooltip = ({ children }: { children: React.ReactNode }) => {
+          const [showTooltip, setShowTooltip] = useState(false);
+          const textRef = useRef<HTMLElement>(null);
+
+          const handleMouseEnter = () => {
+            if (textRef.current) {
+              const isOverflowing = textRef.current.scrollWidth > textRef.current.clientWidth;
+              setShowTooltip(isOverflowing);
+            }
+          };
+
+          const typographyElement = (
+            <Typography 
+              ref={textRef}
+              variant="body2" 
+              onMouseEnter={handleMouseEnter}
+              sx={{ 
+                color: 'inherit',
+                fontWeight: 'normal',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                width: '100%',
+                maxWidth: 'none'
+              }}
+            >
+              {children}
+            </Typography>
+          );
+
+          return showTooltip ? (
+            <Tooltip title={displayValueStr} arrow placement="top">
+              {typographyElement}
+            </Tooltip>
+          ) : typographyElement;
+        };
+
+        return (
+          <AvailabilityTooltip>{displayValueStr}</AvailabilityTooltip>
+        );
+      }
+      
+      // Якщо комірка редагована, але не активна - показуємо звичайний текст з можливістю кліку
+      // Цей код виконується тільки для редагованих комірок в режимі редагування
+      // Продовжуємо до блоку нижче для відображення тексту
+    }
+    
+    // Звичайний режим перегляду або неактивна комірка в режимі редагування
+    let displayValue;
+    if (hasLocalChange) {
+      displayValue = localChanges[partKey][column.field];
+    } else {
+      switch (column.field) {
+        case 'position':
+          displayValue = part.position || '';
+          break;
+        case 'side':
+          displayValue = part.side || '';
+          break;
+        case 'availability':
+          displayValue = part.availability?.free ?? 0;
+          break;
+        case 'price':
+          displayValue = part.price ?? '';
+          break;
+        case 'brand':
+          displayValue = isSimpleView ? `${part.brand} ${part.model} ${part.body}`.trim() : part.brand || '';
+          break;
+        case 'crossNumbers':
+          displayValue = part.crossNumbers?.join(', ') || '';
+          break;
+        case 'name':
+          if (hasLocalChange) {
+            displayValue = localChanges[partKey][column.field];
+          } else {
+            const name = part.nameUa || part.name || '';
+            displayValue = name && name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : '';
+          }
+          break;
+        case 'conditionAssessment':
+          displayValue = translateConditionAssessment(part.conditionAssessment, true);
+          break;
+        default:
+          displayValue = part[column.field as keyof Part] || '';
+      }
+    }
+    
+    const displayValueStr = typeof displayValue === 'object' 
+      ? JSON.stringify(displayValue) 
+      : String(displayValue ?? '');
+    
+    if (column.field === 'availability') {
+      const AvailabilityTooltipView = ({ children }: { children: React.ReactNode }) => {
+        const [showTooltip, setShowTooltip] = useState(false);
+        const textRef = useRef<HTMLElement>(null);
+
+        const handleMouseEnter = () => {
+          if (textRef.current) {
+            const isOverflowing = textRef.current.scrollWidth > textRef.current.clientWidth;
+            setShowTooltip(isOverflowing);
+          }
+        };
+
+        const typographyElement = (
+          <Typography 
+            ref={textRef}
+            variant="body2" 
+            onMouseEnter={handleMouseEnter}
+            sx={{ 
+              color: hasLocalChange ? 'warning.main' : 'inherit', 
+              fontWeight: 'normal',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              width: '100%',
+              maxWidth: 'none'
+            }}
+          >
+            {children}
+          </Typography>
+        );
+
+        return showTooltip ? (
+          <Tooltip title={displayValueStr} arrow placement="top">
+            {typographyElement}
+          </Tooltip>
+        ) : typographyElement;
+      };
+
+      return (
+        <AvailabilityTooltipView>{displayValueStr}</AvailabilityTooltipView>
+      );
+    }
+    
+    const TypographyWithTooltip = ({ children }: { children: React.ReactNode }) => {
+      const [showTooltip, setShowTooltip] = useState(false);
+      const textRef = useRef<HTMLElement>(null);
+
+      const handleMouseEnter = () => {
+        if (textRef.current) {
+          const isOverflowing = textRef.current.scrollWidth > textRef.current.clientWidth;
+          setShowTooltip(isOverflowing);
+        }
+      };
+
+      const typographyElement = (
+        <Typography 
+          ref={textRef}
+          variant="body2" 
+          onMouseEnter={handleMouseEnter}
+          onClick={(e) => {
+            // У режимі редагування при кліку на комірку - активуємо її для редагування
+            if (isEditMode) {
+              const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview'];
+              const isEditable = !nonEditableFields.includes(column.field);
+              if (isEditable) {
+                e.stopPropagation();
+                setActiveCell({
+                  partId: part._id!,
+                  field: column.field
+                });
+                setActiveCellValue(displayValueStr);
+                return;
+              }
+            }
+            // Прибрано кліки на manufacturerNumber та crossNumbers в режимі перегляду (десктопна версія)
+          }}
+          sx={{ 
+            color: hasLocalChange ? 'warning.main' : 'inherit',
+            fontStyle: hasLocalChange ? 'italic' : 'normal',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            width: '100%',
+            maxWidth: 'none',
+            minHeight: '1.5em',
+            display: 'block',
+            lineHeight: '1.5',
+            // Стилі для режиму редагування - рамка тільки при hover
+            ...(isEditMode && column.field !== 'itemNumber' && column.field !== 'availability' && column.field !== '_id' && column.field !== 'preview' ? {
+              borderRadius: '4px',
+              padding: '2px 4px',
+              cursor: 'pointer',
+              transition: 'all 0.2s',
+              '&:hover': {
+                border: '1px dashed',
+                borderColor: '#000000',
+                backgroundColor: '#ffffff'
+              }
+            } : {}),
+          }}
+        >
+          {children}
+        </Typography>
+      );
+
+      return showTooltip ? (
+        <Tooltip title={displayValueStr} arrow placement="top">
+          {typographyElement}
+        </Tooltip>
+      ) : typographyElement;
+    };
+
+    return <TypographyWithTooltip>{displayValueStr}</TypographyWithTooltip>;
+  }, [isEditMode, localChanges, activeCell, activeCellValue, isSimpleView, handleRowClick, handleNumberClick, savePartField, setActiveCell, setActiveCellValue, setLocalChanges]);
+
+  let dateStr = '';
+  if (lastUpdate) {
+    dateStr = `Оновлено: ${formatDateTime(lastUpdate, {
+      day: '2-digit', month: '2-digit', year: '2-digit',
+      hour: '2-digit', minute: '2-digit'
+    })}`;
+  }
+
+  // Якщо перевірка автентифікації ще триває, показуємо завантаження
+  if (authLoading) {
+    return (
+      <Container maxWidth={false} sx={{ py: 2, display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
+        <CircularProgress />
+      </Container>
+    );
+  }
+
+  // Якщо користувач не авторизований, не рендеримо контент (редирект вже виконано в useEffect)
+  if (!isAuthenticated) {
+    return null;
+  }
+
+  return (
+    <Container maxWidth={false} sx={{ py: 2 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 2, flexWrap: 'nowrap', gap: 2 }}>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+          {/* Курс долара та дата */}
+        <Box>
+            <Chip label={rate ? `Курс $: ${rate}` : 'Курс $: ...'} sx={{ bgcolor: '#FFD600', color: '#333', fontWeight: 600 }} size="small" />
+            {dateStr && (
+              <Typography variant="caption" sx={{ color: '#555', display: 'block', mt: 0.5 }}>
+                {dateStr}
+              </Typography>
+            )}
+          </Box>
+          
+          {/* Кнопка скинути фільтри (тільки для десктопу) */}
+          {!isMobile && (
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={handleClearAll}
+              startIcon={<ClearIcon />}
+              sx={{
+                color: 'primary.main',
+                borderColor: 'primary.main',
+                alignSelf: 'flex-start',
+                '&:hover': {
+                  backgroundColor: 'primary.light',
+                  color: 'white',
+                  borderColor: 'primary.main'
+                }
+              }}
+            >
+              Скинути фільтри
+            </Button>
+            )}
+        </Box>
+        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 1 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Chip label={`Знайдено: ${totalCount}`} size="small" sx={{ bgcolor: 'orange', color: 'white', fontWeight: 600 }} />
+              {isMobile && (
+                <Tooltip title="Поділитися посиланням з фільтрами">
+                  <IconButton
+                    size="small"
+                    onClick={async () => {
+                      try {
+                        const shareUrl = generateShareUrl(filters, universalNumberSearch, exactMatch, inStockOnly);
+                        
+                        // Спробуємо використати Web Share API, якщо доступний
+                        if (navigator.share) {
+                          try {
+                            await navigator.share({
+                              title: 'Запчастини',                              
+                              url: shareUrl
+                            });
+                            showNotification('Посилання створено!', 'success');
+                            return;
+                          } catch (err: any) {
+                            // Користувач скасував поділ або сталася помилка
+                            if (err.name !== 'AbortError') {
+                              // Якщо не скасування, копіюємо в буфер обміну
+                              await navigator.clipboard.writeText(shareUrl);
+                              showNotification('Посилання скопійовано в буфер обміну!', 'success');
+                            }
+                            return;
+                          }
+                        }
+                        
+                        // Якщо Web Share API недоступний, копіюємо в буфер обміну
+                        await navigator.clipboard.writeText(shareUrl);
+                        showNotification('Посилання скопійовано в буфер обміну!', 'success');
+                      } catch (error) {
+                        showNotification('Помилка при поділі посилання', 'error');
+                      }
+                    }}
+                    sx={{
+                      border: '1px solid',
+                      borderColor: 'divider',
+                      backgroundColor: 'transparent'
+                    }}
+                    aria-label="Поділитися посиланням"
+                  >
+                    <ShareIcon />
+                  </IconButton>
+                </Tooltip>
+              )}
+              <IconButton 
+                size="small"
+                onClick={() => {
+                  setIsSimpleView(!isSimpleView);
+                  showNotification(!isSimpleView ? 'Увімкнено спрощений режим' : 'Увімкнено повний режим', 'info');
+                }}
+                color={isSimpleView ? 'primary' : 'default'}
+                sx={{
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  backgroundColor: isSimpleView ? 'action.selected' : 'transparent'
+                }}
+                aria-label={isSimpleView ? 'Перемкнути на повний режим' : 'Перемкнути на спрощений режим'}
+              >
+                {isSimpleView ? <ViewModuleIcon /> : <ViewListIcon />}
+              </IconButton>
+            </Box>
+            
+              {/* Кнопки управління для десктопу */}
+              {!isMobile && (
+                <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                  
+                  {/* Кнопки переключення режимів */}
+                  <Button
+                  variant={!isEditMode ? "contained" : "outlined"}
+                  size="small"
+                  onClick={() => {
+                    setActiveCell(null);
+                    setActiveCellValue('');
+                    setIsEditMode(false);
+                  }}
+                  sx={{
+                    backgroundColor: !isEditMode ? 'primary.main' : 'transparent',
+                    color: !isEditMode ? 'white' : 'primary.main',
+                    fontWeight: !isEditMode ? 'bold' : 'normal'
+                  }}
+                >
+                  Перегляд
+                </Button>
+                <Button
+                  variant={isEditMode ? "contained" : "outlined"}
+                  size="small"
+                  onClick={() => {
+                    if (userCanEditCatalog) {
+                      setActiveCell(null);
+                      setActiveCellValue('');
+                      setIsEditMode(true);
+                    }
+                  }}
+                  disabled={!userCanEditCatalog}
+                  sx={{
+                    backgroundColor: isEditMode ? 'primary.main' : 'transparent',
+                    color: isEditMode ? 'white' : (userCanEditCatalog ? 'primary.main' : 'text.disabled'),
+                    fontWeight: isEditMode ? 'bold' : 'normal',
+                    position: 'relative'
+                  }}
+                  title={!userCanEditCatalog ? 'Зверніться до адміністратора для отримання дозволу на редагування каталогу' : ''}
+                >
+                  Редагувати
+                  {!userCanEditCatalog && (
+                    <Box 
+                      component="span" 
+                      sx={{ 
+                        position: 'absolute', 
+                        top: -2, 
+                        right: -2, 
+                        width: 8, 
+                        height: 8, 
+                        bgcolor: 'warning.main', 
+                        borderRadius: '50%' 
+                      }} 
+                    />
+                  )}
+                </Button>
+              </Box>
+            )}
+            
+        </Box>
+      </Box>
+
+      {isMobile ? (
+        <>
+          <MobileFilters
+            universalNumberSearch={universalNumberSearch}
+            onUniversalNumberSearchChange={(value) => {
+              // Скидаємо прапорець очищення фільтрів, оскільки користувач вводить нові дані
+              localStorage.removeItem('catalogFiltersCleared');
+              
+              // Позначаємо, що це введення користувача
+              userInputRef.current = true;
+              setUniversalNumberSearch(value);
+              
+              // Оновлюємо URL
+              const currentUrl = new URL(window.location.href);
+              if (!value || value.trim() === '') {
+                // Якщо поле очищено, видаляємо параметр search з URL
+                if (currentUrl.searchParams.has('search')) {
+                  currentUrl.searchParams.delete('search');
+                  const newUrl = currentUrl.pathname + (currentUrl.search ? currentUrl.search : '');
+                  router.replace(newUrl, { scroll: false });
+                }
+              } else {
+                // Додаємо або оновлюємо параметр search в URL
+                currentUrl.searchParams.set('search', value.trim());
+                router.replace(currentUrl.pathname + currentUrl.search, { scroll: false });
+              }
+              
+              // Скидаємо прапорець через затримку
+              setTimeout(() => {
+                userInputRef.current = false;
+              }, 1500);
+            }}
+            filters={filters}
+            onFilterChange={onFilterChange}
+            onClearAll={handleClearAll}
+            onMobileFilterOpen={() => setMobileFilterOpen(!mobileFilterOpen)}
+            mobileFilterOpen={mobileFilterOpen}
+            exactMatch={exactMatch}
+            onExactMatchChange={(value) => {
+              // Скидаємо прапорець очищення фільтрів, оскільки користувач змінює налаштування
+              localStorage.removeItem('catalogFiltersCleared');
+              
+              setExactMatch(value);
+              
+              // Оновлюємо URL
+              const currentUrl = new URL(window.location.href);
+              if (value) {
+                currentUrl.searchParams.set('exactMatch', 'true');
+              } else {
+                currentUrl.searchParams.delete('exactMatch');
+              }
+              router.replace(currentUrl.pathname + currentUrl.search, { scroll: false });
+            }}
+            inStockOnly={inStockOnly}
+            onInStockOnlyChange={(value) => {
+              // Скидаємо прапорець очищення фільтрів, оскільки користувач змінює налаштування
+              localStorage.removeItem('catalogFiltersCleared');
+              
+              setInStockOnly(value);
+              
+              // Оновлюємо URL
+              const currentUrl = new URL(window.location.href);
+              if (value) {
+                currentUrl.searchParams.set('inStockOnly', 'true');
+              } else {
+                currentUrl.searchParams.delete('inStockOnly');
+              }
+              router.replace(currentUrl.pathname + currentUrl.search, { scroll: false });
+            }}
+            showNotification={showNotification}
+          />
+          <Box 
+            sx={{ 
+              position: 'relative',
+              height: 'calc(100vh - 200px)',
+              overflow: 'hidden'
+            }}
+          >
+            <Box
+              sx={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                transform: mobileFilterOpen ? 'translateY(0)' : 'translateY(-100%)',
+                backgroundColor: 'background.paper',
+                zIndex: 1,
+                borderRadius: '0 0 16px 16px',
+                boxShadow: '0 4px 20px rgba(0, 0, 0, 0.1)',
+                height: '320px', // Фіксована висота
+                overflow: 'hidden',
+                willChange: 'transform',
+                transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
+              }}
+            >
+              {renderMobileFilters()}
+            </Box>
+            <Box 
+              ref={mobileContainerRef}
+              onScroll={handleScroll} 
+              sx={{ 
+                height: '100%',
+                overflow: 'auto',
+                transform: mobileFilterOpen ? 'translateY(320px)' : 'translateY(0)',
+                willChange: 'transform',
+                transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
+              }}
+            >
+            {isLoading && page === 0 ? (
+              Array(10).fill(null).map((_, index) => (
+                  <Card key={`mobile-loading-${index}`} sx={{ mb: 2, height: isSimpleView ? '100px' : '200px' }}>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center' }}>
+                      <CircularProgress size={24} sx={{ mr: 2 }} />
+                      <Typography color="text.secondary">Завантаження...</Typography>
+                    </Box>
+                  </CardContent>
+                </Card>
+              ))
+            ) : parts.length === 0 && !isLoading ? (
+              <Box sx={{ 
+                display: 'flex', 
+                flexDirection: 'column', 
+                alignItems: 'center', 
+                justifyContent: 'center', 
+                py: 8,
+                textAlign: 'center'
+              }}>
+                <Typography variant="h6" color="text.secondary" sx={{ mb: 2 }}>
+                  Нічого не знайдено
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Спробуйте змінити фільтри або пошуковий запит
+                </Typography>
+              </Box>
+            ) : (
+                parts.filter(part => part !== null).map((part, index) => (
+                  <Card 
+                    key={`mobile-part-${part!._id || `loading-${index}`}-${index}`}
+                    sx={{ mb: isSimpleView ? 1 : 2, cursor: 'pointer' }}
+                    onClick={(e) => handleRowClick(part!, e)}
+                  >
+                    {isSimpleView ? renderSimpleMobileCard(part!) : renderMobileCard(part!)}
+                  </Card>
+                ))
+            )}
+            {isLoading && page > 0 && (
+              <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
+                <CircularProgress size={24} sx={{ mr: 2 }} />
+                <Typography color="text.secondary">Завантаження...</Typography>
+              </Box>
+            )}
+            </Box>
+          </Box>
+        </>
+      ) : (
+        <>
+        <Paper sx={{ width: '100%', overflow: 'hidden' }}>
+          <TableContainer 
+            ref={desktopContainerRef}
+          sx={{ 
+            height: 'calc(100vh - 200px)',
+            position: 'relative',
+            cursor: isDragging ? 'grabbing' : 'grab',
+            userSelect: 'none',
+            '& .MuiTable-root': {
+              thead: {
+                '& tr': {
+                  th: {
+                    position: 'sticky',
+                    top: 0,
+                    zIndex: 1,
+                    backgroundColor: 'background.paper',
+                    borderBottom: '2px solid',
+                    borderColor: 'divider'
+                  }
+                }
+              }
+            }
+          }}
+            onScroll={handleScroll}
+          onClick={(e) => {
+            // Перевіряємо, чи клік не був на елементах редагування комірки
+            const target = e.target as HTMLElement;
+            const isEditingCellClick = 
+              target.closest('[data-editing-cell]') ||
+              target.closest('[data-editing-actions]') ||
+              target.closest('.MuiTextField-root') ||
+              target.closest('.MuiInputBase-root') ||
+              target.closest('.MuiInput-root') ||
+              target.closest('.MuiSelect-root') ||
+              target.closest('.MuiFormControl-root') ||
+              target.closest('.MuiOutlinedInput-root') ||
+              target.closest('input') ||
+              target.closest('textarea');
+            
+            // Закриваємо активну комірку тільки якщо клік був поза елементами редагування
+            if (!isEditingCellClick) {
+              setActiveCell(null);
+            }
+            
+            // Перевіряємо, чи клік не був на вмісті фільтра або на елементах фільтра
+            const isFilterClick = 
+              target.closest('[data-filter-content]') ||
+              target.closest('.MuiAutocomplete-root') || 
+              target.closest('.MuiTextField-root') || 
+              target.closest('button') ||
+              target.closest('.MuiInputBase-root') ||
+              target.closest('.MuiInput-root') ||
+              target.closest('.MuiPopper-root') ||
+              target.closest('[role="listbox"]');
+            if (!isFilterClick) {
+              setActiveFilter(null);
+            }
+          }}
+          onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseUp={handleMouseUp}
+          >
+            <Table 
+              stickyHeader 
+              size="small"
+              onClick={(e) => {
+                // Якщо клік був на Table (не на TableRow), закриваємо активну комірку
+                const target = e.target as HTMLElement;
+                // Перевіряємо, чи клік не був на елементах редагування
+                const isEditingCellClick = 
+                  target.closest('[data-editing-cell]') ||
+                  target.closest('[data-editing-actions]') ||
+                  target.closest('.MuiTextField-root') ||
+                  target.closest('.MuiInputBase-root') ||
+                  target.closest('.MuiInput-root') ||
+                  target.closest('.MuiSelect-root') ||
+                  target.closest('.MuiFormControl-root') ||
+                  target.closest('.MuiOutlinedInput-root') ||
+                  target.closest('input') ||
+                  target.closest('textarea') ||
+                  target.closest('tr') ||
+                  target.closest('td');
+                
+                // Закриваємо активну комірку тільки якщо клік був поза елементами редагування та не на рядку/комірці
+                if (!isEditingCellClick && activeCell) {
+                  // Перевіряємо, чи клік був безпосередньо на Table (не на дочірніх елементах)
+                  if (target === e.currentTarget || target.tagName === 'TABLE') {
+                    setActiveCell(null);
+                  }
+                }
+              }}
+              sx={{
+                tableLayout: 'fixed',
+                width: '100%'
+              }}
+            >
+              <TableHead>
+                <TableRow sx={{ backgroundColor: theme.palette.grey[200] }}>
+                  {(isSimpleView ? simpleColumns : columns).map(column => {
+                    const savedWidth = column.field in columnWidths ? columnWidths[column.field] : undefined;
+                    // Перевіряємо, чи ширина не занадто мала (менше 20px), якщо так - використовуємо minWidth
+                    const width = savedWidth && savedWidth >= 20 ? savedWidth : (column.minWidth ?? 100);
+                    return (
+                    <TableCell 
+                      key={`header-${column.field}`} 
+                      data-filter-cell={activeFilter === column.field ? 'true' : 'false'}
+                      sx={{ 
+                        width: `${width}px !important`, 
+                        minWidth: `${width}px !important`,
+                        maxWidth: 'none',
+                        p: 1,
+                        minHeight: '56px',
+                        height: '56px',
+                        position: 'relative',
+                        backgroundColor: activeFilter === column.field ? '#ffffff !important' : `${theme.palette.grey[200]} !important`,
+                        fontWeight: 'normal',
+                        borderBottom: '2px solid',
+                        borderBottomColor: 'divider',
+                        verticalAlign: 'middle'
+                      }}
+                      onClick={(e) => {
+                        // Не зупиняємо поширення події, щоб TableContainer міг обробити клік
+                        // TableContainer перевірить data-filter-cell і закриє фільтр, якщо клік був поза коміркою
+                      }}
+                    >
+                      {column.field === 'preview' || column.field === 'availability' ? (
+                        <Typography variant="body2" sx={{ fontWeight: 'normal', whiteSpace: 'nowrap' }}>
+                          {column.label}
+                        </Typography>
+                      ) : activeFilter === column.field ? (
+                        <Box 
+                          data-filter-content
+                          sx={{ position: 'relative', zIndex: 10 }}
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {renderFilterComponent(column)}
+                          <IconButton
+                            size="small"
+                            sx={{
+                              position: 'absolute',
+                              right: -8,
+                              top: -8,
+                              width: 20,
+                              height: 20,
+                              backgroundColor: 'background.paper',
+                              border: '1px solid',
+                              borderColor: 'divider',
+                              boxShadow: 1,
+                              '&:hover': {
+                                backgroundColor: 'action.hover'
+                              }
+                            }}
+                            onClick={(e) => {
+                        e.stopPropagation();
+                              setActiveFilter(null);
+                            }}
+                          >
+                            <CloseIcon fontSize="small" />
+                          </IconButton>
+                        </Box>
+                      ) : (
+                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                          <Typography 
+                            variant="body2" 
+                            sx={{ 
+                              fontWeight: 'normal',
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis'
+                            }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveFilter(column.field as keyof Filters);
+                            }}
+                          >
+                            {column.label}
+                          </Typography>
+                          {filters[column.field as FilterField] && (
+                            <Typography 
+                              variant="caption" 
+                              sx={{ 
+                                color: 'text.secondary',
+                                fontSize: '1.0rem',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                cursor: 'pointer'
+                              }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveFilter(column.field as keyof Filters);
+                              }}
+                            >
+                              {filters[column.field as FilterField]}
+                            </Typography>
+                          )}
+                        </Box>
+                      )}
+                      <Box 
+                        sx={{ 
+                          position: 'absolute', 
+                          right: -5, 
+                          top: 0,
+                          bottom: 0,
+                          width: 10,
+                          cursor: 'col-resize',
+                          backgroundColor: 'transparent',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          userSelect: 'none',
+                          WebkitUserSelect: 'none',
+                          '&:hover': {
+                            backgroundColor: 'rgba(0, 0, 0, 0.1)'
+                          }
+                        }}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const startX = e.clientX;
+                          // Отримуємо поточну фактичну ширину комірки з DOM
+                          const cellElement = (e.currentTarget as HTMLElement).parentElement as HTMLElement;
+                          const currentWidth = cellElement ? cellElement.getBoundingClientRect().width : 0;
+                          // Використовуємо збережену ширину, поточну ширину з DOM, або minWidth як fallback
+                          const savedWidth = column.field in columnWidths ? columnWidths[column.field] : undefined;
+                          const startWidth = savedWidth ?? currentWidth ?? (column.minWidth ?? 100);
+                          
+                          const handleMouseMove = (moveEvent: MouseEvent) => {
+                            moveEvent.preventDefault();
+                            const deltaX = moveEvent.clientX - startX;
+                            // Дозволяємо змінювати ширину на будь-яку (від 20px до будь-якого максимуму, без обмежень)
+                            const newWidth = Math.max(20, startWidth + deltaX);
+                            setColumnWidths(prev => {
+                              const updated = {
+                              ...prev,
+                                [column.field]: newWidth
+                              };
+                              // Зберігаємо в localStorage
+                              if (typeof window !== 'undefined') {
+                                localStorage.setItem('catalogColumnWidths', JSON.stringify(updated));
+                              }
+                              return updated;
+                            });
+                          };
+                          
+                          const handleMouseUp = () => {
+                            document.removeEventListener('mousemove', handleMouseMove);
+                            document.removeEventListener('mouseup', handleMouseUp);
+                          };
+                          
+                          document.addEventListener('mousemove', handleMouseMove);
+                          document.addEventListener('mouseup', handleMouseUp);
+                        }}
+                      >
+                        <Box sx={{ 
+                          width: 2, 
+                          height: 20, 
+                          backgroundColor: '#ddd',
+                          borderRadius: 1
+                        }} />
+                      </Box>
+                    </TableCell>
+                    );
+                  })}
+                </TableRow>
+              </TableHead>
+              {parts.length === 0 && !isLoading ? (
+              <TableBody>
+                  <TableRow>
+                    <TableCell 
+                      colSpan={(isSimpleView ? simpleColumns : columns).length}
+                      sx={{ 
+                        textAlign: 'center', 
+                        py: 8,
+                        borderBottom: 'none'
+                      }}
+                    >
+                      <Box sx={{ 
+                        display: 'flex', 
+                        flexDirection: 'column', 
+                        alignItems: 'center', 
+                        justifyContent: 'center'
+                      }}>
+                        <Typography variant="h6" color="text.secondary" sx={{ mb: 2 }}>
+                          Нічого не знайдено
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary">
+                          Спробуйте змінити фільтри або пошуковий запит
+                        </Typography>
+                      </Box>
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              ) : totalCount > 0 ? (
+                <VirtualizedTable
+                    items={parts}
+                    totalCount={totalCount}
+                    itemHeight={40}
+                    containerHeight={typeof window !== 'undefined' ? window.innerHeight - 300 : 600}
+                    columns={isSimpleView ? simpleColumns : columns}
+                    isSimpleView={isSimpleView}
+                    isEditMode={isEditMode}
+                    isLoading={isLoading}
+                    localChanges={localChanges}
+                    activeCell={activeCell}
+                    activeCellValue={activeCellValue}
+                    setActiveCell={setActiveCell}
+                    setActiveCellValue={setActiveCellValue}
+                    setLocalChanges={setLocalChanges}
+                    savePartField={savePartField}
+                    handleRowClick={handleRowClick}
+                    handleNumberClick={(value: string, field: string) => handleNumberClick(value, field as keyof Filters)}
+                    columnWidths={columnWidths}
+                    renderCell={renderCell}
+                    onLoadRange={(startIndex: number, stopIndex: number) => {
+                      const itemsPerPage = 20;
+                      const startPage = Math.floor(startIndex / itemsPerPage);
+                      const stopPage = Math.floor(stopIndex / itemsPerPage);
+                      
+                      // Завантажуємо сторінки, які ще не завантажені
+                      for (let p = Math.max(0, startPage - 1); p <= Math.min(stopPage + 1, Math.floor(totalCount / itemsPerPage)); p++) {
+                        const pageStart = p * itemsPerPage;
+                        const pageEnd = Math.min((p + 1) * itemsPerPage, totalCount);
+                        
+                        // Перевіряємо чи сторінка вже завантажена
+                        // Перевіряємо чи масив достатньо великий і чи всі елементи не null
+                        const isPageLoaded = pageEnd <= parts.length && 
+                          parts.slice(pageStart, pageEnd).every(part => part !== null && part !== undefined);
+                        
+                        if (!isPageLoaded) {
+                          // Викликаємо fetchParts для завантаження сторінки (може викликатися паралельно)
+                          fetchParts(p, filters, debouncedUniversalNumberSearch, inStockOnly).catch(() => {
+                            // Помилка завантаження сторінки
+                          });
+                        }
+                      }
+                    }}
+                    itemsPerPage={20}
+                  />
+              ) : (
+                <TableBody>
+                  {isLoading && page === 0 ? (
+                    Array(25).fill({}).map((_, index) => (
+                    <TableRow 
+                        key={`loading-row-${index}`}
+                      sx={{
+                          backgroundColor: 'background.paper',
+                        }}
+                      >
+                        {(isSimpleView ? simpleColumns : columns).map((column, colIndex) => {
+                          const savedWidth = column.field in columnWidths ? columnWidths[column.field] : undefined;
+                          // Перевіряємо, чи ширина не занадто мала (менше 20px), якщо так - використовуємо minWidth
+                          const width = savedWidth && savedWidth >= 20 ? savedWidth : (column.minWidth ?? 100);
+                          return (
+                          <TableCell 
+                            key={`loading-cell-${index}-${column.field}-${colIndex}`} 
+                            sx={{ 
+                              p: 1,
+                              backgroundColor: 'transparent',
+                              width: `${width}px !important`,
+                              minWidth: `${width}px !important`,
+                              maxWidth: 'none',
+                            }}
+                          >
+                            <Skeleton animation="wave" />
+                          </TableCell>
+                          );
+                        })}
+                      </TableRow>
+                    ))
+                  ) : (
+                    // Обмежуємо кількість рядків у звичайній таблиці, щоб уникнути зависання
+                    parts.filter(part => part !== null).slice(0, 100).map((part, index) => (
+                    <TableRow 
+                      key={`row-${part!._id || `loading-${index}`}-${index}`}
+                      hover={true}
+                      onClick={() => part!._id && handleRowClick(part!)}
+                      sx={{
+                        backgroundColor: 'background.paper',
+                        '&:hover': {
+                          backgroundColor: `${theme.palette.action.hover} !important`,
+                        cursor: part!._id ? 'pointer' : 'default'
+                        },
+                        cursor: part!._id ? 'pointer' : 'default'
+                      }}
+                    >
+                      {(isSimpleView ? simpleColumns : columns).map((column, colIndex) => {
+                        const savedWidth = column.field in columnWidths ? columnWidths[column.field] : undefined;
+                        // Перевіряємо, чи ширина не занадто мала (менше 20px), якщо так - використовуємо minWidth
+                        const width = savedWidth && savedWidth >= 20 ? savedWidth : (column.minWidth ?? 100);
+                        return (
+                        <TableCell 
+                          key={`cell-${part!._id || `loading-${index}`}-${column.field}-${colIndex}`} 
+                          sx={{ 
+                            p: 1,
+                            backgroundColor: column.field === 'itemNumber' ? 'grey.200' : 'transparent',
+                            width: `${width}px !important`,
+                            minWidth: `${width}px !important`,
+                            maxWidth: 'none',
+                            '&:hover': {
+                              backgroundColor: column.field === 'itemNumber' ? 'grey.200' : 'transparent'
+                            }
+                          }}
+                          onMouseDown={(e) => {
+                            // Якщо в режимі редагування або це клік на комірку з номером для фільтрації, зупиняємо подію
+                            // itemNumber не включаємо - він не має бути клікабельним
+                            // Для preview не зупиняємо події, щоб hover працював
+                            if (isEditMode || column.field === 'manufacturerNumber' || column.field === 'crossNumbers') {
+                              e.stopPropagation();
+                            }
+                          }}
+                          onClick={(e) => {
+                            // Якщо в режимі редагування або це клік на комірку з номером для фільтрації, зупиняємо подію
+                            // itemNumber не включаємо - він не має бути клікабельним
+                            // Для preview не зупиняємо події, щоб hover працював
+                            if (isEditMode || column.field === 'manufacturerNumber' || column.field === 'crossNumbers') {
+                              e.stopPropagation();
+                            }
+                          }}
+                        >
+                          {renderCell(part, column, colIndex, index)}
+                        </TableCell>
+                        );
+                      })}
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+              )}
+            </Table>
+          </TableContainer>
+          
+          {/* Overlay індикація завантаження */}
+            {isLoading && page > 0 && (
+            <Box sx={{ 
+              position: 'absolute',
+              bottom: 0,
+              left: 0,
+              right: 0,
+              backgroundColor: 'background.paper',
+              borderTop: 1,
+              borderColor: 'divider',
+              py: 1,
+              display: 'flex',
+              justifyContent: 'center',
+              alignItems: 'center',
+              zIndex: 2
+            }}>
+              <CircularProgress size={20} sx={{ mr: 1 }} />
+              <Typography color="text.secondary" variant="body2">
+                Завантаження...
+              </Typography>
+              </Box>
+            )}
+        </Paper>
+        </>
+      )}
+
+      {renderSelectedPartsDialog()}
+      {renderPartDialog()}
+      {renderEditPartDialog()}
+      {error && (
+        <Box sx={{ p: 2, textAlign: 'center' }}>
+          <Typography color="error">{error}</Typography>
+          <Button 
+            variant="contained" 
+            onClick={() => {
+              setError(null);
+              // Передаємо актуальні фільтри і тут
+              fetchParts(page, filters, debouncedUniversalNumberSearch, inStockOnly);
+            }}
+            sx={{ mt: 1 }}
+          >
+            Спробувати знову
+          </Button>
+        </Box>
+      )}
+      
+      <ScrollToTop scrollableContainerRef={activeContainerRef} />
+      
+      {/* Плаваюча кнопка для відмічених запчастин (тільки для мобільної версії) */}
+      {isMobile && (() => {
+        // Перевіряємо всі три списки на наявність відмічених запчастин
+        const totalSelectedCount = ['list_1', 'list_2', 'list_3'].reduce((sum, listId) => {
+          const group = partGroups[listId];
+          return sum + (group ? group.parts.size : 0);
+        }, 0);
+        
+        const currentGroup = partGroups[currentGroupId];
+        const currentGroupSize = currentGroup ? currentGroup.parts.size : 0;
+        
+        // Отримуємо номер поточного списку (тільки для груп типу list_X)
+        const currentListNumber = currentGroupId.startsWith('list_') 
+          ? parseInt(currentGroupId.replace('list_', '')) 
+          : NaN;
+        
+        // Сортуємо створені групи за порядком (тільки для груп типу list_X)
+        const sortedCreatedGroups = Array.from(createdGroups).sort((a, b) => {
+          if (!a.startsWith('list_') || !b.startsWith('list_')) {
+            // Якщо одна з груп не list_X, сортуємо за назвою
+            return a.localeCompare(b);
+          }
+          const numA = parseInt(a.replace('list_', ''));
+          const numB = parseInt(b.replace('list_', ''));
+          return numA - numB;
+        });
+        
+        // Обробники для довгого натискання
+        const handleLongPressStart = (e: React.MouseEvent<HTMLButtonElement> | React.TouchEvent<HTMLButtonElement>) => {
+          const target = e.currentTarget;
+          longPressTimerRef.current = setTimeout(() => {
+            setListsPopoverAnchor(target);
+          }, 500); // 500ms для довгого натискання
+        };
+        
+        const handleLongPressEnd = () => {
+          if (longPressTimerRef.current) {
+            clearTimeout(longPressTimerRef.current);
+            longPressTimerRef.current = null;
+          }
+        };
+        
+        const handlePopoverClose = () => {
+          setListsPopoverAnchor(null);
+        };
+        
+        return (
+          <>
+            <Zoom in={totalSelectedCount > 0}>
+              <Fab
+                color="primary"
+                size="small"
+                aria-label="Відмічені запчастини"
+                onClick={() => {
+                  if (!listsPopoverOpen) {
+                    setSelectedPartsDialogOpen(true);
+                  }
+                }}
+                onMouseDown={handleLongPressStart}
+                onMouseUp={handleLongPressEnd}
+                onMouseLeave={handleLongPressEnd}
+                onTouchStart={handleLongPressStart}
+                onTouchEnd={handleLongPressEnd}
+                sx={{
+                  position: 'fixed',
+                  bottom: 80,
+                  right: 16,
+                  zIndex: 1000,
+                  boxShadow: 3,
+                  opacity: totalSelectedCount > 0 ? 0.9 : 0,
+                  width: 40,
+                  height: 40,
+                  minHeight: 40
+                }}
+              >
+                <Badge 
+                  badgeContent={currentGroupSize > 0 ? currentGroupSize : undefined} 
+                  color="error"
+                  sx={{
+                    '& .MuiBadge-badge': {
+                      right: -10,
+                      top: 0
+                    }
+                  }}
+                >
+                  <Typography
+                    sx={{
+                      fontSize: '1.1rem',
+                      fontWeight: 'bold',
+                      color: 'primary.contrastText'
+                    }}
+                  >
+                    {!isNaN(currentListNumber) ? currentListNumber : '✓'}
+                  </Typography>
+                </Badge>
+              </Fab>
+            </Zoom>
+            
+            {/* Popover для перемикання списків */}
+            <Popover
+              open={listsPopoverOpen}
+              anchorEl={listsPopoverAnchor}
+              onClose={handlePopoverClose}
+              anchorOrigin={{
+                vertical: 'top',
+                horizontal: 'right'
+              }}
+              transformOrigin={{
+                vertical: 'bottom',
+                horizontal: 'right'
+              }}
+              sx={{
+                '& .MuiPopover-paper': {
+                  minWidth: 80,
+                  mt: -0.5,
+                  ml: -0.5,
+                  backgroundColor: 'transparent',
+                  boxShadow: 'none',
+                  border: 'none',
+                  background: 'transparent',
+                  overflow: 'visible'
+                }
+              }}
+            >
+              <Box sx={{ p: 0.5, display: 'flex', flexDirection: 'column', gap: 0.5, overflow: 'visible' }}>
+                {['list_1', 'list_2', 'list_3'].map((listId) => {
+                  const group = partGroups[listId];
+                  const isActive = currentGroupId === listId;
+                  const count = group ? group.parts.size : 0;
+                  const index = parseInt(listId.replace('list_', '')) - 1;
+                  const isCreated = createdGroups.has(listId);
+                  
+                  return (
+                    <Box key={listId} sx={{ position: 'relative', overflow: 'visible' }}>
+                      <Tooltip title={`Список ${index + 1}${count > 0 ? ` (${count})` : isCreated ? '' : ' - створити'}`}>
+                        <Badge 
+                          badgeContent={count > 0 ? count : undefined} 
+                          color="error"
+                          sx={{
+                            '& .MuiBadge-badge': {
+                              right: 0,
+                              top: 0
+                            }
+                          }}
+                        >
+                          <IconButton
+                            onClick={() => {
+                              // Якщо список не створений, додаємо його до createdGroups
+                              if (!isCreated) {
+                                setCreatedGroups(prev => {
+                                  const newSet = new Set(prev);
+                                  newSet.add(listId);
+                                  return newSet;
+                                });
+                              }
+                              switchGroup(listId);
+                              handlePopoverClose();
+                            }}
+                            size="small"
+                            sx={{
+                              width: 36,
+                              height: 36,
+                              border: isActive ? 2 : 1,
+                              borderColor: isActive ? 'primary.main' : isCreated ? 'divider' : 'action.disabled',
+                              backgroundColor: isActive ? 'primary.light' : isCreated ? 'transparent' : 'action.disabledBackground',
+                              color: isActive ? 'primary.contrastText' : isCreated ? 'text.primary' : 'action.disabled',
+                              fontWeight: 'bold',
+                              fontSize: '0.9rem',
+                              opacity: isCreated ? 1 : 0.6,
+                              '&:hover': {
+                                backgroundColor: isActive ? 'primary.main' : isCreated ? 'action.hover' : 'action.hover',
+                                opacity: 1
+                              }
+                            }}
+                          >
+                            {index + 1}
+                          </IconButton>
+                        </Badge>
+                      </Tooltip>
+                    </Box>
+                  );
+                })}
+              </Box>
+            </Popover>
+          </>
+        );
+      })()}
+    </Container>
+  );
+};
+
+export default function CatalogPage() {
+  // Встановлюємо заголовок сторінки
+  useEffect(() => {
+    document.title = 'Запчастини - Каталог AT';
+  }, []);
+  
+  return (
+    <Suspense fallback={<Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}><CircularProgress /></Box>}>
+      <CatalogPageContent />
+    </Suspense>
+  );
+}

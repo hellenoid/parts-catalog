@@ -1,0 +1,10462 @@
+'use client';
+
+import React, { useState, useEffect, useRef, useLayoutEffect, useCallback, useMemo } from 'react';
+import VirtualizedTable from '../components/VirtualizedTable';
+import { useRouter } from 'next/navigation';
+
+// Проста реалізація debounce поза компонентом
+const debounce = <T extends (...args: any[]) => any>(func: T, delay: number): T => {
+  const timeoutRef = useRef<NodeJS.Timeout>();
+  return ((...args: any[]) => {
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+    }
+    timeoutRef.current = setTimeout(() => func(...args), delay);
+  }) as T;
+};
+import {
+  Container,
+  Typography,
+  Box,
+  Card,
+  CardContent,
+  Grid,
+  Button,
+  Chip,
+  Alert,
+  Paper,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TablePagination,
+  TextField,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Select,
+  MenuItem,
+  FormControl,
+  InputLabel,
+  IconButton,
+  CircularProgress,
+  Tooltip,
+  Stack,
+  InputAdornment,
+  useMediaQuery,
+  useTheme,
+  Checkbox,
+  FormControlLabel,
+  Autocomplete,
+  Tabs,
+  Tab,
+  RadioGroup,
+  Radio,
+  Menu,
+  Divider,
+  Skeleton
+} from '@mui/material';
+import {
+  AttachMoney as MoneyIcon,
+  Add as AddIcon,
+  Refresh as RefreshIcon,
+  Assessment as AssessmentIcon,
+  Edit as EditIcon,
+  Delete as DeleteIcon,
+  Undo as UndoIcon,
+  Search as SearchIcon,
+  Clear as ClearIcon,
+  CheckCircle as CheckCircleIcon,
+  Cancel as CancelIcon,
+  Pending as PendingIcon,
+  CalendarToday as CalendarTodayIcon,
+  Close as CloseIcon,
+  HelpOutline as HelpOutlineIcon,
+  Info as InfoIcon,
+  History as HistoryIcon,
+  Description as DescriptionIcon,
+  Remove as RemoveIcon,
+  LocalShipping as LocalShippingIcon,
+  Inventory as InventoryIcon,
+  Tune as TuneIcon,
+  MoreVert as MoreVertIcon
+} from '@mui/icons-material';
+import ContextMenu from '../../components/ui/ContextMenu';
+import { useAuth } from '../hooks/useAuth';
+import { useNotificationContext } from '../contexts/NotificationContext';
+import ScrollToTop from '../components/ScrollToTop';
+import ConfirmDialog from '../components/ConfirmDialog';
+import { formatDate } from '../lib/date-utils';
+import SalesReportModal from '../reports/sales/SalesReportModal';
+
+// Універсальна функція для нормалізації ID до рядка
+const normalizeId = (id: any): string => {
+  if (id && typeof id === 'object' && id !== null && 'toString' in id && typeof (id as any).toString === 'function') {
+    return (id as any).toString();
+  } else {
+    return String(id);
+  }
+};
+
+// Утиліта для генерації стабільних ID без Date.now() та Math.random()
+let idCounter = 0;
+const generateStableId = (prefix: string = 'id'): string => {
+  return `${prefix}-${++idCounter}`;
+};
+
+// Компонент для редагування тексту
+function EditableText({ value, onChange, sx, disabled = false, placeholder = '' }: { value: string; onChange: (value: string) => void; sx?: any; disabled?: boolean; placeholder?: string }) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [editValue, setEditValue] = useState(value);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setEditValue(value);
+  }, [value]);
+
+  useEffect(() => {
+    if (isEditing && inputRef.current) {
+      inputRef.current.select();
+    }
+  }, [isEditing]);
+
+  const handleClick = () => {
+    if (disabled) return;
+    setIsEditing(true);
+    setEditValue(value);
+  };
+
+  const handleBlur = () => {
+    onChange(editValue);
+    setIsEditing(false);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      handleBlur();
+    } else if (e.key === 'Escape') {
+      setEditValue(value);
+      setIsEditing(false);
+    }
+  };
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setEditValue(e.target.value);
+  };
+
+  const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+    e.target.select();
+  };
+
+  if (isEditing) {
+    return (
+      <TextField
+        inputRef={inputRef}
+        size="small"
+        value={editValue}
+        onChange={handleChange}
+        onBlur={handleBlur}
+        onKeyDown={handleKeyDown}
+        onFocus={handleFocus}
+        autoFocus
+        disabled={disabled}
+        placeholder={placeholder}
+        sx={{ ...sx, '& .MuiInputBase-input': { p: 1 } }}
+      />
+    );
+  }
+
+  return (
+    <Typography
+      variant="body2"
+      onClick={handleClick}
+      sx={{
+        ...sx,
+        cursor: disabled ? 'default' : 'pointer',
+        p: 1,
+        color: !value || value.trim() === '' ? 'text.disabled' : 'text.primary',
+        '&:hover': {
+          bgcolor: disabled ? 'transparent' : 'action.hover',
+          borderRadius: 1
+        }
+      }}
+    >
+      {value || placeholder}
+    </Typography>
+  );
+}
+
+// Компонент для редагування ціни
+const EditablePrice = React.memo(function EditablePrice({ value, onChange, sx, showPercent = false, roundToInteger = false, disabled = false, itemForTooltip = null, usdRate = null, originalUsdRate = null, priceType = 'total', selectedInvoiceData = null, saleItems = null }: { 
+  value: number; 
+  onChange: (value: number) => void; 
+  sx?: any; 
+  showPercent?: boolean; 
+  roundToInteger?: boolean; 
+  disabled?: boolean; 
+  itemForTooltip?: any; 
+  usdRate?: number | null;
+  originalUsdRate?: number | null;
+  priceType?: 'total' | 'price1' | 'price2' | 'priceExtra' | 'priceExtraPlus' | 'pricePercent';
+  selectedInvoiceData?: any[] | null;
+  saleItems?: any[] | null;
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [editValue, setEditValue] = useState(value.toString());
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setEditValue(value.toString());
+  }, [value]);
+
+  useEffect(() => {
+    // Виділяємо весь текст при початку редагування
+    if (isEditing && inputRef.current) {
+      inputRef.current.select();
+    }
+  }, [isEditing]);
+
+  const handleClick = () => {
+    if (disabled) return;
+    setIsEditing(true);
+    setEditValue(value.toString());
+  };
+
+  const handleBlur = () => {
+    let numValue = parseFloat(editValue) || 0;
+    if (roundToInteger) {
+      numValue = Math.round(numValue);
+    }
+    onChange(numValue);
+    setIsEditing(false);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      handleBlur();
+    } else if (e.key === 'Escape') {
+      setEditValue(value.toString());
+      setIsEditing(false);
+    }
+  };
+
+  // Розрахунок суми в гривнях для підказки з урахуванням типу ціни
+  const calculatePriceInUAH = useCallback(() => {
+    if (!itemForTooltip) return null;
+    
+    // Використовуємо поточний курс usdRate для підказок, оскільки вони показують актуальну суму
+    const rateToUse = usdRate && usdRate > 0 ? usdRate : originalUsdRate;
+    if (!rateToUse) return null;
+    
+    const quantity = itemForTooltip.quantity || 1;
+    const effectiveQuantity = Math.max(0, (itemForTooltip.quantity || 1) - (itemForTooltip.returnedQuantity || 0));
+    
+    // Розраховуємо всі ціни
+    const price1 = (itemForTooltip.price1 ?? itemForTooltip.price ?? 0) * effectiveQuantity;
+    const price2 = (itemForTooltip.price2 ?? 0) * effectiveQuantity;
+    const priceExtra = (itemForTooltip.priceExtra ?? 0) * effectiveQuantity;
+    const priceExtraPlus = (itemForTooltip.priceExtraPlus ?? 0) * effectiveQuantity;
+    // pricePercent - це відсоток, розраховуємо від (price1 + price2)
+    const pricePercentAmount = (price1 + price2) * ((itemForTooltip.pricePercent ?? 0) / 100) * effectiveQuantity;
+    const totalValue = price1 + price2 + priceExtra + priceExtraPlus + pricePercentAmount;
+    
+    // Розраховуємо суми в гривнях
+    const price1UAH = Math.round(price1 * rateToUse);
+    const price2UAH = Math.round(price2 * rateToUse);
+    const totalUAH = Math.round(totalValue * rateToUse);
+    
+    // Для контролю оплати використовуємо суму "Грошовий переказ" з усіх відправлень у замовленні
+    // і розподіляємо її пропорційно до вартості поточної запчастини
+    let paymentControlUAH = 0;
+    if (selectedInvoiceData && selectedInvoiceData.length > 0 && saleItems && saleItems.length > 0) {
+      // Загальна сума "Грошовий переказ" з усіх накладних
+      const totalAfterpaymentOnGoodsCost = selectedInvoiceData.reduce((sum, invoice) => {
+        return sum + (invoice.afterpaymentOnGoodsCost || 0);
+      }, 0);
+      
+      // Обчислюємо загальну вартість усіх товарів у замовленні (price1 + price2 + priceExtra + priceExtraPlus + відсоток)
+      const totalOrderValue = saleItems.reduce((sum, item) => {
+        const itemQuantity = Math.max(0, (item.quantity || 1) - (item.returnedQuantity || 0));
+        const itemPrice1 = (item.price1 ?? item.price ?? 0) * itemQuantity;
+        const itemPrice2 = (item.price2 ?? 0) * itemQuantity;
+        const itemPriceExtra = (item.priceExtra ?? 0) * itemQuantity;
+        const itemPriceExtraPlus = (item.priceExtraPlus ?? 0) * itemQuantity;
+        const itemPricePercentAmount = (itemPrice1 + itemPrice2) * ((item.pricePercent ?? 0) / 100);
+        return sum + (itemPrice1 + itemPrice2 + itemPriceExtra + itemPriceExtraPlus + itemPricePercentAmount);
+      }, 0);
+      
+      // Розподіляємо контроль оплати пропорційно до вартості поточного товару
+      if (totalOrderValue > 0) {
+        const currentItemValue = price1 + price2 + priceExtra + priceExtraPlus + pricePercentAmount;
+        paymentControlUAH = Math.round((currentItemValue / totalOrderValue) * totalAfterpaymentOnGoodsCost);
+      }
+    }
+    
+    // Спеціальні підказки для різних типів полів
+    if (priceType === 'pricePercent') {
+      return {
+        current: 0,
+        total: totalUAH,
+        paymentControl: paymentControlUAH,
+        formatted: `За потреби змініть відсоток`
+      };
+    }
+    
+    if (priceType === 'priceExtra') {
+      return {
+        current: 0,
+        total: totalUAH,
+        paymentControl: paymentControlUAH,
+        formatted: `Додатково до відсотків`
+      };
+    }
+    
+    if (priceType === 'priceExtraPlus') {
+      return {
+        current: 0,
+        total: totalUAH,
+        paymentControl: paymentControlUAH,
+        formatted: `Для "дропів"`
+      };
+    }
+    
+    // Формуємо детальну підказку з виділенням кольором
+    let tooltipText = `<span style="color: #19ee59ff; font-weight: bold;">Повна вартість ${totalUAH}грн</span>\n\n`;
+    
+    // Виділяємо відповідну ціну кольором
+    if (priceType === 'price1') {
+      tooltipText += `<span style="color: #eaee19ff; font-weight: bold;">Вартість #1 ${price1UAH}грн</span>\n`;
+      tooltipText += `Вартість #2 ${price2UAH}грн\n`;
+    } else if (priceType === 'price2') {
+      tooltipText += `Вартість #1 ${price1UAH}грн\n`;
+      tooltipText += `<span style="color: #eaee19ff; font-weight: bold;">Вартість #2 ${price2UAH}грн</span>\n`;
+    } else {
+      tooltipText += `<span style="color: #eaee19ff; font-weight: bold;">Вартість #1 ${price1UAH}грн</span>\n`;
+      tooltipText += `<span style="color: #eaee19ff; font-weight: bold;">Вартість #2 ${price2UAH}грн</span>\n`;
+    }
+    
+    tooltipText += `\nКонтроль оплати ${paymentControlUAH}грн`;
+    
+    return {
+      current: Math.round((priceType === 'price1' ? price1 : priceType === 'price2' ? price2 : totalValue) * rateToUse),
+      total: totalUAH,
+      paymentControl: paymentControlUAH,
+      formatted: tooltipText
+    };
+  }, [itemForTooltip, usdRate, originalUsdRate, priceType, selectedInvoiceData, saleItems]);
+
+  const priceInfo = useMemo(() => calculatePriceInUAH(), [calculatePriceInUAH]);
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    let input = e.target.value;
+    // Замінюємо кому на крапку для зручності введення
+    input = input.replace(/,/g, '.');
+    // Дозволяємо тільки цифри та крапку
+    input = input.replace(/[^\d.]/g, '');
+    // Перевіряємо, щоб була тільки одна крапка
+    const parts = input.split('.');
+    if (parts.length > 2) {
+      return;
+    }
+    setEditValue(input);
+  };
+
+  const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+    // Виділяємо весь текст при фокусі
+    e.target.select();
+  };
+
+  if (isEditing) {
+    return (
+      <TextField
+        inputRef={inputRef}
+        size="small"
+        value={editValue}
+        onChange={handleChange}
+        onBlur={handleBlur}
+        onKeyDown={handleKeyDown}
+        onFocus={handleFocus}
+        autoFocus
+        disabled={disabled}
+        sx={{ ...sx, '& .MuiInputBase-input': { textAlign: 'right', p: 1 } }}
+        inputProps={{ style: { textAlign: 'right' } }}
+      />
+    );
+  }
+
+  return (
+    <Tooltip 
+      title={
+        priceInfo && priceInfo.formatted ? (
+          <div 
+            style={{ whiteSpace: 'pre-line', textAlign: 'left' }}
+            dangerouslySetInnerHTML={{ 
+              __html: priceInfo.formatted.replace(/\n/g, '<br/>') 
+            }}
+          />
+        ) : null
+      } 
+      arrow 
+      placement="top"
+      disableInteractive
+    >
+      <Box
+        component="span"
+        onClick={handleClick}
+        sx={{
+          display: 'inline-block',
+          width: '100%',
+          ...sx,
+          textAlign: 'right',
+          cursor: disabled ? 'default' : 'pointer',
+          '&:hover': {
+            bgcolor: disabled ? 'transparent' : 'action.hover',
+            borderRadius: 1
+          }
+        }}
+      >
+        <Typography
+          variant="body2"
+          component="span"
+          sx={{
+            p: 1,
+            color: value === 0 ? 'text.disabled' : 'text.primary'
+          }}
+        >
+          {showPercent ? `${value}%` : roundToInteger ? Math.round(value).toFixed(2) : value.toFixed(2)}
+        </Typography>
+      </Box>
+    </Tooltip>
+  );
+});
+
+interface Sale {
+  _id: string;
+  saleNumber?: string; // Унікальний номер угоди
+  carId?: string;
+  partIds: string[];
+  invoiceIds?: string[]; // ID накладних, доданих до угоди
+  invoiceData?: Array<{ // Дані накладних (завантажуються динамічно з shipments за ID)
+    _id: any; // Може бути string або ObjectId
+    documentNumber: string;
+    recipientFullName?: string;
+    recipientPhone?: string;
+    dateCreated?: string;
+    createdAt?: string;
+    status?: string; // Статус відправки
+  }>;
+  saleItems?: Array<{ // Всі товари в замовленні (включаючи з каталогу) з цінами
+    partId?: string; // ID запчастини з каталогу (якщо є)
+    itemNumber: string;
+    name: string;
+    brandModel?: string;
+    quantity: number;
+    price: number;
+    price1?: number;
+    price2?: number;
+    priceExtra?: number;
+    priceExtraPlus?: number;
+    pricePercent?: number;
+    returnedQuantity?: number;
+  }>;
+  manualItems?: Array<{ // Товари, додані вручну (без partId) - залишається для сумісності
+    itemNumber: string;
+    name: string;
+    brandModel?: string;
+    quantity: number;
+    price: number;
+    price1?: number;
+    price2?: number;
+    priceExtra?: number;
+    priceExtraPlus?: number;
+    pricePercent?: number;
+  }>;
+  deliveryMethod?: string; // Спосіб доставки
+  responsibleUserId?: string; // ID відповідального користувача
+  customerName?: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  saleDate: string;
+  amount: number;
+  currency: string;
+  amountInUSD: number;
+  status: string;
+  paymentMethod?: string;
+  paymentInfo?: {
+    type: 'cod' | 'fop' | 'transfer' | 'cash';
+    prepaymentAmount?: number;
+    prepaymentSource?: 'fop' | 'transfer';
+    prepaymentSenderId?: string;
+    prepaymentSenderName?: string;
+    controlAmount?: number;
+    fopSenderId?: string;
+    fopSenderName?: string;
+    cashCurrency?: 'USD' | 'UAH' | string;
+  };
+  notes?: string;
+  declaredValue?: number;
+  usdRate?: number;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export default function SalesPage() {
+  const { isAuthenticated, isLoading } = useAuth();
+  const router = useRouter();
+  const { showNotification } = useNotificationContext();
+  
+  // Встановлюємо заголовок сторінки
+  useEffect(() => {
+    document.title = 'Продажі - Каталог AT';
+  }, []);
+
+  // Встановлення поточної дати при ініціалізації (тільки на клієнті)
+  useEffect(() => {
+    if (typeof window !== 'undefined' && !formData.saleDate) {
+      setFormData(prev => ({
+        ...prev,
+        saleDate: new Date().toISOString().split('T')[0]
+      }));
+    }
+  }, []);
+
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const [userPermissions, setUserPermissions] = useState<any>(null);
+  const [sales, setSales] = useState<(Sale | null)[]>([]); // null для незавантажених елементів
+  
+  const [totalSalesCount, setTotalSalesCount] = useState(0); // Загальна кількість продажів
+  const [loading, setLoading] = useState(false);
+  const [loadedPages, setLoadedPages] = useState<Set<number>>(new Set()); // Відстеження завантажених сторінок
+  const [loadingPages, setLoadingPages] = useState<Set<number>>(new Set()); // Відстеження сторінок, які зараз завантажуються
+  const SALES_PAGE_SIZE = 100; // Розмір сторінки для завантаження
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(25);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState<string>('all');
+  const [deliveryMethodFilter, setDeliveryMethodFilter] = useState<string>('all');
+  const [responsibleFilter, setResponsibleFilter] = useState<string>('all');
+  const [dateFromFilter, setDateFromFilter] = useState<string>('');
+  const [dateToFilter, setDateToFilter] = useState<string>('');
+  const [highlightExtra, setHighlightExtra] = useState<boolean>(false);
+  const [filtersMenuAnchor, setFiltersMenuAnchor] = useState<null | HTMLElement>(null);
+  const [salesReportOpen, setSalesReportOpen] = useState(false);
+  const [partsCache, setPartsCache] = useState<Map<string, { itemNumber?: string; name?: string }>>(new Map()); // Кеш для запчастин
+  const [openDialog, setOpenDialog] = useState(false);
+  const [editingSale, setEditingSale] = useState<Sale | null>(null);
+  const [formData, setFormData] = useState({
+    carId: '',
+    partIds: [] as string[],
+    customerName: '',
+    customerPhone: '',
+    customerEmail: '',
+    saleDate: '',
+    amount: '',
+    currency: 'USD',
+    amountInUSD: '',
+    status: 'completed',
+    paymentMethod: '',
+    notes: ''
+  });
+
+  // Оголошення змінних, які потрібні для функцій
+  const [usdRate, setUsdRate] = useState<number | null>(null); // Курс USD за дату замовлення
+  const [declaredValue, setDeclaredValue] = useState<number | null>(null); // Оголошена вартість угоди
+
+  // Функції для безпечного оновлення товарів за ID
+  const updateSaleItem = useCallback((itemId: string, updates: Partial<typeof saleItems[0]>) => {
+    setSaleItems(prevItems => {
+      const updatedItems = prevItems.map(item => 
+        item.id === itemId ? { ...item, ...updates } : item
+      );
+      
+      // % від продажу та інші поля поза ціною/кількістю не змінюють суму угоди для ліміту declaredValue
+      const updateAffectsLineTotalForCap = Object.keys(updates).some((key) =>
+        ['price', 'price1', 'price2', 'priceExtra', 'priceExtraPlus', 'quantity', 'returnedQuantity'].includes(key)
+      );
+      
+      // Перевіряємо, чи зміна цін не порушує баланс сум
+      if (usdRate && usdRate > 0 && declaredValue && declaredValue > 0 && updateAffectsLineTotalForCap) {
+        // Обчислюємо нову загальну суму товарів
+        const newTotalSum = updatedItems.reduce((sum, item) => {
+          const price1 = item.price1 ?? item.price ?? 0;
+          const price2 = item.price2 ?? 0;
+          const priceExtra = item.priceExtra ?? 0;
+          const priceExtraPlus = item.priceExtraPlus ?? 0;
+          // pricePercent не враховується в розрахунку суми угоди, оскільки це комісія
+          const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+          return sum + ((price1 + price2 + priceExtra + priceExtraPlus) * Math.max(0, effectiveQuantity));
+        }, 0);
+        
+        const newTotalInUAH = Math.round(newTotalSum * usdRate);
+        
+        // Якщо нова сума перевищує declaredValue, скасовуємо зміну
+        if (newTotalInUAH > declaredValue) {
+          console.warn(`Попередження: зміна ціни призведе до перевищення суми угоди (${newTotalInUAH} > ${declaredValue} грн). Зміну скасовано.`);
+          return prevItems; // Повертаємо попередній стан
+        }
+      }
+      
+      return updatedItems;
+    });
+  }, [usdRate, declaredValue]);
+
+  const removeSaleItem = useCallback((itemId: string) => {
+    setSaleItems(prevItems => prevItems.filter(item => item.id !== itemId));
+  }, []);
+
+  const [saleItems, setSaleItems] = useState<Array<{
+    id: string;
+    partId?: string;
+    itemNumber: string;
+    name: string;
+    brandModel?: string; // Авто
+    quantity: number;
+    price: number; // Основна ціна (для сумісності)
+    price1?: number; // Ціна Романа
+    price2?: number; // Ціна Наша
+    priceExtra?: number; // Ціна Екстра
+    priceExtraPlus?: number; // Ціна Екстра +
+    pricePercent?: number; // % від продажу (7% від суми Романа + Наша)
+    available?: number;
+    returnedQuantity?: number; // Кількість повернених товарів
+    isExtraManuallySet?: boolean; // Прапорець, що вказує, чи користувач явно встановив Екстра
+  }>>([]);
+  const [addItemDialogOpen, setAddItemDialogOpen] = useState(false);
+  const [deliveryMethod, setDeliveryMethod] = useState<string>('');
+  const [users, setUsers] = useState<Array<{ _id: string; name: string }>>([]);
+  const [responsibleUserId, setResponsibleUserId] = useState<string>('');
+  const [invoiceDialogOpen, setInvoiceDialogOpen] = useState(false);
+  const [shipments, setShipments] = useState<Array<{
+    _id: string;
+    documentNumber: string;
+    status: string;
+    recipientFullName?: string;
+    recipientPhone?: string;
+    cityRecipient?: string;
+    recipientAddress?: string;
+    dateCreated?: string;
+    createdAt: string;
+    announcedPrice?: number;
+    senderName?: string;
+    senderFullName?: string;
+    warehouseRecipientNumber?: string;
+  }>>([]);
+  const [loadingShipments, setLoadingShipments] = useState(false);
+  const [allShipments, setAllShipments] = useState<any[]>([]); // Всі доступні відправки для перевірки
+  const [shipmentsCache, setShipmentsCache] = useState<{data: any[], timestamp: number} | null>(null); // Кеш відправлень
+  const [SHIPMENTS_CACHE_DURATION] = useState(5 * 60 * 1000); // 5 хвилин кешування
+  const [invoiceDateFilter, setInvoiceDateFilter] = useState<string>('');
+  const [invoiceNumberFilter, setInvoiceNumberFilter] = useState<string>('');
+  const [invoicePhoneFilter, setInvoicePhoneFilter] = useState<string>('');
+  const [invoiceRecipientFilter, setInvoiceRecipientFilter] = useState<string>('');
+  const [includeArchived, setIncludeArchived] = useState<boolean>(false);
+  const [selectedInvoices, setSelectedInvoices] = useState<Set<string>>(new Set());
+  const [selectedInvoiceData, setSelectedInvoiceData] = useState<Array<{
+    documentNumber: string;
+    _id: string;
+    recipientFullName?: string;
+    recipientPhone?: string;
+    dateCreated?: string;
+    createdAt?: string;
+    status?: string;
+    announcedPrice?: number;
+    afterpaymentOnGoodsCost?: number;
+    cityRecipient?: string;
+    warehouseRecipientNumber?: string;
+    recipientDateTime?: string;
+  }>>([]);
+  // Тимчасовий стан для вибраних відправок у діалозі (до натискання ОК)
+  const [tempSelectedInvoices, setTempSelectedInvoices] = useState<Set<string>>(new Set());
+  const [tempSelectedInvoiceData, setTempSelectedInvoiceData] = useState<Array<{
+    documentNumber: string;
+    _id: string;
+    recipientFullName?: string;
+    recipientPhone?: string;
+    dateCreated?: string;
+    createdAt?: string;
+    status?: string;
+    announcedPrice?: number;
+    afterpaymentOnGoodsCost?: number;
+    cityRecipient?: string;
+    warehouseRecipientNumber?: string;
+    recipientDateTime?: string;
+  }>>([]);
+  const [usedInvoiceIds, setUsedInvoiceIds] = useState<Set<string>>(new Set()); // ID накладних, які вже додані до інших угод
+  const [invoiceToSaleMap, setInvoiceToSaleMap] = useState<Map<string, { saleNumber?: string; saleId: string }>>(new Map()); // Мапа invoiceId -> sale info
+  const [foundInvoiceInOtherSale, setFoundInvoiceInOtherSale] = useState<{ documentNumber: string; saleNumber?: string; isArchived?: boolean } | null>(null); // Накладна, яка вже додана до іншого замовлення
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [saleToDelete, setSaleToDelete] = useState<string | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    open: boolean;
+    title: string;
+    message: string;
+    onConfirm: () => void;
+    onCancel: () => void;
+  }>({
+    open: false,
+    title: '',
+    message: '',
+    onConfirm: () => {},
+    onCancel: () => {}
+  });
+  const [initialFormData, setInitialFormData] = useState<any>(null); // Початкові дані для порівняння
+  const [originalDeclaredValue, setOriginalDeclaredValue] = useState<number | null>(null); // Оригінальне початкове значення declaredValue (до будь-яких змін)
+  const [originalUsdRate, setOriginalUsdRate] = useState<number | null>(null); // Оригінальний курс на дату (не повинен змінюватися автоматично)
+  const [hasChanges, setHasChanges] = useState(false); // Відстеження змін для показу кнопки "Зберегти"
+  const [hasInitialLoad, setHasInitialLoad] = useState(false); // Відстеження початкового завантаження
+  const [isUsdRateManual, setIsUsdRateManual] = useState(false); // Чи курс USD встановлено вручну
+  const [isDeclaredValueManual, setIsDeclaredValueManual] = useState(false); // Чи declaredValue встановлено вручну
+  const [justSaved, setJustSaved] = useState(false);
+  const [isLoadingOrder, setIsLoadingOrder] = useState(false); // Прапорець завантаження замовлення (блокуєче автоматичний перерахунок)
+  const [isOrderJustLoaded, setIsOrderJustLoaded] = useState(false); // Прапорець, що замовлення щойно завантажено (блокує перерахунок Екстра одразу після завантаження)
+  const [isPaid, setIsPaid] = useState(false); // Стан оплати замовлення
+  const [paymentDialogOpen, setPaymentDialogOpen] = useState(false); // Діалог внесення оплати
+  // Стани для варіантів оплати
+  const [paymentTypes, setPaymentTypes] = useState<Array<'cod' | 'fop' | 'transfer' | 'cash'>>([]); // Типи оплати (можна вибрати кілька)
+  const [prepaymentAmount, setPrepaymentAmount] = useState<number>(0); // Сума передоплати
+  const [prepaymentSource, setPrepaymentSource] = useState<'fop' | 'transfer' | ''>(''); // Джерело передоплати (ФОП чи Переказ)
+  const [prepaymentSenderId, setPrepaymentSenderId] = useState<string>(''); // ID відправника для передоплати (якщо ФОП)
+  const [prepaymentSenderName, setPrepaymentSenderName] = useState<string>(''); // Ім'я відправника для передоплати (якщо ФОП)
+  const [controlAmount, setControlAmount] = useState<number | null>(null); // Сума контролю оплати
+  const [fopSenderId, setFopSenderId] = useState<string>(''); // ID відправника для оплати на ФОП
+  const [fopSenderName, setFopSenderName] = useState<string>(''); // Ім'я відправника для оплати на ФОП
+  const [cashAmountUAH, setCashAmountUAH] = useState<number>(0); // Сума готівки в UAH
+  const [cashAmountUSD, setCashAmountUSD] = useState<number>(0); // Сума готівки в USD
+  const [transferAmount, setTransferAmount] = useState<number>(0); // Сума грошового переказу
+  const [tooltipUsdRate, setTooltipUsdRate] = useState<number | null>(null); // Курс USD для підказок
+  // Інформація про внесену оплату
+  const [paymentInfo, setPaymentInfo] = useState<{
+    types: Array<'cod' | 'fop' | 'transfer' | 'cash'>;
+    prepaymentAmount?: number;
+    prepaymentSource?: 'fop' | 'transfer';
+    prepaymentSenderId?: string;
+    prepaymentSenderName?: string;
+    controlAmount?: number;
+    fopSenderId?: string;
+    fopSenderName?: string;
+    cashAmountUAH?: number;
+    cashAmountUSD?: number;
+    transferAmount?: number;
+    cashCurrency?: 'USD' | 'UAH' | string;
+  } | null>(null);
+
+  // Допоміжні функції та refs
+  const resetCourseByDateNextRef = useRef(true);
+  const prepaymentValueBeforeBlurRef = useRef<number>(0);
+  
+  // Функція для отримання курсу USD за дату
+  const fetchUsdRateByDate = async (date: string, forceUpdate: boolean = false): Promise<number | null> => {
+    try {
+      console.log(`🔍 Fetching USD rate for date: ${date}, forceUpdate: ${forceUpdate}`);
+      const response = await fetch(`/api/currency-rates/by-date?date=${date}&forceUpdate=${forceUpdate}`, {
+        credentials: 'include',
+      });
+      
+      if (response.ok) {
+        const data = await response.json();
+        console.log(`📊 API response for ${date}:`, data);
+        if (data.rates && Object.keys(data.rates).length > 0) {
+          const rate = data.rates.USD; // Використовуємо нову структуру даних
+          console.log(`💰 USD rate found for ${date}: ${rate}`);
+          if (rate && rate > 0) {
+            // Округлюємо до 2 знаків після коми (соті)
+            const roundedRate = Math.round(rate * 100) / 100;
+            console.log(`✅ Rounded rate for ${date}: ${roundedRate}`);
+            return roundedRate;
+          }
+        } else {
+          console.log(`⚠️ No rates found for ${date}`);
+        }
+      } else {
+        console.error(`❌ API error for ${date}:`, response.status, response.statusText);
+      }
+      
+      console.log(`🔄 Returning null for ${date} - no rate found`);
+      return null; // Повертаємо null замість 0, коли курс відсутній
+    } catch (error) {
+      console.error('❌ Помилка завантаження курсу USD:', error);
+      return null;
+    }
+  };
+
+  // Функція для завантаження курсу USD для нового замовлення
+  const loadUsdRateForDate = useCallback(async (date: string) => {
+    if (!date) return;
+    
+    console.log(`🚀 Loading USD rate for new order date: ${date}`);
+    try {
+      const rate = await fetchUsdRateByDate(date, true); // forceUpdate=true для нового замовлення
+      console.log(`📈 Setting USD rate to: ${rate} for date: ${date}`);
+      setUsdRate(rate); // Встановлюємо rate (може бути null або число)
+      setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
+      // Не показуємо попередження - курс не є обов'язковим для створення замовлення
+    } catch (error) {
+      console.error('❌ Помилка завантаження курсу USD для нового замовлення:', error);
+      setUsdRate(null);
+      setIsUsdRateManual(false);
+      // Не показуємо помилку - користувач зможе встановити курс пізніше
+    }
+  }, [fetchUsdRateByDate]);
+
+  // Перевірка автентифікації та прав доступу
+  useEffect(() => {
+    const fetchUserPermissions = async () => {
+      try {
+        const response = await fetch('/api/users/verify', { credentials: 'include' });
+        if (response.ok) {
+          const data = await response.json();
+          setUserPermissions(data.user.permissions);
+          
+          if (!data.user.permissions?.sales && !data.user.permissions?.salesView) {
+            router.push('/catalog');
+            return;
+          }
+        }
+      } catch (error) {
+        console.error('Помилка при отриманні прав доступу:', error);
+      }
+    };
+
+    if (isAuthenticated) {
+      fetchUserPermissions();
+    }
+  }, [isAuthenticated, isLoading, router]);
+
+  // Список користувачів для колонки «Відповідальний» і фільтра (ім'я за ID)
+  useEffect(() => {
+    if (!isAuthenticated || (!userPermissions?.sales && !userPermissions?.salesView)) {
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const response = await fetch('/api/users/active', { credentials: 'include' });
+        if (!response.ok) return;
+        const data = await response.json();
+        const list = data.users || [];
+        if (!cancelled) {
+          setUsers(
+            list.map((u: { _id: unknown; name?: string }) => ({
+              _id: normalizeId(u._id),
+              name: u.name || ''
+            }))
+          );
+        }
+      } catch {
+        // ігноруємо — таблиця покаже «-» якщо список недоступний
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, userPermissions]);
+
+  // Функція для завантаження даних накладних для продажів
+  const loadInvoiceDataForSales = useCallback(async (salesData: any[]) => {
+    const salesWithInvoiceData = await Promise.all(
+      salesData.map(async (sale: any) => {
+        if (sale.invoiceIds && sale.invoiceIds.length > 0) {
+          try {
+            const response = await fetch(`/api/shipments?ids=${sale.invoiceIds.join(',')}&includeAll=true`, {
+              credentials: 'include',
+            });
+            
+            if (response.ok) {
+              const shipmentsData = await response.json();
+              return {
+                ...sale,
+                invoiceData: shipmentsData.shipments || []
+              };
+            } else {
+              console.error(`Помилка shipments API для продажу ${sale.saleNumber}:`, response.status);
+            }
+          } catch (error) {
+            console.error('Error loading invoice data for sale:', sale._id, error);
+          }
+        }
+        
+        return sale;
+      })
+    );
+    
+    return salesWithInvoiceData;
+  }, []);
+
+  // Завантаження першої сторінки та загальної кількості
+  const loadSales = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (statusFilter !== 'all') {
+        params.append('status', statusFilter);
+      }
+      if (responsibleFilter !== 'all') {
+        params.append('responsibleUserId', responsibleFilter);
+      }
+      if (dateFromFilter) {
+        params.append('startDate', dateFromFilter);
+      }
+      if (dateToFilter) {
+        params.append('endDate', dateToFilter);
+      }
+      if (paymentMethodFilter !== 'all') {
+        params.append('paymentMethod', paymentMethodFilter);
+      }
+      if (deliveryMethodFilter !== 'all') {
+        params.append('deliveryMethod', deliveryMethodFilter);
+      }
+      if (searchTerm) {
+        params.append('search', searchTerm);
+      }
+
+      // Пагінація та загальна кількість для віртуалізованої таблиці
+      params.append('limit', SALES_PAGE_SIZE.toString());
+      params.append('skip', '0');
+      params.append('total', 'true');
+
+      const response = await fetch(`/api/sales?${params}`, {
+        credentials: 'include',
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error('API sales помилка:', response.status, errorText);
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+
+      const data = await response.json();
+      const salesData = data.sales || [];
+      const total =
+        data.pagination?.total ??
+        (typeof data.count === 'number' ? data.count : salesData.length);
+
+      setTotalSalesCount(total);
+
+      // Крок 1.5: Завантажуємо всі продажі з накладними для invoiceToSaleMap
+      const invoiceMapResponse = await fetch('/api/sales?hasInvoices=true', {
+        credentials: 'include',
+      });
+
+      if (invoiceMapResponse.ok) {
+        const invoiceData = await invoiceMapResponse.json();
+        const usedIds = new Set<string>();
+        const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
+
+        invoiceData.sales?.forEach((sale: any) => {
+          if (sale.invoiceIds) {
+            sale.invoiceIds.forEach((id: string) => {
+              usedIds.add(normalizeId(id));
+              invoiceMap.set(normalizeId(id), {
+                saleNumber: sale.saleNumber,
+                saleId: sale._id
+              });
+            });
+          }
+        });
+        setUsedInvoiceIds(usedIds);
+        setInvoiceToSaleMap(invoiceMap);
+      }
+
+      const salesWithInvoiceData = await loadInvoiceDataForSales(salesData);
+      
+      setSales(salesWithInvoiceData);
+      setLoadedPages(new Set([0]));
+    } catch (error) {
+      console.error('Error loading sales:', error);
+      showNotification('Помилка при завантаженні продажів', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [statusFilter, responsibleFilter, dateFromFilter, dateToFilter, paymentMethodFilter, deliveryMethodFilter, searchTerm, showNotification, loadInvoiceDataForSales]);
+
+  // Початкове завантаження продажів
+  useEffect(() => {
+    if (isAuthenticated && userPermissions && (userPermissions.sales || userPermissions.salesView)) {
+      loadSales();
+    }
+  }, [isAuthenticated, userPermissions, loadSales]);
+
+  // Helper to revert optimistic updates on error
+  const revertOptimisticUpdate = () => {
+    showNotification('Помилка при збереженні змін, оновлюємо дані...', 'warning');
+    setTimeout(() => loadSales(), 100); // Відкладений виклик для уникнення циклічної залежності
+  };
+
+  // Helper functions for dialog management
+  const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
+  
+  const closeConfirmDialog = () => {
+    setConfirmDialogOpen(false);
+  };
+
+  const [paymentDetailsDialogOpen, setPaymentDetailsDialogOpen] = useState(false);
+  const [selectedShipment, setSelectedShipment] = useState<any>(null);
+  // Сума угоди в USD: лише ціни #1 та #2 (без Екстра та Екстра+)
+  const totalAmount = useMemo(() => {
+    return saleItems.reduce((sum, item) => {
+      const price1 = item.price1 ?? item.price ?? 0;
+      const price2 = item.price2 ?? 0;
+      const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+      return sum + (price1 + price2) * Math.max(0, effectiveQuantity);
+    }, 0);
+  }, [saleItems]);
+  const [previousSaleDate, setPreviousSaleDate] = useState<string>('');
+  const [pendingDateChange, setPendingDateChange] = useState<string | null>(null);
+  const [dateChangeDialogOpen, setDateChangeDialogOpen] = useState<boolean>(false);
+  const [loadingShipmentDetails, setLoadingShipmentDetails] = useState<boolean>(false);
+  const [shipmentDetailsOpen, setShipmentDetailsOpen] = useState<boolean>(false);
+  const isDeclaredValueManualChangeRef = useRef<boolean>(false);
+  const isRadioClickRef = useRef<boolean>(false);
+  const [senders, setSenders] = useState<Array<{ _id: string; name: string }>>([]);
+
+  useEffect(() => {
+    if (!openDialog) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const response = await fetch('/api/senders', { credentials: 'include' });
+        if (!response.ok) return;
+        const data = await response.json();
+        const list = data.senders || [];
+        if (!cancelled) {
+          setSenders(
+            list.map((s: { _id: unknown; name?: string }) => ({
+              _id: String(s._id),
+              name: s.name || ''
+            }))
+          );
+        }
+      } catch (e) {
+        console.error('Помилка завантаження відправників для оплати:', e);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [openDialog]);
+
+  // Завантаження курсу USD за дату замовлення (для всіх замовлень)
+  useEffect(() => {
+    // Завантажуємо курс тільки для НОВОГО замовлення або якщо курс встановлено вручну
+    // Для існуючого замовлення курс повинен залишатись збереженим
+    if (formData.saleDate && !editingSale) {
+      console.log(`📅 Date changed to: ${formData.saleDate}, loading rate for NEW order...`);
+      console.log(`📝 Editing sale: ${!!editingSale}, Manual rate: ${isUsdRateManual}`);
+      loadUsdRateForDate(formData.saleDate);
+    }
+  }, [formData.saleDate, editingSale, isUsdRateManual, loadUsdRateForDate]);
+
+  // Завантаження курсу USD за дату замовлення для підказки (завжди завантажуємо за датою)
+  useEffect(() => {
+    const fetchTooltipRate = async () => {
+      if (!formData.saleDate) return;
+      
+      try {
+        const dateStr = formData.saleDate;
+        const response = await fetch(
+          `/api/currency-rates?currency=USD&dateFrom=${dateStr}&dateTo=${dateStr}`,
+          { credentials: 'include' }
+        );
+
+        if (response.ok) {
+          const data = await response.json();
+          if (data.rates && data.rates.length > 0) {
+            // Використовуємо курс продажу (sellRate)
+            const rate = data.rates[0].sellRate;
+            setTooltipUsdRate(rate);
+          } else {
+            setTooltipUsdRate(null);
+          }
+        } else {
+          setTooltipUsdRate(null);
+        }
+      } catch (error) {
+        console.error('Помилка завантаження курсу USD для підказки:', error);
+        setTooltipUsdRate(null);
+      }
+    };
+
+    fetchTooltipRate();
+  }, [formData.saleDate, justSaved]);
+
+  // Функція для нормалізації дати
+  const normalizeDate = (dateStr: string) => {
+    if (!dateStr) return '';
+    const date = new Date(dateStr);
+    return date.toISOString().split('T')[0];
+  };
+
+  // Функція для перерахунку Екстра при зміні цін #1 або #2
+  // Сценарій 1: Екстра = (Сума угоди в грн / Курс $) - (Ціна #1 + Ціна #2 + Екстра+)
+  // Розподіляється пропорційно до суми (Ціна #1 + Ціна #2 + Екстра+) кожного товару
+  const recalculateExtra = (
+    items: Array<{
+      id: string;
+      partId?: string;
+      itemNumber: string;
+      name: string;
+      brandModel?: string;
+      quantity: number;
+      price: number;
+      price1?: number;
+      price2?: number;
+      priceExtra?: number;
+      priceExtraPlus?: number;
+      pricePercent?: number;
+      available?: number;
+      returnedQuantity?: number;
+      isExtraManuallySet?: boolean;
+    }>,
+    currentUsdRate: number | null,
+    currentDeclaredValue: number | null
+  ) => {
+    if (!currentUsdRate || currentUsdRate <= 0 || !currentDeclaredValue || currentDeclaredValue <= 0) {
+      // Якщо немає курсу або суми угоди, залишаємо Екстра без змін
+      // Користувач зможе встановити курс пізніше для автоматичного розрахунку
+      return items.map(item => ({
+        ...item,
+        priceExtra: item.isExtraManuallySet ? item.priceExtra : 0 // Зберігаємо вручну встановлене значення
+      }));
+    }
+
+    // Обчислюємо загальну суму в доларах (Сума угоди в грн / Курс $)
+    const totalInUSD = currentDeclaredValue / currentUsdRate;
+
+    // Обчислюємо загальну суму товарів БЕЗ Екстра (Ціна #1 + Ціна #2 + Екстра+) для всіх товарів
+    const totalItemsSumWithoutExtra = items.reduce((sum, item) => {
+      const price1 = item.price1 ?? item.price ?? 0;
+      const price2 = item.price2 ?? 0;
+      const priceExtraPlus = item.priceExtraPlus ?? 0;
+      const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
+      const itemTotal = (price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity);
+      return sum + itemTotal;
+    }, 0);
+
+    // Якщо немає товарів, повертаємо без змін
+    if (items.length === 0) {
+      return items;
+    }
+
+    // Якщо загальна сума товарів (без Екстра) вже перевищує або дорівнює загальній сумі в USD,
+    // встановлюємо Екстра в 0 для всіх товарів
+    // Але зберігаємо прапорець isExtraManuallySet, якщо він був встановлений
+    if (totalItemsSumWithoutExtra >= totalInUSD) {
+      return items.map(item => ({
+        ...item,
+        priceExtra: 0
+      }));
+    }
+
+    // Якщо загальна сума товарів дорівнює 0, але є загальна сума в USD, розподіляємо рівномірно
+    if (totalItemsSumWithoutExtra <= 0) {
+      const totalQuantity = items.reduce((sum, item) => {
+        const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
+        return sum + Math.max(0, effectiveQuantity);
+      }, 0);
+      if (totalQuantity > 0) {
+        return items.map(item => {
+          const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
+          const itemQuantity = Math.max(0, effectiveQuantity);
+          const proportion = itemQuantity / totalQuantity;
+          const itemShareInUSD = totalInUSD * proportion;
+          const price1 = item.price1 ?? item.price ?? 0;
+          const price2 = item.price2 ?? 0;
+          const priceExtraPlus = item.priceExtraPlus ?? 0;
+          const itemSum = (price1 + price2 + priceExtraPlus) * itemQuantity;
+          const extraAmount = itemShareInUSD - itemSum;
+          const roundedExtra = Math.round(extraAmount * 100) / 100;
+          return {
+            ...item,
+            priceExtra: Math.max(0, roundedExtra)
+          };
+        });
+      }
+      return items.map(item => ({
+        ...item,
+        priceExtra: 0
+      }));
+    }
+
+    // Розподіляємо загальну суму в USD пропорційно до суми (Ціна #1 + Ціна #2 + Екстра+) кожного товару
+    // Екстра = (Загальна сума в USD * Пропорція товару) - (Ціна #1 + Ціна #2 + Екстра+)
+    return items.map(item => {
+      // Якщо користувач явно встановив Екстра в 0, не перераховуємо його
+      if (item.isExtraManuallySet && (item.priceExtra === 0 || item.priceExtra === null || item.priceExtra === undefined)) {
+        return {
+          ...item,
+          priceExtra: 0
+        };
+      }
+      
+      const price1 = item.price1 ?? item.price ?? 0;
+      const price2 = item.price2 ?? 0;
+      const priceExtraPlus = item.priceExtraPlus ?? 0;
+      const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
+      const itemSum = (price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity);
+      
+      // Пропорція товару в загальній сумі (без Екстра)
+      const proportion = itemSum / totalItemsSumWithoutExtra;
+      
+      // Частка товару в загальній сумі USD
+      const itemShareInUSD = totalInUSD * proportion;
+      
+      // Екстра = Частка в USD - (Ціна #1 + Ціна #2 + Екстра+)
+      const extraAmount = itemShareInUSD - itemSum;
+      
+      // Округлюємо до 2 знаків після коми
+      const roundedExtra = Math.round(extraAmount * 100) / 100;
+      
+      // Перевіряємо, щоб сума товарів з Екстра не перевищувала загальну суму в USD
+      const itemTotalWithExtra = itemSum + roundedExtra;
+      if (itemTotalWithExtra > itemShareInUSD && roundedExtra > 0) {
+        // Якщо перевищує, зменшуємо Екстра до максимально можливого значення
+        const maxExtra = Math.max(0, itemShareInUSD - itemSum);
+        return {
+          ...item,
+          priceExtra: Math.round(maxExtra * 100) / 100 // Екстра не може бути від'ємною
+        };
+      }
+      
+      return {
+        ...item,
+        priceExtra: Math.max(0, roundedExtra) // Екстра не може бути від'ємною
+      };
+    });
+  };
+
+ // Функція для валідації та коригування Екстра, щоб загальна сума не перевищувала declaredValue
+  const validateAndAdjustExtra = (
+    items: Array<{
+      id: string;
+      partId?: string;
+      itemNumber: string;
+      name: string;
+      brandModel?: string;
+      quantity: number;
+      price: number;
+      price1?: number;
+      price2?: number;
+      priceExtra?: number;
+      priceExtraPlus?: number;
+      pricePercent?: number;
+      available?: number;
+      returnedQuantity?: number;
+      isExtraManuallySet?: boolean;
+    }>,
+    currentUsdRate: number | null,
+    currentDeclaredValue: number | null
+  ) => {
+    if (!currentUsdRate || currentUsdRate <= 0 || !currentDeclaredValue || currentDeclaredValue <= 0) {
+      return items;
+    }
+
+    // Обчислюємо загальну суму в доларах (без урахування % від продажу)
+    const totalInUSD = items.reduce((sum, item) => {
+      const price1 = item.price1 ?? item.price ?? 0;
+      const price2 = item.price2 ?? 0;
+      const priceExtra = item.priceExtra ?? 0;
+      const priceExtraPlus = item.priceExtraPlus ?? 0;
+      // pricePercent не враховується в сумі угоди, оскільки це комісія
+      const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
+      const itemTotal = (price1 + price2 + priceExtra + priceExtraPlus) * Math.max(0, effectiveQuantity);
+      // pricePercent không tính vào phép tính giá iced, vì nó là hoa tiêu
+      return sum + itemTotal;
+    }, 0);
+
+    // pricePercent không tính vào phép tính giá iced, vì nó là hoa tiêu
+    const maxTotalInUSD = currentDeclaredValue / currentUsdRate;
+
+    // якщо загальна сума не перевищує максимум, повертаємо без змін
+    if (totalInUSD <= maxTotalInUSD) {
+      return items;
+    }
+
+    // Якщо перевищує, коригуємо Екстра пропорційно
+    const excess = totalInUSD - maxTotalInUSD;
+    const totalExtra = items.reduce((sum, item) => {
+      const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
+      return sum + ((item.priceExtra ?? 0) * Math.max(0, effectiveQuantity));
+    }, 0);
+
+    if (totalExtra <= 0) {
+      // Якщо немає Екстра, повертаємо без змін (не можна зменшити price1 або price2 автоматично)
+      return items;
+    }
+
+    // Зменшуємо Екстра пропорційно
+    // Але не змінюємо товари, де користувач явно встановив Екстра в 0
+    return items.map(item => {
+      // Якщо користувач явно встановив Екстра в 0, не змінюємо його
+      if (item.isExtraManuallySet && (item.priceExtra === 0 || item.priceExtra === null || item.priceExtra === undefined)) {
+        return item;
+      }
+      
+      const currentExtra = item.priceExtra ?? 0;
+      const itemExtraTotal = currentExtra * (item.quantity || 1);
+      const proportion = totalExtra > 0 ? itemExtraTotal / totalExtra : 0;
+      const reduction = excess * proportion;
+      const newExtra = Math.max(0, currentExtra - (reduction / (item.quantity || 1)));
+      const roundedExtra = Math.round(newExtra * 100) / 100;
+      
+      return {
+        ...item,
+        priceExtra: roundedExtra
+      };
+    });
+  };
+
+  // Функція для перевірки чи є інші відправки на ту саму дату з тим самим номером отримувача
+  const hasOtherShipmentsForSameDateAndPhone = () => {
+    if (selectedInvoiceData.length === 0) return false;
+    
+    const firstInvoice = selectedInvoiceData[0];
+    const firstPhone = firstInvoice.recipientPhone?.replace(/\D/g, '') || '';
+    const firstDate = normalizeDate(firstInvoice.dateCreated || firstInvoice.createdAt || '');
+    
+    if (!firstPhone || !firstDate) return false;
+    
+    // Перевіряємо чи є інші відправки в allShipments з тією ж датою та телефоном
+    const otherShipments = allShipments.filter((shipment: any) => {
+      const shipmentPhone = shipment.recipientPhone?.replace(/\D/g, '') || '';
+      const shipmentDate = normalizeDate(shipment.dateCreated || shipment.createdAt || '');
+      
+      // Нормалізуємо shipment._id для порівняння
+      const shipmentId = shipment._id ? normalizeId(shipment._id) : '';
+      if (!shipmentId) return false;
+      
+      const isAlreadyAdded = selectedInvoiceData.some(inv => {
+        return inv._id ? normalizeId(inv._id) === shipmentId : false;
+      });
+      
+      return shipmentPhone === firstPhone && 
+             shipmentDate === firstDate && 
+             !isAlreadyAdded &&
+             !usedInvoiceIds.has(shipmentId);
+    });
+    
+    return otherShipments.length > 0;
+  };
+
+  // Нова логіка розрахунків відповідно до вимог
+  
+  // Розрахунок для самовивозу та Нової Пошти без відправки (основна валюта $)
+  useEffect(() => {
+    // Не виконуємо під час завантаження замовлення
+    if (isLoadingOrder || isOrderJustLoaded || justSaved) {
+      return;
+    }
+    
+    // Не виконуємо, якщо це ручна зміна declaredValue
+    if (isDeclaredValueManual) {
+      return;
+    }
+    
+    // Для самовивозу та Нової Пошти без відправки розраховуємо "Сума угоди (грн)"
+    // ВИКЛЮЧЕННЯ: Нова Пошта з відправкою - "Сума угоди (грн)" не змінюється автоматично
+    if ((deliveryMethod === 'self-pickup' || deliveryMethod === 'nova-poshta' || !deliveryMethod) && 
+        usdRate && usdRate > 0 && !selectedInvoiceData?.length) {
+      
+      const sum1 = saleItems.reduce((sum, item) => {
+        const price1 = item.price1 ?? item.price ?? 0;
+        const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+        return sum + (price1 * Math.max(0, effectiveQuantity));
+      }, 0);
+      const sum2 = saleItems.reduce((sum, item) => {
+        const price2 = item.price2 ?? 0;
+        const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+        return sum + (price2 * Math.max(0, effectiveQuantity));
+      }, 0);
+      const totalExtra = saleItems.reduce((sum, item) => {
+        const priceExtra = item.priceExtra ?? 0;
+        const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+        return sum + (priceExtra * Math.max(0, effectiveQuantity));
+      }, 0);
+      const totalSum = sum1 + sum2 + totalExtra;
+      const calculatedValue = Math.round(totalSum * usdRate);
+      
+      // Валідація: сума угоди не може бути меншою за розрахункову суму товарів
+      // Якщо розрахункова сума менша за поточну declaredValue, не оновлюємо її
+      if (declaredValue && calculatedValue < declaredValue) {
+        // Не оновлюємо declaredValue, щоб уникнути ситуації коли сума угоди < розрахункової суми
+        return;
+      }
+      
+      // Оновлюємо тільки якщо є реальна різниця і розрахункова сума не менша
+      if (!declaredValue || Math.abs(declaredValue - calculatedValue) > 1) {
+        setDeclaredValue(calculatedValue);
+      }
+    }
+  }, [saleItems, usdRate, isDeclaredValueManual, isLoadingOrder, isOrderJustLoaded, justSaved, deliveryMethod, selectedInvoiceData]);
+
+  // Розрахунок для Нової Пошти з відправкою - буде реалізовано покроково за інструкціями
+  useEffect(() => {
+    // Тимчасово вимкнено для покрокової реалізації
+    return;
+  }, []);
+
+  
+  // Завантаження відправок для вибору накладної
+  const loadShipments = async () => {
+    if (!invoiceDialogOpen) {
+      return;
+    }
+    
+    // Перевіряємо, чи завантажені usedInvoiceIds перед фільтрацією
+    // Якщо usedInvoiceIds порожній, але діалог відкритий, завантажуємо їх
+    if (usedInvoiceIds.size === 0) {
+      try {
+        const response = await fetch('/api/sales?hasInvoices=true', {
+          credentials: 'include',
+        });
+        if (response.ok) {
+          const data = await response.json();
+          const usedIds = new Set<string>();
+          const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
+          (data.sales || []).forEach((sale: Sale) => {
+            if (sale.invoiceIds && sale.invoiceIds.length > 0) {
+              sale.invoiceIds.forEach((id: any) => {
+                // Нормалізуємо ID до рядка для безпечного порівняння
+                const normalizedId = normalizeId(id);
+                
+                // Якщо це не поточна угода, яку редагуємо
+                if (!editingSale || sale._id !== editingSale._id) {
+                  usedIds.add(normalizedId);
+                  // Зберігаємо інформацію про замовлення для цієї накладної
+                  invoiceMap.set(normalizedId, {
+                    saleNumber: sale.saleNumber,
+                    saleId: sale._id
+                  });
+                }
+              });
+            }
+          });
+          setUsedInvoiceIds(usedIds);
+          setInvoiceToSaleMap(invoiceMap);
+        }
+      } catch (error) {
+        console.error('Помилка при завантаженні використаних накладних:', error);
+      }
+    }
+    
+    setLoadingShipments(true);
+    try {
+      const params = new URLSearchParams();
+      params.append('limit', '200');
+      
+      // Включаємо архівні відправлення тільки якщо галочка встановлена
+      // Якщо галочка встановлена, використовуємо includeAll, щоб показати і активні, і архівні
+      // Якщо галочка не встановлена, завантажуємо тільки активні
+      if (includeArchived) {
+        // Використовуємо includeAll, щоб показати і активні, і архівні відправлення
+        params.append('includeAll', 'true');
+      } else {
+        // Явно вказуємо, що не включаємо архівні
+        params.append('includeArchived', 'false');
+      }
+      
+      if (invoiceDateFilter) {
+        params.append('dateFrom', invoiceDateFilter);
+        params.append('dateTo', invoiceDateFilter);
+      }
+      
+      if (invoiceNumberFilter) {
+        params.append('documentNumber', invoiceNumberFilter);
+      }
+      
+      if (invoicePhoneFilter) {
+        // Видаляємо всі символи, залишаємо тільки цифри
+        const phoneDigits = invoicePhoneFilter.replace(/\D/g, '');
+        if (phoneDigits) {
+          params.append('recipientPhone', phoneDigits);
+        }
+      }
+      
+      if (invoiceRecipientFilter) {
+        params.append('recipientFullName', invoiceRecipientFilter);
+      }
+      
+      // Оптимізоване завантаження відправлень з кешуванням
+      const SHIPMENTS_PAGE_SIZE = 50;
+      const cacheTimestamp = Date.now();
+      
+      // Перевіряємо чи є актуальний кеш (тільки для активних відправлень без фільтрів)
+      // Не використовуємо кеш, якщо включено архівні, оскільки кеш містить тільки активні
+      const hasFilters = invoiceDateFilter || invoiceNumberFilter || invoicePhoneFilter || invoiceRecipientFilter;
+      const shouldUseCache = !includeArchived && !hasFilters && shipmentsCache && (cacheTimestamp - shipmentsCache.timestamp) < SHIPMENTS_CACHE_DURATION;
+      
+      if (shouldUseCache) {
+        setAllShipments(shipmentsCache.data);
+        // Застосовуємо фільтрацію навіть при використанні кешу
+        const cachedFilteredShipments = shipmentsCache.data?.filter((shipment: any) => {
+          // Нормалізуємо shipment._id до рядка для безпечного порівняння
+          const shipmentId = shipment._id ? normalizeId(shipment._id) : '';
+          
+          if (shipment.lastCreatedOnTheBasisNumber) {
+            return false;
+          }
+          
+          // Перевіряємо, чи відправлення вже додане до поточного замовлення
+          const isInCurrentSale = selectedInvoiceData.some(inv => {
+            return inv._id ? normalizeId(inv._id) === shipmentId : false;
+          }) || (editingSale?.invoiceIds && editingSale.invoiceIds.some((id: any) => {
+            return normalizeId(id) === shipmentId;
+          }));
+          
+          // Перевіряємо, чи відправлення архівоване (якщо галочка не встановлена, не показуємо архівні)
+          // Але якщо відправлення вже додане до поточного замовлення, показуємо його навіть якщо воно архівоване
+          const isArchived = shipment.isArchived || shipment.status === 'archived';
+          
+          // Перевіряємо, чи накладна вже додана до іншого замовлення
+          const isInOtherSale = usedInvoiceIds.has(shipmentId);
+          
+          if (!includeArchived && !isInCurrentSale) {
+            if (isArchived) {
+              return false;
+            }
+          }
+          
+          // Для архівних відправлень показуємо їх навіть якщо вони додані до інших замовлень
+          // Це дозволяє користувачу бачити та додавати архівні відправлення
+          if (isArchived && includeArchived) {
+            // Показуємо архівні відправлення навіть якщо вони додані до інших замовлень
+            return true;
+          }
+          
+          // Якщо відправлення не архівне або includeArchived не встановлено, перевіряємо чи воно додане до іншого замовлення
+          if (isInOtherSale && !isInCurrentSale) {
+            return false;
+          }
+          
+          // Показуємо накладені, які не додані до інших замовлень (включно з тими, що вже додані до поточного)
+          return true;
+        }) || [];
+        // Видаляємо дублікати за _id перед встановленням стану
+        const uniqueCachedShipments = cachedFilteredShipments.filter((shipment: any, index: number, self: any[]) => {
+          // Нормалізуємо shipment._id для порівняння
+          const shipmentId = shipment._id ? normalizeId(shipment._id) : '';
+          if (!shipmentId) {
+            return false; // Якщо немає ID, не включаємо
+          }
+          
+          // Перевіряємо, чи це перший елемент з таким ID
+          return index === self.findIndex((s: any) => {
+            const sId = s._id ? normalizeId(s._id) : '';
+            return sId === shipmentId;
+          });
+        });
+        
+        setShipments(uniqueCachedShipments);
+        setLoadingShipments(false);
+        return;
+      }
+      
+      // Завантажуємо відправлення з пагінацією
+      let allShipmentsData: any = { shipments: [] };
+      
+      try {
+        // Спочатку завантажуємо першу сторінку відправлень
+        const firstPageResponse = await fetch(`/api/shipments?limit=${SHIPMENTS_PAGE_SIZE}${params.toString() ? '&' + params.toString() : ''}`, {
+          credentials: 'include',
+        });
+        
+        if (firstPageResponse.ok) {
+          const firstPageData = await firstPageResponse.json();
+          allShipmentsData.shipments = firstPageData.shipments || [];
+          
+          // Отримуємо total з pagination або з першого запиту
+          const total = firstPageData.pagination?.total || firstPageData.total || allShipmentsData.shipments.length;
+          
+          // Якщо є ще сторінки, завантажуємо їх у фоні
+          // Обмежуємо кількість сторінок, щоб не завантажувати занадто багато даних
+          const MAX_PAGES_TO_LOAD = 20; // Максимум 20 сторінок (1000 відправлень при розмірі сторінки 50)
+          if (total && total > SHIPMENTS_PAGE_SIZE) {
+            const totalPages = Math.min(
+              Math.ceil(total / SHIPMENTS_PAGE_SIZE),
+              MAX_PAGES_TO_LOAD
+            );
+            const remainingPages = [];
+            
+            for (let page = 2; page <= totalPages; page++) {
+              remainingPages.push(
+                fetch(`/api/shipments?limit=${SHIPMENTS_PAGE_SIZE}&skip=${(page - 1) * SHIPMENTS_PAGE_SIZE}${params.toString() ? '&' + params.toString() : ''}`, {
+                  credentials: 'include',
+                })
+              );
+            }
+            
+            try {
+              const remainingResponses = await Promise.all(remainingPages);
+              const seenIds = new Set<string>();
+              
+              // Додаємо ID з першої сторінки до множини
+              allShipmentsData.shipments.forEach((shipment: any) => {
+                if (shipment._id) {
+                  let id: string;
+                  if (typeof shipment._id === 'object' && shipment._id !== null && 'toString' in shipment._id && typeof (shipment._id as any).toString === 'function') {
+                    id = (shipment._id as any).toString();
+                  } else {
+                    id = String(shipment._id);
+                  }
+                  seenIds.add(id);
+                }
+              });
+              
+              for (const response of remainingResponses) {
+                if (response.ok) {
+                  const pageData = await response.json();
+                  const newShipments = (pageData.shipments || []).filter((shipment: any) => {
+                    if (!shipment._id) return false;
+                    let id: string;
+                    if (typeof shipment._id === 'object' && shipment._id !== null && 'toString' in shipment._id && typeof (shipment._id as any).toString === 'function') {
+                      id = (shipment._id as any).toString();
+                    } else {
+                      id = String(shipment._id);
+                    }
+                    if (seenIds.has(id)) {
+                      return false; // Пропускаємо дублікат
+                    }
+                    seenIds.add(id);
+                    return true;
+                  });
+                  allShipmentsData.shipments.push(...newShipments);
+                } else {
+                  // Failed to load page; використовуємо fallback
+                }
+              }
+            } catch (error) {
+              // Failed to load some pages, using first page only
+            }
+          }
+          
+          // Оновлюємо кеш тільки для активних відправлень без фільтрів
+          if (!includeArchived && !hasFilters) {
+            setShipmentsCache({
+              data: allShipmentsData.shipments,
+              timestamp: cacheTimestamp
+            });
+          }
+          
+          setAllShipments(allShipmentsData.shipments || []);
+          
+          // Перевіряємо, чи є відправлення з конкретним номером документа
+          const specificDocumentNumber = '59001547736700';
+          const foundShipment = allShipmentsData.shipments?.find((s: any) => {
+            const docNum = String(s.documentNumber || '').replace(/\D/g, '');
+            return docNum === specificDocumentNumber.replace(/\D/g, '');
+          });
+          
+          setAllShipments(allShipmentsData.shipments || []);
+          
+          // Фільтруємо відправлення, які вже додані до поточного замовлення або інших замовлень
+          const filteredShipments = allShipmentsData.shipments?.filter((shipment: any) => {
+            // Нормалізуємо shipment._id до рядка для безпечного порівняння
+            let shipmentId: string;
+            if (shipment._id) {
+              if (typeof shipment._id === 'object' && shipment._id !== null && 'toString' in shipment._id && typeof (shipment._id as any).toString === 'function') {
+                shipmentId = (shipment._id as any).toString();
+              } else {
+                shipmentId = String(shipment._id);
+              }
+            } else {
+              return false; // Якщо немає ID, не показуємо
+            }
+            
+            // Нормалізуємо ID з selectedInvoiceData для порівняння
+            // Додаємо також перевірку editingSale.invoiceIds для архівованих накладних
+            const isInCurrentSale = selectedInvoiceData.some(inv => {
+              let invId: string;
+              if (inv._id) {
+                if (typeof inv._id === 'object' && inv._id !== null && 'toString' in inv._id && typeof (inv._id as any).toString === 'function') {
+                  invId = (inv._id as any).toString();
+                } else {
+                  invId = String(inv._id);
+                }
+              } else {
+                return false;
+              }
+              return invId === shipmentId;
+            }) || (editingSale?.invoiceIds && editingSale.invoiceIds.some((id: any) => {
+              let saleInvId: string;
+              if (id && typeof id === 'object' && id.toString) {
+                saleInvId = id.toString();
+              } else {
+                saleInvId = String(id);
+              }
+              return saleInvId === shipmentId;
+            }));
+            
+            // Перевіряємо, чи накладна вже додана до іншого замовлення
+            const isInOtherSale = usedInvoiceIds.has(shipmentId);
+            
+            // Якщо є lastCreatedOnTheBasisNumber, не показуємо незалежно від статусу
+            // АЛЕ: якщо є пошук за конкретним номером накладної, показуємо відправку
+            // Це дозволяє знайти відправку навіть якщо вона має lastCreatedOnTheBasisNumber
+            if (shipment.lastCreatedOnTheBasisNumber && !invoiceNumberFilter) {
+              return false;
+            }
+            
+            // Перевіряємо, чи відправлення архівоване (якщо галочка не встановлена, не показуємо архівні)
+            // Але якщо відправлення вже додане до поточного замовлення, показуємо його навіть якщо воно архівоване
+            // Якщо includeArchived встановлено, показуємо всі відправлення (і активні, і архівні)
+            if (!includeArchived && !isInCurrentSale) {
+              const isArchived = shipment.isArchived || shipment.status === 'archived';
+              if (isArchived) {
+                return false;
+              }
+            }
+            // Якщо includeArchived встановлено, показуємо всі відправлення незалежно від статусу архіву
+            
+            // Для архівних відправлень показуємо їх навіть якщо вони додані до інших замовлень
+            // Це дозволяє користувачу бачити та додавати архівні відправлення
+            const isArchived = (shipment as any).isArchived || shipment.status === 'archived';
+            if (isArchived && includeArchived) {
+              // Показуємо архівні відправлення навіть якщо вони додані до інших замовлень
+              return true;
+            }
+            
+            // Якщо відправлення не архівне або includeArchived не встановлено, перевіряємо чи воно додане до іншого замовлення
+            if (isInOtherSale && !isInCurrentSale) {
+              return false;
+            }
+            
+            // Показуємо накладені, які не додані до інших замовлень (включно з тими, що вже додані до поточного)
+            // Накладні, які вже додані до поточного замовлення, повинні відображатися, щоб їх можна було видалити
+            return true;
+          }) || [];
+          
+          const excludedByOtherSale = allShipmentsData.shipments?.filter((s: any) => {
+            let id: string;
+            if (s._id) {
+              if (typeof s._id === 'object' && s._id !== null && 'toString' in s._id && typeof (s._id as any).toString === 'function') {
+                id = (s._id as any).toString();
+              } else {
+                id = String(s._id);
+              }
+            } else {
+              return false;
+            }
+            const isArchived = s.isArchived || s.status === 'archived';
+            // Вважаємо виключеними тільки неархівні, які додані до інших замовлень
+            return usedInvoiceIds.has(id) && !isArchived;
+          }).length || 0;
+          
+          const archivedExcludedByOtherSale = allShipmentsData.shipments?.filter((s: any) => {
+            let id: string;
+            if (s._id) {
+              if (typeof s._id === 'object' && s._id !== null && 'toString' in s._id && typeof (s._id as any).toString === 'function') {
+                id = (s._id as any).toString();
+              } else {
+                id = String(s._id);
+              }
+            } else {
+              return false;
+            }
+            const isArchived = s.isArchived || s.status === 'archived';
+            // Архівні, які додані до інших замовлень, але все одно показуються
+            return usedInvoiceIds.has(id) && isArchived;
+          }).length || 0;
+          
+          setShipments(filteredShipments);// Видаляємо дублікати за _id перед встановленням стану
+          const uniqueShipments = filteredShipments.filter((shipment: any, index: number, self: any[]) => {
+            // Нормалізуємо shipment._id для порівняння
+            let shipmentId: string;
+            if (shipment._id) {
+              if (typeof shipment._id === 'object' && shipment._id !== null && 'toString' in shipment._id && typeof (shipment._id as any).toString === 'function') {
+                shipmentId = (shipment._id as any).toString();
+              } else {
+                shipmentId = String(shipment._id);
+              }
+            } else {
+              return false; // Якщо немає ID, не включаємо
+            }
+            
+            // Перевіряємо, чи це перший елемент з таким ID
+            return index === self.findIndex((s: any) => {
+              let sId: string;
+              if (s._id) {
+                if (typeof s._id === 'object' && s._id !== null && 'toString' in s._id && typeof (s._id as any).toString === 'function') {
+                  sId = (s._id as any).toString();
+                } else {
+                  sId = String(s._id);
+                }
+              } else {
+                return false;
+              }
+              return sId === shipmentId;
+            });
+          });
+          
+          setShipments(uniqueShipments);
+          
+          // Перевіряємо, чи накладна з фільтром вже додана до іншого замовлення або в архіві
+          // Спочатку перевіряємо фільтр за номером накладної
+          if (invoiceNumberFilter && invoiceNumberFilter.trim().length > 0) {
+            const filterDigits = invoiceNumberFilter.replace(/\D/g, '').trim();
+            // Шукаємо накладну в завантажених відправках (включаючи архівні)
+            const matchingShipment = allShipmentsData.shipments.find((shipment: any) => {
+              const shipmentDigits = String(shipment.documentNumber || '').replace(/\D/g, '').trim();
+              return shipmentDigits === filterDigits || shipment.documentNumber === invoiceNumberFilter;
+            });
+            
+            if (matchingShipment) {
+              const isArchived = matchingShipment.isArchived || matchingShipment.status === 'archived';
+              
+              // Нормалізуємо matchingShipment._id для перевірки
+              let matchingShipmentId: string;
+              if (matchingShipment._id) {
+                if (typeof matchingShipment._id === 'object' && matchingShipment._id !== null && 'toString' in matchingShipment._id && typeof (matchingShipment._id as any).toString === 'function') {
+                  matchingShipmentId = (matchingShipment._id as any).toString();
+                } else {
+                  matchingShipmentId = String(matchingShipment._id);
+                }
+              } else {
+                matchingShipmentId = '';
+              }
+              
+              if (usedInvoiceIds.has(matchingShipmentId)) {
+                // Накладна знайдена, але вже додана до іншого замовлення
+                const saleInfo = invoiceToSaleMap.get(matchingShipmentId);
+                setFoundInvoiceInOtherSale({
+                  documentNumber: matchingShipment.documentNumber || invoiceNumberFilter,
+                  saleNumber: saleInfo?.saleNumber,
+                  isArchived: isArchived
+                });
+              } else if (isArchived && !includeArchived) {
+                // Накладна знайдена в архіві, але не додана до замовлення і галочка не встановлена
+                setFoundInvoiceInOtherSale({
+                  documentNumber: matchingShipment.documentNumber || invoiceNumberFilter,
+                  isArchived: true
+                });
+              } else {
+                setFoundInvoiceInOtherSale(null);
+              }
+            } else {
+              // Накладна не знайдена в завантажених відправленнях
+              // Перевіряємо, чи вона в архіві, якщо галочка не встановлена
+              if (!includeArchived) {
+                // Робимо окремий запит до API для перевірки архіву
+                setTimeout(async () => {
+                  try {
+                    const allParams = new URLSearchParams();
+                    allParams.append('limit', '100');
+                    allParams.append('includeAll', 'true'); // Включаємо архівні для перевірки
+                    allParams.append('documentNumber', invoiceNumberFilter);
+                    
+                    const allShipmentsResponse = await fetch(`/api/shipments?${allParams}`, {
+                      credentials: 'include',
+                    });
+                    
+                    if (allShipmentsResponse.ok) {
+                      const allShipmentsData = await allShipmentsResponse.json();
+                      const allShipments = allShipmentsData.shipments || [];
+                      
+                      // Шукаємо накладну в архіві
+                      const archivedShipment = allShipments.find((shipment: any) => {
+                        const shipmentDigits = String(shipment.documentNumber || '').replace(/\D/g, '').trim();
+                        const isArchived = shipment.isArchived || shipment.status === 'archived';
+                        return (shipmentDigits === filterDigits || shipment.documentNumber === invoiceNumberFilter) && isArchived;
+                      });
+                      
+                      if (archivedShipment) {
+                        // Накладна знайдена в архіві
+                        let shipmentId: string;
+                        if (archivedShipment._id) {
+                          if (typeof archivedShipment._id === 'object' && archivedShipment._id !== null && 'toString' in archivedShipment._id && typeof (archivedShipment._id as any).toString === 'function') {
+                            shipmentId = (archivedShipment._id as any).toString();
+                          } else {
+                            shipmentId = String(archivedShipment._id);
+                          }
+                        } else {
+                          shipmentId = '';
+                        }
+                        
+                        if (usedInvoiceIds.has(shipmentId)) {
+                          // Накладна в архіві і додана до іншого замовлення
+                          const saleInfo = invoiceToSaleMap.get(shipmentId);
+                          setFoundInvoiceInOtherSale({
+                            documentNumber: archivedShipment.documentNumber || invoiceNumberFilter,
+                            saleNumber: saleInfo?.saleNumber,
+                            isArchived: true
+                          });
+                        } else {
+                          // Накладна в архіві, але не додана до замовлення
+                          setFoundInvoiceInOtherSale({
+                            documentNumber: archivedShipment.documentNumber || invoiceNumberFilter,
+                            isArchived: true
+                          });
+                        }
+                      } else {
+                        // Накладна не знайдена навіть в архіві
+                        setFoundInvoiceInOtherSale(null);
+                      }
+                    }
+                  } catch (error) {
+                    console.error('Помилка при перевірці архіву для номера накладної:', error);
+                    // Не скидаємо foundInvoiceInOtherSale, якщо вже встановлено
+                  }
+                }, 100);
+              } else {
+                setFoundInvoiceInOtherSale(null);
+              }
+            }
+          } else if (!includeArchived && (invoiceDateFilter || invoicePhoneFilter || invoiceRecipientFilter)) {
+            // Перевіряємо інші фільтри (дата, телефон, отримувач) на наявність архівних відправлень
+            // Шукаємо в завантажених відправленнях (allShipmentsData), які вже включають архівні, якщо вони були завантажені
+            // Але оскільки ми не завантажуємо архівні за замовчуванням, потрібно зробити окремий запит
+            // Використовуємо setTimeout, щоб не блокувати основний потік
+            setTimeout(async () => {
+              try {
+                const allParams = new URLSearchParams();
+                allParams.append('limit', '100');
+                allParams.append('includeAll', 'true'); // Включаємо архівні для перевірки
+                
+                if (invoiceDateFilter) {
+                  allParams.append('dateFrom', invoiceDateFilter);
+                  allParams.append('dateTo', invoiceDateFilter);
+                }
+                
+                if (invoicePhoneFilter) {
+                  const phoneDigits = invoicePhoneFilter.replace(/\D/g, '');
+                  if (phoneDigits) {
+                    allParams.append('recipientPhone', phoneDigits);
+                  }
+                }
+                
+                if (invoiceRecipientFilter) {
+                  allParams.append('recipientFullName', invoiceRecipientFilter);
+                }
+                
+                const allShipmentsResponse = await fetch(`/api/shipments?${allParams}`, {
+                  credentials: 'include',
+                });
+                
+                if (allShipmentsResponse.ok) {
+                  const allShipmentsData = await allShipmentsResponse.json();
+                  const allShipments = allShipmentsData.shipments || [];
+                  
+                  // Шукаємо архівні відправлення, які відповідають фільтрам
+                  const archivedShipments = allShipments.filter((shipment: any) => {
+                    const isArchived = shipment.isArchived || shipment.status === 'archived';
+                    if (!isArchived) return false;
+                    
+                  // Перевіряємо, чи відправлення не додано до іншого замовлення
+                  let shipmentId: string;
+                  if (shipment._id) {
+                    if (typeof shipment._id === 'object' && shipment._id !== null && 'toString' in shipment._id && typeof (shipment._id as any).toString === 'function') {
+                      shipmentId = (shipment._id as any).toString();
+                    } else {
+                      shipmentId = String(shipment._id);
+                    }
+                  } else {
+                    return false;
+                  }
+                    
+                    return !usedInvoiceIds.has(shipmentId);
+                  });
+                  
+                  if (archivedShipments.length > 0) {
+                    // Знайдено архівні відправлення, які відповідають фільтрам
+                    const firstArchived = archivedShipments[0];
+                    setFoundInvoiceInOtherSale({
+                      documentNumber: firstArchived.documentNumber || 'знайдено',
+                      isArchived: true
+                    });
+                  } else {
+                    setFoundInvoiceInOtherSale(null);
+                  }
+                }
+              } catch (error) {
+                console.error('Помилка при перевірці архівних відправлень:', error);
+                // Не скидаємо foundInvoiceInOtherSale, якщо вже встановлено
+              }
+            }, 100);
+          } else {
+            setFoundInvoiceInOtherSale(null);
+          }
+          
+        } else {
+          console.error('Failed to load first shipments page:', firstPageResponse.status);
+          setAllShipments([]);
+          setShipments([]);
+        }
+      } catch (error) {
+        console.error('Network error loading shipments:', error);
+        setAllShipments([]);
+        setShipments([]);
+      }
+    } catch (error) {
+      console.error('Помилка при завантаженні відправок:', error);
+      showNotification('Помилка при завантаженні відправок', 'error');
+    } finally {
+      setLoadingShipments(false);
+    }
+  };
+
+  // Створюємо debounced версію loadShipments
+  const debouncedLoadShipments = useCallback(
+    debounce(() => {
+      loadShipments();
+    }, 500),
+    [invoiceDateFilter, invoiceNumberFilter, invoicePhoneFilter, invoiceRecipientFilter, includeArchived]
+  );
+
+  // Відкриття діалогу вибору накладной
+  const handleOpenInvoiceDialog = async () => {
+    // Не встановлюємо дату автоматично
+    setInvoiceDateFilter('');
+    setInvoiceNumberFilter('');
+    setInvoicePhoneFilter('');
+    setInvoiceRecipientFilter('');
+    setIncludeArchived(false);
+    // Очищаємо тимчасовий стан при відкритті
+    setTempSelectedInvoices(new Set());
+    setTempSelectedInvoiceData([]);
+    setFoundInvoiceInOtherSale(null);
+    
+    // Дані для invoiceToSaleMap завантажуються в loadSales та loadSalesRange
+    // Перевіряємо, чи потрібно оновити дані для поточного замовлення
+    if (editingSale && editingSale.invoiceIds && editingSale.invoiceIds.length > 0) {
+      // Видаляємо накладні поточного замовлення з usedInvoiceIds
+      const currentSaleIds = editingSale.invoiceIds.map(id => normalizeId(id));
+      setUsedInvoiceIds(prev => {
+        const newSet = new Set(prev);
+        currentSaleIds.forEach(id => newSet.delete(id));
+        return newSet;
+      });
+    }
+    // Відкриваємо діалог
+    setInvoiceDialogOpen(true);
+    
+    // Завантажуємо всі відправки для перевірки після відкриття діалогу
+    // Використовуємо setTimeout, щоб переконатися, що usedInvoiceIds встановлено
+    setTimeout(() => {
+      loadShipments();
+    }, 0);
+  };
+
+  // Додавання накладної до угоди
+  const handleAddInvoice = (
+    invoiceId: string, 
+    documentNumber: string, 
+    recipientFullName?: string, 
+    recipientPhone?: string,
+    dateCreated?: string,
+    createdAt?: string,
+    status?: string,
+    announcedPrice?: number,
+    afterpaymentOnGoodsCost?: number,
+    cityRecipient?: string,
+    warehouseRecipientNumber?: string,
+    recipientDateTime?: string
+  ) => {
+    // Перевіряємо, чи накладна вже додана
+    const exists = selectedInvoiceData.find(item => item._id === invoiceId);
+    
+    if (!exists) {
+      // Якщо це перша накладна - додаємо без перевірки
+      if (selectedInvoiceData.length === 0) {
+        setSelectedInvoiceData([{ 
+          _id: invoiceId, 
+          documentNumber,
+          recipientFullName,
+          recipientPhone,
+          dateCreated,
+          createdAt,
+          status,
+          announcedPrice,
+          afterpaymentOnGoodsCost,
+          cityRecipient,
+          warehouseRecipientNumber,
+          recipientDateTime
+        }]);
+        setSelectedInvoices(new Set([invoiceId]));
+        
+        // Встановлюємо оголошену вартість з накладної, якщо вона є
+        if (announcedPrice !== undefined && announcedPrice !== null && announcedPrice > 0) {
+          const roundedValue = Math.round(announcedPrice);
+          setDeclaredValue(roundedValue);
+          // Для Нової Пошти: блокуємо автоматичні зміни declaredValue
+          setIsDeclaredValueManual(true);
+          
+          // Якщо спосіб доставки не встановлений, встановлюємо 'nova-poshta'
+          if (!deliveryMethod || deliveryMethod === '') {
+            setDeliveryMethod('nova-poshta');
+          }
+          
+          // Розраховуємо курс, якщо є сума угоди
+          // Обчислюємо totalAmount безпосередньо тут
+          const sum1 = saleItems.reduce((sum, item) => {
+            const price1 = item.price1 ?? item.price ?? 0;
+            const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+            return sum + (price1 * Math.max(0, effectiveQuantity));
+          }, 0);
+          const sum2 = saleItems.reduce((sum, item) => {
+            const price2 = item.price2 ?? 0;
+            const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+            return sum + (price2 * Math.max(0, effectiveQuantity));
+          }, 0);
+          const totalSum = sum1 + sum2;
+          
+          if (totalSum > 0) {
+            const calculatedRate = roundedValue / totalSum;
+            // Округлюємо до 2 знаків після коми (соті)
+            const roundedRate = Math.round(calculatedRate * 100) / 100;
+            setUsdRate(roundedRate);
+            setIsUsdRateManual(false);
+          }
+        }
+        
+        showNotification(`Накладна ${documentNumber} додана до угоди`, 'success');
+      } else {
+        // Якщо вже є додані накладні - перевіряємо телефон та дату
+        const firstInvoice = selectedInvoiceData[0];
+        
+        // Нормалізуємо телефони (видаляємо всі символи, залишаємо тільки цифри)
+        const firstPhone = firstInvoice.recipientPhone?.replace(/\D/g, '') || '';
+        const newPhone = recipientPhone?.replace(/\D/g, '') || '';
+        
+        // Отримуємо дати (використовуємо dateCreated або createdAt)
+        const firstDate = firstInvoice.dateCreated || firstInvoice.createdAt || '';
+        const newDate = dateCreated || createdAt || '';
+        
+        // Нормалізуємо дати до формату YYYY-MM-DD для порівняння
+        const normalizeDate = (dateStr: string) => {
+          if (!dateStr) return '';
+          const date = new Date(dateStr);
+          return date.toISOString().split('T')[0];
+        };
+        
+        const firstDateNormalized = normalizeDate(firstDate);
+        const newDateNormalized = normalizeDate(newDate);
+        
+        // Перевіряємо збіг телефону та дати
+        if (firstPhone && newPhone && firstPhone !== newPhone) {
+          showNotification('Накладні повинні мати однаковий номер телефону', 'error');
+          return;
+        }
+        
+        if (firstDateNormalized && newDateNormalized && firstDateNormalized !== newDateNormalized) {
+          showNotification('Накладні повинні мати однакову дату відправки', 'error');
+          return;
+        }
+        
+        // Якщо все збігається - додаємо накладну
+        setSelectedInvoiceData(prev => {
+          const newData = [...prev, { 
+          _id: invoiceId, 
+          documentNumber,
+          recipientFullName,
+          recipientPhone,
+          dateCreated,
+          createdAt,
+          status,
+          announcedPrice,
+          afterpaymentOnGoodsCost,
+          cityRecipient,
+          warehouseRecipientNumber,
+          recipientDateTime
+          }];
+          
+          // Перераховуємо загальну оголошену вартість з усіх накладних
+          const totalAnnouncedPrice = newData.reduce((sum: number, invoice: any) => {
+            return sum + (invoice.announcedPrice || 0);
+          }, 0);
+          
+          // Оновлюємо declaredValue, якщо є оголошена вартість
+          if (totalAnnouncedPrice > 0) {
+            const roundedValue = Math.round(totalAnnouncedPrice);
+            setDeclaredValue(roundedValue);
+            // Для Нової Пошти: блокуємо автоматичні зміни declaredValue
+            setIsDeclaredValueManual(true);
+            
+            // При додаванні другої та наступних відправок скидаємо курс до курсу на дату замовлення
+            // замість розрахунку на основі оголошеної вартості
+            if (formData.saleDate) {
+              fetchUsdRateByDate(formData.saleDate);
+            }
+          }
+          
+          return newData;
+        });
+        setSelectedInvoices(prev => new Set([...prev, invoiceId]));
+        showNotification(`Накладна ${documentNumber} додана до угоди`, 'success');
+      }
+    } else {
+      // Видаляємо накладну з угоди
+      const updatedInvoices = selectedInvoiceData.filter(item => item._id !== invoiceId);
+      setSelectedInvoiceData(updatedInvoices);
+      setSelectedInvoices(prev => {
+        const newSet = new Set(prev);
+        newSet.delete(invoiceId);
+        return newSet;
+      });
+      
+      // Якщо видалили останню накладну - скидаємо блокування declaredValue
+      if (updatedInvoices.length === 0) {
+        setIsDeclaredValueManual(false);
+      }
+      
+      showNotification(`Накладна ${documentNumber} видалена з угоди`, 'info');
+    }
+  };
+
+  // Ефект для завантаження відправок при зміні фільтрів
+  useEffect(() => {
+    if (invoiceDialogOpen) {
+      // Завантажуємо використані накладні для перевірки
+      const fetchUsedInvoices = async () => {
+        try {
+          const response = await fetch('/api/sales?hasInvoices=true', {
+            credentials: 'include',
+          });
+          if (response.ok) {
+            const responseData = await response.json();
+            
+            // API повертає { sales: [...] }
+            const salesData = responseData.sales || [];
+            
+            // Перевіряємо чи salesData є масивом
+            if (!Array.isArray(salesData)) {
+              console.error('Expected array but got:', typeof salesData, salesData);
+              setUsedInvoiceIds(new Set());
+              return;
+            }
+            
+                        
+            const usedIds = new Set<string>();
+            const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
+            
+            salesData.forEach((sale: any) => {
+              if (sale.invoiceIds && sale.invoiceIds.length > 0) {
+                sale.invoiceIds.forEach((id: any) => {
+                  // Нормалізуємо ID до рядка для безпечного порівняння
+                  let normalizedId: string;
+                  if (id && typeof id === 'object' && id.toString) {
+                    normalizedId = id.toString();
+                  } else {
+                    normalizedId = String(id);
+                  }
+                  
+                  // Якщо це не поточна угода, яку редагуємо
+                  if (!editingSale || sale._id !== editingSale._id) {
+                    usedIds.add(normalizedId);
+                    // Зберігаємо інформацію про замовлення для цієї накладної
+                    invoiceMap.set(normalizedId, {
+                      saleNumber: sale.saleNumber,
+                      saleId: sale._id
+                    });
+                  }
+                });
+              }
+            });
+            
+            setUsedInvoiceIds(usedIds);
+            setInvoiceToSaleMap(invoiceMap);
+          } else {
+            console.error('Failed to load sales:', response.status);
+            setUsedInvoiceIds(new Set());
+          }
+        } catch (error) {
+          console.error('Помилка при завантаженні використаних накладних:', error);
+          setUsedInvoiceIds(new Set());
+        }
+      };
+      fetchUsedInvoices();
+
+      // При першому відкритті завантажуємо одразу, інакше з debounce
+      const isFirstLoad = !invoiceDateFilter && !invoiceNumberFilter && !invoicePhoneFilter && !invoiceRecipientFilter && !includeArchived;
+      
+      if (isFirstLoad && invoiceDialogOpen) {
+        loadShipments();
+      } else if (!isFirstLoad && invoiceDialogOpen) {
+        debouncedLoadShipments();
+      }
+    }
+  }, [invoiceDateFilter, invoiceNumberFilter, invoicePhoneFilter, invoiceRecipientFilter, includeArchived, invoiceDialogOpen, editingSale, justSaved]);
+
+  // Завантаження діапазону продажів
+  const loadSalesRange = useCallback(async (startIndex: number, stopIndex: number) => {
+    const pageSize = searchTerm ? 1000 : SALES_PAGE_SIZE; // Використовуємо більший ліміт для пошуку
+    const startPage = Math.floor(startIndex / pageSize);
+    const stopPage = Math.floor(stopIndex / pageSize);
+
+    // Визначаємо сторінки, які потрібно завантажити
+    const pagesToLoad: number[] = [];
+    for (let p = startPage; p <= stopPage; p++) {
+      if (!loadedPages.has(p) && !loadingPages.has(p)) {
+        pagesToLoad.push(p);
+      }
+    }
+
+    if (pagesToLoad.length === 0) return;
+
+    // Позначаємо сторінки як завантажувані
+    setLoadingPages(prev => {
+      const newSet = new Set(prev);
+      pagesToLoad.forEach(p => newSet.add(p));
+      return newSet;
+    });
+
+    try {
+      // Спочатку завантажуємо всі продажі з накладними для invoiceToSaleMap
+      const invoiceMapPromise = fetch('/api/sales?hasInvoices=true', {
+        credentials: 'include',
+      }).then(async (response) => {
+        if (response.ok) {
+          const data = await response.json();
+          const usedIds = new Set<string>();
+          const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
+          (data.sales || []).forEach((sale: Sale) => {
+            if (sale.invoiceIds && sale.invoiceIds.length > 0) {
+              sale.invoiceIds.forEach((id: any) => {
+                const normalizedId = normalizeId(id);
+                usedIds.add(normalizedId);
+                invoiceMap.set(normalizedId, {
+                  saleNumber: sale.saleNumber,
+                  saleId: sale._id
+                });
+              });
+            }
+          });
+          return { usedIds, invoiceMap };
+        }
+        return { usedIds: new Set<string>(), invoiceMap: new Map() };
+      });
+
+      // Завантажуємо всі сторінки паралельно
+      const loadPromises = pagesToLoad.map(async (pageNum) => {
+        const params = new URLSearchParams();
+        if (statusFilter !== 'all') {
+          params.append('status', statusFilter);
+        }
+        if (paymentMethodFilter !== 'all') {
+          params.append('paymentMethod', paymentMethodFilter);
+        }
+        if (deliveryMethodFilter !== 'all') {
+          params.append('deliveryMethod', deliveryMethodFilter);
+        }
+        if (responsibleFilter !== 'all') {
+          params.append('responsibleUserId', responsibleFilter);
+        }
+        if (dateFromFilter) {
+          params.append('startDate', dateFromFilter);
+        }
+        if (dateToFilter) {
+          params.append('endDate', dateToFilter);
+        }
+        
+        // Якщо пошуковий термін схожий на номер замовлення, додаємо його до API запиту
+        if (searchTerm) {
+          const trimmedSearch = searchTerm.trim();
+          let saleNumberParam = trimmedSearch;
+          
+          // Додаємо # якщо відсутній і є шаблон року-ord
+          if (/^\d+-ord\d+$/i.test(trimmedSearch)) {
+            saleNumberParam = `#${trimmedSearch}`;
+          }
+          
+          if (/^#\d+-ord\d+$/i.test(saleNumberParam)) {
+            params.append('saleNumber', saleNumberParam);
+          }
+          
+          // Додаємо загальний пошук по товарах та інших полях
+          params.append('search', trimmedSearch);
+        }
+        
+        // При пошуку використовуємо пагінацію з більшим лімітом
+        if (searchTerm) {
+          // При пошуку використовуємо більший ліміт (1000) але з пагінацією
+          params.append('limit', '1000');
+          params.append('skip', (pageNum * 1000).toString());
+        } else {
+          // При звичайному перегляді використовуємо пагінацію
+          params.append('limit', SALES_PAGE_SIZE.toString());
+          params.append('skip', (pageNum * SALES_PAGE_SIZE).toString());
+        }
+
+        const response = await fetch(`/api/sales?${params.toString()}`, {
+          method: 'GET',
+          credentials: 'include',
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          const salesData = data.sales || [];
+          const salesWithInvoiceData = await loadInvoiceDataForSales(salesData);
+          
+          return { pageNum, sales: salesWithInvoiceData };
+        }
+        return { pageNum, sales: [] };
+      });
+
+      const [results, { usedIds, invoiceMap }] = await Promise.all([
+        Promise.all(loadPromises),
+        invoiceMapPromise
+      ]);
+
+      // Оновлюємо invoiceToSaleMap та usedInvoiceIds з усіх продажів
+      setUsedInvoiceIds(usedIds);
+      setInvoiceToSaleMap(invoiceMap);
+
+      // Оновлюємо стан
+      setSales(prevSales => {
+        if (searchTerm) {
+          // При пошуку просто додаємо результати без null елементів
+          const newSales = [...prevSales];
+          results.forEach(({ pageNum, sales: pageSales }) => {
+            pageSales.forEach((sale) => {
+              newSales.push(sale);
+            });
+          });
+          return newSales;
+        } else {
+          // При звичайному перегляді використовуємо стандартну пагінацію
+          const newSales = [...prevSales];
+          results.forEach(({ pageNum, sales: pageSales }) => {
+            const startIdx = pageNum * SALES_PAGE_SIZE;
+            pageSales.forEach((sale, idx) => {
+              if (startIdx + idx < newSales.length) {
+                newSales[startIdx + idx] = sale;
+              } else {
+                // Якщо масив менший, додаємо елементи
+                while (newSales.length < startIdx + idx) {
+                  newSales.push(null);
+                }
+                newSales.push(sale);
+              }
+            });
+          });
+          return newSales;
+        }
+      });
+
+      // Позначаємо сторінки як завантажені
+      setLoadedPages(prev => {
+        const newSet = new Set(prev);
+        pagesToLoad.forEach(p => newSet.add(p));
+        return newSet;
+      });
+    } catch (error) {
+      console.error('Помилка при завантаженні діапазону продажів:', error);
+    } finally {
+      // Прибираємо зі списку завантажуваних
+      setLoadingPages(prev => {
+        const newSet = new Set(prev);
+        pagesToLoad.forEach(p => newSet.delete(p));
+        return newSet;
+      });
+    }
+  }, [statusFilter, paymentMethodFilter, deliveryMethodFilter, responsibleFilter, dateFromFilter, dateToFilter, searchTerm, loadedPages, loadingPages, loadInvoiceDataForSales]);
+
+  // Helper functions for optimistic updates
+  const addSaleOptimistically = (newSale: Sale) => {
+    setSales(prevSales => [newSale, ...prevSales]);
+    setTotalSalesCount(prev => prev + 1);
+  };
+
+  const updateSaleOptimistically = (updatedSale: Sale) => {
+    setSales(prevSales => 
+      prevSales.map(sale => 
+        sale && sale._id === updatedSale._id ? updatedSale : sale
+      )
+    );
+  };
+
+  const deleteSaleOptimistically = (saleId: string) => {
+    setSales(prevSales => prevSales.filter(sale => !sale || sale._id !== saleId));
+    setTotalSalesCount(prev => Math.max(0, prev - 1));
+  };
+
+  const loadInvoiceDataForSale = async (sale: Sale): Promise<Sale> => {
+    if (sale.invoiceIds && sale.invoiceIds.length > 0) {
+      try {
+        const invoiceResponse = await fetch(`/api/shipments?ids=${sale.invoiceIds.join(',')}&includeAll=true`, {
+          credentials: 'include',
+        });
+        if (invoiceResponse.ok) {
+          const invoiceData = await invoiceResponse.json();
+          const shipments = invoiceData.shipments || [];
+          const orderedInvoiceData = sale.invoiceIds
+            .map((id: any) => {
+              const nid = normalizeId(id);
+              return shipments.find((shipment: any) => normalizeId(shipment._id) === nid);
+            })
+            .filter(Boolean);
+          return {
+            ...sale,
+            invoiceData: orderedInvoiceData
+          };
+        }
+      } catch (error) {
+        console.error('Error loading invoice data for sale:', sale._id, error);
+      }
+    }
+    return {
+      ...sale,
+      invoiceData: []
+    };
+  };
+
+  const handleOpenDialog = async (sale?: Sale) => {
+    // Спочатку зберігаємо позицію скролу перед будь-якими діями
+    if (tableContainerElementRef.current) {
+      savedScrollPosition.current = tableContainerElementRef.current.scrollTop;
+    }
+    
+    if (sale) {
+      // Встановлюємо прапорець завантаження замовлення (блокує автоматичний перерахунок)
+      setIsLoadingOrder(true);
+      // Завантажуємо повну інформацію про замовлення з бази даних
+      try {
+        const response = await fetch(`/api/sales/${sale._id}`, {
+          credentials: 'include',
+        });
+        if (response.ok) {
+          const data = await response.json();
+          const fullSale = data.sale;
+          
+          setEditingSale(fullSale);
+          
+          // НЕ викликаємо loadSales() тут, щоб не перезавантажувати таблицю
+          // Замість цього оновлюємо тільки конкретний запис через optimistic update
+          // loadSales(); // Вимкнено, щоб уникнути перезавантаження таблиці
+          
+          // Оновлюємо конкретний запис у таблиці через optimistic update
+          const saleWithInvoiceData = await loadInvoiceDataForSale(fullSale);
+          updateSaleOptimistically(saleWithInvoiceData);
+          
+          // Завантажуємо paymentInfo з бази даних, якщо воно є
+          if (fullSale.paymentInfo) {
+            // Приводимо типи та валюту до правильних типів
+            const paymentInfoAny = fullSale.paymentInfo as any;
+            const loadedPaymentInfo = {
+              // Нове поле types (масив типів оплати). Якщо в БД збережено старе поле type — перетворюємо його в масив.
+              types: Array.isArray(paymentInfoAny.types)
+                ? paymentInfoAny.types
+                : paymentInfoAny.type
+                  ? [paymentInfoAny.type]
+                  : [],
+              prepaymentAmount: paymentInfoAny.prepaymentAmount,
+              prepaymentSource: paymentInfoAny.prepaymentSource,
+              prepaymentSenderId: paymentInfoAny.prepaymentSenderId,
+              prepaymentSenderName: paymentInfoAny.prepaymentSenderName,
+              controlAmount: paymentInfoAny.controlAmount,
+              fopSenderId: paymentInfoAny.fopSenderId,
+              fopSenderName: paymentInfoAny.fopSenderName,
+              cashAmountUAH: paymentInfoAny.cashAmountUAH,
+              cashAmountUSD: paymentInfoAny.cashAmountUSD,
+              transferAmount: paymentInfoAny.transferAmount,
+              cashCurrency:
+                paymentInfoAny.cashCurrency === 'USD' ||
+                paymentInfoAny.cashCurrency === 'UAH'
+                  ? (paymentInfoAny.cashCurrency as 'USD' | 'UAH')
+                  : undefined
+            };
+            setPaymentInfo(loadedPaymentInfo);
+            // Встановлюємо стан оплати на основі paymentInfo
+            setIsPaid(true);
+          } else {
+            setPaymentInfo(null);
+            setIsPaid(false);
+          }
+      setFormData({
+            carId: fullSale.carId || '',
+            partIds: fullSale.partIds || [],
+            customerName: fullSale.customerName || '',
+            customerPhone: fullSale.customerPhone || '',
+            customerEmail: fullSale.customerEmail || '',
+            saleDate: fullSale.saleDate ? new Date(fullSale.saleDate).toISOString().split('T')[0] : '',
+            amount: fullSale.amount.toString(),
+            currency: fullSale.currency || 'USD',
+            amountInUSD: fullSale.amountInUSD.toString(),
+            status: fullSale.status || 'completed',
+            paymentMethod: fullSale.paymentMethod || '',
+            notes: fullSale.notes || ''
+      });
+      // Завантажуємо товари з угоди
+      const itemsToLoad: Array<{
+        id: string;
+        partId?: string;
+        itemNumber: string;
+        name: string;
+        brandModel?: string;
+        quantity: number;
+        price: number;
+        price1?: number;
+        price2?: number;
+        priceExtra?: number;
+        priceExtraPlus?: number;
+        pricePercent?: number;
+        available?: number;
+        returnedQuantity?: number;
+        isExtraManuallySet?: boolean;
+      }> = [];
+      
+      // Спочатку перевіряємо, чи є saleItems (нові замовлення з збереженими цінами)
+      if (fullSale.saleItems && fullSale.saleItems.length > 0) {
+        // Використовуємо збережені товари з цінами
+        fullSale.saleItems.forEach((saleItem: any) => {
+          const item: {
+            id: string;
+            partId?: string;
+            itemNumber: string;
+            name: string;
+            brandModel?: string;
+            quantity: number;
+            price: number;
+            price1?: number;
+            price2?: number;
+            priceExtra?: number;
+            priceExtraPlus?: number;
+            pricePercent?: number;
+            available?: number;
+            returnedQuantity?: number;
+            isExtraManuallySet?: boolean;
+          } = {
+            id: saleItem.partId || `manual-${fullSale._id || 'sale'}-${generateStableId('item')}`,
+            partId: saleItem.partId || undefined,
+            itemNumber: saleItem.itemNumber || '',
+            name: saleItem.name || '',
+            brandModel: saleItem.brandModel || '',
+            quantity: saleItem.quantity || 1,
+            price: saleItem.price || 0,
+            price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
+            price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
+            priceExtra: saleItem.priceExtra ?? 0,
+            priceExtraPlus: saleItem.priceExtraPlus ?? 0,
+            pricePercent: saleItem.pricePercent ?? 7,
+            available: saleItem.partId ? undefined : 1,
+            returnedQuantity: saleItem.returnedQuantity || 0,
+            // При завантаженні не встановлюємо прапорець - він буде встановлений тільки при ручній зміні
+            isExtraManuallySet: false
+          };
+          itemsToLoad.push(item);
+        });
+      } else if (fullSale.partIds && fullSale.partIds.length > 0) {
+        // Старі замовлення без saleItems - спробуємо завантажити дані з каталогу для старих замовлень
+        for (const partId of fullSale.partIds) {
+          try {
+            const partResponse = await fetch(`/api/parts/${partId}`, {
+              credentials: 'include',
+            });
+            
+            if (partResponse.ok) {
+              const part = await partResponse.json();
+              const item: {
+                id: string;
+                partId?: string;
+                itemNumber: string;
+                name: string;
+                brandModel?: string;
+                quantity: number;
+                price: number;
+                price1?: number;
+                price2?: number;
+                priceExtra?: number;
+                priceExtraPlus?: number;
+                pricePercent?: number;
+                returnedQuantity?: number;
+                isExtraManuallySet?: boolean;
+              } = {
+                id: partId,
+                partId: partId,
+                itemNumber: part.itemNumber || '',
+                name: part.name || '',
+                brandModel: part.brandModel || '',
+                quantity: 1,
+                price: part.price || 0,
+                price1: part.price || 0,
+                price2: 0,
+                priceExtra: 0,
+                priceExtraPlus: 0,
+                pricePercent: 7,
+                returnedQuantity: 0,
+                isExtraManuallySet: false
+              };
+              itemsToLoad.push(item);
+            }
+          } catch (error) {
+            console.error(`Помилка завантаження запчастини ${partId}:`, error);
+          }
+        }
+      }
+      
+      // Додаємо товари, додані вручну (якщо є manualItems)
+      // Перевіряємо, щоб не дублювати товари, які вже є в saleItems
+      if (fullSale.manualItems && fullSale.manualItems.length > 0) {
+        // Створюємо Set з номерів товарів, які вже завантажені з saleItems
+        const existingItemNumbers = new Set(
+          itemsToLoad.map(item => item.itemNumber).filter(Boolean)
+        );
+        
+        fullSale.manualItems.forEach((manualItem: any, index: number) => {
+          // Пропускаємо товари, які вже є в saleItems (за номером)
+          if (manualItem.itemNumber && existingItemNumbers.has(manualItem.itemNumber)) {
+            return; // Пропускаємо цей товар, він вже є в saleItems
+          }
+          
+          const itemPrice = manualItem.price || 0;
+          const item: {
+            id: string;
+            itemNumber: string;
+            name: string;
+            brandModel?: string;
+            quantity: number;
+            price: number;
+            price1?: number;
+            price2?: number;
+            priceExtra?: number;
+            priceExtraPlus?: number;
+            pricePercent?: number;
+            returnedQuantity?: number;
+            isExtraManuallySet?: boolean;
+          } = {
+            id: `manual-${fullSale._id}-${index}`,
+            itemNumber: manualItem.itemNumber || '',
+            name: manualItem.name || '',
+            brandModel: manualItem.brandModel || '',
+            quantity: manualItem.quantity || 1,
+            price: itemPrice,
+            price1: manualItem.price1 ?? itemPrice, // Ціна заповнюється тільки в першу комірку (Романа)
+            price2: manualItem.price2 ?? 0,
+            priceExtra: manualItem.priceExtra ?? 0,
+            priceExtraPlus: manualItem.priceExtraPlus ?? 0,
+            pricePercent: manualItem.pricePercent ?? 7, // За замовчуванням 7%
+            returnedQuantity: manualItem.returnedQuantity || 0,
+            // При завантаженні не встановлюємо прапорець - він буде встановлений тільки при ручній зміні
+            isExtraManuallySet: false
+          };
+          itemsToLoad.push(item);
+          // Додаємо номер до Set, щоб уникнути дублювання в межах manualItems
+          if (item.itemNumber) {
+            existingItemNumbers.add(item.itemNumber);
+          }
+        });
+      }
+      
+      setSaleItems(itemsToLoad);
+      
+      // Завантажуємо накладні, якщо вони є (спочатку завантажуємо, потім встановлюємо deliveryMethod)
+      // Примусово оновлюємо дані, щоб отримати архівовані накладні
+            
+      let loadedInvoiceData: Array<{
+        _id: string;
+        documentNumber: string;
+        recipientFullName?: string;
+        recipientPhone?: string;
+        dateCreated?: string;
+        createdAt?: string;
+        status?: string;
+        announcedPrice?: number;
+        afterpaymentOnGoodsCost?: number;
+        cityRecipient?: string;
+        warehouseRecipientNumber?: string;
+        recipientDateTime?: string;
+      }> = [];
+      
+      if (fullSale.invoiceIds && fullSale.invoiceIds.length > 0) {
+        try {
+          // Нормалізуємо invoiceIds до рядків для безпечного порівняння
+          const invoiceIdsAsStrings = fullSale.invoiceIds!.map((id: any) => {
+            // Якщо це ObjectId, конвертуємо в рядок
+            if (id && typeof id === 'object' && id.toString) {
+              return id.toString();
+            }
+            // Якщо це вже рядок, повертаємо як є
+            return String(id);
+          });
+          
+          // Завантажуємо накладні окремо за ID, щоб отримати і архівовані, і неархівовані
+          const shipmentPromises = invoiceIdsAsStrings.map(async (invoiceId: string) => {
+            try {
+              // Спочатку пробуємо завантажити напряму за ID з includeAll=true (працює для обох типів, включаючи архівні)
+              const response = await fetch(`/api/shipments/${invoiceId}?includeAll=true`, {
+            credentials: 'include',
+          });
+              
+              if (response.ok) {
+                const shipment = await response.json();
+                return shipment;
+              }
+              
+              // Якщо не знайдено напряму, пробуємо знайти через загальний запит
+              // Завантажуємо всі відправлення (і активні, і архівні)
+              let dataResponse = await fetch(`/api/shipments?limit=10000&includeAll=true`, {
+                credentials: 'include',
+              });
+              
+              if (dataResponse.ok) {
+                const data = await dataResponse.json();
+                const found = (data.shipments || []).find((s: any) => {
+                  // Нормалізуємо shipment._id для порівняння
+                  let shipmentId: string;
+                  if (s._id) {
+                    if (typeof s._id === 'object' && s._id !== null && 'toString' in s._id && typeof (s._id as any).toString === 'function') {
+                      shipmentId = (s._id as any).toString();
+                    } else {
+                      shipmentId = String(s._id);
+                    }
+                  } else {
+                    return false;
+                  }
+                  // Порівнюємо нормалізовані рядки
+                  return shipmentId === invoiceId;
+                });
+                if (found) return found;
+              }
+              
+              return null;
+            } catch (error) {
+              console.error(`Помилка завантаження накладної ${invoiceId}:`, error);
+              return null;
+            }
+          });
+          
+          const shipments = (await Promise.all(shipmentPromises)).filter(s => s !== null);
+          
+          loadedInvoiceData = shipments.map((shipment: any) => ({
+            _id: String(shipment._id), // Зберігаємо як рядок для консистентності
+                documentNumber: shipment.documentNumber,
+                recipientFullName: shipment.recipientFullName,
+                recipientPhone: shipment.recipientPhone,
+                dateCreated: shipment.dateCreated,
+                createdAt: shipment.createdAt,
+                status: shipment.status,
+            announcedPrice: shipment.announcedPrice,
+            afterpaymentOnGoodsCost: shipment.afterpaymentOnGoodsCost,
+            cityRecipient: shipment.cityRecipient,
+            warehouseRecipientNumber: shipment.warehouseRecipientNumber,
+            recipientDateTime: shipment.recipientDateTime ? (typeof shipment.recipientDateTime === 'string' ? shipment.recipientDateTime : new Date(shipment.recipientDateTime).toISOString()) : undefined
+          }));
+          
+          // Якщо накладні не знайдені, але invoiceIds є, створюємо мінімальні об'єкти для відображення
+          if (fullSale.invoiceIds && loadedInvoiceData.length < fullSale.invoiceIds.length) {
+            const foundIds = new Set(loadedInvoiceData.map((inv: any) => inv._id));
+            const missingIds = invoiceIdsAsStrings.filter((id: string) => !foundIds.has(id));
+            
+            // Деякі накладні не знайдені, створюємо мінімальні об'єкти
+            
+            // Додаємо мінімальні об'єкти для відображення
+            missingIds.forEach((id: string) => {
+              loadedInvoiceData.push({
+                _id: id,
+                documentNumber: `ID: ${id.substring(0, 8)}...`,
+                recipientFullName: undefined,
+                recipientPhone: undefined,
+                dateCreated: undefined,
+                createdAt: undefined,
+                status: 'Не знайдено',
+                announcedPrice: undefined,
+                afterpaymentOnGoodsCost: undefined,
+                cityRecipient: undefined,
+                warehouseRecipientNumber: undefined,
+                recipientDateTime: undefined
+              });
+            });
+          }
+          
+                    
+          setSelectedInvoiceData(loadedInvoiceData);
+          setSelectedInvoices(new Set(invoiceIdsAsStrings));
+          // НЕ встановлюємо оголошену вартість з накладної, якщо вона вже збережена в замовленні
+          // Використовуємо тільки збережене значення з fullSale.declaredValue
+        } catch (error) {
+          console.error('Помилка завантаження накладних:', error);
+          // У випадку помилки не очищаємо вже вибрані накладні,
+          // щоб не втратити зв'язок invoiceIds із замовленням
+        }
+      } else {
+                setSelectedInvoiceData([]);
+        setSelectedInvoices(new Set());
+      }
+      
+      // Замовлення з сумою 0 залишаються "виданими" (completed)
+      // Вони відображаються в обох фільтрах через логіку фільтрації
+      
+      // Встановлюємо спосіб доставки та відповідального з збережених даних
+      // НЕ перезаписуємо автоматично, використовуємо тільки збережені значення
+      const loadedDeliveryMethod = fullSale.deliveryMethod || '';
+      const loadedResponsibleUserId = fullSale.responsibleUserId || '';
+      
+      // Використовуємо збережений deliveryMethod, не перезаписуємо автоматично
+      const finalDeliveryMethod = loadedDeliveryMethod;
+      
+            
+      setDeliveryMethod(finalDeliveryMethod);
+      setResponsibleUserId(loadedResponsibleUserId);
+      
+      // Додаткова перевірка: якщо накладні завантажені, переконаємося, що вони відображаються
+      if (loadedInvoiceData.length > 0) {
+        // Накладні завантажені успішно
+      } else if (fullSale.invoiceIds && fullSale.invoiceIds.length > 0) {
+                try {
+          const altResponse = await fetch(`/api/shipments?ids=${fullSale.invoiceIds.join(',')}&includeAll=true`, {
+            credentials: 'include',
+          });
+          if (altResponse.ok) {
+            const altData = await altResponse.json();
+            // Альтернативне завантаження успішне
+          }
+        } catch (altError) {
+          // Помилка альтернативного завантаження
+        }
+      }
+      
+      // Встановлюємо declaredValue та usdRate з fullSale, якщо вони є
+      // Встановлюємо прапорці, щоб вони не перераховувались автоматично після завантаження
+      // Завантажуємо навіть якщо значення 0
+      // Перевіряємо, чи поле існує в об'єкті (навіть якщо значення 0)
+      if ('declaredValue' in fullSale) {
+        // Завантажуємо значення, навіть якщо воно 0
+        const valueToLoad = fullSale.declaredValue;
+        // Перевіряємо, чи значення не null і не undefined (0 - це валідне значення)
+        if (valueToLoad !== null && valueToLoad !== undefined) {
+          setDeclaredValue(valueToLoad);
+          setIsDeclaredValueManual(true); // Встановлюємо в true, щоб не перераховувалось автоматично
+        } else if (valueToLoad === 0 || valueToLoad === '0') {
+          // Якщо значення 0, також завантажуємо його
+          setDeclaredValue(0);
+          setIsDeclaredValueManual(true);
+        }
+      }
+      if ('usdRate' in fullSale) {
+        // Завантажуємо значення, навіть якщо воно 0
+        const rateToLoad = fullSale.usdRate;
+        // Перевіряємо, чи значення не null і не undefined (0 - це валідне значення)
+        if (rateToLoad !== null && rateToLoad !== undefined) {
+          setUsdRate(rateToLoad);
+          setIsUsdRateManual(true); // Встановлюємо в true, щоб курс не перераховувався автоматично після завантаження
+        } else if (rateToLoad === 0 || rateToLoad === '0') {
+          // Якщо значення 0, також завантажуємо його
+          setUsdRate(0);
+          setIsUsdRateManual(true);
+        }
+      }
+      
+      // Зберігаємо оригінальне початкове значення declaredValue
+      setOriginalDeclaredValue(fullSale.declaredValue ?? null);
+      // Зберігаємо оригінальний курс на дату (якщо є в fullSale, використовуємо його)
+      // НЕ завантажуємо курс за датою автоматично, щоб не перезаписати збережений курс
+      if (fullSale.usdRate !== undefined && fullSale.usdRate !== null) {
+        setOriginalUsdRate(fullSale.usdRate);
+      } else {
+        // Якщо курсу немає в fullSale, встановлюємо null
+        setOriginalUsdRate(null);
+      }
+      resetCourseByDateNextRef.current = true; // перший клік "Скинути курс" завжди бере курс на дату
+      
+      // Зберігаємо попередню дату замовлення
+      const saleDate = fullSale.saleDate ? new Date(fullSale.saleDate).toISOString().split('T')[0] : formData.saleDate;
+      setPreviousSaleDate(saleDate);
+      
+      // Автоматично оновлюємо статус на 'cancelled', якщо замовлення видане (completed) і має суму 0
+      const effectiveAmount = calculateEffectiveAmount(fullSale);
+      if (fullSale.status === 'completed' && effectiveAmount === 0) {
+        try {
+          const updateResponse = await fetch(`/api/sales/${fullSale._id}`, {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            credentials: 'include',
+            body: JSON.stringify({
+              status: 'cancelled'
+            }),
+          });
+          
+          if (updateResponse.ok) {
+            const updatedSale = await updateResponse.json();
+            // Оновлюємо editingSale з новим статусом
+            setEditingSale(updatedSale);
+            // Оновлюємо статус у списку замовлень
+            updateSaleOptimistically(updatedSale);
+          }
+        } catch (error) {
+          console.error('Помилка автоматичного оновлення статусу:', error);
+        }
+      }
+      
+      // Встановлюємо прапорець, що замовлення завантажується
+      // initialFormData буде встановлений через useEffect після оновлення всіх станів
+      setIsLoadingOrder(false); // Завершуємо завантаження замовлення
+      setIsOrderJustLoaded(true); // Встановлюємо прапорець, що замовлення щойно завантажено (блокуює перерахунок Екстра)
+        } else {
+          // Якщо не вдалося завантажити повну інформацію, використовуємо дані зі списку
+          setEditingSale(sale);
+          if (sale.paymentInfo) {
+            const paymentInfoAny = sale.paymentInfo as any;
+            const loadedPaymentInfo = {
+              types: Array.isArray(paymentInfoAny.types)
+                ? paymentInfoAny.types
+                : paymentInfoAny.type
+                  ? [paymentInfoAny.type]
+                  : [],
+              prepaymentAmount: paymentInfoAny.prepaymentAmount,
+              prepaymentSource: paymentInfoAny.prepaymentSource,
+              prepaymentSenderId: paymentInfoAny.prepaymentSenderId,
+              prepaymentSenderName: paymentInfoAny.prepaymentSenderName,
+              controlAmount: paymentInfoAny.controlAmount,
+              fopSenderId: paymentInfoAny.fopSenderId,
+              fopSenderName: paymentInfoAny.fopSenderName,
+              cashAmountUAH: paymentInfoAny.cashAmountUAH,
+              cashAmountUSD: paymentInfoAny.cashAmountUSD,
+              transferAmount: paymentInfoAny.transferAmount,
+              cashCurrency:
+                paymentInfoAny.cashCurrency === 'USD' ||
+                paymentInfoAny.cashCurrency === 'UAH'
+                  ? (paymentInfoAny.cashCurrency as 'USD' | 'UAH')
+                  : undefined
+            };
+            setPaymentInfo(loadedPaymentInfo);
+            setIsPaid(true);
+          } else {
+            setPaymentInfo(null);
+            setIsPaid(false);
+          }
+          // Завершуємо завантаження замовлення
+          setIsLoadingOrder(false);
+          setIsOrderJustLoaded(true); // Встановлюємо прапорець, що замовлення щойно завантажено
+        }
+      } catch (error) {
+        console.error('Помилка завантаження замовлення:', error);
+        showNotification('Помилка завантаження замовлення', 'error');
+        // Використовуємо дані зі списку як резервний варіант
+        setEditingSale(sale);
+        if (sale.paymentInfo) {
+          const paymentInfoAny = sale.paymentInfo as any;
+          const loadedPaymentInfo = {
+            types: Array.isArray(paymentInfoAny.types)
+              ? paymentInfoAny.types
+              : paymentInfoAny.type
+                ? [paymentInfoAny.type]
+                : [],
+            prepaymentAmount: paymentInfoAny.prepaymentAmount,
+            prepaymentSource: paymentInfoAny.prepaymentSource,
+            prepaymentSenderId: paymentInfoAny.prepaymentSenderId,
+            prepaymentSenderName: paymentInfoAny.prepaymentSenderName,
+            controlAmount: paymentInfoAny.controlAmount,
+            fopSenderId: paymentInfoAny.fopSenderId,
+            fopSenderName: paymentInfoAny.fopSenderName,
+            cashAmountUAH: paymentInfoAny.cashAmountUAH,
+            cashAmountUSD: paymentInfoAny.cashAmountUSD,
+            transferAmount: paymentInfoAny.transferAmount,
+            cashCurrency:
+              paymentInfoAny.cashCurrency === 'USD' ||
+              paymentInfoAny.cashCurrency === 'UAH'
+                ? (paymentInfoAny.cashCurrency as 'USD' | 'UAH')
+                : undefined
+          };
+          setPaymentInfo(loadedPaymentInfo);
+          setIsPaid(true);
+        } else {
+          setPaymentInfo(null);
+          setIsPaid(false);
+        }
+        // Завершуємо завантаження замовлення навіть у випадку помилки
+        setIsLoadingOrder(false);
+        setIsOrderJustLoaded(true); // Встановлюємо прапорець, що замовлення щойно завантажено
+      }
+    } else {
+      setEditingSale(null);
+      const currentDate = new Date().toISOString().split('T')[0]; // Поточна дата
+      
+      setFormData({
+        carId: '',
+        partIds: [],
+        customerName: '',
+        customerPhone: '',
+        customerEmail: '',
+        saleDate: currentDate, // Поточна дата для зручності
+        amount: '',
+        currency: 'USD',
+        amountInUSD: '',
+        status: 'completed',
+        paymentMethod: '',
+        notes: ''
+      });
+      setSaleItems([]);
+      setSelectedInvoiceData([]);
+      setSelectedInvoices(new Set());
+      setPreviousSaleDate('');
+      // Встановлюємо початкові дані для нового замовлення
+      setInitialFormData({
+        formData: {
+          saleDate: currentDate, // Поточна дата для зручності
+          customerName: '',
+          customerPhone: '',
+          customerEmail: '',
+          notes: ''
+        },
+        deliveryMethod: '',
+        responsibleUserId: '',
+        saleItems: [],
+        invoiceIds: [],
+        declaredValue: null,
+        usdRate: null,
+        paymentInfo: null
+      });
+      setHasChanges(false);
+      setDeliveryMethod('');
+      setResponsibleUserId('');
+      setIsPaid(false);
+      setPaymentInfo(null);
+      setIsDeclaredValueManual(false);
+      setDeclaredValue(null);
+      setOriginalDeclaredValue(null);
+      setIsLoadingOrder(false); // Для нового замовлення також встановлюємо false
+      setIsOrderJustLoaded(false); // Для нового замовлення не встановлюємо прапорець
+      setOriginalUsdRate(null);
+      resetCourseByDateNextRef.current = true; // Для нової угоди перший клік "Скинути курс" завжди бере курс на дату
+      
+      // Автоматично завантажуємо курс USD на поточну дату для нового замовлення
+      loadUsdRateForDate(currentDate);
+    }
+    setOpenDialog(true);
+  };
+
+  const handleCloseDialog = () => {
+    // Якщо діалог підтвердження вже відкритий, не робимо нічого
+    if (confirmDialogOpen) {
+      return;
+    }
+    
+    // Якщо є незбережені зміни, показуємо діалог підтвердження
+    if (hasChanges) {
+      setConfirmDialogOpen(true);
+      return;
+    }
+    
+    // Якщо немає змін, закриваємо без підтвердження
+    closeDialogWithoutSave();
+  };
+
+  const closeDialogWithoutSave = () => {
+    setOpenDialog(false);
+    setEditingSale(null);
+    setSaleItems([]);
+    setDeliveryMethod('');
+    setResponsibleUserId('');
+    setSelectedInvoiceData([]);
+    setSelectedInvoices(new Set());
+    setInitialFormData(null);
+    setHasChanges(false);
+    setConfirmDialogOpen(false);
+    setIsPaid(false);
+    setPaymentInfo(null);
+    setIsDeclaredValueManual(false);
+    setDeclaredValue(null);
+    setOriginalDeclaredValue(null);
+    setIsUsdRateManual(false);
+    setIsLoadingOrder(false); // Скидаємо прапорець завантаження при закритті
+    setIsOrderJustLoaded(false); // Скидаємо прапорець завантаження при закритті
+    setUsdRate(null);
+    setOriginalUsdRate(null);
+    setOriginalDeclaredValue(null);
+    resetCourseByDateNextRef.current = true; // Скидаємо для наступного відкриття
+    
+    // Відновлюємо позицію скролу після закриття діалогу
+    setTimeout(() => {
+      if (tableContainerElementRef.current && savedScrollPosition.current > 0) {
+        tableContainerElementRef.current.scrollTop = savedScrollPosition.current;
+      }
+    }, 100);
+  };
+
+  const handleSaveAndClose = async () => {
+    // Перевіряємо обов'язкові поля
+    if (!formData.saleDate) {
+      showNotification('Заповніть всі обов\'язкові поля', 'error');
+      return;
+    }
+
+    if (saleItems.length === 0) {
+      showNotification('Додайте хоча б один товар до угоди', 'error');
+      return;
+    }
+
+    // Allow saving when totalAmount is 0 if it's due to returns (all items returned)
+    const hasReturnedItems = saleItems.some(item => (item.returnedQuantity || 0) > 0);
+    
+    if (totalAmount <= 0 && !hasReturnedItems) {
+      showNotification('Сума угоди повинна бути більше нуля', 'error');
+      return;
+    }
+
+    try {
+      const url = editingSale ? `/api/sales/${editingSale._id}` : '/api/sales';
+      const method = editingSale ? 'PUT' : 'POST';
+
+      // Отримуємо partIds з saleItems (тільки товари з каталогу)
+      const partIdsFromItems = saleItems
+        .filter(item => item.partId)
+        .map(item => item.partId!);
+
+      // Отримуємо manualItems з saleItems (товари, додані вручну, без partId)
+      const manualItemsFromSale = saleItems
+        .filter(item => !item.partId)
+        .map(item => ({
+          itemNumber: item.itemNumber || '',
+          name: item.name || '',
+          brandModel: item.brandModel || undefined,
+          quantity: item.quantity || 1,
+          price: item.price || 0,
+          price1: item.price1 ?? item.price ?? undefined,
+          price2: item.price2 ?? undefined,
+          priceExtra: item.priceExtra ?? undefined,
+          priceExtraPlus: item.priceExtraPlus ?? undefined,
+          pricePercent: item.pricePercent ?? undefined
+        }));
+
+      // Отримуємо invoiceIds з selectedInvoiceData
+      // Використовуємо поточний стан selectedInvoiceData, навіть якщо він порожній
+      // Це дозволяє користувачу видаляти відправки, і зміни будуть збережені
+      // Виключаємо відправки зі статусом "Не знайдено", оскільки вони не існують
+      const invoiceIds = (selectedInvoiceData || [])
+        .filter(inv => inv.status !== 'Не знайдено')
+        .map(inv => inv._id);
+      
+      // Перевіряємо, чи всі товари повернені
+      const allItemsReturned = saleItems.length > 0 && saleItems.every(item => {
+        const returnedQty = item.returnedQuantity || 0;
+        const quantity = item.quantity || 1;
+        return returnedQty >= quantity;
+      });
+      
+      // Визначаємо статус угоди
+      // Якщо сума угоди стала 0 (всі товари повернуті) і замовлення було "Видане" (completed),
+      // автоматично змінюємо статус на "Скасовано" (cancelled)
+      // Замовлення залишається "Виданим" (не повертається в роботу)
+      let finalStatus = editingSale?.status || 'pending';
+      
+      // Якщо сума угоди 0 і замовлення було "Видане", змінюємо статус на "Скасовано"
+      if (totalAmount === 0 && editingSale?.status === 'completed') {
+        finalStatus = 'cancelled';
+      }
+      
+      const saleItemsToSave = (saleItems || []).map(item => ({
+        partId: item.partId || undefined,
+        itemNumber: item.itemNumber || '',
+        name: item.name || '',
+        brandModel: item.brandModel || undefined,
+        quantity: item.quantity || 1,
+        price: item.price || 0,
+        price1: item.price1 !== undefined ? item.price1 : (item.price !== undefined ? item.price : undefined),
+        price2: item.price2 !== undefined ? item.price2 : undefined,
+        priceExtra: item.priceExtra !== undefined ? item.priceExtra : undefined,
+        priceExtraPlus: item.priceExtraPlus !== undefined ? item.priceExtraPlus : undefined,
+        pricePercent: item.pricePercent !== undefined ? item.pricePercent : undefined,
+        returnedQuantity: item.returnedQuantity || 0
+      }));
+
+      const requestBody = {
+          carId: formData.carId || undefined,
+        saleItems: saleItemsToSave.length > 0 ? saleItemsToSave : undefined,
+        partIds: partIdsFromItems.length > 0 ? partIdsFromItems : undefined, // Для сумісності
+        manualItems: manualItemsFromSale.length > 0 ? manualItemsFromSale : undefined, // Для сумісності
+        invoiceIds: invoiceIds || [],
+          deliveryMethod: deliveryMethod || undefined,
+          responsibleUserId: responsibleUserId || undefined,
+          customerName: formData.customerName || undefined,
+          customerPhone: formData.customerPhone || undefined,
+          customerEmail: formData.customerEmail || undefined,
+          saleDate: formData.saleDate,
+          amount: totalAmount,
+          currency: formData.currency,
+          amountInUSD: totalAmount,
+          status: finalStatus, // Використовуємо визначений статус (може бути "cancelled" якщо всі товари повернені)
+          paymentMethod: formData.paymentMethod || undefined,
+        paymentInfo: paymentInfo !== undefined ? (paymentInfo !== null ? paymentInfo : null) : undefined,
+          notes: formData.notes || undefined,
+        // Явно передаємо declaredValue та usdRate, навіть якщо вони 0
+        // Перевіряємо, чи значення існує (включно з 0)
+        // Якщо значення є (навіть 0), передаємо його, інакше null
+        declaredValue: declaredValue !== null && declaredValue !== undefined ? Number(declaredValue) : null,
+        usdRate: usdRate !== null && usdRate !== undefined ? Number(usdRate) : null
+      };
+      
+      const response = await fetch(url, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify(requestBody),
+      });
+
+      if (response.ok) {
+        const savedSale = await response.json();
+        showNotification(editingSale ? 'Продаж оновлено' : 'Продаж створено', 'success');
+        
+        // Optimistic update - immediately update the local state
+        const saleWithInvoiceData = await loadInvoiceDataForSale(savedSale);
+        if (editingSale) {
+          updateSaleOptimistically(saleWithInvoiceData);
+          // Оновлюємо editingSale з новими даними (включаючи оновлений статус)
+          setEditingSale(savedSale);
+          
+          // Синхронізуємо saleItems з оновленими даними сервера
+          if (savedSale.saleItems && savedSale.saleItems.length > 0) {
+            const updatedSaleItems = savedSale.saleItems.map((saleItem: any) => ({
+              id: saleItem.partId || `manual-${savedSale._id || 'sale'}-${generateStableId('item')}`,
+              partId: saleItem.partId || undefined,
+              itemNumber: saleItem.itemNumber || '',
+              name: saleItem.name || '',
+              brandModel: saleItem.brandModel || '',
+              quantity: saleItem.quantity || 1,
+              price: saleItem.price || 0,
+              price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
+              price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
+              priceExtra: saleItem.priceExtra ?? 0,
+              priceExtraPlus: saleItem.priceExtraPlus ?? 0,
+              pricePercent: saleItem.pricePercent ?? 7,
+              available: saleItem.partId ? undefined : 1,
+              returnedQuantity: saleItem.returnedQuantity || 0,
+              isExtraManuallySet: false
+            }));
+            setSaleItems(updatedSaleItems);
+          }
+        } else {
+          addSaleOptimistically(saleWithInvoiceData);
+        }
+        
+        // Оновлюємо paymentInfo та isPaid на основі збережених даних
+        if (savedSale.paymentInfo) {
+          const paymentInfoAny = savedSale.paymentInfo as any;
+          const savedPaymentInfo = {
+            types: Array.isArray(paymentInfoAny.types)
+              ? paymentInfoAny.types
+              : paymentInfoAny.type
+                ? [paymentInfoAny.type]
+                : [],
+            prepaymentAmount: paymentInfoAny.prepaymentAmount,
+            prepaymentSource: paymentInfoAny.prepaymentSource,
+            prepaymentSenderId: paymentInfoAny.prepaymentSenderId,
+            prepaymentSenderName: paymentInfoAny.prepaymentSenderName,
+            controlAmount: paymentInfoAny.controlAmount,
+            fopSenderId: paymentInfoAny.fopSenderId,
+            fopSenderName: paymentInfoAny.fopSenderName,
+            cashAmountUAH: paymentInfoAny.cashAmountUAH,
+            cashAmountUSD: paymentInfoAny.cashAmountUSD,
+            transferAmount: paymentInfoAny.transferAmount,
+            cashCurrency: (paymentInfoAny.cashCurrency === 'USD' || paymentInfoAny.cashCurrency === 'UAH') 
+              ? paymentInfoAny.cashCurrency as 'USD' | 'UAH'
+              : undefined
+          };
+          setPaymentInfo(savedPaymentInfo);
+          setIsPaid(true);
+        } else {
+          // Якщо paymentInfo не збережено, але воно є в стані, зберігаємо стан
+          if (paymentInfo) {
+            setIsPaid(true);
+          } else {
+            setPaymentInfo(null);
+            setIsPaid(false);
+          }
+        }
+        
+        // Оновлюємо initialFormData після збереження, щоб hasChanges став false
+        const updatedInitialFormData = {
+          formData: {
+            saleDate: formData.saleDate,
+            customerName: formData.customerName || '',
+            customerPhone: formData.customerPhone || '',
+            customerEmail: formData.customerEmail || '',
+            notes: formData.notes || ''
+          },
+          deliveryMethod: deliveryMethod,
+          responsibleUserId: responsibleUserId,
+          saleItems: (saleItems || []).map(item => ({
+            id: item.id,
+            partId: item.partId,
+            itemNumber: item.itemNumber,
+            name: item.name,
+            brandModel: item.brandModel || '',
+            quantity: item.quantity,
+            price: item.price,
+            price1: item.price1 ?? item.price ?? 0,
+            price2: item.price2 ?? 0,
+            priceExtra: item.priceExtra ?? 0,
+            priceExtraPlus: item.priceExtraPlus ?? 0,
+            pricePercent: item.pricePercent ?? 7,
+            returnedQuantity: item.returnedQuantity || 0
+          })),
+          invoiceIds: (selectedInvoiceData || []).map(inv => inv._id),
+          declaredValue: declaredValue,
+          usdRate: usdRate
+        };
+        setInitialFormData(updatedInitialFormData);
+        setHasChanges(false);
+        
+        // Закриваємо діалог підтвердження та основний діалог після збереження
+        setConfirmDialogOpen(false);
+        // Використовуємо setTimeout, щоб переконатися, що hasChanges оновився перед закриттям
+        setTimeout(() => {
+          closeDialogWithoutSave();
+        }, 0);
+      } else {
+        const error = await response.json();
+        showNotification(error.error || 'Помилка при збереженні', 'error');
+        revertOptimisticUpdate();
+      }
+    } catch (error) {
+      console.error('Помилка при збереженні продажу:', error);
+      showNotification('Помилка при збереженні продажу', 'error');
+      revertOptimisticUpdate();
+    }
+  };
+
+  const handleSave = async () => {
+    if (!formData.saleDate) {
+      showNotification('Заповніть всі обов\'язкові поля', 'error');
+      return;
+    }
+
+    if (saleItems.length === 0) {
+      showNotification('Додайте хоча б один товар до угоди', 'error');
+      return;
+    }
+
+    // Allow saving when totalAmount is 0 if it's due to returns (all items returned)
+    const hasReturnedItems = saleItems.some(item => (item.returnedQuantity || 0) > 0);
+    
+    if (totalAmount <= 0 && !hasReturnedItems) {
+      showNotification('Сума угоди повинна бути більше нуля', 'error');
+      return;
+    }
+
+    try {
+      const url = editingSale ? `/api/sales/${editingSale._id}` : '/api/sales';
+      const method = editingSale ? 'PUT' : 'POST';
+
+      // Отримуємо partIds з saleItems (тільки товари з каталогу)
+      const partIdsFromItems = saleItems
+        .filter(item => item.partId)
+        .map(item => item.partId!);
+
+      // Отримуємо manualItems з saleItems (товари, додані вручну, без partId)
+      const manualItemsFromSale = saleItems
+        .filter(item => !item.partId)
+        .map(item => ({
+          itemNumber: item.itemNumber || '',
+          name: item.name || '',
+          brandModel: item.brandModel || undefined,
+          quantity: item.quantity || 1,
+          price: item.price || 0,
+          price1: item.price1 ?? item.price ?? undefined,
+          price2: item.price2 ?? undefined,
+          priceExtra: item.priceExtra ?? undefined,
+          priceExtraPlus: item.priceExtraPlus ?? undefined,
+          pricePercent: item.pricePercent ?? undefined
+        }));
+
+      // Отримуємо invoiceIds з selectedInvoiceData
+      // Використовуємо поточний стан selectedInvoiceData, навіть якщо він порожній
+      // Це дозволяє користувачу видаляти відправки, і зміни будуть збережені
+      // Виключаємо відправки зі статусом "Не знайдено", оскільки вони не існують
+      const invoiceIds = (selectedInvoiceData || [])
+        .filter(inv => inv.status !== 'Не знайдено')
+        .map(inv => inv._id);
+      
+      // Перевіряємо, чи всі товари повернені
+      const allItemsReturned = saleItems.length > 0 && saleItems.every(item => {
+        const returnedQty = item.returnedQuantity || 0;
+        const quantity = item.quantity || 1;
+        return returnedQty >= quantity;
+      });
+      
+      // Визначаємо статус угоди
+      // Якщо сума угоди стала 0 (всі товари повернуті) і замовлення було "Видане" (completed),
+      // автоматично змінюємо статус на "Скасовано" (cancelled)
+      // Замовлення залишається "Виданим" (не повертається в роботу)
+      let finalStatus = editingSale?.status || 'pending';
+      
+      // Якщо сума угоди 0 і замовлення було "Видане", змінюємо статус на "Скасовано"
+      if (totalAmount === 0 && editingSale?.status === 'completed') {
+        finalStatus = 'cancelled';
+      }
+      
+      const requestBody = {
+          carId: formData.carId || undefined,
+        saleItems: (saleItems || []).map(item => ({
+            partId: item.partId || undefined,
+            itemNumber: item.itemNumber || '',
+            name: item.name || '',
+            brandModel: item.brandModel || undefined,
+            quantity: item.quantity || 1,
+            price: item.price || 0,
+          price1: item.price1 !== undefined ? item.price1 : (item.price !== undefined ? item.price : undefined),
+          price2: item.price2 !== undefined ? item.price2 : undefined,
+            priceExtra: item.priceExtra !== undefined ? item.priceExtra : undefined,
+            priceExtraPlus: item.priceExtraPlus !== undefined ? item.priceExtraPlus : undefined,
+            pricePercent: item.pricePercent !== undefined ? item.pricePercent : undefined,
+            returnedQuantity: item.returnedQuantity || 0,
+            // Зберігаємо прапорець isExtraManuallySet, якщо він встановлений
+            // (не передаємо його в API, але зберігаємо в локальному стані)
+          })),
+          // Видаляємо старі поля сумісності, щоб уникнути конфліктів
+          // partIds: partIdsFromItems.length > 0 ? partIdsFromItems : undefined,
+          // manualItems: manualItemsFromSale.length > 0 ? manualItemsFromSale : undefined,
+        invoiceIds: invoiceIds || [],
+          deliveryMethod: deliveryMethod || undefined,
+          responsibleUserId: responsibleUserId || undefined,
+          customerName: formData.customerName || undefined,
+          customerPhone: formData.customerPhone || undefined,
+          customerEmail: formData.customerEmail || undefined,
+          saleDate: formData.saleDate,
+          amount: totalAmount,
+          currency: formData.currency,
+          amountInUSD: totalAmount, // Поки що використовуємо totalAmount, можна додати конвертацію валют пізніше
+          status: finalStatus, // Використовуємо визначений статус (може бути "cancelled" якщо всі товари повернені)
+          paymentMethod: formData.paymentMethod || undefined,
+        paymentInfo: paymentInfo !== undefined ? (paymentInfo !== null ? paymentInfo : null) : undefined,
+          notes: formData.notes || undefined,
+        // Явно передаємо declaredValue та usdRate, навіть якщо вони 0
+        // Перевіряємо, чи значення існує (включно з 0)
+        // Якщо значення є (навіть 0), передаємо його, інакше null
+        declaredValue: declaredValue !== null && declaredValue !== undefined ? Number(declaredValue) : null,
+        usdRate: usdRate !== null && usdRate !== undefined ? Number(usdRate) : null
+      };
+      
+      const response = await fetch(url, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify(requestBody),
+      });
+
+      if (response.ok) {
+        const savedSale = await response.json();
+        showNotification(editingSale ? 'Продаж оновлено' : 'Продаж створено', 'success');
+        
+        // Блокуємо детектування змін на час оновлення даних
+        setJustSaved(true);
+        
+        // Optimistic update - immediately update the local state
+        const saleWithInvoiceData = await loadInvoiceDataForSale(savedSale);
+        if (editingSale) {
+          updateSaleOptimistically(saleWithInvoiceData);
+        } else {
+          addSaleOptimistically(saleWithInvoiceData);
+        }
+        
+        // Оновлюємо editingSale з новими даними (включаючи saleNumber)
+        setEditingSale(savedSale);
+        
+        // Синхронізуємо saleItems з оновленими даними сервера
+        if (savedSale.saleItems && savedSale.saleItems.length > 0) {
+          const updatedSaleItems = savedSale.saleItems.map((saleItem: any) => ({
+            id: saleItem.partId || `manual-${savedSale._id || 'sale'}-${generateStableId('item')}`,
+            partId: saleItem.partId || undefined,
+            itemNumber: saleItem.itemNumber || '',
+            name: saleItem.name || '',
+            brandModel: saleItem.brandModel || '',
+            quantity: saleItem.quantity || 1,
+            price: saleItem.price || 0,
+            price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
+            price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
+            priceExtra: saleItem.priceExtra ?? 0,
+            priceExtraPlus: saleItem.priceExtraPlus ?? 0,
+            pricePercent: saleItem.pricePercent ?? 7,
+            available: saleItem.partId ? undefined : 1,
+            returnedQuantity: saleItem.returnedQuantity || 0,
+            isExtraManuallySet: false
+          }));
+          setSaleItems(updatedSaleItems);
+        }
+        
+        // Оновлюємо список використаних накладних після збереження
+        try {
+          const salesResponse = await fetch('/api/sales?limit=10000', {
+            credentials: 'include',
+          });
+          if (salesResponse.ok) {
+            const salesData = await salesResponse.json();
+            const usedIds = new Set<string>();
+            const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
+            (salesData.sales || []).forEach((sale: Sale) => {
+              if (sale.invoiceIds && sale.invoiceIds.length > 0) {
+                sale.invoiceIds.forEach((id: any) => {
+                  // Нормалізуємо ID до рядка для безпечного порівняння
+                  let normalizedId: string;
+                  if (id && typeof id === 'object' && id.toString) {
+                    normalizedId = id.toString();
+                  } else {
+                    normalizedId = String(id);
+                  }
+                  
+                  // Якщо це не поточна угода, яку редагуємо
+                  if (sale._id !== savedSale._id) {
+                    usedIds.add(normalizedId);
+                    // Зберігаємо інформацію про замовлення для цієї накладної
+                    invoiceMap.set(normalizedId, {
+                      saleNumber: sale.saleNumber,
+                      saleId: sale._id
+                    });
+                  }
+                });
+              }
+            });
+            setUsedInvoiceIds(usedIds);
+            setInvoiceToSaleMap(invoiceMap);
+          }
+        } catch (error) {
+          console.error('Помилка при оновленні використаних накладних:', error);
+        }
+        
+        // Оновлюємо declaredValue та usdRate з збережених даних, щоб вони відповідали збереженим значенням
+        if (savedSale.declaredValue !== undefined && savedSale.declaredValue !== null) {
+          setDeclaredValue(savedSale.declaredValue);
+          setIsDeclaredValueManual(true);
+        }
+        if (savedSale.usdRate !== undefined && savedSale.usdRate !== null) {
+          setUsdRate(savedSale.usdRate);
+          setIsUsdRateManual(true);
+        }
+        
+        // Оновлюємо paymentInfo та isPaid на основі збережених даних
+        if (savedSale.paymentInfo) {
+          const paymentInfoAny = savedSale.paymentInfo as any;
+          const savedPaymentInfo = {
+            types: Array.isArray(paymentInfoAny.types)
+              ? paymentInfoAny.types
+              : paymentInfoAny.type
+                ? [paymentInfoAny.type]
+                : [],
+            prepaymentAmount: paymentInfoAny.prepaymentAmount,
+            prepaymentSource: paymentInfoAny.prepaymentSource,
+            prepaymentSenderId: paymentInfoAny.prepaymentSenderId,
+            prepaymentSenderName: paymentInfoAny.prepaymentSenderName,
+            controlAmount: paymentInfoAny.controlAmount,
+            fopSenderId: paymentInfoAny.fopSenderId,
+            fopSenderName: paymentInfoAny.fopSenderName,
+            cashAmountUAH: paymentInfoAny.cashAmountUAH,
+            cashAmountUSD: paymentInfoAny.cashAmountUSD,
+            transferAmount: paymentInfoAny.transferAmount,
+            cashCurrency: (paymentInfoAny.cashCurrency === 'USD' || paymentInfoAny.cashCurrency === 'UAH') 
+              ? paymentInfoAny.cashCurrency as 'USD' | 'UAH'
+              : undefined
+          };
+          setPaymentInfo(savedPaymentInfo);
+          setIsPaid(true);
+        } else {
+          // Якщо paymentInfo не збережено, але воно є в стані, зберігаємо стан
+          if (paymentInfo) {
+            setIsPaid(true);
+          } else {
+            setPaymentInfo(null);
+            setIsPaid(false);
+          }
+        }
+        
+        // Оновлюємо початкові дані після збереження
+        // Нормалізуємо invoiceIds до рядків для коректного порівняння
+        const normalizedInvoiceIds = invoiceIds.map((id: any) => {
+          if (id && typeof id === 'object' && id.toString) {
+            return id.toString();
+          }
+          return String(id);
+        });
+        
+        const updatedInitialFormData = {
+          formData: {
+            saleDate: formData.saleDate,
+            customerName: formData.customerName || '',
+            customerPhone: formData.customerPhone || '',
+            customerEmail: formData.customerEmail || '',
+            notes: formData.notes || ''
+          },
+          deliveryMethod: deliveryMethod,
+          responsibleUserId: responsibleUserId,
+          saleItems: (saleItems || []).map(item => ({
+            id: item.id,
+            partId: item.partId,
+            itemNumber: item.itemNumber,
+            name: item.name,
+            brandModel: item.brandModel || '',
+            quantity: item.quantity,
+            price: item.price,
+            price1: item.price1 ?? item.price ?? 0,
+            price2: item.price2 ?? 0,
+            priceExtra: item.priceExtra ?? 0,
+            priceExtraPlus: item.priceExtraPlus ?? 0,
+            pricePercent: item.pricePercent ?? 7,
+            returnedQuantity: item.returnedQuantity || 0
+          })),
+          invoiceIds: normalizedInvoiceIds,
+          declaredValue: declaredValue,
+          usdRate: usdRate,
+          paymentInfo: paymentInfo ? JSON.parse(JSON.stringify(paymentInfo)) : null
+        };
+        setInitialFormData(updatedInitialFormData);
+        setHasChanges(false);
+        
+        // Скидаємо прапорець блокування змін після короткої затримки
+        setTimeout(() => {
+          setJustSaved(false);
+        }, 100);
+        
+        // Не закриваємо діалог - залишаємо відкритим для редагування
+      } else {
+        const error = await response.json();
+        showNotification(error.error || 'Помилка при збереженні', 'error');
+        revertOptimisticUpdate();
+        setJustSaved(false); // Скидаємо прапорець при помилці
+      }
+    } catch (error) {
+      console.error('Помилка при збереженні продажу:', error);
+      showNotification('Помилка при збереженні продажу', 'error');
+      revertOptimisticUpdate();
+      setJustSaved(false); // Скидаємо прапорець при помилці
+    }
+  };
+
+  // Функція для масового встановлення статусу "Скасовано" для замовлень з поверненими товарами
+  const handleCancelReturnedOrders = async () => {
+    try {
+      // Знаходимо всі замовлення, де всі товари повернені, але статус не "cancelled"
+      const ordersToCancel = sales.filter((sale): sale is Sale => {
+        if (!sale) return false;
+        if (sale.status === 'cancelled') return false; // Пропускаємо вже скасовані
+        
+        const items = sale.saleItems || [];
+        if (items.length === 0) return false; // Пропускаємо замовлення без товарів
+        
+        // Перевіряємо, чи всі товари повернені
+        const allReturned = items.every(item => {
+          const returnedQty = item.returnedQuantity || 0;
+          const quantity = item.quantity || 1;
+          return returnedQty >= quantity;
+        });
+        
+        return allReturned;
+      });
+      
+      if (ordersToCancel.length === 0) {
+        showNotification('Не знайдено замовлень з поверненими товарами для скасування', 'info');
+        return;
+      }
+      
+      // Підтвердження через кастомний діалог
+      setConfirmDialog({
+        open: true,
+        title: 'Скасувати замовлення',
+        message: `Знайдено ${ordersToCancel.length} замовлень з поверненими товарами. Встановити статус "Скасовано" для всіх?`,
+        onConfirm: async () => {
+          setConfirmDialog(prev => ({ ...prev, open: false }));
+          
+          // Оновлюємо кожне замовлення
+          let successCount = 0;
+          let errorCount = 0;
+          
+          for (const sale of ordersToCancel) {
+            try {
+              const response = await fetch(`/api/sales/${sale._id}`, {
+                method: 'PUT',
+                headers: {
+                  'Content-Type': 'application/json',
+                },
+                credentials: 'include',
+                body: JSON.stringify({
+                  status: 'cancelled'
+                }),
+              });
+              
+              if (response.ok) {
+                successCount++;
+              } else {
+                errorCount++;
+                console.error(`Помилка оновлення замовлення ${sale.saleNumber || sale._id}:`, response.statusText);
+              }
+            } catch (error) {
+              errorCount++;
+              console.error(`Помилка оновлення замовлення ${sale.saleNumber || sale._id}:`, error);
+            }
+          }
+          
+          // Оновлюємо список замовлень
+          await loadSales();
+          
+          if (errorCount === 0) {
+            showNotification(`Успішно оновлено ${successCount} замовлень`, 'success');
+          } else {
+            showNotification(`Оновлено ${successCount} замовлень, помилок: ${errorCount}`, 'warning');
+          }
+        },
+        onCancel: () => {
+          setConfirmDialog(prev => ({ ...prev, open: false }));
+        }
+      });
+    } catch (error) {
+      console.error('Помилка масового скасування замовлень:', error);
+      showNotification('Помилка при масовому скасуванні замовлень', 'error');
+    }
+  };
+
+  const handleDeleteClick = (saleId: string) => {
+    setSaleToDelete(saleId);
+    setDeleteConfirmOpen(true);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!saleToDelete) return;
+
+    try {
+      const response = await fetch(`/api/sales/${saleToDelete}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+
+      if (response.ok) {
+        showNotification('Продаж видалено', 'success');
+        deleteSaleOptimistically(saleToDelete);
+      } else {
+        showNotification('Помилка при видаленні продажу', 'error');
+        revertOptimisticUpdate();
+      }
+    } catch (error) {
+      console.error('Помилка при видаленні продажу:', error);
+      showNotification('Помилка при видаленні продажу', 'error');
+      revertOptimisticUpdate();
+    } finally {
+      setDeleteConfirmOpen(false);
+      setSaleToDelete(null);
+    }
+  };
+
+  const handleDeleteCancel = () => {
+    setDeleteConfirmOpen(false);
+    setSaleToDelete(null);
+  };
+
+  // Функція для повернення угоди в роботу
+  // Важливо: замовлення з поверненими товарами (сума = 0) не потрібно повертати в роботу,
+  // воно може бути видане зі статусом "Скасовано"
+  const handleReturnToWork = async () => {
+    if (!editingSale) {
+      showNotification('Помилка: замовлення не знайдено', 'error');
+      return;
+    }
+    if (!editingSale) {
+      showNotification('Помилка: замовлення не знайдено', 'error');
+      return;
+    }
+
+    try {
+      const response = await fetch(`/api/sales/${editingSale._id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify({
+          status: 'pending' // Повертаємо угоду в роботу
+        }),
+      });
+
+      if (response.ok) {
+        const updatedSale = await response.json();
+        showNotification('Замовлення повернуто в роботу', 'success');
+        const saleWithInvoiceData = await loadInvoiceDataForSale(updatedSale);
+        updateSaleOptimistically(saleWithInvoiceData);
+        setEditingSale(updatedSale);
+        // Оновлюємо початкові дані після повернення в роботу
+        // Використовуємо setTimeout, щоб дати час useEffect завершитися та правильно встановити initialFormData
+        setTimeout(() => {
+          const invoiceIds = (selectedInvoiceData || []).map(inv => inv._id);
+          setInitialFormData({
+            formData: { ...formData },
+            deliveryMethod: deliveryMethod,
+            responsibleUserId: responsibleUserId,
+            saleItems: (saleItems || []).map(item => ({
+              id: item.id,
+              partId: item.partId || undefined,
+              itemNumber: item.itemNumber || '',
+              name: item.name || '',
+              brandModel: item.brandModel || '',
+              quantity: item.quantity || 1,
+              price: item.price || 0,
+              price1: item.price1 ?? item.price ?? 0,
+              price2: item.price2 ?? 0,
+              priceExtra: item.priceExtra ?? 0,
+              priceExtraPlus: item.priceExtraPlus ?? 0,
+              pricePercent: item.pricePercent ?? 7,
+              returnedQuantity: item.returnedQuantity || 0
+            })),
+            selectedInvoiceData: (selectedInvoiceData || []).map(inv => ({
+              documentNumber: inv.documentNumber,
+              _id: inv._id,
+              recipientFullName: inv.recipientFullName,
+              recipientPhone: inv.recipientPhone,
+              dateCreated: inv.dateCreated,
+              createdAt: inv.createdAt,
+              status: inv.status,
+              announcedPrice: inv.announcedPrice,
+              afterpaymentOnGoodsCost: inv.afterpaymentOnGoodsCost
+            })),
+            invoiceIds: invoiceIds || [],
+            declaredValue: declaredValue ?? null,
+            usdRate: usdRate ?? null,
+            paymentInfo: paymentInfo ? JSON.parse(JSON.stringify(paymentInfo)) : null
+          });
+          setHasChanges(false);
+        }, 100);
+      } else {
+        const errorData = await response.json();
+        showNotification(errorData.error || 'Помилка при поверненні замовлення в роботу', 'error');
+        revertOptimisticUpdate();
+      }
+    } catch (error) {
+      console.error('Помилка при поверненні замовлення в роботу:', error);
+      showNotification('Помилка при поверненні замовлення в роботу', 'error');
+      revertOptimisticUpdate();
+    }
+  };
+
+  const handleIssue = async () => {
+    // Валідація всіх обов'язкових полів
+    if (!formData.saleDate) {
+      showNotification('Заповніть дату угоди', 'error');
+      return;
+    }
+
+    if (saleItems.length === 0) {
+      showNotification('Додайте хоча б один товар до угоди', 'error');
+      return;
+    }
+
+    // Allow saving when totalAmount is 0 if it's due to returns (all items returned)
+    const hasReturnedItems = saleItems.some(item => (item.returnedQuantity || 0) > 0);
+    
+    if (totalAmount <= 0 && !hasReturnedItems) {
+      showNotification('Сума угоди повинна бути більше нуля', 'error');
+      return;
+    }
+
+    if (!deliveryMethod) {
+      showNotification('Виберіть спосіб доставки', 'error');
+      return;
+    }
+
+    if (!responsibleUserId) {
+      showNotification('Виберіть відповідального', 'error');
+      return;
+    }
+
+    if (!editingSale) {
+      showNotification('Спочатку збережіть угоду', 'error');
+      return;
+    }
+
+    try {
+      // Отримуємо partIds з saleItems (тільки товари з каталогу)
+      const partIdsFromItems = saleItems
+        .filter(item => item.partId)
+        .map(item => item.partId!);
+
+      // Отримуємо manualItems з saleItems (товари, додані вручну, без partId)
+      const manualItemsFromSale = saleItems
+        .filter(item => !item.partId)
+        .map(item => ({
+          itemNumber: item.itemNumber || '',
+          name: item.name || '',
+          quantity: item.quantity || 1,
+          price: item.price || 0
+        }));
+
+      // Отримуємо invoiceIds з selectedInvoiceData
+      // Якщо selectedInvoiceData порожній, але є існуючі invoiceIds в замовленні, зберігаємо їх
+      let invoiceIds = (selectedInvoiceData || []).map(inv => inv._id);
+      
+      // Якщо invoiceIds порожній, але це редагування існуючого замовлення з invoiceIds, зберігаємо існуючі
+      if (invoiceIds.length === 0 && editingSale?.invoiceIds && editingSale.invoiceIds.length > 0) {
+        // selectedInvoiceData порожній, але зберігаємо існуючі invoiceIds з замовлення
+        invoiceIds = editingSale.invoiceIds;
+      }
+
+      const response = await fetch(`/api/sales/${editingSale._id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify({
+          carId: formData.carId || undefined,
+          partIds: partIdsFromItems.length > 0 ? partIdsFromItems : undefined,
+          manualItems: manualItemsFromSale.length > 0 ? manualItemsFromSale : undefined,
+          invoiceIds: invoiceIds || [],
+          deliveryMethod: deliveryMethod || undefined,
+          responsibleUserId: responsibleUserId || undefined,
+          customerName: formData.customerName || undefined,
+          customerPhone: formData.customerPhone || undefined,
+          customerEmail: formData.customerEmail || undefined,
+          saleDate: formData.saleDate,
+          amount: totalAmount,
+          currency: formData.currency,
+          amountInUSD: totalAmount,
+          status: 'completed', // Видаємо угоду
+          paymentMethod: formData.paymentMethod || undefined,
+          paymentInfo: paymentInfo !== undefined ? (paymentInfo !== null ? paymentInfo : null) : undefined,
+          notes: formData.notes || undefined,
+          declaredValue: declaredValue !== null && declaredValue !== undefined ? declaredValue : null,
+          usdRate: usdRate !== null && usdRate !== undefined ? usdRate : null
+        }),
+      });
+      
+      // Логування для відлагодження
+
+      if (response.ok) {
+        const updatedSale = await response.json();
+        showNotification('Угоду видано', 'success');
+        const saleWithInvoiceData = await loadInvoiceDataForSale(updatedSale);
+        updateSaleOptimistically(saleWithInvoiceData);
+        setEditingSale(updatedSale);
+        // Оновлюємо початкові дані після видачі
+        // Використовуємо setTimeout, щоб дати час useEffect завершитися та правильно встановити initialFormData
+        setTimeout(() => {
+          setInitialFormData({
+            formData: { ...formData },
+            deliveryMethod: deliveryMethod,
+            responsibleUserId: responsibleUserId,
+            saleItems: (saleItems || []).map(item => ({
+              id: item.id,
+              partId: item.partId || undefined,
+              itemNumber: item.itemNumber || '',
+              name: item.name || '',
+              brandModel: item.brandModel || '',
+              quantity: item.quantity || 1,
+              price: item.price || 0,
+              price1: item.price1 ?? item.price ?? 0,
+              price2: item.price2 ?? 0,
+              priceExtra: item.priceExtra ?? 0,
+              priceExtraPlus: item.priceExtraPlus ?? 0,
+              pricePercent: item.pricePercent ?? 7,
+              returnedQuantity: item.returnedQuantity || 0
+            })),
+            selectedInvoiceData: (selectedInvoiceData || []).map(inv => ({
+              documentNumber: inv.documentNumber,
+              _id: inv._id,
+              recipientFullName: inv.recipientFullName,
+              recipientPhone: inv.recipientPhone,
+              dateCreated: inv.dateCreated,
+              createdAt: inv.createdAt,
+              status: inv.status,
+              announcedPrice: inv.announcedPrice,
+              afterpaymentOnGoodsCost: inv.afterpaymentOnGoodsCost
+            })),
+            invoiceIds: invoiceIds || [],
+            declaredValue: declaredValue ?? null,
+            usdRate: usdRate ?? null,
+            paymentInfo: paymentInfo ? JSON.parse(JSON.stringify(paymentInfo)) : null
+          });
+          setHasChanges(false);
+        }, 100);
+      } else {
+        const error = await response.json();
+        showNotification(error.error || 'Помилка при видачі угоди', 'error');
+        revertOptimisticUpdate();
+      }
+    } catch (error) {
+      console.error('Помилка при видачі угоди:', error);
+      showNotification('Помилка при видачі угоди', 'error');
+      revertOptimisticUpdate();
+    }
+  };
+
+  const copyOrderToGoogleSheets = async (table: 1 | 2) => {
+    try {
+      if (!editingSale) {
+        showNotification('Спочатку збережіть або відкрийте замовлення', 'error');
+        return;
+      }
+
+      if (saleItems.length === 0) {
+        showNotification('У цьому замовленні немає товарів для експорту', 'error');
+        return;
+      }
+
+      // Парсинг календарної дати без зміни часового поясу (ISO "2026-02-25T22:00:00.000Z" не має стати 26.02)
+      const parseDateParts = (dateStr: string): { y: number; m: number; d: number } | null => {
+        if (!dateStr || typeof dateStr !== 'string') return null;
+        const s = dateStr.trim();
+        const dateOnly = s.includes('T') ? s.split('T')[0] : s.split(' ')[0];
+        const match = dateOnly.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (match) {
+          const y = parseInt(match[1], 10);
+          const m = parseInt(match[2], 10);
+          const d = parseInt(match[3], 10);
+          if (m >= 1 && m <= 12 && d >= 1 && d <= 31) return { y, m, d };
+        }
+        const d = new Date(dateStr);
+        if (Number.isNaN(d.getTime())) return null;
+        return { y: d.getFullYear(), m: d.getMonth() + 1, d: d.getDate() };
+      };
+
+      const formatDate = (dateStr?: string | null) => {
+        const p = dateStr ? parseDateParts(dateStr) : null;
+        if (!p) return '';
+        return `${String(p.d).padStart(2, '0')}.${String(p.m).padStart(2, '0')}.${p.y}`;
+      };
+
+      const formatDateTime = (dateStr?: string | null) => {
+        if (!dateStr) return '';
+        const p = parseDateParts(dateStr);
+        const d = new Date(dateStr);
+        if (Number.isNaN(d.getTime())) return '';
+        const dd = p ? String(p.d).padStart(2, '0') : String(d.getDate()).padStart(2, '0');
+        const mm = p ? String(p.m).padStart(2, '0') : String(d.getMonth() + 1).padStart(2, '0');
+        const yyyy = p ? p.y : d.getFullYear();
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mi = String(d.getMinutes()).padStart(2, '0');
+        return `${dd}.${mm}.${yyyy} ${hh}:${mi}`;
+      };
+
+      const effectiveItems = saleItems.map(item => {
+        const qty = (item.quantity || 1) - (item.returnedQuantity || 0);
+        return {
+          ...item,
+          effectiveQuantity: qty > 0 ? qty : item.quantity || 1
+        };
+      });
+
+      const sum1USD = effectiveItems.reduce((sum, item) => {
+        const price1 = item.price1 ?? item.price ?? 0;
+        return sum + price1 * item.effectiveQuantity;
+      }, 0);
+
+      const usdRateToUse = usdRate && usdRate > 0 ? usdRate : 0;
+      const sum1UAH = usdRateToUse > 0 ? Math.round(sum1USD * usdRateToUse) : 0;
+
+      const prepaymentUAH =
+        paymentInfo?.prepaymentAmount && paymentInfo.prepaymentAmount > 0
+          ? paymentInfo.prepaymentAmount
+          : paymentInfo && paymentInfo.types.includes('cod')
+          ? sum1UAH
+          : 0;
+
+      const totalAfterpayment = (selectedInvoiceData || []).reduce((sum, inv) => {
+        const v = inv.afterpaymentOnGoodsCost || 0;
+        return sum + v;
+      }, 0);
+
+      const mainInvoice =
+        (selectedInvoiceData && selectedInvoiceData[0]) ||
+        ((editingSale as any).invoiceData && (editingSale as any).invoiceData[0]) ||
+        null;
+
+      // Для експорту використовуємо явну дату замовлення (saleDate/form), а не createdAt — щоб не зсувало на наступний день через часовий пояс
+      const orderDateRaw =
+        (editingSale.saleDate as string | undefined) ||
+        (formData.saleDate as string | undefined) ||
+        (editingSale.createdAt as string | undefined) ||
+        null;
+
+      const orderDate = orderDateRaw ? formatDate(orderDateRaw) : '';
+
+      const shipmentDateTimeRaw = mainInvoice?.dateCreated || mainInvoice?.createdAt || null;
+
+      const shipmentDate =
+        shipmentDateTimeRaw ? formatDate(shipmentDateTimeRaw) : '';
+
+      const shipmentDateTime =
+        shipmentDateTimeRaw ? formatDateTime(shipmentDateTimeRaw) : '';
+
+      const formatMonthShort = (dateStr?: string | null) => {
+        const p = dateStr ? parseDateParts(dateStr) : null;
+        if (!p) return '';
+        const months = [
+          'січ.', 'лют.', 'бер.', 'квіт.', 'трав.', 'черв.',
+          'лип.', 'серп.', 'вер.', 'жовт.', 'лис.', 'груд.'
+        ];
+        return `${p.d}-${months[p.m - 1]}`;
+      };
+
+      const shipmentDateMonthShort = formatMonthShort(shipmentDateTimeRaw || undefined);
+      const orderDateMonthShort = formatMonthShort(orderDateRaw || undefined);
+      // Дата отримання відправки (recipientDateTime з накладної НП) — беремо з mainInvoice або з editingSale.invoiceData
+      const receiptDateTimeRaw =
+        (mainInvoice as any)?.recipientDateTime ??
+        (editingSale as any)?.invoiceData?.[0]?.recipientDateTime ??
+        null;
+      const receiptDateStr =
+        receiptDateTimeRaw == null
+          ? ''
+          : typeof receiptDateTimeRaw === 'string'
+            ? receiptDateTimeRaw
+            : receiptDateTimeRaw instanceof Date
+              ? receiptDateTimeRaw.toISOString()
+              : String(receiptDateTimeRaw);
+      const receiptDateMonthShort = receiptDateStr ? formatMonthShort(receiptDateStr) : '';
+
+      const deliveryMethodLabel =
+        deliveryMethod === 'nova-poshta'
+          ? 'Нова Пошта'
+          : deliveryMethod === 'self-pickup'
+          ? 'Самовивіз'
+          : '';
+
+      const recipientFullName = mainInvoice?.recipientFullName || '';
+      const recipientPhone = mainInvoice?.recipientPhone || '';
+
+      const declarationOrOrderNumber =
+        deliveryMethod === 'self-pickup' || !mainInvoice?.documentNumber
+          ? (editingSale.saleNumber ? editingSale.saleNumber.replace(/^#/, '') : '')
+          : mainInvoice.documentNumber;
+
+      let text = '';
+
+      if (table === 1) {
+        const note1Parts: string[] = [];
+        if (deliveryMethod === 'self-pickup') {
+          note1Parts.push('Самовивіз');
+        } else if (recipientFullName) {
+          note1Parts.push(recipientFullName);
+        }
+        if (saleItems.length > 0 && saleItems[0].brandModel) {
+          note1Parts.push(saleItems[0].brandModel as string);
+        }
+        const note1 = note1Parts.join(' ');
+
+        // Примітка в другій частині: номер накладної (НП) або номер замовлення (Самовивіз) — логіка як у робочому 123, + fallback з invoiceData
+        const note2 =
+          deliveryMethod === 'self-pickup'
+            ? editingSale.saleNumber
+              ? editingSale.saleNumber.replace(/^#/, '')
+              : ''
+            : (mainInvoice?.documentNumber ?? (editingSale as any)?.invoiceData?.[0]?.documentNumber ?? '');
+
+        // Перша частина: "Дата" — завжди з замовлення (orderDate). "Надходження": НП = передоплата, Самовивіз = Сума #1; якщо 0 — показуємо "0"
+        const prepaymentFirstBlock =
+          deliveryMethod === 'nova-poshta'
+            ? Math.max(0, (declaredValue ?? 0) - (totalAfterpayment ?? 0))
+            : sum1UAH ?? 0;
+        const income1Value = prepaymentFirstBlock > 0 || (deliveryMethod === 'self-pickup' && sum1UAH) ? (prepaymentFirstBlock || sum1UAH || 0) : 0;
+        const income1 = income1Value.toString().replace('.', ',');
+        // Перша дата — як у Таблиці 2: самовивіз = дата замовлення, НП = дата накладної
+        const date1 = (deliveryMethod === 'self-pickup' ? orderDate : shipmentDate) || '';
+
+        // Друга частина: якщо "Надходження" порожнє — і "Дата" порожня; при заповнених — додаємо дату отримання та Витрати
+        const income2 = totalAfterpayment ? totalAfterpayment.toString().replace('.', ',') : '';
+        const date2 = totalAfterpayment ? shipmentDate : '';
+        const hasSecondBlock = !!(totalAfterpayment && shipmentDate);
+        const receiptDateForTable1 = receiptDateTimeRaw ? formatDate(receiptDateTimeRaw) : '';
+        const expenses2 = hasSecondBlock ? totalAfterpayment.toString().replace('.', ',') : '';
+
+        const row = [
+          date1,
+          income1,
+          '',
+          '',
+          note1,
+          '',
+          '',
+          date2,
+          income2,
+          hasSecondBlock ? receiptDateForTable1 : '',
+          hasSecondBlock ? expenses2 : '',
+          '',
+          note2
+        ];
+
+        text = row.join('\t');
+      } else {
+        const rows: string[] = [];
+        // У Таблицю 2 потрапляють лише позиції з заповненою Ціною #1
+        const itemsForTable2 = effectiveItems.filter(item => {
+          const p = item.price1 ?? item.price ?? 0;
+          return p > 0;
+        });
+
+        itemsForTable2.forEach((item, index) => {
+          const nameCombined = `${item.itemNumber || ''} ${item.name || ''}`.trim();
+
+          let address = '';
+          if (deliveryMethod !== 'self-pickup') {
+            const city = (mainInvoice as any)?.cityRecipient || '';
+            const warehouseNumber =
+              (mainInvoice as any)?.warehouseRecipientNumber || '';
+            if (city && warehouseNumber) {
+              address = `${city}, ${warehouseNumber}`;
+            } else if (city) {
+              address = city;
+            } else if (warehouseNumber) {
+              address = warehouseNumber;
+            }
+          }
+
+          const logistics =
+            deliveryMethod === 'self-pickup'
+              ? 'Самовивіз'
+              : deliveryMethod === 'nova-poshta'
+              ? 'НП'
+              : '';
+
+          const contacts =
+            deliveryMethod === 'self-pickup'
+              ? ''
+              : [recipientPhone, recipientFullName].filter(Boolean).join(' ');
+
+          // Предоплата ГРН = Общая сумма ГРН − Наложенные платежи ГРН (тільки в першому рядку); якщо 0 — комірка порожня
+          const prepaymentValue = index === 0 ? Math.max(0, (sum1UAH || 0) - (totalAfterpayment || 0)) : 0;
+          const prepaymentForRow = index === 0 && prepaymentValue > 0 ? prepaymentValue.toString().replace('.', ',') : '';
+
+          const afterpaymentForRow =
+            index === 0 && totalAfterpayment
+              ? totalAfterpayment.toString().replace('.', ',')
+              : '';
+
+          const totalSumUAHForRow =
+            index === 0 && sum1UAH
+              ? sum1UAH.toString().replace('.', ',')
+              : '';
+
+          let paymentForm = '';
+          if (deliveryMethod === 'self-pickup') {
+            paymentForm = 'готівка';
+          } else if (totalAfterpayment > 0) {
+            paymentForm = 'налож';
+          } else if (paymentInfo && !paymentInfo.types.includes('cod') && sum1UAH > 0) {
+            paymentForm = 'софт';
+          }
+
+          const price1 = item.price1 ?? item.price ?? 0;
+          const pricePerRowUSD = price1 * item.effectiveQuantity;
+
+          // При Самовивозі використовуємо дату замовлення в першому рядку; при НП — дати накладної/отримання
+          const dateCol = index === 0
+            ? (deliveryMethod === 'self-pickup' ? (orderDate || '') : (shipmentDate || ''))
+            : '';
+          const shipmentDateShortCol = index === 0
+            ? (deliveryMethod === 'self-pickup' ? (orderDateMonthShort || '') : (shipmentDateMonthShort || ''))
+            : '';
+          const receiptDateCol = index === 0
+            ? (deliveryMethod === 'self-pickup' ? (orderDateMonthShort || '') : (receiptDateMonthShort || ''))
+            : '';
+          // Якщо форма оплати софт — "Дата возврата денег Н.П." = та сама що "Дата" (перша колонка)
+          const receiptDateCol2 = index === 0
+            ? (paymentForm === 'софт' ? dateCol : (deliveryMethod === 'self-pickup' ? (orderDateMonthShort || '') : (receiptDateMonthShort || '')))
+            : '';
+
+          const row = [
+            dateCol,
+            nameCombined,
+            index === 0 ? address : '',
+            index === 0 ? logistics : '',
+            index === 0 ? contacts : '',
+            prepaymentForRow,
+            afterpaymentForRow,
+            totalSumUAHForRow,
+            index === 0 ? paymentForm : '',
+            shipmentDateShortCol,
+            receiptDateCol,
+            receiptDateCol2,
+            pricePerRowUSD ? pricePerRowUSD.toFixed(2).replace('.', ',') : '',
+            index === 0 ? declarationOrOrderNumber || '' : ''
+          ];
+
+          rows.push(row.join('\t'));
+        });
+
+        text = rows.join('\n');
+      }
+
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (error) {
+        const textArea = document.createElement('textarea');
+        textArea.value = text;
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textArea);
+      }
+
+      showNotification(
+        table === 1
+          ? 'Рядок для Таблиці 1 скопійовано у буфер обміну'
+          : 'Рядки для Таблиці 2 скопійовано у буфер обміну',
+        'success'
+      );
+    } catch (error) {
+      console.error('Помилка копіювання замовлення для Google Sheets:', error);
+      showNotification('Не вдалося підготувати дані для Google Sheets', 'error');
+    }
+  };
+
+  const handleCopyOrderToGoogleSheetsTable1 = async () => {
+    await copyOrderToGoogleSheets(1);
+  };
+
+  const handleCopyOrderToGoogleSheetsTable2 = async () => {
+    await copyOrderToGoogleSheets(2);
+  };
+
+
+  // Встановлюємо initialFormData після завантаження замовлення на основі поточних станів
+  // Використовуємо setTimeout, щоб дати час автоматичним розрахункам завершитися
+  useEffect(() => {
+    if (editingSale && isLoadingOrder === false && !initialFormData) {
+      // Встановлюємо initialFormData після невеликої затримки, щоб автоматичні розрахунки встигли завершитися
+      const timeoutId = setTimeout(() => {
+        const initialFormDataValue = {
+          formData: {
+            saleDate: formData.saleDate || '',
+            customerName: formData.customerName || '',
+            customerPhone: formData.customerPhone || '',
+            customerEmail: formData.customerEmail || '',
+            notes: formData.notes || ''
+          },
+          deliveryMethod: deliveryMethod || '',
+          responsibleUserId: responsibleUserId || '',
+          saleItems: (saleItems || []).map(item => ({
+            id: item.id,
+            partId: item.partId || undefined,
+            itemNumber: item.itemNumber || '',
+            name: item.name || '',
+            brandModel: item.brandModel || '',
+            quantity: item.quantity || 1,
+            price: item.price || 0,
+            price1: item.price1 ?? item.price ?? 0,
+            price2: item.price2 ?? 0,
+            priceExtra: item.priceExtra ?? 0,
+            priceExtraPlus: item.priceExtraPlus ?? 0,
+            pricePercent: item.pricePercent ?? 7,
+            returnedQuantity: item.returnedQuantity || 0
+          })),
+          invoiceIds: (selectedInvoiceData || []).map(inv => {
+            const id: any = inv._id;
+            if (id && typeof id === 'object' && id.toString) {
+              return id.toString();
+            }
+            return String(id);
+          }),
+          declaredValue: declaredValue ?? null,
+          usdRate: usdRate ?? null,
+          paymentInfo: paymentInfo ? JSON.parse(JSON.stringify(paymentInfo)) : null
+        };
+        setInitialFormData(initialFormDataValue);
+        setHasChanges(false); // Встановлюємо hasChanges в false після встановлення initialFormData
+      }, 500); // Збільшена затримка, щоб автоматичні розрахунки встигли завершитися та не перераховували Екстра
+      
+      return () => clearTimeout(timeoutId);
+    }
+  }, [editingSale, isLoadingOrder, formData, deliveryMethod, responsibleUserId, saleItems, selectedInvoiceData, declaredValue, usdRate, paymentInfo, initialFormData, justSaved]);
+
+  // Відстеження змін для показу кнопки "Зберегти"
+  useEffect(() => {
+    // Не перевіряємо зміни під час завантаження замовлення або одразу після збереження
+    if (isLoadingOrder || justSaved) {
+      return;
+    }
+    
+    // Додатковий захист - не перевіряємо зміни під час завантаження відправлень
+    if (loadingShipments) {
+      return;
+    }
+    
+    if (!editingSale || !initialFormData) {
+      // Для нового замовлення перевіряємо чи є якісь дані
+      const hasAnyData = (
+        (saleItems && saleItems.length > 0) || // Є товари
+        // formData.saleDate !== '' || // НЕ враховуємо дату як зміну для нових замовлень (вона встановлюється автоматично)
+        formData.customerName !== '' || // Є ім'я клієнта
+        formData.customerPhone !== '' || // Є телефон
+        formData.customerEmail !== '' || // Є email
+        deliveryMethod !== '' || // Є спосіб доставки
+        responsibleUserId !== '' // Є відповідальний
+      );
+      // Оновлюємо тільки якщо значення реально змінилось
+      if (hasChanges !== hasAnyData) {
+        setHasChanges(hasAnyData);
+      }
+      return;
+    }
+
+    const currentData = {
+      formData: { ...formData },
+      deliveryMethod: deliveryMethod,
+      responsibleUserId: responsibleUserId,
+      saleItems: (saleItems || []).map(item => ({
+        id: item.id,
+        partId: item.partId,
+        itemNumber: item.itemNumber,
+        name: item.name,
+        brandModel: item.brandModel || '',
+        quantity: item.quantity,
+        price: item.price,
+        price1: item.price1 ?? item.price ?? 0,
+        price2: item.price2 ?? 0,
+        priceExtra: item.priceExtra ?? 0,
+        priceExtraPlus: item.priceExtraPlus ?? 0,
+        pricePercent: item.pricePercent ?? 7,
+        returnedQuantity: item.returnedQuantity || 0
+      })),
+      invoiceIds: (selectedInvoiceData || []).map(inv => {
+        const id: any = inv._id;
+        if (id && typeof id === 'object' && id.toString) {
+          return id.toString();
+        }
+        return String(id);
+      }),
+      declaredValue: declaredValue,
+      usdRate: usdRate
+    };
+
+    const hasFormDataChanges = 
+      initialFormData.formData.saleDate !== currentData.formData.saleDate ||
+      initialFormData.formData.customerName !== currentData.formData.customerName ||
+      initialFormData.formData.customerPhone !== currentData.formData.customerPhone ||
+      initialFormData.formData.customerEmail !== currentData.formData.customerEmail ||
+      initialFormData.formData.notes !== currentData.formData.notes;
+
+    // Порівнюємо saleItems детально з усіма полями
+    const initialSaleItems = initialFormData.saleItems || [];
+    const saleItemsChanged = initialSaleItems.length !== currentData.saleItems.length ||
+      saleItems.some(item => {
+        const initialItem = initialSaleItems.find((init: any) => init.id === item.id);
+        if (!initialItem) return true; // Новий товар
+        // Нормалізуємо значення для порівняння (undefined -> null для partId)
+        const initialPartId = initialItem.partId || null;
+        const currentPartId = item.partId || null;
+        return (
+          initialPartId !== currentPartId ||
+          (initialItem.itemNumber || '') !== (item.itemNumber || '') ||
+          (initialItem.name || '') !== (item.name || '') ||
+          (initialItem.brandModel || '') !== (item.brandModel || '') ||
+          (initialItem.quantity || 1) !== (item.quantity || 1) ||
+          (initialItem.price || 0) !== (item.price || 0) ||
+          (initialItem.price1 ?? initialItem.price ?? 0) !== (item.price1 ?? item.price ?? 0) ||
+          (initialItem.price2 ?? 0) !== (item.price2 ?? 0) ||
+          (initialItem.priceExtra ?? 0) !== (item.priceExtra ?? 0) ||
+          (initialItem.priceExtraPlus ?? 0) !== (item.priceExtraPlus ?? 0) ||
+          (initialItem.pricePercent ?? 7) !== (item.pricePercent ?? 7) ||
+          (initialItem.returnedQuantity || 0) !== (item.returnedQuantity || 0)
+        );
+      }) ||
+      initialSaleItems.some((initItem: any) => {
+        const currentItem = saleItems.find(item => item.id === initItem.id);
+        return !currentItem; // Товар видалено
+      });
+    
+    // Порівнюємо invoiceIds
+    // Нормалізуємо обидва масиви до рядків для коректного порівняння
+    const initialInvoiceIds = (initialFormData.invoiceIds || []).map((id: any) => {
+      if (id && typeof id === 'object' && id.toString) {
+        return id.toString();
+      }
+      return String(id);
+    });
+    const currentInvoiceIds = currentData.invoiceIds.map((id: any) => {
+      if (id && typeof id === 'object' && id.toString) {
+        return id.toString();
+      }
+      return String(id);
+    });
+    const invoiceIdsChanged = initialInvoiceIds.length !== currentInvoiceIds.length ||
+      initialInvoiceIds.some((id: string) => !currentInvoiceIds.includes(id)) ||
+      currentInvoiceIds.some((id: string) => !initialInvoiceIds.includes(id));
+
+    // Порівнюємо declaredValue та usdRate
+    // Нормалізуємо значення для порівняння (враховуємо різницю між null та undefined)
+    const initialDeclaredValue = initialFormData.declaredValue ?? null;
+    const currentDeclaredValue = currentData.declaredValue ?? null;
+    const initialUsdRate = initialFormData.usdRate ?? null;
+    const currentUsdRate = currentData.usdRate ?? null;
+    
+    // Порівнюємо з урахуванням точності для чисел з плаваючою комою
+    const declaredValueChanged = initialDeclaredValue !== currentDeclaredValue && 
+      (initialDeclaredValue === null || currentDeclaredValue === null || 
+       Math.abs((initialDeclaredValue || 0) - (currentDeclaredValue || 0)) > 0.01);
+    const usdRateChanged = initialUsdRate !== currentUsdRate && 
+      (initialUsdRate === null || currentUsdRate === null || 
+       Math.abs((initialUsdRate || 0) - (currentUsdRate || 0)) > 0.0001);
+    
+    const financialChanged = declaredValueChanged || usdRateChanged;
+
+    // Порівнюємо paymentInfo
+    const initialPaymentInfo = initialFormData.paymentInfo ?? null;
+    const currentPaymentInfo = paymentInfo ?? null;
+    const paymentInfoChanged = JSON.stringify(initialPaymentInfo) !== JSON.stringify(currentPaymentInfo);
+
+    const hasOtherChanges =
+      initialFormData.deliveryMethod !== currentData.deliveryMethod ||
+      initialFormData.responsibleUserId !== currentData.responsibleUserId ||
+      saleItemsChanged ||
+      invoiceIdsChanged ||
+      financialChanged ||
+      paymentInfoChanged;
+
+    const hasChangesValue = hasFormDataChanges || hasOtherChanges;
+    
+    // Оновлюємо тільки якщо значення реально змінилось
+    if (hasChanges !== hasChangesValue) {
+      setHasChanges(hasChangesValue);
+    }
+  }, [formData, deliveryMethod, responsibleUserId, saleItems, selectedInvoiceData, editingSale, initialFormData, declaredValue, usdRate, paymentInfo, isLoadingOrder, justSaved, loadingShipments]);
+
+  // Функція для обчислення фактичної суми замовлення з урахуванням повернених товарів
+  const calculateEffectiveAmount = (sale: Sale): number => {
+    if (!sale.saleItems || sale.saleItems.length === 0) {
+      return sale.amountInUSD || sale.amount || 0;
+    }
+    return sale.saleItems.reduce((sum, item) => {
+      const price1 = item.price1 ?? item.price ?? 0;
+      const price2 = item.price2 ?? 0;
+      const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+      return sum + ((price1 + price2) * Math.max(0, effectiveQuantity));
+    }, 0);
+  };
+
+  const getStatusIcon = (status: string, sale?: Sale): React.ReactElement | undefined => {
+    // Якщо замовлення видане (completed) але сума 0, показуємо як скасоване
+    const effectiveAmount = sale ? calculateEffectiveAmount(sale) : null;
+    const isCancelled = status === 'cancelled' || (status === 'completed' && effectiveAmount === 0);
+    
+    if (isCancelled) {
+      return <CancelIcon color="error" />;
+    }
+    
+    switch (status) {
+      case 'completed':
+        return <CheckCircleIcon color="success" />;
+      case 'pending':
+        return <PendingIcon color="warning" />;
+      default:
+        return undefined;
+    }
+  };
+
+  const getStatusLabel = (status: string, sale?: Sale) => {
+    // Якщо замовлення видане (completed) але сума 0, показуємо як скасоване
+    const effectiveAmount = sale ? calculateEffectiveAmount(sale) : null;
+    const isCancelled = status === 'cancelled' || (status === 'completed' && effectiveAmount === 0);
+    
+    if (isCancelled) {
+      return 'Скасовано';
+    }
+    
+    switch (status) {
+      case 'completed':
+        return 'Завершено';
+      case 'pending':
+        return 'В очікуванні';
+      case 'cancelled':
+        return 'Скасовано';
+      default:
+        return status;
+    }
+  };
+
+  // Функції форматування для діалогу деталей відправки
+  const formatNumber = (num: number): string => {
+    return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  };
+
+  const formatDocumentNumber = (docNumber: string): string => {
+    if (!docNumber) return '';
+    const cleaned = docNumber.replace(/\D/g, '');
+    if (cleaned.length <= 2) {
+      return cleaned;
+    } else if (cleaned.length <= 6) {
+      return `${cleaned.slice(0, 2)} ${cleaned.slice(2)}`;
+    } else if (cleaned.length <= 10) {
+      return `${cleaned.slice(0, 2)} ${cleaned.slice(2, 6)} ${cleaned.slice(6)}`;
+    } else {
+      return `${cleaned.slice(0, 2)} ${cleaned.slice(2, 6)} ${cleaned.slice(6, 10)} ${cleaned.slice(10, 14)}`;
+    }
+  };
+
+  const formatPhoneNumber = (phone: string): string => {
+    if (!phone) return '';
+    const cleaned = phone.replace(/\s/g, '').replace(/^\+/, '');
+    const digits = cleaned.replace(/\D/g, '');
+    if (digits.length <= 2) {
+      return digits;
+    } else if (digits.length <= 5) {
+      return `${digits.slice(0, 2)} ${digits.slice(2)}`;
+    } else if (digits.length <= 8) {
+      return `${digits.slice(0, 2)} ${digits.slice(2, 5)} ${digits.slice(5)}`;
+    } else {
+      return `${digits.slice(0, 2)} ${digits.slice(2, 5)} ${digits.slice(5, 8)} ${digits.slice(8, 12)}`;
+    }
+  };
+
+  const getShipmentStatusColor = (statusCode: number, status?: string) => {
+    const statusLower = status?.toLowerCase() || '';
+    if (statusLower.includes('відмова від отримання') || statusLower.includes('відмова')) {
+      return 'error';
+    }
+    if (statusLower.includes('повернено') || statusLower.includes('відміна')) {
+      return 'error';
+    }
+    if (statusLower.includes('прибув') || statusLower.includes('у відділенні') || statusLower.includes('на відділенні')) {
+      return 'warning';
+    }
+    if (statusLower.includes('отримано') || statusLower.includes('доставлено') || statusLower.includes('видано')) {
+      return 'success';
+    }
+    if (statusLower.includes('в дорозі') || statusLower.includes('прямує') || statusLower.includes('очікуйте') || statusLower.includes('у м.')) {
+      return 'info';
+    }
+    if (statusCode === 7 || statusCode === 8) return 'success';
+    if (statusCode === 9) return 'error';
+    if (statusCode >= 2 && statusCode <= 6) return 'info';
+    return 'default';
+  };
+
+  const getShipmentStatusIcon = (status: string): React.ReactElement | undefined => {
+    const statusLower = (status || '').toLowerCase();
+    
+    if (statusLower.includes('відправлення отримано') || statusLower.includes('отримано') || statusLower.includes('доставлено') || statusLower.includes('видано')) {
+      return (
+        <Tooltip title={status || 'Відправлення отримано'} arrow>
+          <Box 
+            sx={{ 
+              width: 24, 
+              height: 24, 
+              borderRadius: '50%', 
+              backgroundColor: 'success.main', 
+              display: 'flex', 
+              alignItems: 'center', 
+              justifyContent: 'center' 
+            }}
+          >
+            <CheckCircleIcon sx={{ fontSize: 16, color: 'white' }} />
+          </Box>
+        </Tooltip>
+      );
+    }
+    
+    if (statusLower.includes('відмова від отримання') || statusLower.includes('відмова')) {
+      return (
+        <Tooltip title={status || 'Відмова від отримання'} arrow>
+          <Box 
+            sx={{ 
+              width: 24, 
+              height: 24, 
+              borderRadius: '50%', 
+              backgroundColor: 'error.main', 
+              display: 'flex', 
+              alignItems: 'center', 
+              justifyContent: 'center' 
+            }}
+          >
+            <CancelIcon sx={{ fontSize: 16, color: 'white' }} />
+          </Box>
+        </Tooltip>
+      );
+    }
+    
+    if (statusLower.includes('прибув') || statusLower.includes('у відділенні') || statusLower.includes('на відділенні')) {
+      return (
+        <Tooltip title={status || 'Прибув у відділення'} arrow>
+          <Box 
+            sx={{ 
+              width: 24, 
+              height: 24, 
+              borderRadius: '50%', 
+              backgroundColor: 'warning.main', 
+              display: 'flex', 
+              alignItems: 'center', 
+              justifyContent: 'center' 
+            }}
+          >
+            <InventoryIcon sx={{ fontSize: 16, color: 'white' }} />
+          </Box>
+        </Tooltip>
+      );
+    }
+    
+    // Всі інші статуси
+    return (
+      <Tooltip title={status || 'В процесі доставки'} arrow>
+        <Box 
+          sx={{ 
+            width: 24, 
+            height: 24, 
+            borderRadius: '50%', 
+            backgroundColor: 'primary.main', 
+            display: 'flex', 
+            alignItems: 'center', 
+            justifyContent: 'center' 
+          }}
+        >
+          <LocalShippingIcon sx={{ fontSize: 16, color: 'white' }} />
+        </Box>
+      </Tooltip>
+    );
+  };
+
+  const getPickupStatusIcon = (status: string): React.ReactElement | undefined => {
+    if (status === 'completed') {
+      return (
+        <Tooltip title="Завершено" arrow>
+          <Box 
+            sx={{ 
+              width: 24, 
+              height: 24, 
+              borderRadius: '50%', 
+              backgroundColor: 'success.main', 
+              display: 'flex', 
+              alignItems: 'center', 
+              justifyContent: 'center' 
+            }}
+          >
+            <CheckCircleIcon sx={{ fontSize: 16, color: 'white' }} />
+          </Box>
+        </Tooltip>
+      );
+    }
+    
+    if (status === 'pending') {
+      return (
+        <Tooltip title="В очікуванні" arrow>
+          <Box 
+            sx={{ 
+              width: 24, 
+              height: 24, 
+              borderRadius: '50%', 
+              backgroundColor: 'warning.main', 
+              display: 'flex', 
+              alignItems: 'center', 
+              justifyContent: 'center' 
+            }}
+          >
+            <PendingIcon sx={{ fontSize: 16, color: 'white' }} />
+          </Box>
+        </Tooltip>
+      );
+    }
+    
+    return undefined;
+  };
+
+  // Встановлюємо висоту контейнера після монтування
+  const [containerHeight, setContainerHeight] = useState(600);
+  const tableContainerElementRef = useRef<HTMLElement | null>(null);
+  const savedScrollPosition = useRef<number>(0);
+  
+  useEffect(() => {
+    const updateHeight = () => {
+      // Не оновлюємо висоту, якщо діалог відкритий, щоб уникнути перескоку рядків
+      if (!openDialog && typeof window !== 'undefined') {
+        setContainerHeight(window.innerHeight - 350);
+      }
+    };
+    
+    if (typeof window !== 'undefined') {
+      updateHeight();
+      window.addEventListener('resize', updateHeight);
+      
+      return () => {
+        window.removeEventListener('resize', updateHeight);
+      };
+    }
+  }, [openDialog]);
+
+  const filteredSales = useMemo(() => {
+  // Якщо є пошуковий термін, повертаємо всі результати з сервера без додаткової фільтрації
+  if (searchTerm) {
+    const filtered = sales.filter((sale): sale is Sale => sale !== null);
+    return filtered;
+  }
+  
+  const filtered = sales.filter((sale): sale is Sale => {
+    // Фільтруємо null елементи
+    if (!sale) return false;
+    // Фільтр за статусом
+    // Замовлення з сумою 0 і статусом "completed" відображаються і як "completed", і як "cancelled"
+    if (statusFilter !== 'all') {
+      const isZeroAmountCompleted = sale.status === 'completed' && (sale.amountInUSD === 0 || sale.amount === 0);
+      
+      if (statusFilter === 'completed' && isZeroAmountCompleted) {
+        // Пропускаємо - показуємо в "completed"
+      } else if (statusFilter === 'cancelled' && isZeroAmountCompleted) {
+        // Пропускаємо - показуємо в "cancelled" також
+      } else if (sale.status !== statusFilter) {
+        return false;
+      }
+    }
+
+    // Фільтр за способом оплати
+    if (paymentMethodFilter !== 'all') {
+      let salePaymentMethod = sale.paymentMethod;
+      // Якщо paymentMethod не встановлено, перевіряємо paymentInfo
+      if (!salePaymentMethod && sale.paymentInfo?.type) {
+        if (sale.paymentInfo.type === 'cod') {
+          salePaymentMethod = 'other';
+        } else if (sale.paymentInfo.type === 'fop') {
+          salePaymentMethod = 'transfer';
+        } else {
+          salePaymentMethod = sale.paymentInfo.type;
+        }
+      }
+      if (salePaymentMethod !== paymentMethodFilter) {
+        return false;
+      }
+    }
+
+    // Фільтр за способом доставки
+    if (deliveryMethodFilter !== 'all' && sale.deliveryMethod !== deliveryMethodFilter) {
+      return false;
+    }
+
+    // Фільтр за відповідальним
+    if (responsibleFilter !== 'all') {
+      if (normalizeId(sale.responsibleUserId) !== normalizeId(responsibleFilter)) {
+        return false;
+      }
+    }
+
+    // Фільтр за діапазоном дат
+    if (dateFromFilter || dateToFilter) {
+      const saleDate = new Date(sale.saleDate);
+      saleDate.setHours(0, 0, 0, 0); // Встановлюємо час на початок дня для коректного порівняння
+      
+      if (dateFromFilter) {
+        const fromDate = new Date(dateFromFilter);
+        fromDate.setHours(0, 0, 0, 0);
+        if (saleDate < fromDate) {
+          return false;
+        }
+      }
+      
+      if (dateToFilter) {
+        const toDate = new Date(dateToFilter);
+        toDate.setHours(23, 59, 59, 999); // Встановлюємо час на кінець дня
+        if (saleDate > toDate) {
+          return false;
+        }
+      }
+    }
+
+    // Пошук по всіх полях
+    if (searchTerm) {
+      const searchLower = searchTerm.toLowerCase();
+      const searchValue = searchTerm.toLowerCase().trim();
+      const searchDigits = searchTerm.replace(/\D/g, '').toLowerCase();
+      
+            
+      return !!(
+        // Клієнт
+        sale.customerName?.toLowerCase().includes(searchLower) ||
+        sale.customerPhone?.toLowerCase().includes(searchLower) ||
+        sale.customerEmail?.toLowerCase().includes(searchLower) ||
+        // Номер замовлення (покращена обробка)
+        (() => {
+          const saleNumber = sale.saleNumber;
+          if (!saleNumber) return false;
+          
+          // Нормалізуємо номер замовлення для пошуку
+          const normalizedSaleNumber = saleNumber.toString().toLowerCase().replace(/^#/, '');
+          const searchNormalized = searchLower.replace(/^#/, '');
+          
+          // Перевіряємо точний збіг або частковий
+          const exactMatch = normalizedSaleNumber === searchNormalized;
+          const partialMatch = normalizedSaleNumber.includes(searchNormalized);
+          const reverseMatch = searchNormalized.includes(normalizedSaleNumber);
+          
+          const matches = exactMatch || partialMatch || reverseMatch;
+          
+                    return matches;
+        })() ||
+        // ID
+        sale._id.toLowerCase().includes(searchLower) ||
+        // Сума
+        sale.amount.toString().includes(searchValue) ||
+        sale.amountInUSD.toString().includes(searchValue) ||
+        // Валюта
+        sale.currency?.toLowerCase().includes(searchLower) ||
+        // Статус
+        (sale.status === 'completed' && ('завершено'.includes(searchLower) || 'completed'.includes(searchLower))) ||
+        (sale.status === 'pending' && ('очікується'.includes(searchLower) || 'pending'.includes(searchLower))) ||
+        (sale.status === 'cancelled' && ('скасовано'.includes(searchLower) || 'cancelled'.includes(searchLower))) ||
+        // Спосіб оплати
+        (sale.paymentInfo && 'types' in sale.paymentInfo && Array.isArray((sale.paymentInfo as any).types) && (
+          ((sale.paymentInfo as any).types.includes('cash') && ('готівка'.includes(searchLower) || 'cash'.includes(searchLower))) ||
+          ((sale.paymentInfo as any).types.includes('transfer') && ('переказ'.includes(searchLower) || 'transfer'.includes(searchLower))) ||
+          ((sale.paymentInfo as any).types.includes('fop') && ('фоп'.includes(searchLower) || 'fop'.includes(searchLower))) ||
+          ((sale.paymentInfo as any).types.includes('cod') && ('накладений'.includes(searchLower) || 'нп'.includes(searchLower) || 'cod'.includes(searchLower)))
+        )) ||
+        // Зворотна сумісність для старого формату
+        (sale.paymentMethod === 'cash' && ('готівка'.includes(searchLower) || 'cash'.includes(searchLower))) ||
+        (sale.paymentMethod === 'card' && ('картка'.includes(searchLower) || 'card'.includes(searchLower))) ||
+        (sale.paymentMethod === 'transfer' && ('переказ'.includes(searchLower) || 'transfer'.includes(searchLower))) ||
+        // Дата
+        new Date(sale.saleDate).toLocaleDateString('uk-UA').includes(searchValue) ||
+        new Date(sale.saleDate).toLocaleDateString('en-US').includes(searchValue) ||
+        // Спосіб доставки
+        (sale.deliveryMethod === 'nova-poshta' && ('нова пошта'.includes(searchLower) || 'nova-poshta'.includes(searchLower))) ||
+        (sale.deliveryMethod === 'self-pickup' && ('самовивіз'.includes(searchLower) || 'self-pickup'.includes(searchLower))) ||
+        // Коментар
+        sale.notes?.toLowerCase().includes(searchLower) ||
+        // Товари, додані вручну
+        sale.manualItems?.some(item => 
+          item.name?.toLowerCase().includes(searchLower) ||
+          item.itemNumber?.toLowerCase().includes(searchLower)
+        ) ||
+        // Товари в замовленні (saleItems) - по номеру товару та назві
+        sale.saleItems?.some(item => 
+          item.itemNumber?.toLowerCase().includes(searchLower) ||
+          item.name?.toLowerCase().includes(searchLower) ||
+          item.brandModel?.toLowerCase().includes(searchLower)
+        ) ||
+        // Товари з каталогу (по номерах товарів)
+        sale.partIds?.some(partId => {
+          const part = partsCache.get(partId);
+          return part?.itemNumber?.toLowerCase().includes(searchLower) ||
+                 part?.name?.toLowerCase().includes(searchLower) ||
+                 partId.toLowerCase().includes(searchLower);
+        }) ||
+        // Номери відправок (ЕН)
+        sale.invoiceData?.some(invoice => {
+          const doc = invoice.documentNumber;
+          if (!doc) return false;
+          const docLower = doc.toLowerCase();
+          const docDigits = doc.replace(/\D/g, '').toLowerCase();
+
+          // Підтримуємо як пошук по повному номеру, так і по частині,
+          // а також введення з пробілами/символами (беремо тільки цифри)
+          return (
+            docLower.includes(searchLower) ||
+            (!!searchDigits && docDigits.includes(searchDigits))
+          );
+        })
+      );
+    }
+    return true;
+  });
+  
+  return filtered;
+  }, [sales, statusFilter, paymentMethodFilter, deliveryMethodFilter, responsibleFilter, dateFromFilter, dateToFilter, searchTerm, partsCache]);
+
+  const canEdit = userPermissions?.sales || userPermissions?.salesEdit;
+
+  // Функція для формування контенту tooltip з товарами
+  const renderItemsTooltip = (sale: Sale) => {
+    // Використовуємо saleItems якщо є (воно містить всі товари), інакше manualItems
+    const items = sale.saleItems && sale.saleItems.length > 0 
+      ? sale.saleItems 
+      : (sale.manualItems || []);
+    
+    if (items.length === 0) {
+      return (
+        <Box sx={{ maxWidth: 400, p: 0.5 }}>
+          <Typography variant="body2" sx={{ mb: 0.5 }}>Немає товарів</Typography>
+          <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
+            Дата: {new Date(sale.saleDate).toLocaleDateString('uk-UA')}
+          </Typography>
+        </Box>
+      );
+    }
+
+    return (
+      <Box sx={{ maxWidth: 400, p: 0.5 }}>
+        <Box sx={{ mb: 1.5, pb: 1, borderBottom: '1px solid rgba(255,255,255,0.2)' }}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 0.5 }}>
+            Товари в замовленні:
+          </Typography>
+          <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
+            Дата: {new Date(sale.saleDate).toLocaleDateString('uk-UA')}
+          </Typography>
+        </Box>
+        {items.map((item, index) => {
+          const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
+          // Використовуємо ціну, збережену в замовленні (price1 + price2 - повна ціна)
+          const price1 = (item as any).price1 || item.price || 0;
+          const price2 = (item as any).price2 || 0;
+          const totalPrice = (price1 + price2) * Math.max(0, effectiveQuantity);
+          return (
+            <Box key={`${item.itemNumber || 'unknown'}-${index}`} sx={{ mb: 1, pb: 1, borderBottom: index < items.length - 1 ? '1px solid rgba(255,255,255,0.1)' : 'none' }}>
+              <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                {item.itemNumber ? `${item.itemNumber} - ` : ''}{item.name}
+              </Typography>
+              {item.brandModel && (
+                <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)', display: 'block' }}>
+                  {item.brandModel}
+                </Typography>
+              )}
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 0.5 }}>
+                <Typography variant="body2">
+                  Кількість: {item.quantity || 1}
+                </Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  ${totalPrice.toFixed(2)}
+                </Typography>
+              </Box>
+            </Box>
+          );
+        })}
+        <Box sx={{ mt: 1, pt: 1, borderTop: '1px solid rgba(255,255,255,0.2)' }}>
+          <Typography variant="body2" sx={{ fontWeight: 600, textAlign: 'right' }}>
+            Всього: ${sale.amountInUSD ? sale.amountInUSD.toFixed(2) : '0.00'}
+          </Typography>
+        </Box>
+      </Box>
+    );
+  };
+
+  if (isLoading) {
+    return (
+      <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 2, py: 4 }}>
+          <CircularProgress size={24} />
+          <Typography>Завантаження...</Typography>
+        </Box>
+      </Container>
+    );
+  }
+
+  if (!isAuthenticated || (!userPermissions?.sales && !userPermissions?.salesView)) {
+    return null;
+  }
+
+  // Функція для перевірки, чи є в замовленні Екстра
+  const hasExtra = (sale: Sale): boolean => {
+    if (!sale.saleItems || sale.saleItems.length === 0) {
+      return false;
+    }
+    return sale.saleItems.some((item: any) => {
+      const priceExtra = item.priceExtra ?? 0;
+      return priceExtra > 0;
+    });
+  };
+
+  // Перевірка, чи є активні фільтри
+  const hasActiveFilters = statusFilter !== 'all' || 
+                          paymentMethodFilter !== 'all' || 
+                          deliveryMethodFilter !== 'all' || 
+                          responsibleFilter !== 'all' || 
+                          dateFromFilter || 
+                          dateToFilter;
+
+  // Функція для скидання всіх фільтрів
+  const resetAllFilters = () => {
+    setStatusFilter('all');
+    setPaymentMethodFilter('all');
+    setDeliveryMethodFilter('all');
+    setResponsibleFilter('all');
+    setDateFromFilter('');
+    setDateToFilter('');
+  };
+
+  return (
+    <>
+      {/* Фіксована шапка */}
+      <Box 
+        sx={{ 
+          display: 'flex', 
+          justifyContent: 'space-between', 
+          alignItems: 'center',
+          position: 'fixed',
+          top: 64,
+          left: 0,
+          right: 0,
+          zIndex: 1100,
+          bgcolor: 'background.paper',
+          py: 2,
+          px: 2,
+          boxShadow: 2,
+          width: '100%'
+        }}
+      >
+        <Container maxWidth="xl" sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+          <Stack direction="row" spacing={1}>
+            {isMobile ? (
+              <>
+                <Tooltip title="Звіти">
+                  <IconButton
+                    color="primary"
+                    onClick={() => setSalesReportOpen(true)}
+                    sx={{ border: '1px solid', borderColor: 'primary.main' }}
+                  >
+                    <AssessmentIcon />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title="Фільтри">
+                  <IconButton
+                    color="primary"
+                    onClick={(e) => setFiltersMenuAnchor(e.currentTarget)}
+                    sx={{ border: '1px solid', borderColor: 'primary.main' }}
+                  >
+                    <TuneIcon />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title="Оновити">
+                  <span>
+                  <IconButton
+                    color="primary"
+                    onClick={loadSales}
+                    disabled={loading}
+                    sx={{ border: '1px solid', borderColor: 'primary.main' }}
+                  >
+                    <RefreshIcon />
+                  </IconButton>
+                  </span>
+                </Tooltip>
+                <TextField
+                  size="small"
+                  placeholder="Пошук..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  sx={{ minWidth: 150, maxWidth: 200 }}
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <SearchIcon />
+                      </InputAdornment>
+                    ),
+                    endAdornment: searchTerm && (
+                      <InputAdornment position="end">
+                        <IconButton size="small" onClick={() => setSearchTerm('')}>
+                          <ClearIcon />
+                        </IconButton>
+                      </InputAdornment>
+                    ),
+                  }}
+                />
+                {hasActiveFilters && (
+                  <Tooltip title="Скинути фільтр">
+                    <IconButton
+                      color="error"
+                      onClick={resetAllFilters}
+                      sx={{ border: '1px solid', borderColor: 'error.main' }}
+                    >
+                      <ClearIcon />
+                    </IconButton>
+                  </Tooltip>
+                )}
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="outlined"
+                  startIcon={<AssessmentIcon />}
+                  onClick={() => setSalesReportOpen(true)}
+                >
+                  Звіти
+                </Button>
+                <Button
+                  variant="outlined"
+                  startIcon={<TuneIcon />}
+                  onClick={(e) => setFiltersMenuAnchor(e.currentTarget)}
+                >
+                  Фільтри
+                </Button>
+                <Button
+                  variant="outlined"
+                  startIcon={<RefreshIcon />}
+                  onClick={loadSales}
+                  disabled={loading}
+                >
+                  Оновити
+                </Button>
+                <TextField
+                  size="small"
+                  placeholder="Пошук..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  sx={{ minWidth: 200 }}
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <SearchIcon />
+                      </InputAdornment>
+                    ),
+                    endAdornment: searchTerm && (
+                      <InputAdornment position="end">
+                        <IconButton size="small" onClick={() => setSearchTerm('')}>
+                          <ClearIcon />
+                        </IconButton>
+                      </InputAdornment>
+                    ),
+                  }}
+                />
+                {hasActiveFilters && (
+                  <Button
+                    variant="outlined"
+                    color="error"
+                    startIcon={<ClearIcon />}
+                    onClick={resetAllFilters}
+                  >
+                    Скинути фільтр
+                  </Button>
+                )}
+              </>
+            )}
+          </Stack>
+          <Stack direction="row" spacing={1} sx={{ ml: { xs: 1, sm: 0 } }}>
+            {canEdit && (
+              isMobile ? (
+                <Tooltip title="Нова угода">
+                  <IconButton
+                    color="primary"
+                    onClick={() => handleOpenDialog()}
+                    sx={{ 
+                      bgcolor: 'primary.main', 
+                      color: 'white', 
+                      '&:hover': { bgcolor: 'primary.dark' }
+                    }}
+                  >
+                    <AddIcon />
+                  </IconButton>
+                </Tooltip>
+              ) : (
+                <Button
+                  variant="contained"
+                  startIcon={<AddIcon />}
+                  onClick={() => handleOpenDialog()}
+                >
+                  Нова угода
+                </Button>
+              )
+            )}
+          </Stack>
+        </Container>
+      </Box>
+      
+      <Container maxWidth="xl" sx={{ mt: { xs: 2, sm: 4 }, mb: { xs: 2, sm: 4 }, px: { xs: 1, sm: 2 }, pt: 10 }}>
+
+        {/* Випадаюче меню фільтрів */}
+        <Menu
+          anchorEl={filtersMenuAnchor}
+          open={Boolean(filtersMenuAnchor)}
+          onClose={() => setFiltersMenuAnchor(null)}
+          PaperProps={{
+            sx: {
+              width: 320,
+              maxHeight: '80vh',
+              p: 2
+            }
+          }}
+        >
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+            <Typography variant="h6">Фільтри</Typography>
+            <Typography variant="body2" color="text.secondary">
+              Всього угод: {filteredSales.length}
+            </Typography>
+          </Box>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <FormControl fullWidth size="small">
+              <InputLabel>Статус</InputLabel>
+              <Select
+                value={statusFilter}
+                label="Статус"
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <MenuItem value="all">Всі</MenuItem>
+                <MenuItem value="completed">Завершені</MenuItem>
+                <MenuItem value="pending">В очікуванні</MenuItem>
+                <MenuItem value="cancelled">Скасовані</MenuItem>
+              </Select>
+            </FormControl>
+            <FormControl fullWidth size="small">
+              <InputLabel>Оплата</InputLabel>
+              <Select
+                value={paymentMethodFilter}
+                label="Оплата"
+                onChange={(e) => setPaymentMethodFilter(e.target.value)}
+              >
+                <MenuItem value="all">Всі</MenuItem>
+                <MenuItem value="cash">Готівка</MenuItem>
+                <MenuItem value="card">Картка</MenuItem>
+                <MenuItem value="fop">ФОП</MenuItem>
+                <MenuItem value="transfer">Грошовий переказ</MenuItem>
+                <MenuItem value="other">Накладений платіж</MenuItem>
+              </Select>
+            </FormControl>
+            <FormControl fullWidth size="small">
+              <InputLabel>Доставка</InputLabel>
+              <Select
+                value={deliveryMethodFilter}
+                label="Доставка"
+                onChange={(e) => setDeliveryMethodFilter(e.target.value)}
+              >
+                <MenuItem value="all">Всі</MenuItem>
+                <MenuItem value="nova-poshta">Нова Пошта</MenuItem>
+                <MenuItem value="self-pickup">Самовивіз</MenuItem>
+              </Select>
+            </FormControl>
+            <FormControl fullWidth size="small">
+              <InputLabel>Відповідальний</InputLabel>
+              <Select
+                value={responsibleFilter}
+                label="Відповідальний"
+                onChange={(e) => setResponsibleFilter(e.target.value)}
+              >
+                <MenuItem value="all">Всі</MenuItem>
+                {[...users].sort((a, b) => {
+                  const nameA = (a.name || '').toLowerCase();
+                  const nameB = (b.name || '').toLowerCase();
+                  return nameA.localeCompare(nameB, 'uk');
+                }).map((user) => (
+                  <MenuItem key={user._id} value={user._id}>
+                    {user.name}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <TextField
+              fullWidth
+              size="small"
+              type="date"
+              label="Дата від"
+              value={dateFromFilter}
+              onChange={(e) => setDateFromFilter(e.target.value)}
+              InputLabelProps={{
+                shrink: true,
+              }}
+              inputProps={{
+                max: dateToFilter || undefined,
+              }}
+            />
+            <TextField
+              fullWidth
+              size="small"
+              type="date"
+              label="Дата до"
+              value={dateToFilter}
+              onChange={(e) => setDateToFilter(e.target.value)}
+              InputLabelProps={{
+                shrink: true,
+              }}
+              inputProps={{
+                min: dateFromFilter || undefined,
+              }}
+            />
+            <Divider />
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={highlightExtra}
+                  onChange={(e) => setHighlightExtra(e.target.checked)}
+                />
+              }
+              label="Підсвічувати замовлення з Екстра"
+            />
+            <Divider />
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => setFiltersMenuAnchor(null)}
+              >
+                ОК
+              </Button>
+              {hasActiveFilters && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<ClearIcon />}
+                  onClick={resetAllFilters}
+                >
+                  Скинути
+                </Button>
+              )}
+            </Box>
+          </Box>
+        </Menu>
+
+        {/* Таблиця продажів */}
+        {loading ? (
+          <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+            <CircularProgress />
+          </Box>
+        ) : (
+          <>
+            {isMobile ? (
+              // Мобільна версія - картки
+              <>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mb: 2 }}>
+                  {filteredSales.map((sale, index) => {
+                    // Візуальне розділення по датах для мобільної версії
+                    const currentDate = new Date(sale.saleDate).toDateString();
+                    const previousSale = index > 0 ? filteredSales[index - 1] : null;
+                    const previousDate = previousSale ? new Date(previousSale.saleDate).toDateString() : '';
+                    const isDifferentDate = currentDate !== previousDate && index > 0;
+                    
+                    return (
+                      <React.Fragment key={sale._id}>
+                        {isDifferentDate && (
+                          <Box 
+                            sx={{ 
+                              height: '3px', 
+                              backgroundColor: '#1976d2', 
+                              mx: -2, 
+                              my: 1 
+                            }} 
+                          />
+                        )}
+                        <Card 
+                        sx={{ 
+                          '&:hover': { boxShadow: 3 },
+                          ...(highlightExtra && hasExtra(sale) ? {
+                            bgcolor: '#fff9e6',
+                            borderLeft: '4px solid #ff9800'
+                          } : {})
+                        }}
+                      >
+                        <CardContent>
+                          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1.5 }}>
+                            <Box sx={{ flex: 1 }}>
+                              <Tooltip 
+                                title={renderItemsTooltip(sale)}
+                                arrow
+                                placement="top"
+                                componentsProps={{
+                                  tooltip: {
+                                    sx: {
+                                      bgcolor: 'rgba(0, 0, 0, 0.9)',
+                                      maxWidth: 450,
+                                    }
+                                  }
+                                }}
+                              >
+                                <Typography 
+                                  variant="h6" 
+                                  sx={{ fontWeight: 600, mb: 0.5, cursor: 'help', display: 'inline-block' }}
+                                >
+                                  {sale.saleNumber ? sale.saleNumber.replace(/^#/, '') : 'Без номера'}
+                                </Typography>
+                              </Tooltip>
+                              <Typography variant="body2" color="text.secondary">
+                                {new Date(sale.saleDate).toLocaleDateString('uk-UA')}
+                              </Typography>
+                              {sale.deliveryMethod && (
+                                <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.75rem' }}>
+                                  {sale.deliveryMethod === 'nova-poshta'
+                                    ? 'Нова Пошта'
+                                    : sale.deliveryMethod === 'self-pickup'
+                                    ? 'Самовивіз'
+                                    : sale.deliveryMethod}
+                                </Typography>
+                              )}
+                              {sale.invoiceData && sale.invoiceData.length > 0 && (
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                  <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.75rem' }}>
+                                    Відправка: {sale.invoiceData.map((inv: any) => inv.documentNumber).join(', ')}
+                                  </Typography>
+                                  {sale.invoiceData[0].status && getShipmentStatusIcon(sale.invoiceData[0].status)}
+                                </Box>
+                              )}
+                              {sale.deliveryMethod === 'self-pickup' && getPickupStatusIcon(sale.status)}
+                            </Box>
+                            <Chip
+                              icon={getStatusIcon(sale.status, sale)}
+                              label={getStatusLabel(sale.status, sale)}
+                              size="small"
+                              color={
+                                (() => {
+                                  const effectiveAmount = calculateEffectiveAmount(sale);
+                                  const isCancelled = sale.status === 'cancelled' || (sale.status === 'completed' && effectiveAmount === 0);
+                                  return isCancelled
+                                    ? 'error'
+                                    : sale.status === 'completed'
+                                    ? 'success'
+                                    : sale.status === 'pending'
+                                    ? 'warning'
+                                    : 'error';
+                                })()
+                              }
+                            />
+                          </Box>
+                          
+                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 2 }}>
+                            {sale.customerName && (
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                <Typography variant="body2" color="text.secondary" sx={{ minWidth: '80px' }}>
+                                  Клієнт:
+                                </Typography>
+                                <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                                  {sale.customerName}
+                                </Typography>
+                              </Box>
+                            )}
+                            {sale.customerPhone && (
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                <Typography variant="body2" color="text.secondary" sx={{ minWidth: '80px' }}>
+                                  Телефон:
+                                </Typography>
+                                <Typography variant="body2">
+                                  {sale.customerPhone}
+                                </Typography>
+                              </Box>
+                            )}
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                              <Typography variant="body2" color="text.secondary" sx={{ minWidth: '80px' }}>
+                                Сума:
+                              </Typography>
+                              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                {sale.amount.toFixed(2)} {sale.currency} (${sale.amountInUSD ? sale.amountInUSD.toFixed(2) : '0.00'})
+                              </Typography>
+                            </Box>
+                            {sale.paymentMethod && (
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                <Typography variant="body2" color="text.secondary" sx={{ minWidth: '80px' }}>
+                                  Оплата:
+                                </Typography>
+                                <Typography variant="body2">
+                                  {sale.paymentMethod === 'cash'
+                                    ? 'Готівка'
+                                    : sale.paymentMethod === 'card'
+                                    ? 'Картка'
+                                    : sale.paymentMethod === 'transfer'
+                                    ? 'Переказ'
+                                    : sale.paymentMethod}
+                                </Typography>
+                              </Box>
+                            )}
+                          </Box>
+
+                          {canEdit && (
+                            <ContextMenu
+                              actions={[
+                                {
+                                  id: 'edit',
+                                  label: 'Редагувати',
+                                  icon: <EditIcon />,
+                                  onClick: () => handleOpenDialog(sale),
+                                  color: 'primary'
+                                },
+                                {
+                                  id: 'delete',
+                                  label: 'Видалити',
+                                  icon: <DeleteIcon />,
+                                  onClick: () => handleDeleteClick(sale._id),
+                                  color: 'error',
+                                  danger: true,
+                                  divider: true
+                                }
+                              ]}
+                              menuId={`sale-menu-${sale._id}`}
+                              tooltip="Дії"
+                              buttonSize="small"
+                            />
+                          )}
+                        </CardContent>
+                      </Card>
+                    </React.Fragment>
+                    );
+                  })}
+                </Box>
+              </>
+            ) : (
+              // Десктопна версія - віртуалізована таблиця
+              <>
+                {/* Шапка таблиці над таблицею */}
+                <Paper sx={{ mb: 1 }}>
+                  <Table sx={{ tableLayout: 'fixed' }}>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell sx={{ width: '100px' }}>Замовлення</TableCell>
+                        <TableCell sx={{ width: '120px' }}>Дата</TableCell>
+                        <TableCell sx={{ width: '140px' }}>Спосіб доставки</TableCell>
+                        <TableCell sx={{ width: '120px' }}>Номер ЕН</TableCell>
+                        <TableCell sx={{ width: '80px' }}>Статус</TableCell>
+                        <TableCell sx={{ width: '100px', textAlign: 'right' }}>Сума ($)</TableCell>
+                        <TableCell sx={{ width: '140px' }}>Спосіб оплати</TableCell>
+                        <TableCell sx={{ width: '120px' }}>Статус угоди</TableCell>
+                        <TableCell sx={{ width: '140px' }}>Відповідальний</TableCell>
+                        <TableCell sx={{ width: '100px' }}>Дії</TableCell>
+                      </TableRow>
+                    </TableHead>
+                  </Table>
+                </Paper>
+                <TableContainer 
+                  ref={(el: HTMLElement | null) => {
+                    if (el) {
+                      tableContainerElementRef.current = el;
+                    }
+                  }}
+                  component={Paper} 
+                  sx={{ maxHeight: 'calc(100vh - 300px)' }}
+                >
+                  <Table sx={{ tableLayout: 'fixed' }}>
+                    {/* Віртуалізована таблиця для продажів */}
+                    <VirtualizedTable
+                      items={filteredSales}
+                      totalCount={searchTerm || dateFromFilter || dateToFilter || paymentMethodFilter !== 'all' || deliveryMethodFilter !== 'all' || responsibleFilter !== 'all' 
+                        ? totalSalesCount 
+                        : totalSalesCount}
+                      itemHeight={53}
+                      containerHeight={containerHeight}
+                      columns={[
+                        { field: 'saleNumber', label: 'Номер', minWidth: 100 }, 
+                        { field: 'saleDate', label: 'Дата', minWidth: 120 },
+                        { field: 'deliveryMethod', label: 'Доставка', minWidth: 140 },
+                        { field: 'invoiceData', label: 'Номер ЕН', minWidth: 120 },
+                        { field: 'status', label: 'Статус', minWidth: 80 },
+                        { field: 'amountInUSD', label: 'Сума', minWidth: 100 },
+                        { field: 'paymentMethod', label: 'Оплата', minWidth: 140 },
+                        { field: 'saleStatus', label: 'Статус угоди', minWidth: 120 },
+                        { field: 'responsibleUserId', label: 'Відповідальний', minWidth: 140 },
+                        { field: 'actions', label: 'Дії', minWidth: 100 },
+                      ]}
+                      isSimpleView={false}
+                      isEditMode={false}
+                      isLoading={loading}
+                      localChanges={{}}
+                      activeCell={null}
+                      activeCellValue=""
+                      setActiveCell={() => {}}
+                      setActiveCellValue={() => {}}
+                      setLocalChanges={() => {}}
+                      savePartField={async () => {}}
+                      handleRowClick={(sale) => {
+                        if (canEdit) {
+                          handleOpenDialog(sale);
+                        }
+                      }}
+                      handleNumberClick={() => () => {}}
+                      columnWidths={{}}
+                      getRowStyle={(sale: any, index: number) => {
+                        if (!sale) return undefined;
+                        
+                        // Візуальне розділення по датах
+                        const currentDate = new Date(sale.saleDate).toDateString();
+                        const previousSale = index > 0 ? filteredSales[index - 1] : null;
+                        const previousDate = previousSale ? new Date(previousSale.saleDate).toDateString() : '';
+                        
+                        const isDifferentDate = currentDate !== previousDate;
+                        
+                        let baseStyle = {};
+                        if (highlightExtra && hasExtra(sale)) {
+                          baseStyle = {
+                            backgroundColor: '#fff9e6',
+                            borderLeft: '4px solid #ff9800'
+                          };
+                        }
+                        
+                        if (isDifferentDate && index > 0) {
+                          return {
+                            ...baseStyle,
+                            borderTop: '3px solid #1976d2'
+                          };
+                        }
+                        
+                        return baseStyle;
+                      }}
+                      renderCell={(sale: any, column, colIndex, index) => {
+                        if (!sale) return <Box sx={{ py: 1 }}><Skeleton /></Box>;
+                        
+                        switch (column.field) {
+                          case 'saleNumber':
+                            return (
+                              <Tooltip 
+                                title={renderItemsTooltip(sale)}
+                                arrow
+                                placement="right"
+                                componentsProps={{
+                                  tooltip: {
+                                    sx: {
+                                      bgcolor: 'rgba(0, 0, 0, 0.9)',
+                                      maxWidth: 450,
+                                      '& .MuiTooltip-tooltip': {
+                                        textDecoration: 'none'
+                                      }
+                                    }
+                                  }
+                                }}
+                              >
+                                <Box sx={{ 
+                                  cursor: 'help', 
+                                  display: 'flex', 
+                                  alignItems: 'center',
+                                  height: '100%',
+                                  textDecoration: 'none',
+                                  transition: 'all 0.2s ease-in-out',
+                                  '&:hover': {
+                                    textDecoration: 'none'
+                                  }
+                                }}>
+                                  {sale.saleNumber ? sale.saleNumber.replace(/^#/, '') : '-'}
+                                </Box>
+                              </Tooltip>
+                            );
+                          
+                          case 'saleDate':
+                            return (
+                              <Box sx={{ width: '100px', py: 1, display: 'flex', alignItems: 'center', height: '100%', transition: 'all 0.2s ease-in-out' }}>
+                                {new Date(sale.saleDate).toLocaleDateString('uk-UA')}
+                              </Box>
+                            );
+                          
+                          case 'deliveryMethod':
+                            return (
+                              <Box sx={{ width: '140px', py: 1, display: 'flex', alignItems: 'center', height: '100%', transition: 'all 0.2s ease-in-out' }}>
+                                {sale.deliveryMethod === 'nova-poshta'
+                                  ? 'Нова Пошта'
+                                  : sale.deliveryMethod === 'self-pickup'
+                                  ? 'Самовивіз'
+                                  : '-'}
+                              </Box>
+                            );
+                          
+                          case 'invoiceData':
+                            return (
+                              <Box sx={{ width: '120px', py: 1, display: 'flex', alignItems: 'center', height: '100%', transition: 'all 0.2s ease-in-out', flexWrap: 'wrap', gap: 0.5 }}>
+                                {sale.invoiceData && sale.invoiceData.length > 0 ? (
+                                  sale.invoiceData.map((inv: any, idx: number) => (
+                                    <Typography
+                                      key={idx}
+                                      onClick={async () => {
+                                        if (inv._id) {
+                                          setLoadingShipmentDetails(true);
+                                          setShipmentDetailsOpen(true);
+                                          try {
+                                            // Використовуємо includeAll=true, щоб знаходити також архівні відправки
+                                            const response = await fetch(`/api/shipments/${inv._id}?includeAll=true`, {
+                                              credentials: 'include',
+                                            });
+                                            if (response.ok) {
+                                              const shipmentData = await response.json();
+                                              setSelectedShipment(shipmentData);
+                                            } else {
+                                              showNotification('Не вдалося завантажити деталі відправки', 'error');
+                                              setShipmentDetailsOpen(false);
+                                            }
+                                          } catch (error) {
+                                            console.error('Помилка завантаження деталей відправки:', error);
+                                            showNotification('Помилка завантаження деталей відправки', 'error');
+                                            setShipmentDetailsOpen(false);
+                                          } finally {
+                                            setLoadingShipmentDetails(false);
+                                          }
+                                        }
+                                      }}
+                                      sx={{
+                                        cursor: inv._id ? 'pointer' : 'default',
+                                        color: 'text.primary',
+                                        textDecoration: 'none',
+                                        '&:hover': inv._id ? {
+                                          color: 'text.secondary',
+                                          opacity: 0.8
+                                        } : {},
+                                        fontSize: '0.875rem'
+                                      }}
+                                    >
+                                      {formatDocumentNumber(inv.documentNumber)}
+                                    </Typography>
+                                  ))
+                                ) : (
+                                  <Typography>-</Typography>
+                                )}
+                              </Box>
+                            );
+                          
+                          case 'status':
+                            return (
+                              <Box sx={{ width: '80px', py: 1, display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center', transition: 'all 0.2s ease-in-out' }}>
+                                {(() => {
+                                  // Для самовивізу показуємо іконки статусу угоди
+                                  if (sale.deliveryMethod === 'self-pickup') {
+                                    return getPickupStatusIcon(sale.status) || '-';
+                                  }
+                                  // Для Нової пошти показуємо іконки статусу відправки
+                                  if (sale.invoiceData && sale.invoiceData.length > 0) {
+                                    return (sale.invoiceData[0].status && getShipmentStatusIcon(sale.invoiceData[0].status)) || '-';
+                                  }
+                                  return '-';
+                                })()}
+                              </Box>
+                            );
+                          
+                          case 'amountInUSD':
+                            return (
+                              <Box sx={{ width: '100px', py: 1, textAlign: 'center', display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center', transition: 'all 0.2s ease-in-out' }}>
+                                ${sale.amountInUSD ? sale.amountInUSD.toFixed(2) : '0.00'}
+                              </Box>
+                            );
+                          
+                          case 'paymentMethod':
+                            return (
+                              <Box sx={{ width: '140px', py: 1, display: 'flex', alignItems: 'center', height: '100%', transition: 'all 0.2s ease-in-out' }}>
+                                {(() => {
+                                  // Перевіряємо новий формат - масив types в paymentInfo
+                                  if (sale.paymentInfo && 'types' in sale.paymentInfo && Array.isArray((sale.paymentInfo as any).types)) {
+                                    const paymentLabels: string[] = [];
+                                    const types = (sale.paymentInfo as any).types as Array<'cod' | 'fop' | 'transfer' | 'cash'>;
+                                    
+                                    types.forEach((type: 'cod' | 'fop' | 'transfer' | 'cash') => {
+                                      if (type === 'cash') {
+                                        paymentLabels.push('Готівка');
+                                      } else if (type === 'transfer') {
+                                        paymentLabels.push('Переказ');
+                                      } else if (type === 'fop') {
+                                        const senderName = sale.paymentInfo.fopSenderName;
+                                        paymentLabels.push(senderName ? `ФОП: ${senderName}` : 'ФОП');
+                                      } else if (type === 'cod') {
+                                        const codParts: string[] = [];
+                                        if (sale.paymentInfo.prepaymentAmount && sale.paymentInfo.prepaymentAmount > 0) {
+                                          codParts.push(`Передоплата: ${sale.paymentInfo.prepaymentAmount.toFixed(2)} грн`);
+                                        }
+                                        if (sale.paymentInfo.controlAmount && sale.paymentInfo.controlAmount > 0) {
+                                          codParts.push(`Контроль: ${sale.paymentInfo.controlAmount.toFixed(2)} грн`);
+                                        }
+                                        paymentLabels.push(codParts.length > 0 ? `НП (${codParts.join(', ')})` : 'Накладений платіж');
+                                      }
+                                    });
+                                    
+                                    return paymentLabels.length > 0 ? paymentLabels.join(', ') : '-';
+                                  }
+                                  
+                                  // Зворотна сумісність - перевіряємо старий формат
+                                  if (sale.paymentMethod) {
+                                    if (sale.paymentMethod === 'cash') {
+                                      return 'Готівка';
+                                    } else if (sale.paymentMethod === 'card') {
+                                      return 'Картка';
+                                    } else if (sale.paymentMethod === 'fop') {
+                                      return `Оплата на ${sale.paymentInfo?.fopSenderName}`;
+                                    } else if (sale.paymentMethod === 'transfer') {
+                                      return 'Грошовий переказ';
+                                    } else if (sale.paymentMethod === 'other') {
+                                      return 'Накладений платіж';
+                                    }
+                                    return sale.paymentMethod;
+                                  }
+                                  
+                                  // Якщо paymentMethod немає, перевіряємо paymentInfo.type (старий формат)
+                                  if (sale.paymentInfo?.type) {
+                                    if (sale.paymentInfo.type === 'cash') {
+                                      return 'Готівка';
+                                    } else if (sale.paymentInfo.type === 'transfer') {
+                                      return 'Переказ';
+                                    } else if (sale.paymentInfo.type === 'fop') {
+                                      return `Оплата на ${sale.paymentInfo?.fopSenderName}`;
+                                    } else if (sale.paymentInfo.type === 'cod') {
+                                      return 'Накладений платіж';
+                                    }
+                                  }
+                                  
+                                  return '-';
+                                })()}
+                              </Box>
+                            );
+                          
+                          case 'saleStatus':
+                            // Визначаємо, чи замовлення скасоване (статус cancelled або completed з сумою 0)
+                            const effectiveAmount = calculateEffectiveAmount(sale);
+                            const isCancelled = sale.status === 'cancelled' || (sale.status === 'completed' && effectiveAmount === 0);
+                            return (
+                              <Box sx={{ width: '120px', py: 1, display: 'flex', alignItems: 'center', height: '100%', transition: 'all 0.2s ease-in-out' }}>
+                                <Chip
+                                  icon={getStatusIcon(sale.status, sale)}
+                                  label={getStatusLabel(sale.status, sale)}
+                                  size="small"
+                                  color={
+                                    isCancelled
+                                      ? 'error'
+                                      : sale.status === 'completed'
+                                      ? 'success'
+                                      : sale.status === 'pending'
+                                      ? 'warning'
+                                      : 'error'
+                                  }
+                                />
+                              </Box>
+                            );
+                          
+                          case 'responsibleUserId': {
+                            const rid = sale.responsibleUserId != null && sale.responsibleUserId !== ''
+                              ? normalizeId(sale.responsibleUserId)
+                              : '';
+                            const responsibleName = rid
+                              ? users.find(u => normalizeId(u._id) === rid)?.name
+                              : undefined;
+                            return (
+                              <Box sx={{ width: '140px', py: 1, display: 'flex', alignItems: 'center', height: '100%', transition: 'all 0.2s ease-in-out' }}>
+                                {responsibleName ?? '-'}
+                              </Box>
+                            );
+                          }
+                          
+                          case 'actions':
+                            return (
+                              <Box sx={{ width: '100px', py: 1, display: 'flex', alignItems: 'center', height: '100%', transition: 'all 0.2s ease-in-out' }}>
+                                {canEdit && (
+                                  <ContextMenu
+                                    actions={[
+                                      {
+                                        id: 'edit',
+                                        label: 'Редагувати',
+                                        icon: <EditIcon />,
+                                        onClick: () => handleOpenDialog(sale),
+                                        color: 'primary'
+                                      },
+                                      {
+                                        id: 'delete',
+                                        label: 'Видалити',
+                                        icon: <DeleteIcon />,
+                                        onClick: () => handleDeleteClick(sale._id),
+                                        color: 'error',
+                                        danger: true,
+                                        divider: true
+                                      }
+                                    ]}
+                                    menuId={`sale-menu-${sale._id}`}
+                                    tooltip="Дії"
+                                    buttonSize="small"
+                                  />
+                                )}
+                              </Box>
+                            );
+                          
+                          default:
+                            return <Box sx={{ py: 1, display: 'flex', alignItems: 'center', height: '100%' }}></Box>;
+                        }
+                      }}
+                      onLoadRange={loadSalesRange}
+                      itemsPerPage={SALES_PAGE_SIZE}
+                    />
+                  </Table>
+                </TableContainer>
+              </>
+            )}
+          </>
+        )}
+
+        {filteredSales.length === 0 && !loading && (
+          <Alert severity="info" sx={{ mt: 3 }}>
+            {searchTerm || statusFilter !== 'all' || paymentMethodFilter !== 'all' || deliveryMethodFilter !== 'all' || responsibleFilter !== 'all' || dateFromFilter || dateToFilter 
+              ? (searchTerm ? 'Нічого не знайдено за вашим запитом' : 'Немає продажів для відображення')
+              : 'Немає продажів в системі'
+            }
+          </Alert>
+        )}
+      </Container>
+
+      {/* Модальне вікно звіту продажів */}
+      <SalesReportModal 
+        open={salesReportOpen} 
+        onClose={() => setSalesReportOpen(false)} 
+      />
+
+      {/* Діалог підтвердження видалення */}
+      <Dialog
+        open={deleteConfirmOpen}
+        onClose={handleDeleteCancel}
+      >
+        <DialogTitle>Підтвердження видалення</DialogTitle>
+        <DialogContent>
+          <Typography>
+            Ви впевнені, що хочете видалити цю угоду? Цю дію неможливо скасувати.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={handleDeleteCancel} color="inherit">
+            Скасувати
+          </Button>
+          <Button onClick={handleDeleteConfirm} color="error" variant="contained">
+            Видалити
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Діалог створення/редагування */}
+      <Dialog 
+        open={openDialog} 
+        onClose={(event, reason) => {
+          // Забороняємо закриття при кліку поза межами
+          if (reason === 'backdropClick') {
+            return;
+          }
+          handleCloseDialog();
+        }}
+        maxWidth={false}
+        fullWidth
+        sx={{
+          '& .MuiDialog-container': {
+            alignItems: 'flex-start',
+            paddingTop: { xs: 0, sm: '5vh' }
+          }
+        }}
+        PaperProps={{
+          sx: {
+            width: { xs: '100vw', sm: '95vw' },
+            maxWidth: '1800px',
+            height: { xs: '100vh', sm: '90vh' },
+            maxHeight: { xs: '100vh', sm: '900px' },
+            m: { xs: 0, sm: 2 },
+            borderRadius: { xs: 0, sm: 1 },
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            '& .MuiDialogContent-root': {
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              flex: 1,
+              minHeight: 0
+            }
+          }
+        }}
+      >
+        <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', maxHeight: '100%', overflow: 'hidden' }}>
+          {/* Заголовок */}
+          <Box sx={{ 
+            display: 'flex', 
+            justifyContent: 'space-between', 
+            alignItems: { xs: 'flex-start', sm: 'center' },
+            flexDirection: { xs: 'column', sm: 'row' },
+            gap: { xs: 1, sm: 0 },
+            p: { xs: 1.5, sm: 2 },
+            borderBottom: '1px solid',
+            borderColor: 'divider',
+            flexShrink: 0
+          }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flex: 1, flexWrap: 'wrap' }}>
+            <Typography variant={isMobile ? "h6" : "h5"} component="h1" sx={{ fontWeight: 600 }}>
+                Замовлення
+            </Typography>
+              {editingSale?.saleNumber && (
+                <Typography variant={isMobile ? "body1" : "h5"} component="span" color="text.secondary" sx={{ fontWeight: 600 }}>
+                  {editingSale.saleNumber.replace(/^#/, '')}
+                </Typography>
+              )}
+            </Box>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+              {/* Кнопка "Зберегти" - показується якщо є зміни (включно з виданими замовленнями) */}
+              {editingSale && hasChanges && (
+                <Button
+                  variant="outlined"
+                  onClick={handleSave}
+                  size={isMobile ? 'small' : 'medium'}
+                  sx={{ mr: { xs: 0, sm: 1 } }}
+                >
+                  Зберегти
+                </Button>
+              )}
+              {/* Кнопки експорту для Google Sheets */}
+              {editingSale && (
+                <>
+                  <Button
+                    variant="outlined"
+                    color="secondary"
+                    onClick={handleCopyOrderToGoogleSheetsTable1}
+                    size={isMobile ? 'small' : 'medium'}
+                    sx={{ mr: { xs: 0, sm: 1 } }}
+                  >
+                    Sheets – Таблиця 1
+                  </Button>
+                  <Button
+                    variant="outlined"
+                    color="secondary"
+                    onClick={handleCopyOrderToGoogleSheetsTable2}
+                    size={isMobile ? 'small' : 'medium'}
+                  >
+                    Sheets – Таблиця 2
+                  </Button>
+                </>
+              )}
+              {/* Кнопка "Створити", "Видати" або "Повернути в роботу" */}
+              {editingSale && editingSale.saleNumber ? (
+                // Показуємо "Повернути в роботу" для виданих (completed) та скасованих (cancelled) замовлень
+                // Скасовані замовлення - це видані замовлення з поверненими товарами
+                editingSale.status === 'completed' || editingSale.status === 'cancelled' ? (
+                  <Button
+                    variant="contained"
+                    color="warning"
+                    onClick={handleReturnToWork}
+                    size={isMobile ? 'small' : 'medium'}
+                    sx={{ mr: { xs: 0, sm: 1 } }}
+                  >
+                    Повернути в роботу
+                  </Button>
+                ) : (
+                  <Button
+                    variant="contained"
+                    onClick={handleIssue}
+                    size={isMobile ? 'small' : 'medium'}
+                    sx={{ mr: { xs: 0, sm: 1 } }}
+                    disabled={!isPaid}
+                  >
+                    Видати
+                  </Button>
+                )
+              ) : (
+                <Button
+                  variant="contained"
+                  onClick={handleSave}
+                  size={isMobile ? 'small' : 'medium'}
+                  sx={{ mr: { xs: 0, sm: 1 } }}
+                >
+                  Створити
+                </Button>
+              )}
+              <IconButton
+                onClick={handleCloseDialog}
+                size={isMobile ? 'small' : 'medium'}
+                sx={{ ml: { xs: 0, sm: 1 } }}
+              >
+                <CloseIcon />
+              </IconButton>
+            </Box>
+          </Box>
+
+          {/* Основний контент - три колонки на десктопі, вертикальний layout на мобільних */}
+          <Box sx={{ 
+            display: 'flex', 
+            flex: 1, 
+            overflow: 'hidden', 
+            flexDirection: { xs: 'column', md: 'row' }, 
+            minHeight: 0,
+            maxHeight: '100%'
+          }}>
+            {/* Ліва колонка - Форма */}
+            <Box sx={{ 
+              width: { xs: '100%', md: '450px' },
+              borderRight: { xs: 'none', md: '1px solid' },
+              borderBottom: { xs: '1px solid', md: 'none' },
+              borderColor: 'divider',
+              overflowY: 'auto',
+              overflowX: 'hidden',
+              p: { xs: 1.5, sm: 2 },
+              minHeight: 0,
+              height: '100%',
+              WebkitOverflowScrolling: 'touch',
+              '&::-webkit-scrollbar': {
+                width: '8px'
+              },
+              '&::-webkit-scrollbar-thumb': {
+                backgroundColor: 'rgba(0,0,0,0.2)',
+                borderRadius: '4px'
+              }
+            }}>
+              {/* Курс та За курсом */}
+              <Card sx={{ mb: 2, bgcolor: 'grey.50' }}>
+                <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+                  <Grid container spacing={2}>
+                    <Grid item xs={6}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 0.5 }}>
+                        <Typography variant="caption" color="text.secondary">
+                          Курс $
+                        </Typography>
+                        {formData.saleDate && (
+                          <IconButton
+                            size="small"
+                            onClick={async () => {
+                              console.log(`🔄 Resetting rate for date: ${formData.saleDate}`);
+                              if (formData.saleDate) {
+                                // Завантажуємо курс з БД на дату замовлення
+                                const rate = await fetchUsdRateByDate(formData.saleDate, false);
+                                console.log(`📊 Reset rate loaded: ${rate}`);
+                                setUsdRate(rate);
+                                setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
+                                resetCourseByDateNextRef.current = false; // Скидаємо референс
+                                
+                                // Перераховуємо Екстра якщо є сума угоди
+                                if (declaredValue && declaredValue > 0 && rate && rate > 0) {
+                                  setSaleItems(prevItems => {
+                                    const recalculated = recalculateExtra(prevItems, rate, declaredValue);
+                                    return recalculated;
+                                  });
+                                }
+                                
+                                showNotification(`Курс скинуто до ${rate || 'значення за замовчуванням'}`, 'info');
+                              }
+                            }}
+                            sx={{ p: 0.25, '&:hover': { bgcolor: 'action.hover' } }}
+                            title="Скинути курс до значення з бази даних"
+                          >
+                            <UndoIcon sx={{ fontSize: '0.875rem' }} />
+                          </IconButton>
+                        )}
+                      </Box>
+                      {/* Завжди показуємо поле для введення курсу - можна редагувати для всіх замовлень */}
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        <EditablePrice
+                          value={usdRate || 0} // Якщо null, показуємо 0
+                          disabled={false} // Завжди дозволено редагувати курс
+                          onChange={(newValue) => {
+                            // Округлюємо до 2 знаків після коми (соті)
+                            const roundedValue = Math.round(newValue * 100) / 100;
+                            setUsdRate(roundedValue);
+                            setIsUsdRateManual(true);
+                            setIsOrderJustLoaded(false); // Скидаємо прапорець завантаження при ручній зміні курсу
+                            
+                            // При ручному введенні курсу перераховуємо Екстра:
+                            // Екстра = ("Сума угоди (грн)" / "Курс $") - (price1 + price2 + priceExtraPlus)
+                            // Розподіляємо різницю пропорційно між товарами
+                            setSaleItems(prevItems => {
+                              const recalculated = recalculateExtra(prevItems, roundedValue, declaredValue);
+                              return recalculated;
+                            });
+                          }}
+                          selectedInvoiceData={selectedInvoiceData}
+                          saleItems={saleItems}
+                          sx={{ 
+                            flex: 1, 
+                            maxWidth: '150px',
+                            fontSize: '1.25rem',
+                            fontWeight: 600,
+                            lineHeight: 1.2,
+                            '& .MuiTypography-root': {
+                              fontSize: '1.25rem !important',
+                              fontWeight: '600 !important',
+                              lineHeight: 1.2,
+                              cursor: 'text !important',
+                              '&:hover': {
+                                backgroundColor: 'action.hover',
+                                borderRadius: 1
+                              }
+                            },
+                            '& .MuiInputBase-input': {
+                              fontSize: '1.25rem !important',
+                              fontWeight: '600 !important',
+                              textAlign: 'right',
+                              padding: '4px 8px !important',
+                              cursor: 'text !important',
+                              '&:hover': {
+                                backgroundColor: 'action.hover'
+                              }
+                            },
+                            '&:hover': {
+                              backgroundColor: 'action.hover',
+                              borderRadius: 1
+                            }
+                          }}/>
+                        <Typography variant="h6" sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                          грн
+                        </Typography>
+                      </Box>
+                    </Grid>
+                    <Grid item xs={6}>
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                          <Typography variant="caption" color="text.secondary">
+                            Сума угоди (грн)
+                          </Typography>
+                          {(() => {
+                            // Обчислюємо значення з накладної (якщо є)
+                            let invoiceValue: number | null = null;
+                                if (selectedInvoiceData.length > 0) {
+                                  const firstInvoice = selectedInvoiceData[0];
+                                  const firstPhone = firstInvoice.recipientPhone?.replace(/\D/g, '') || '';
+                                  const firstDate = normalizeDate(firstInvoice.dateCreated || firstInvoice.createdAt || '');
+                                  
+                                  let totalAnnouncedPrice = 0;
+                                  
+                                  if (firstPhone && firstDate && allShipments.length > 0) {
+                                    const matchingShipments = allShipments.filter((shipment: any) => {
+                                      const shipmentPhone = shipment.recipientPhone?.replace(/\D/g, '') || '';
+                                      const shipmentDate = normalizeDate(shipment.dateCreated || shipment.createdAt || '');
+                                      return shipmentPhone === firstPhone && shipmentDate === firstDate;
+                                    });
+                                    
+                                    totalAnnouncedPrice = matchingShipments.reduce((sum: number, shipment: any) => {
+                                      return sum + (shipment.announcedPrice || 0);
+                                    }, 0);
+                                  } else {
+                                    totalAnnouncedPrice = selectedInvoiceData.reduce((sum: number, invoice: any) => {
+                                      return sum + (invoice.announcedPrice || 0);
+                                    }, 0);
+                                  }
+                                  
+                                  if (totalAnnouncedPrice > 0) {
+                                invoiceValue = Math.round(totalAnnouncedPrice);
+                              }
+                            }
+                            
+                            // Показуємо іконку, якщо:
+                            // 1. Значення було змінено вручну (isDeclaredValueManual === true) - ПРІОРИТЕТ
+                            // 2. АБО declaredValue відрізняється від originalDeclaredValue (включаючи випадок, коли обидва не null, але різні)
+                            // 3. АБО є накладні з значенням (щоб можна було перемикатися між значенням з накладної та оригінальним)
+                            // 4. АБО declaredValue встановлено (навіть якщо = 0), але originalDeclaredValue = null
+                            // 5. АБО є накладні (selectedInvoiceData.length > 0) - щоб завжди можна було встановити значення з накладної
+                            const shouldShow = 
+                              (isDeclaredValueManual === true) ||
+                              (originalDeclaredValue !== null && originalDeclaredValue !== undefined && declaredValue !== originalDeclaredValue) ||
+                              (originalDeclaredValue === null && (declaredValue !== null && declaredValue !== undefined)) ||
+                              (invoiceValue !== null) ||
+                              (selectedInvoiceData.length > 0);
+                            
+                            if (!shouldShow) return null;
+                            
+                            return (
+                            <IconButton
+                              size="small"
+                              onClick={() => {
+                                  // Сценарій 1: Скидання "Сума угоди (грн)"
+                                  // Екстра = 0 для всіх товарів
+                                  // Курс $ = "Сума угоди (грн)" ÷ (price1 + price2 + priceExtraPlus)
+                                  
+                                  const resetDeclaredValue = () => {
+                                    // Перераховуємо значення з накладної безпосередньо в обробнику
+                                    let currentInvoiceValue: number | null = null;
+                                    if (selectedInvoiceData.length > 0) {
+                                      // Спочатку перевіряємо, чи є announcedPrice безпосередньо в selectedInvoiceData
+                                      const totalFromInvoices = selectedInvoiceData.reduce((sum: number, invoice: any) => {
+                                        const price = invoice.announcedPrice;
+                                        if (price !== undefined && price !== null && price > 0) {
+                                          return sum + price;
+                                        }
+                                        return sum;
+                                      }, 0);
+                                      
+                                      if (totalFromInvoices > 0) {
+                                        currentInvoiceValue = Math.round(totalFromInvoices);
+                                      } else {
+                                        // Якщо в selectedInvoiceData немає announcedPrice, шукаємо в allShipments
+                                const firstInvoice = selectedInvoiceData[0];
+                                const firstPhone = firstInvoice.recipientPhone?.replace(/\D/g, '') || '';
+                                const firstDate = normalizeDate(firstInvoice.dateCreated || firstInvoice.createdAt || '');
+                                
+                                        if (firstPhone && firstDate && allShipments.length > 0) {
+                                  const matchingShipments = allShipments.filter((shipment: any) => {
+                                    const shipmentPhone = shipment.recipientPhone?.replace(/\D/g, '') || '';
+                                    const shipmentDate = normalizeDate(shipment.dateCreated || shipment.createdAt || '');
+                                    return shipmentPhone === firstPhone && shipmentDate === firstDate;
+                                  });
+                                  
+                                          const totalFromShipments = matchingShipments.reduce((sum: number, shipment: any) => {
+                                    return sum + (shipment.announcedPrice || 0);
+                                  }, 0);
+                                  
+                                          if (totalFromShipments > 0) {
+                                            currentInvoiceValue = Math.round(totalFromShipments);
+                                          }
+                                        }
+                                      }
+                                    }
+                                    
+                                    // Якщо є накладна, завжди скидаємо до значення з накладної
+                                    if (selectedInvoiceData.length > 0) {
+                                      // Якщо значення знайдено, використовуємо його
+                                      if (currentInvoiceValue !== null && currentInvoiceValue > 0) {
+                                        // Встановлюємо значення з накладної
+                                        setDeclaredValue(currentInvoiceValue);
+                                        setIsDeclaredValueManual(false);
+                                        
+                                        // Логіка для Нової Пошти з відправкою (Сценарій 1)
+                                        if (deliveryMethod === 'nova-poshta' && selectedInvoiceData.length > 0) {
+                                          // Екстра = 0 для всіх товарів
+                                          setSaleItems(prev => prev.map(item => ({
+                                            ...item,
+                                            priceExtra: 0
+                                          })));
+                                          
+                                          // Розраховуємо загальну суму товарів БЕЗ Екстра
+                                          const totalAmountWithoutExtra = saleItems.reduce((sum, item) => {
+                                            const price1 = item.price1 ?? item.price ?? 0;
+                                            const price2 = item.price2 ?? 0;
+                                            const priceExtraPlus = item.priceExtraPlus ?? 0;
+                                            const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                                            return sum + ((price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity));
+                                          }, 0);
+                                          
+                                          // Курс $ = "Сума угоди (грн)" ÷ (price1 + price2 + priceExtraPlus)
+                                          if (totalAmountWithoutExtra > 0) {
+                                            const newRate = currentInvoiceValue / totalAmountWithoutExtra;
+                                            const roundedRate = Math.round(newRate * 100) / 100;
+                                            setUsdRate(roundedRate);
+                                            setIsUsdRateManual(true);
+                                          }
+                                        }
+                                      } else {
+                                        // Якщо значення не знайдено, але є накладна, встановлюємо 0
+                                        setDeclaredValue(0);
+                                        setIsDeclaredValueManual(false);
+                                        
+                                        // Встановлюємо Екстра = 0 для всіх товарів
+                                        setSaleItems(prev => prev.map(item => ({
+                                          ...item,
+                                          priceExtra: 0
+                                        })));
+                                      }
+                                    } else {
+                                      // Якщо немає накладної, скидаємо до розрахункового значення
+                                      const sum1 = saleItems.reduce((sum, item) => {
+                                        const price1 = item.price1 ?? item.price ?? 0;
+                                        const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                                        return sum + (price1 * Math.max(0, effectiveQuantity));
+                                      }, 0);
+                                      const sum2 = saleItems.reduce((sum, item) => {
+                                        const price2 = item.price2 ?? 0;
+                                        const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                                        return sum + (price2 * Math.max(0, effectiveQuantity));
+                                      }, 0);
+                                      const totalExtra = saleItems.reduce((sum, item) => {
+                                        const priceExtra = item.priceExtra ?? 0;
+                                        const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                                        return sum + (priceExtra * Math.max(0, effectiveQuantity));
+                                      }, 0);
+                                      const totalSum = sum1 + sum2 + totalExtra;
+                                      
+                                      if (usdRate && usdRate > 0) {
+                                        const calculatedValue = Math.round(totalSum * usdRate);
+                                        setDeclaredValue(calculatedValue);
+                                        setIsDeclaredValueManual(false);
+                                      } else {
+                                        setDeclaredValue(null);
+                                        setIsDeclaredValueManual(false);
+                                      }
+                                    }
+                                  };
+                                  
+                                  // Виконуємо дію двічі - спочатку синхронно, потім з невеликою затримкою
+                                  resetDeclaredValue();
+                                  setTimeout(() => {
+                                    resetDeclaredValue();
+                                  }, 100);
+                              }}
+                              sx={{ p: 0.25, '&:hover': { bgcolor: 'action.hover' } }}
+                              title="Скинути суму угоди"
+                            >
+                              <UndoIcon sx={{ fontSize: '0.875rem' }} />
+                            </IconButton>
+                            );
+                          })() as React.ReactNode}
+                        </Box>
+                      </Box>
+                      <Tooltip 
+                        title={usdRate && usdRate > 0 && declaredValue !== null && declaredValue > 0 ? `$${(declaredValue / usdRate).toFixed(2)}` : (tooltipUsdRate && tooltipUsdRate > 0 && declaredValue !== null && declaredValue > 0 ? `$${(declaredValue / tooltipUsdRate).toFixed(2)}` : '')}
+                        arrow
+                      >
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, cursor: (usdRate && usdRate > 0 || tooltipUsdRate && tooltipUsdRate > 0) && declaredValue !== null && declaredValue > 0 ? 'help' : 'default' }}>
+                        <EditablePrice
+                          value={declaredValue ?? 0}
+                          onChange={(newValue) => {
+                            const roundedValue = Math.round(newValue);
+                            
+                            // Для Нової Пошти з відправкою: просто встановлюємо declaredValue та курс БЕЗ змін Екстра
+                            if (deliveryMethod === 'nova-poshta' && selectedInvoiceData.length > 0) {
+                              // Просто встановлюємо declaredValue та курс без змін Екстра
+                              setDeclaredValue(roundedValue);
+                              setIsDeclaredValueManual(true);
+                              setIsOrderJustLoaded(false);
+                              
+                              // Розраховуємо загальну суму товарів БЕЗ Екстра
+                              const totalAmountWithoutExtra = saleItems.reduce((sum, item) => {
+                                const price1 = item.price1 ?? item.price ?? 0;
+                                const price2 = item.price2 ?? 0;
+                                const priceExtraPlus = item.priceExtraPlus ?? 0;
+                                const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                                return sum + ((price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity));
+                              }, 0);
+                              
+                              // Обчислюємо курс
+                              if (totalAmountWithoutExtra > 0 && roundedValue > 0) {
+                                const newRate = roundedValue / totalAmountWithoutExtra;
+                                const roundedRate = Math.round(newRate * 100) / 100;
+                                setUsdRate(roundedRate);
+                                setIsUsdRateManual(true);
+                              }
+                              
+                              // НЕ змінюємо Екстра - залишаємо як є
+                              return;
+                            }
+                            
+                            // Зв'язок код для інших способів доставки
+                            // Встановлюємо прапорець ручної зміни перед оновленням стану
+                            isDeclaredValueManualChangeRef.current = true;
+                            
+                            // Розраховуємо загальну суму товарів БЕЗ Екстра (тільки price1 + price2 + priceExtraPlus)
+                            const totalAmountWithoutExtra = saleItems.reduce((sum, item) => {
+                              const price1 = item.price1 ?? item.price ?? 0;
+                              const price2 = item.price2 ?? 0;
+                              const priceExtraPlus = item.priceExtraPlus ?? 0;
+                              const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                              return sum + ((price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity));
+                            }, 0);
+                            
+                            // ПЕРШИМ: встановлюємо товари з відповідним Екстра
+                            // Для інших способів доставки: перераховуємо Екстра
+                            if (roundedValue === 0) {
+                              // Якщо сума угоди стала 0, встановлюємо Екстра в 0 для всіх товарів
+                              setSaleItems(prev => prev.map(item => ({
+                                ...item,
+                                priceExtra: 0
+                              })));
+                            } else if (totalAmountWithoutExtra > 0 && roundedValue > 0) {
+                              // Перераховуємо Екстра за новим курсом
+                              const newRate = roundedValue / totalAmountWithoutExtra;
+                              const roundedRate = Math.round(newRate * 100) / 100;
+                              setSaleItems(prevItems => {
+                                if (prevItems.length === 0) {
+                                  return prevItems;
+                                }
+                                const recalculated = recalculateExtra(prevItems, roundedRate, roundedValue);
+                                return recalculated;
+                              });
+                            }
+                            
+                            // ДРУГА: встановлюємо declaredValue та курс
+                            setDeclaredValue(roundedValue);
+                            setIsDeclaredValueManual(true); // Позначаємо, що значення змінено вручну
+                            setIsOrderJustLoaded(false); // Скидаємо прапорець завантаження при ручній зміні
+                            
+                            // Якщо є товари з цінами, оновлюємо курс
+                            if (totalAmountWithoutExtra > 0 && roundedValue > 0) {
+                              // Розраховуємо новий курс на основі нової суми угоди та поточних цін товарів
+                              const newRate = roundedValue / totalAmountWithoutExtra;
+                              // Округлюємо до 2 знаків після коми (соті)
+                              const roundedRate = Math.round(newRate * 100) / 100;
+                              
+                              // Оновлюємо курс та позначаємо, що курс також змінено вручну (щоб заблокувати автоматичний перерахунок)
+                              setUsdRate(roundedRate);
+                              setIsUsdRateManual(true); // Курс змінено вручну разом із сумою угоди
+                            }
+                            
+                            // Скидаємо прапорець ручної зміни після завершення всіх операцій
+                            setTimeout(() => {
+                              isDeclaredValueManualChangeRef.current = false;
+                            }, 100);
+                          }}
+                          roundToInteger={true}
+                          disabled={false}
+                          selectedInvoiceData={selectedInvoiceData}
+                          saleItems={saleItems}
+                          sx={{ 
+                            flex: 1, 
+                            maxWidth: '150px',
+                            fontSize: '1.25rem',
+                            fontWeight: 600,
+                            lineHeight: 1.2,
+                            '& .MuiTypography-root': {
+                              fontSize: '1.25rem !important',
+                              fontWeight: '600 !important',
+                              lineHeight: 1.2
+                            },
+                            '& .MuiInputBase-input': {
+                              fontSize: '1.25rem !important',
+                              fontWeight: '600 !important',
+                              lineHeight: 1.2
+                            }
+                          }}
+                        />
+                        <Typography variant="h6" sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                          грн
+                        </Typography>
+                      </Box>
+                      </Tooltip>
+                    </Grid>
+                  </Grid>
+                  {/* Сума угоди в грн для #1, #2, Екстра і загальна */}
+                  {(() => {
+                    const sum1 = saleItems.reduce((sum, item) => {
+                      const price1 = item.price1 ?? item.price ?? 0;
+                      const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                      return sum + (price1 * Math.max(0, effectiveQuantity));
+                    }, 0);
+                    const sum2 = saleItems.reduce((sum, item) => {
+                      const price2 = item.price2 ?? 0;
+                      const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                      return sum + (price2 * Math.max(0, effectiveQuantity));
+                    }, 0);
+                    const sumExtraPlus = saleItems.reduce((sum, item) => {
+                      const priceExtraPlus = item.priceExtraPlus ?? 0;
+                      const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                      return sum + (priceExtraPlus * Math.max(0, effectiveQuantity));
+                    }, 0);
+                    const totalExtra = saleItems.reduce((sum, item) => {
+                      const priceExtra = item.priceExtra ?? 0;
+                      const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                      return sum + (priceExtra * Math.max(0, effectiveQuantity));
+                    }, 0);
+                    const totalSum = sum1 + sum2;
+                    
+                    // Для самовивізу або коли спосіб доставки не обрано - сума розраховується автоматично за курсом
+                    // Для Нової Пошти - використовуємо declaredValue
+                    
+                    // Розраховуємо загальну суму в USD (всі компоненти)
+                    const totalSumInUSD = sum1 + sum2 + totalExtra + sumExtraPlus;
+                    
+                    // Прямий розрахунок згідно з вимогами:
+                    // Сума #1 = sum $ ціні #1 * Курс
+                    // Сума #2 = sum $ ціні #2 * Курс  
+                    // Екстра = sum $ Екстра * Курс
+                    // Всього = Сума #1 + Сума #2 + Екстра + Екстра+
+                    const rateToUse = usdRate || 1; // Використовуємо поточний курс
+                    const orderValue1 = Math.round(sum1 * rateToUse);
+                    const orderValue2 = Math.round(sum2 * rateToUse);
+                    const orderValueExtra = Math.round(totalExtra * rateToUse);
+                    const orderValueExtraPlus = Math.round(sumExtraPlus * rateToUse);
+                    
+                    // Всього = Сума #1 + Сума #2 + Екстра + Екстра+
+                    const orderValueTotalRounded = orderValue1 + orderValue2 + orderValueExtra + orderValueExtraPlus;
+                      
+                      return (
+                        <Box sx={{ mt: 1.5 }}>
+                          <Grid container spacing={2}>
+                            <Grid item xs={3}>
+                              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
+                                Сума #1
+                              </Typography>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'primary.main' }}>
+                                {orderValue1.toFixed(2)} грн
+                              </Typography>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'primary.main', fontSize: '0.875rem', mt: 0.5 }}>
+                                ${sum1.toFixed(2)}
+                              </Typography>
+                            </Grid>
+                            <Grid item xs={3}>
+                              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
+                                Сума #2
+                              </Typography>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'secondary.main' }}>
+                                {orderValue2.toFixed(2)} грн
+                              </Typography>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'secondary.main', fontSize: '0.875rem', mt: 0.5 }}>
+                                ${sum2.toFixed(2)}
+                              </Typography>
+                            </Grid>
+                            <Grid item xs={3}>
+                              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
+                                Екстра
+                              </Typography>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'warning.main' }}>
+                                {orderValueExtra.toFixed(2)} грн
+                              </Typography>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'warning.main', fontSize: '0.875rem', mt: 0.5 }}>
+                                ${totalExtra.toFixed(2)}
+                              </Typography>
+                            </Grid>
+                            <Grid item xs={3}>
+                              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
+                                Всього
+                              </Typography>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'error.main' }}>
+                                {orderValueTotalRounded.toFixed(2)} грн
+                              </Typography>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'error.main', fontSize: '0.875rem', mt: 0.5 }}>
+                                ${totalSumInUSD.toFixed(2)}
+                              </Typography>
+                            </Grid>
+                          </Grid>
+                          {/* % від продажу */}
+                          <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+                            <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                              % від продажу:
+                            </Typography>
+                            <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
+                              <Box>
+                                <Typography variant="body2" sx={{ fontWeight: 600, color: 'primary.main' }}>
+                                  #1: ${saleItems.reduce((sum, item) => {
+                                    const price1 = item.price1 ?? item.price ?? 0;
+                                    const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                                    // Використовуємо індивідуальний відсоток товару (якщо встановлено) або 7% за замовчуванням
+                                    const percentValue = item.pricePercent ?? 7; // pricePercent зберігається як число (7 = 7%)
+                                    const percent = percentValue / 100; // Конвертуємо в коефіцієнт (7 -> 0.07)
+                                    return sum + (price1 * percent * Math.max(0, effectiveQuantity));
+                                  }, 0).toFixed(2)}
+                                </Typography>
+                              </Box>
+                              <Box>
+                                <Typography variant="body2" sx={{ fontWeight: 600, color: 'secondary.main' }}>
+                                  #2: ${saleItems.reduce((sum, item) => {
+                                    const price2 = item.price2 ?? 0;
+                                    const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                                    // Використовуємо індивідуальний відсоток товару (якщо встановлено) або 7% за замовчуванням
+                                    const percentValue = item.pricePercent ?? 7; // pricePercent зберігається як число (7 = 7%)
+                                    const percent = percentValue / 100; // Конвертуємо в коефіцієнт (7 -> 0.07)
+                                    return sum + (price2 * percent * Math.max(0, effectiveQuantity));
+                                  }, 0).toFixed(2)}
+                                </Typography>
+                              </Box>
+                            </Box>
+                          </Box>
+                        </Box>
+                      );
+                  })()}
+                </CardContent>
+              </Card>
+
+              {/* Сума угоди, Повернено та Оплачено (без Екстра/Екстра+ у сумах) */}
+              <Card sx={{ mb: 2, bgcolor: 'grey.50' }}>
+                <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+                  <Grid container spacing={2}>
+                    <Grid item xs={4}>
+                      <Typography variant="caption" color="text.secondary">
+                        Сума угоди
+                      </Typography>
+                      <Typography variant="h6">
+                        ${totalAmount.toFixed(2)}
+                      </Typography>
+                    </Grid>
+                    <Grid item xs={4}>
+                      <Typography variant="caption" color="text.secondary">
+                        Повернено
+                      </Typography>
+                      <Typography variant="h6">
+                        ${saleItems.reduce((sum, item) => {
+                          const returnedQty = item.returnedQuantity || 0;
+                          const price1 = item.price1 ?? item.price ?? 0;
+                          const price2 = item.price2 ?? 0;
+                          return sum + returnedQty * (price1 + price2);
+                        }, 0).toFixed(2)}
+                      </Typography>
+                    </Grid>
+                    <Grid item xs={4}>
+                    <Typography variant="caption" color="text.secondary">
+                        Оплачено
+                        {isPaid && paymentInfo && (
+                          <IconButton
+                            size="small"
+                            onClick={() => setPaymentDetailsDialogOpen(true)}
+                            sx={{ p: 0, ml: 0.5 }}
+                          >
+                            <InfoIcon fontSize="small" sx={{ fontSize: '0.875rem', color: 'text.secondary' }} />
+                          </IconButton>
+                        )}
+                      </Typography>
+                      <Typography variant="h6">
+                        ${isPaid && paymentInfo ? Math.max(0, totalAmount).toFixed(2) : '0.00'}
+                      </Typography>
+                    </Grid>
+                  </Grid>
+                </CardContent>
+              </Card>
+
+              {/* Кнопка "Внести оплату" / "Повернути оплату" */}
+              <Button
+                variant="outlined"
+                fullWidth
+                sx={{ mb: 2 }}
+                onClick={() => {
+                  if (isPaid) {
+                    // Повернення оплати
+                    setIsPaid(false);
+                    setPaymentInfo(null);
+                    setFormData(prev => ({ ...prev, paymentMethod: '' }));
+                    showNotification('Оплату повернено', 'success');
+                  } else {
+                    // Внесення оплати
+                    // Скидаємо попередні значення перед відкриттям діалогу
+                    setPaymentTypes([]);
+                    setPrepaymentAmount(0);
+                    setPrepaymentSource('');
+                    setPrepaymentSenderId('');
+                    setControlAmount(null);
+                    setFopSenderId('');
+                    setCashAmountUAH(0);
+                    setCashAmountUSD(0);
+                    setTransferAmount(0);
+                    setPaymentDialogOpen(true);
+                  }
+                }}
+                // Кнопка завжди активна, щоб можна було повернути оплату або її частину
+                disabled={false}
+                color={isPaid ? 'error' : 'primary'}
+              >
+                {isPaid ? 'Повернути оплату' : 'Внести оплату'}
+              </Button>
+
+              {/* Дата та Відповідальний */}
+              <Grid container spacing={1} sx={{ mb: 2 }}>
+                <Grid item xs={5}>
+                  <TextField
+                    fullWidth
+                    label="Дата"
+                    type="date"
+                    value={formData.saleDate}
+                    onChange={(e) => {
+                      const newDate = e.target.value;
+                      // Якщо це існуюче замовлення і дата змінилася, показуємо діалог підтвердження
+                      if (editingSale && newDate !== previousSaleDate) {
+                        setPendingDateChange(newDate);
+                        setDateChangeDialogOpen(true);
+                      } else {
+                        // Для нового замовлення просто оновлюємо дату
+                        setFormData({ ...formData, saleDate: newDate });
+                        setPreviousSaleDate(newDate);
+                      }
+                    }}
+                    size="small"
+                    InputLabelProps={{
+                      shrink: true,
+                    }}
+                  />
+                </Grid>
+                <Grid item xs={7}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>Відповідальний</InputLabel>
+                    <Select
+                      value={responsibleUserId}
+                      label="Відповідальний"
+                      onChange={(e) => setResponsibleUserId(e.target.value)}
+                    >
+                      <MenuItem value="">- Не вибраний -</MenuItem>
+                      {[...users].sort((a, b) => {
+                        const nameA = (a.name || '').toLowerCase();
+                        const nameB = (b.name || '').toLowerCase();
+                        return nameA.localeCompare(nameB, 'uk');
+                      }).map((user) => (
+                        <MenuItem key={user._id} value={user._id}>
+                          {user.name}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+              </Grid>
+
+              {/* Спосіб доставки */}
+              <FormControl fullWidth size="small" sx={{ mb: 1 }}>
+                <InputLabel>Спосіб доставки</InputLabel>
+                <Select
+                  value={deliveryMethod}
+                  label="Спосіб доставки"
+                  onChange={(e) => setDeliveryMethod(e.target.value)}
+                >
+                  <MenuItem value="">- Не вибрано -</MenuItem>
+                  <MenuItem value="nova-poshta">Нова Пошта</MenuItem>
+                  <MenuItem value="self-pickup">Самовивіз</MenuItem>
+                </Select>
+              </FormControl>
+              {(deliveryMethod === 'nova-poshta' || selectedInvoiceData.length > 0) && (
+                <Box sx={{ mb: 2 }}>
+                  {editingSale?.status !== 'completed' && (
+                    // Показуємо кнопку тільки якщо немає відправок або є інші відправки на ту саму дату з тим самим номером
+                    (selectedInvoiceData.length === 0 || hasOtherShipmentsForSameDateAndPhone()) && (
+              <Button
+                variant="text"
+                size="small"
+                      startIcon={<AddIcon />}
+                      onClick={handleOpenInvoiceDialog}
+                      sx={{ textTransform: 'none', justifyContent: 'flex-start', px: 0, mb: selectedInvoiceData.length > 0 ? 1 : 0 }}
+              >
+                      Додати відправку
+              </Button>
+                    )
+                  )}
+                  {selectedInvoiceData.length > 0 && (
+                    <Box sx={{ mt: 1 }}>
+                      {selectedInvoiceData.map((invoice) => (
+                        <Card 
+                          key={invoice._id}
+                          sx={{ 
+                            p: 1.5, 
+                            mb: 1,
+                            bgcolor: 'background.paper',
+                            border: '1px solid',
+                            borderColor: 'divider',
+                            borderRadius: 1,
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            justifyContent: 'space-between',
+                            gap: 1
+                          }}
+                        >
+                          <Box sx={{ flex: 1, minWidth: 0 }}>
+                            <Typography 
+                              variant="body2" 
+                              sx={{ 
+                                fontWeight: 600, 
+                                mb: 0.5,
+                                fontSize: '0.95rem'
+                              }}
+                            >
+                              {formatDocumentNumber(invoice.documentNumber)}
+                            </Typography>
+                            {invoice.recipientFullName && (
+                              <Typography 
+                                variant="body2" 
+                                color="text.secondary"
+                                sx={{ mb: 0.25, fontSize: '0.875rem' }}
+                              >
+                                {invoice.recipientFullName}
+                              </Typography>
+                            )}
+                            {invoice.recipientPhone && (
+                              <Typography 
+                                variant="body2" 
+                                color="text.secondary"
+                                sx={{ mb: invoice.status ? 0.5 : 0, fontSize: '0.875rem' }}
+                              >
+                                {formatPhoneNumber(invoice.recipientPhone)}
+                              </Typography>
+                            )}
+                            {invoice.status && (
+                              <Chip 
+                                label={invoice.status}
+                                size="small"
+                                color={getShipmentStatusColor((invoice as any).statusCode || 0, invoice.status)}
+                                sx={{ 
+                                  height: 20,
+                                  fontSize: '0.7rem',
+                                  fontWeight: 500,
+                                  mt: 0.5
+                                }}
+                              />
+                            )}
+                          </Box>
+                          {editingSale?.status !== 'completed' && (
+                            <IconButton
+                              size="small"
+                              onClick={() => {
+                                const updatedInvoices = selectedInvoiceData.filter(item => item._id !== invoice._id);
+                                setSelectedInvoiceData(updatedInvoices);
+                                setSelectedInvoices(prev => {
+                                  const newSet = new Set(prev);
+                                  newSet.delete(invoice._id);
+                                  return newSet;
+                                });
+                                
+                                // Якщо видалили останню накладну - скидаємо блокування declaredValue
+                                if (updatedInvoices.length === 0) {
+                                  setIsDeclaredValueManual(false);
+                                }
+                              }}
+                              sx={{ 
+                                p: 0.5,
+                                color: 'error.main',
+                                '&:hover': {
+                                  bgcolor: 'error.light',
+                                  color: 'error.dark'
+                                }
+                              }}
+                            >
+                              <DeleteIcon fontSize="small" />
+                            </IconButton>
+                          )}
+                        </Card>
+                      ))}
+                    </Box>
+                  )}
+                </Box>
+              )}
+
+              {/* Коментар до угоди - в самому низу */}
+              <Box sx={{ pt: 2 }}>
+                <TextField
+                  fullWidth
+                  label="Коментар до угоди"
+                  multiline
+                  rows={4}
+                  value={formData.notes}
+                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                  size="small"
+                />
+              </Box>
+            </Box>
+
+            {/* Центральна колонка - Основний контент */}
+            <Box sx={{ 
+              flex: 1, 
+              borderRight: { xs: 'none', md: 'none' },
+              borderBottom: { xs: '1px solid', md: 'none' },
+              borderColor: 'divider',
+              overflowY: 'auto',
+              overflowX: 'hidden',
+              p: { xs: 1.5, sm: 2 },
+              display: 'flex',
+              flexDirection: 'column',
+              minHeight: 0,
+              height: '100%',
+              WebkitOverflowScrolling: 'touch',
+              '&::-webkit-scrollbar': {
+                width: '8px'
+              },
+              '&::-webkit-scrollbar-thumb': {
+                backgroundColor: 'rgba(0,0,0,0.2)',
+                borderRadius: '4px'
+              }
+            }}>
+              {editingSale?.status !== 'completed' && (
+              <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
+                <Button
+                  variant="text"
+                  startIcon={<AddIcon />}
+                  sx={{ textTransform: 'none' }}
+                  onClick={() => setAddItemDialogOpen(true)}
+                >
+                  Додати
+                </Button>
+              </Box>
+              )}
+              {saleItems.length === 0 ? (
+                <Box sx={{ 
+                  flex: 1, 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  justifyContent: 'center',
+                  color: 'text.secondary'
+                }}>
+                  <Typography variant="body1">
+                    Документ порожній
+                  </Typography>
+                </Box>
+              ) : (
+                <Box>
+                  {/* Заголовок таблиці */}
+                  {!isMobile && (
+                  <Box sx={{ 
+                    display: 'flex', 
+                    bgcolor: 'grey.200',
+                    p: 1,
+                    borderBottom: '1px solid',
+                    borderColor: 'divider'
+                  }}>
+                    <Box sx={{ width: '40px' }}></Box>
+                    <Box sx={{ width: '120px', fontWeight: 600 }}>Авто</Box>
+                    <Box sx={{ width: '120px', fontWeight: 600 }}>Номер</Box>
+                    <Box sx={{ flex: 2, fontWeight: 600 }}>Назва</Box>
+                    <Box sx={{ width: '120px', fontWeight: 600 }}>Кількість</Box>
+                      {/* Розділена колонка Ціна */}
+                      <Box sx={{ 
+                        display: 'flex', 
+                        width: '520px'
+                      }}>
+                        {/* Ціна з підколонками Романа/Наша */}
+                        <Box sx={{ 
+                          flex: 1, 
+                          fontWeight: 600,
+                          p: 0.5,
+                          borderRight: '1px solid',
+                          borderColor: 'divider',
+                          display: 'flex',
+                          flexDirection: 'column'
+                        }}>
+                          <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center' }}>
+                            <Box sx={{ flex: 1, textAlign: 'center', fontSize: '0.7rem', color: 'text.secondary' }}>#1</Box>
+                            <Typography variant="caption" sx={{ fontWeight: 600, fontSize: '0.75rem' }}>
+                              Ціна
+                            </Typography>
+                            <Box sx={{ flex: 1, textAlign: 'center', fontSize: '0.7rem', color: 'text.secondary' }}>#2</Box>
+                  </Box>
+                        </Box>
+                        {/* Екстра */}
+                        <Box sx={{ 
+                          width: '80px', 
+                          fontWeight: 600,
+                          p: 0.5,
+                          borderRight: '1px solid',
+                          borderColor: 'divider',
+                          textAlign: 'center',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '0.75rem'
+                        }}>
+                          Екстра
+                        </Box>
+                        {/* Екстра + */}
+                        <Box sx={{ 
+                          width: '90px', 
+                          fontWeight: 600,
+                          p: 0.5,
+                          borderRight: '1px solid',
+                          borderColor: 'divider',
+                          textAlign: 'center',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          bgcolor: 'grey.100',
+                          fontSize: '0.75rem'
+                        }}>
+                          Екстра +
+                        </Box>
+                        {/* % від продажу */}
+                        <Box sx={{ 
+                          width: '100px', 
+                          fontWeight: 600,
+                          p: 0.5,
+                          textAlign: 'center',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '0.7rem',
+                          borderRight: '1px solid',
+                          borderColor: 'divider'
+                        }}>
+                          <Box>% від</Box>
+                          <Box>продажу</Box>
+                        </Box>
+                        {/* Сума % від продажу в $ */}
+                        <Box sx={{ 
+                          width: '100px', 
+                          fontWeight: 600,
+                          p: 0.5,
+                          textAlign: 'center',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '0.7rem'
+                        }}>
+                          <Box>Сума %</Box>
+                          <Box>в $</Box>
+                        </Box>
+                      </Box>
+                    </Box>
+                  )}
+                  {/* Список товарів */}
+                  {saleItems.map((item, index) => (
+                    isMobile ? (
+                      // Мобільна версія - картка
+                      <Card key={item.id} sx={{ mb: 1.5, '&:hover': { boxShadow: 2 } }}>
+                        <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
+                            <Box sx={{ flex: 1, minWidth: 0 }}>
+                              <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                                {item.itemNumber}
+                              </Typography>
+                              <EditableText
+                                value={item.name}
+                                onChange={(newValue) => {
+                                  updateSaleItem(item.id, { name: newValue });
+                                }}
+                                placeholder="Назва товару"
+                                sx={{ mb: 1, width: '100%' }}
+                              />
+                            </Box>
+                            {/* Для виданих замовлень (completed або cancelled) показуємо кнопку повернення, для інших - видалення */}
+                            {(editingSale?.status === 'completed' || editingSale?.status === 'cancelled') ? (
+                              <IconButton
+                                size="small"
+                                onClick={() => {
+                                  setSaleItems(prevItems => 
+                                    prevItems.map(pItem => 
+                                      pItem.id === item.id 
+                                        ? { 
+                                            ...pItem,
+                                            returnedQuantity: Math.max(0, Math.min(pItem.quantity, (pItem.returnedQuantity || 0) + ((pItem.returnedQuantity || 0) < pItem.quantity ? 1 : -1)))
+                                          }
+                                        : pItem
+                                    )
+                                  );
+                                }}
+                                color={(item.returnedQuantity || 0) > 0 ? "success" : "warning"}
+                                disabled={(item.returnedQuantity || 0) >= item.quantity && (item.returnedQuantity || 0) === 0}
+                              >
+                                {(item.returnedQuantity || 0) > 0 ? (
+                                  <AddIcon fontSize="small" />
+                                ) : (
+                                  <RemoveIcon fontSize="small" />
+                                )}
+                              </IconButton>
+                            ) : (
+                              <IconButton
+                                size="small"
+                                onClick={() => {
+                                  removeSaleItem(item.id);
+                                }}
+                                color="error"
+                              >
+                                <DeleteIcon fontSize="small" />
+                              </IconButton>
+                            )}
+                          </Box>
+                          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                              <Typography variant="body2" color="text.secondary">
+                                Кількість:
+                              </Typography>
+                              {/* Для виданих замовлень (completed або cancelled) показуємо тільки кількість, для інших - кнопки +/- */}
+                              {(editingSale?.status === 'completed' || editingSale?.status === 'cancelled') ? (
+                                <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                                  <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                    {item.quantity}
+                                  </Typography>
+                                  {(item.returnedQuantity || 0) > 0 && (
+                                    <Typography variant="caption" color="warning.main" sx={{ fontSize: '0.7rem' }}>
+                                      Повернено: {item.returnedQuantity}
+                                    </Typography>
+                                  )}
+                                </Box>
+                              ) : (
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                                  <IconButton 
+                                    size="small"
+                                    onClick={() => {
+                                      if (item.quantity > 1) {
+                                        updateSaleItem(item.id, { quantity: item.quantity - 1 });
+                                      }
+                                    }}
+                                  >
+                                    <RemoveIcon fontSize="small" />
+                                  </IconButton>
+                                  <Typography variant="body2" sx={{ minWidth: '30px', textAlign: 'center', fontWeight: 600 }}>
+                                    {item.quantity}
+                                  </Typography>
+                                  <IconButton 
+                                    size="small"
+                                    onClick={() => {
+                                      const maxQuantity = item.available !== undefined ? item.available : Infinity;
+                                      if (item.quantity < maxQuantity) {
+                                        updateSaleItem(item.id, { quantity: item.quantity + 1 });
+                                      }
+                                    }}
+                                    disabled={item.available !== undefined && item.quantity >= item.available}
+                                  >
+                                    <AddIcon fontSize="small" />
+                                  </IconButton>
+                                </Box>
+                              )}
+                            </Box>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                              <Typography variant="body2" color="text.secondary">
+                                Ціна:
+                              </Typography>
+                              <EditablePrice
+                                value={item.price}
+                                onChange={(newPrice) => {
+                                  updateSaleItem(item.id, { price: newPrice });
+                                }}
+                                sx={{ minWidth: '80px' }}
+                                selectedInvoiceData={selectedInvoiceData}
+                                saleItems={saleItems}
+                              />
+                            </Box>
+                          </Box>
+                          <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, mt: 1 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                              <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                                % від продажу:
+                              </Typography>
+                              <EditablePrice
+                                value={item.pricePercent ?? 7}
+                                itemForTooltip={item}
+                                usdRate={usdRate}
+                                originalUsdRate={originalUsdRate}
+                                priceType="pricePercent"
+                                selectedInvoiceData={selectedInvoiceData}
+                                saleItems={saleItems}
+                                onChange={(newPrice) => {
+                                  updateSaleItem(item.id, { pricePercent: newPrice });
+                                }}
+                                showPercent={true}
+                                sx={{ minWidth: '72px' }}
+                              />
+                            </Box>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                              <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                                Сума % у $:
+                              </Typography>
+                              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                {(() => {
+                                  const price1 = item.price1 ?? item.price ?? 0;
+                                  const price2 = item.price2 ?? 0;
+                                  const pricePercent = item.pricePercent ?? 7;
+                                  const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                                  const total = (price1 + price2) * (pricePercent / 100) * Math.max(0, effectiveQuantity);
+                                  return total.toFixed(2);
+                                })()}
+                              </Typography>
+                            </Box>
+                          </Box>
+                        </CardContent>
+                      </Card>
+                    ) : (
+                      // Десктопна версія - рядок таблиці
+                    <Box 
+                      key={item.id}
+                      sx={{ 
+                        display: 'flex',
+                        alignItems: 'center',
+                        p: 1.5,
+                        borderBottom: '1px solid',
+                        borderColor: 'divider',
+                        '&:hover': { bgcolor: 'grey.50' }
+                      }}
+                    >
+                      {/* Для виданих замовлень (completed або cancelled) показуємо кнопку повернення, для інших - видалення */}
+                      {(editingSale?.status === 'completed' || editingSale?.status === 'cancelled') ? (
+                        <IconButton
+                          size="small"
+                          sx={{ 
+                            width: '30px',
+                            borderRadius: '50%'
+                          }}
+                          onClick={() => {
+                            setSaleItems(prevItems => 
+                              prevItems.map(pItem => 
+                                pItem.id === item.id 
+                                  ? { 
+                                      ...pItem,
+                                      returnedQuantity: Math.max(0, Math.min(pItem.quantity, (pItem.returnedQuantity || 0) + ((pItem.returnedQuantity || 0) < pItem.quantity ? 1 : -1)))
+                                    }
+                                  : pItem
+                              )
+                            );
+                          }}
+                          color={(item.returnedQuantity || 0) > 0 ? "success" : "warning"}
+                          disabled={(item.returnedQuantity || 0) >= item.quantity && (item.returnedQuantity || 0) === 0}
+                          title={(item.returnedQuantity || 0) > 0 ? "Відмінити повернення" : "Повернути товар"}
+                        >
+                          {(item.returnedQuantity || 0) > 0 ? (
+                            <AddIcon fontSize="small" />
+                          ) : (
+                            <RemoveIcon fontSize="small" />
+                          )}
+                        </IconButton>
+                      ) : (
+                      <IconButton
+                        size="small"
+                        sx={{ width: '40px' }}
+                        onClick={() => {
+                          removeSaleItem(item.id);
+                        }}
+                        color="error"
+                      >
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                      )}
+                      <Box sx={{ width: '120px' }}>
+                        <EditableText
+                          value={item.brandModel || ''}
+                          onChange={(newValue) => {
+                            updateSaleItem(item.id, { brandModel: newValue });
+                          }}
+                          placeholder="Авто"
+                          sx={{ width: '100%' }}
+                        />
+                      </Box>
+                      <Box sx={{ width: '120px' }}>
+                        {item.itemNumber}
+                      </Box>
+                      <Box sx={{ flex: 2 }}>
+                        <EditableText
+                          value={item.name}
+                          onChange={(newValue) => {
+                            updateSaleItem(item.id, { name: newValue });
+                          }}
+                          placeholder="Назва товару"
+                          sx={{ width: '100%' }}
+                        />
+                      </Box>
+                      <Box sx={{ width: '120px' }}>
+                        {/* Для виданих замовлень (completed або cancelled) показуємо тільки кількість, для інших - кнопки +/- */}
+                        {(editingSale?.status === 'completed' || editingSale?.status === 'cancelled') ? (
+                          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5 }}>
+                            <Typography variant="body2" sx={{ textAlign: 'center' }}>
+                              {item.quantity}
+                            </Typography>
+                            {(item.returnedQuantity || 0) > 0 && (
+                              <Typography 
+                                variant="caption" 
+                                color="warning.main" 
+                                sx={{ fontSize: '0.7rem' }}
+                              >
+                                Повернено: {item.returnedQuantity}
+                              </Typography>
+                            )}
+                          </Box>
+                        ) : (
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                          <IconButton 
+                            size="small"
+                            onClick={() => {
+                              if (item.quantity > 1) {
+                                updateSaleItem(item.id, { quantity: item.quantity - 1 });
+                              }
+                            }}
+                          >
+                            <RemoveIcon fontSize="small" />
+                          </IconButton>
+                          <Typography variant="body2" sx={{ minWidth: '30px', textAlign: 'center' }}>
+                            {item.quantity}
+                          </Typography>
+                          <IconButton 
+                            size="small"
+                            onClick={() => {
+                              const maxQuantity = item.available !== undefined ? item.available : Infinity;
+                              if (item.quantity < maxQuantity) {
+                                updateSaleItem(item.id, { quantity: item.quantity + 1 });
+                              }
+                            }}
+                            disabled={item.available !== undefined && item.quantity >= item.available}
+                          >
+                            <AddIcon fontSize="small" />
+                          </IconButton>
+                        </Box>
+                        )}
+                      </Box>
+                        {/* Розділена колонка Ціна */}
+                        <Box sx={{ 
+                          display: 'flex', 
+                          width: '520px'
+                        }}>
+                          {/* Ціна з підколонками Романа/Наша */}
+                          <Box sx={{ 
+                            flex: 1, 
+                            p: 0.5,
+                            borderRight: '1px solid',
+                            borderColor: 'divider',
+                            display: 'flex',
+                            gap: 0.5
+                          }}>
+                            <Box sx={{ flex: 1, textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <EditablePrice
+                                value={item.price1 ?? item.price}
+                                itemForTooltip={item}
+                                usdRate={usdRate}
+                                originalUsdRate={originalUsdRate}
+                                priceType="price1"
+                                selectedInvoiceData={selectedInvoiceData}
+                                saleItems={saleItems}
+                        onChange={(newPrice) => {
+                          // Просто оновлюємо price1 без recalculateExtra
+                          setSaleItems(prevItems => 
+                            prevItems.map(pItem => 
+                              pItem.id === item.id 
+                                ? { 
+                                    ...pItem, 
+                                    price1: newPrice, 
+                                    price: pItem.price || newPrice,
+                                    pricePercent: pItem.pricePercent ?? 7 
+                                  }
+                                : pItem
+                            )
+                          );
+                        }}  
+                                sx={{ width: '100%' }}
+                      />
+                    </Box>
+                            <Box sx={{ 
+                              width: '1px', 
+                              bgcolor: 'divider'
+                            }}></Box>
+                            <Box sx={{ flex: 1, textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                              <EditablePrice
+                                value={item.price2 ?? 0}
+                                itemForTooltip={item}
+                                usdRate={usdRate}
+                                originalUsdRate={originalUsdRate}
+                                priceType="price2"
+                                selectedInvoiceData={selectedInvoiceData}
+                                saleItems={saleItems}
+                                onChange={(newPrice) => {
+                                  // Просто оновлюємо price2 без recalculateExtra
+                                  setSaleItems(prevItems => 
+                                    prevItems.map(pItem => 
+                                      pItem.id === item.id 
+                                        ? { 
+                                            ...pItem, 
+                                            price2: newPrice, 
+                                            pricePercent: pItem.pricePercent ?? 7
+                                          }
+                                        : pItem
+                                    )
+                                  );
+                                }}
+                                sx={{ width: '100%' }}
+                              />
+                </Box>
+            </Box>
+                          {/* Екстра */}
+            <Box sx={{ 
+                            width: '80px',
+                            p: 0.5,
+                            borderRight: '1px solid',
+                            borderColor: 'divider',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center'
+                          }}>
+                            <EditablePrice
+                              value={item.priceExtra ?? 0}
+                              itemForTooltip={item}
+                              usdRate={usdRate}
+                              originalUsdRate={originalUsdRate}
+                              priceType="priceExtra"
+                              selectedInvoiceData={selectedInvoiceData}
+                              saleItems={saleItems}
+                              onChange={(newPrice) => {
+                                setSaleItems(prevItems => 
+                                  prevItems.map(pItem => 
+                                    pItem.id === item.id 
+                                      ? { 
+                                          ...pItem, 
+                                          priceExtra: newPrice,
+                                          isExtraManuallySet: newPrice === 0
+                                        }
+                                      : pItem
+                                  )
+                                );
+                              }}
+                              sx={{ width: '100%' }}
+                            />
+                          </Box>
+                          {/* Екстра + */}
+              <Box sx={{ 
+                            width: '90px',
+                            p: 0.5,
+                            borderRight: '1px solid',
+                            borderColor: 'divider',
+                display: 'flex', 
+                alignItems: 'center',
+                            justifyContent: 'center'
+                          }}>
+                            <EditablePrice
+                              value={item.priceExtraPlus ?? 0}
+                              itemForTooltip={item}
+                              usdRate={usdRate}
+                              originalUsdRate={originalUsdRate}
+                              priceType="priceExtraPlus"
+                              selectedInvoiceData={selectedInvoiceData}
+                              saleItems={saleItems}
+                              onChange={(newPrice) => {
+                                setSaleItems(prevItems => 
+                                  prevItems.map(pItem => 
+                                    pItem.id === item.id 
+                                      ? { 
+                                          ...pItem, 
+                                          priceExtraPlus: newPrice
+                                        }
+                                      : pItem
+                                  )
+                                );
+                              }}
+                              sx={{ width: '100%' }}
+                            />
+              </Box>
+                          {/* % від продажу */}
+                          <Box sx={{ 
+                            width: '100px',
+                            p: 0.5,
+                            borderRight: '1px solid',
+                            borderColor: 'divider',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center'
+                          }}>
+                            <EditablePrice
+                              value={item.pricePercent ?? 7}
+                              itemForTooltip={item}
+                              usdRate={usdRate}
+                              originalUsdRate={originalUsdRate}
+                              priceType="pricePercent"
+                              selectedInvoiceData={selectedInvoiceData}
+                              saleItems={saleItems}
+                              onChange={(newPrice) => {
+                                updateSaleItem(item.id, { pricePercent: newPrice });
+                              }}
+                              showPercent={true}
+                              sx={{ width: '100%' }}
+                            />
+                          </Box>
+                          {/* Сума % від продажу в $ */}
+                          <Box sx={{ 
+                            width: '100px',
+                            p: 0.5,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center'
+                          }}>
+                            <Tooltip 
+                              title={
+                                (() => {
+                                  const price1 = item.price1 ?? item.price ?? 0;
+                                  const price2 = item.price2 ?? 0;
+                                  const priceExtra = item.priceExtra ?? 0;
+                                  const pricePercent = item.pricePercent ?? 7;
+                                  const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                                  const percentTotalUSD = (price1 + price2) * (pricePercent / 100) * Math.max(0, effectiveQuantity);
+                                  const extraTotalUSD = priceExtra * Math.max(0, effectiveQuantity);
+                                  const combinedTotalUSD = percentTotalUSD + extraTotalUSD;
+                                  
+                                  return (
+                                    <div style={{ textAlign: 'left', whiteSpace: 'pre-line' }}>
+                                      <div><strong>Загальна з Екстра</strong></div>
+                                      <div>${combinedTotalUSD.toFixed(2)}</div>
+                                    </div>
+                                  );
+                                })()
+                              } 
+                              arrow 
+                              placement="top"
+                            >
+                              <Typography variant="body2" sx={{ textAlign: 'center', fontWeight: 500, cursor: 'default' }}>
+                                {(() => {
+                                  const price1 = item.price1 ?? item.price ?? 0;
+                                  const price2 = item.price2 ?? 0;
+                                  const pricePercent = item.pricePercent ?? 7;
+                                  const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                                  const total = (price1 + price2) * (pricePercent / 100) * Math.max(0, effectiveQuantity);
+                                  return total.toFixed(2);
+                                })()}
+                              </Typography>
+                            </Tooltip>
+                          </Box>
+                        </Box>
+                      </Box>
+                    )
+                  ))}
+                </Box>
+              )}
+            </Box>
+          </Box>
+        </Box>
+      </Dialog>
+
+      {/* Діалог додавання товару */}
+      <Dialog
+        open={addItemDialogOpen}
+        onClose={(event, reason) => {
+          // Забороняємо закриття при кліку поза межами
+          if (reason === 'backdropClick') {
+            return;
+          }
+          setAddItemDialogOpen(false);
+        }}
+        maxWidth={false}
+        fullWidth
+        PaperProps={{
+          sx: {
+            width: { xs: '100vw', sm: '95%', md: '90%', lg: '85%' },
+            maxWidth: { xs: '100vw', sm: '700px', md: '800px', lg: '900px' },
+            height: { xs: '100vh', sm: '90vh', md: '85vh' },
+            maxHeight: { xs: '100vh', sm: '90vh', md: '700px' },
+            m: { xs: 0, sm: 2 },
+            borderRadius: { xs: 0, sm: 1 }
+          }
+        }}
+      >
+          <AddItemToSaleDialog
+            key="add-item-dialog"
+            existingItems={saleItems}
+            onAdd={(items) => {
+              // Може бути один товар або масив товарів
+              const itemsToAdd = Array.isArray(items) ? items : [items];
+              
+              // Перевіряємо доступну кількість перед додаванням
+              const itemsWithInsufficientQuantity = itemsToAdd.filter((item: { partId?: string; itemNumber: string; name: string; quantity?: number; available?: number }) => {
+                if (item.available !== undefined && item.quantity && item.quantity > item.available) {
+                  return true;
+                }
+                return false;
+              });
+              
+              if (itemsWithInsufficientQuantity.length > 0) {
+                const itemNames = itemsWithInsufficientQuantity.map(item => item.name || item.itemNumber).join(', ');
+                alert(`Недостатня кількість на складі для: ${itemNames}`);
+                return;
+              }
+              
+              setSaleItems(prev => {
+                const existingPartIds = new Set(prev.map(item => item.partId).filter(Boolean));
+                const existingItemNumbers = new Set(prev.map(item => item.itemNumber));
+                
+                // Фільтруємо товари, які вже є в списку
+                const newItems = itemsToAdd
+                  .filter((item: { partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number }) => {
+                    // Перевіряємо по partId (якщо є) або по itemNumber
+                    if (item.partId && existingPartIds.has(item.partId)) {
+                      return false;
+                    }
+                    if (existingItemNumbers.has(item.itemNumber)) {
+                      return false;
+                    }
+                    return true;
+                  })
+                  .map((item: { partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number }, index) => {
+                    const itemPrice = item.price || 0;
+                    return {
+                    id: `${generateStableId('map-item')}-${index}`,
+                    partId: item.partId,
+                    itemNumber: item.itemNumber,
+                    name: item.name,
+                    brandModel: item.brandModel || '',
+                    quantity: item.quantity || 1,
+                      price: itemPrice, // Основна ціна для сумісності
+                      price1: itemPrice, // Ціна заповнюється тільки в першу комірку (Романа)
+                      pricePercent: 7, // За замовчуванням 7%
+                    available: item.available
+                    };
+                  });
+                
+                return [...prev, ...newItems];
+              });
+              // Закриваємо діалог після додавання
+              setAddItemDialogOpen(false);
+            }}
+            onClose={() => setAddItemDialogOpen(false)}
+            onCloseDialog={() => setAddItemDialogOpen(false)}
+          />
+      </Dialog>
+
+      {/* Діалог вибору накладної */}
+      <Dialog
+        open={invoiceDialogOpen}
+        onClose={(event, reason) => {
+          // Забороняємо закриття при кліку поза межами вікна
+          if (reason === 'backdropClick') {
+            return;
+          }
+          setInvoiceDialogOpen(false);
+          // Очищаємо тимчасовий стан при закритті
+          setTempSelectedInvoices(new Set());
+          setTempSelectedInvoiceData([]);
+        }}
+        maxWidth={false}
+        fullWidth
+        PaperProps={{
+          sx: {
+            width: { xs: '100vw', sm: '95%', md: '90%', lg: '85%' },
+            maxWidth: '1600px',
+            height: { xs: '100vh', sm: '90vh', md: '85vh' },
+            maxHeight: { xs: '100vh', sm: '90vh', md: '900px' },
+            m: { xs: 0, sm: 2 },
+            borderRadius: { xs: 0, sm: 1 }
+          }
+        }}
+      >
+        <DialogTitle>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Typography variant="h6" component="span">Вибір накладної</Typography>
+            <IconButton
+              onClick={() => {
+                setInvoiceDialogOpen(false);
+                setTempSelectedInvoices(new Set());
+                setTempSelectedInvoiceData([]);
+              }}
+              size="small"
+            >
+              <CloseIcon />
+            </IconButton>
+          </Box>
+        </DialogTitle>
+        <DialogContent sx={{ 
+          p: 0, 
+          display: 'flex', 
+          flexDirection: { xs: 'column', md: 'row' },
+          height: '100%', 
+          overflow: 'hidden' 
+        }}>
+          {/* Ліва панель з фільтрами */}
+          <Box sx={{ 
+            width: { xs: '100%', md: '280px' },
+            minWidth: { xs: '100%', md: '280px' },
+            borderRight: { xs: 'none', md: '1px solid' },
+            borderBottom: { xs: '1px solid', md: 'none' },
+            borderColor: 'divider',
+            p: 2,
+            display: 'flex',
+            flexDirection: 'column',
+            bgcolor: { xs: 'transparent', md: 'grey.50' },
+            maxHeight: { xs: '40%', md: '100%' },
+            overflow: 'hidden'
+          }}>
+            <Box sx={{ overflowY: 'auto', flex: 1 }}>
+            <Typography variant="subtitle2" sx={{ mb: 2, fontWeight: 600 }}>
+              Швидкі фільтри
+            </Typography>
+            
+            {/* Фільтр по даті */}
+            <TextField
+              fullWidth
+              label="Дата"
+              type="date"
+              value={invoiceDateFilter}
+              onChange={(e) => setInvoiceDateFilter(e.target.value)}
+              size="small"
+              InputLabelProps={{
+                shrink: true,
+              }}
+              InputProps={{
+                endAdornment: invoiceDateFilter && (
+                  <InputAdornment position="end">
+                    <IconButton
+                      size="small"
+                      onClick={() => setInvoiceDateFilter('')}
+                    >
+                      <ClearIcon />
+                    </IconButton>
+                  </InputAdornment>
+                ),
+              }}
+              sx={{ mb: 2 }}
+            />
+
+            {/* Фільтр по номеру накладної */}
+            <TextField
+              fullWidth
+              label="Номер накладної"
+              value={invoiceNumberFilter}
+              onChange={(e) => {
+                // Тільки цифри
+                const value = e.target.value.replace(/\D/g, '');
+                setInvoiceNumberFilter(value);
+              }}
+              size="small"
+              InputProps={{
+                endAdornment: invoiceNumberFilter && (
+                  <InputAdornment position="end">
+                    <IconButton
+                      size="small"
+                      onClick={() => setInvoiceNumberFilter('')}
+                    >
+                      <ClearIcon />
+                    </IconButton>
+                  </InputAdornment>
+                ),
+              }}
+              sx={{ mb: 2 }}
+            />
+
+            {/* Фільтр по телефону */}
+            <TextField
+              fullWidth
+              label="Телефон"
+              value={invoicePhoneFilter}
+              onChange={(e) => setInvoicePhoneFilter(e.target.value)}
+              size="small"
+              InputProps={{
+                endAdornment: invoicePhoneFilter && (
+                  <InputAdornment position="end">
+                    <IconButton
+                      size="small"
+                      onClick={() => setInvoicePhoneFilter('')}
+                    >
+                      <ClearIcon />
+                    </IconButton>
+                  </InputAdornment>
+                ),
+              }}
+              sx={{ mb: 2 }}
+            />
+
+            {/* Фільтр по отримувачу */}
+            <TextField
+              fullWidth
+              label="Отримувач"
+              value={invoiceRecipientFilter}
+              onChange={(e) => setInvoiceRecipientFilter(e.target.value)}
+              size="small"
+              InputProps={{
+                endAdornment: invoiceRecipientFilter && (
+                  <InputAdornment position="end">
+                    <IconButton
+                      size="small"
+                      onClick={() => setInvoiceRecipientFilter('')}
+                    >
+                      <ClearIcon />
+                    </IconButton>
+                  </InputAdornment>
+                ),
+              }}
+              sx={{ mb: 2 }}
+            />
+
+            {/* Галочка для включення архіву */}
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={includeArchived}
+                  onChange={(e) => setIncludeArchived(e.target.checked)}
+                />
+              }
+              label="Накладні з архіву "
+              sx={{ mb: 2 }}
+            />
+            </Box>
+
+            {/* Кнопка ОК та інформація про вибір - знизу */}
+            {tempSelectedInvoices.size > 0 && (
+              <Box sx={{ pt: 2, borderTop: '1px solid', borderColor: 'divider', flexShrink: 0 }}>
+                <Button
+                  variant="contained"
+                  fullWidth
+                  onClick={() => {
+                    // Додаємо всі вибрані відправки до замовлення
+                    tempSelectedInvoiceData.forEach(invoice => {
+                      handleAddInvoice(
+                        invoice._id,
+                        invoice.documentNumber,
+                        invoice.recipientFullName,
+                        invoice.recipientPhone,
+                        invoice.dateCreated,
+                        invoice.createdAt,
+                        invoice.status,
+                        invoice.announcedPrice,
+                        invoice.afterpaymentOnGoodsCost,
+                        invoice.cityRecipient,
+                        invoice.warehouseRecipientNumber,
+                        invoice.recipientDateTime
+                      );
+                    });
+                    // Очищаємо тимчасовий стан та закриваємо діалог
+                    setTempSelectedInvoices(new Set());
+                    setTempSelectedInvoiceData([]);
+                    setInvoiceDialogOpen(false);
+                  }}
+                  sx={{ mb: 1 }}
+                >
+                  ОК
+                </Button>
+                <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center' }}>
+                  Вибрано: {tempSelectedInvoices.size}
+                </Typography>
+              </Box>
+            )}
+            </Box>
+
+          {/* Права панель з таблицею */}
+          <Box sx={{ 
+            flex: 1, 
+            display: 'flex', 
+            flexDirection: 'column',
+            overflow: 'hidden',
+            minHeight: { xs: '60%', md: 'auto' }
+          }}>
+            {(() => {
+              // Перевіряємо, чи введений номер накладної вже доданий до замовлення
+              let matchingInvoicesWarning = null;
+              let hasMatchingInvoice = false;
+              let matchingInvoices: Array<{_id: string; documentNumber: string; recipientFullName?: string; recipientPhone?: string}> = [];
+              
+              // Перевіряємо тільки якщо є фільтр
+              if (invoiceNumberFilter && invoiceNumberFilter.trim().length > 0) {
+                // Нормалізуємо номер фільтра (тільки цифри)
+                const filterDigits = invoiceNumberFilter.replace(/\D/g, '').trim();
+                
+                // Перевіряємо, чи є додані накладні
+                if (filterDigits && selectedInvoiceData && Array.isArray(selectedInvoiceData) && selectedInvoiceData.length > 0) {
+                  // Шукаємо накладні, які вже додані
+                  matchingInvoices = selectedInvoiceData.filter(inv => {
+                    if (!inv || !inv.documentNumber) return false;
+                    // Нормалізуємо номер накладної (тільки цифри)
+                    const invoiceDigits = String(inv.documentNumber).replace(/\D/g, '').trim();
+                    // Перевіряємо точний збіг нормалізованих номерів або точний збіг оригінальних
+                    const exactMatch = invoiceDigits === filterDigits;
+                    const originalMatch = String(inv.documentNumber) === invoiceNumberFilter || String(inv.documentNumber) === filterDigits;
+                    return exactMatch || originalMatch;
+                  });
+                  
+                  hasMatchingInvoice = matchingInvoices.length > 0;
+                  
+                  if (hasMatchingInvoice) {
+                    matchingInvoicesWarning = (
+                      <Box sx={{ p: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
+                        <Alert severity="warning">
+                          <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                            Накладна {invoiceNumberFilter} вже додана до замовлення
+                          </Typography>
+                          {matchingInvoices.map((invoice) => (
+                            <Typography key={invoice._id} variant="body2" sx={{ ml: 1 }}>
+                              • {invoice.documentNumber} - {invoice.recipientFullName || 'Без імені'} {invoice.recipientPhone && `(${invoice.recipientPhone})`}
+                            </Typography>
+                          ))}
+                        </Alert>
+                      </Box>
+                    );
+                  }
+                }
+              }
+              
+              return (
+                <>
+                  {loadingShipments ? (
+                    <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flex: 1 }}>
+                      <CircularProgress />
+                    </Box>
+                  ) : (
+                    <>
+                      {matchingInvoicesWarning}
+                      {shipments.length === 0 ? (
+                        <Box sx={{ p: 3 }}>
+                          {(() => {
+                            // Перевіряємо, чи накладна вже додана до поточного замовлення
+                            if (invoiceNumberFilter && invoiceNumberFilter.trim().length > 0 && selectedInvoiceData && selectedInvoiceData.length > 0 && !hasMatchingInvoice) {
+                              const filterDigits = invoiceNumberFilter.replace(/\D/g, '').trim();
+                              const localMatchingInvoices = selectedInvoiceData.filter(inv => {
+                                if (!inv || !inv.documentNumber) return false;
+                                const invoiceDigits = String(inv.documentNumber).replace(/\D/g, '').trim();
+                                return invoiceDigits === filterDigits || String(inv.documentNumber) === invoiceNumberFilter || String(inv.documentNumber) === filterDigits;
+                              });
+                              
+                              if (localMatchingInvoices.length > 0) {
+                                return (
+                                  <Alert severity="warning">
+                                    <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                                      Накладна {invoiceNumberFilter} вже додана до замовлення
+                                    </Typography>
+                                    {localMatchingInvoices.map((invoice) => (
+                                      <Typography key={invoice._id} variant="body2" sx={{ ml: 1 }}>
+                                        • {invoice.documentNumber} - {invoice.recipientFullName || 'Без імені'} {invoice.recipientPhone && `(${invoice.recipientPhone})`}
+                                      </Typography>
+                                    ))}
+                                  </Alert>
+                                );
+                              }
+                            }
+                            
+                            // Перевіряємо, чи накладна вже додана до іншого замовлення або в архіві
+                            if (foundInvoiceInOtherSale) {
+                              if (foundInvoiceInOtherSale.saleNumber) {
+                                // Накладна додана до замовлення
+                                return (
+                                  <Alert severity="warning">
+                                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                      Накладна {foundInvoiceInOtherSale.documentNumber} вже додана до замовлення {foundInvoiceInOtherSale.saleNumber ? foundInvoiceInOtherSale.saleNumber.replace(/^#/, '') : '(без номера)'}
+                                      {foundInvoiceInOtherSale.isArchived && ' (в архіві)'}
+                                    </Typography>
+                                  </Alert>
+                                );
+                              } else if (foundInvoiceInOtherSale.isArchived) {
+                                // Накладна в архіві, але не додана до замовлення
+                                return (
+                                  <Alert severity="info">
+                                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                      {foundInvoiceInOtherSale.documentNumber !== 'знайдено' 
+                                        ? `Накладна ${foundInvoiceInOtherSale.documentNumber} знаходиться в архіві`
+                                        : 'Знайдено відправлення в архіві, які відповідають фільтрам'}
+                                    </Typography>
+                                    <Typography variant="body2" sx={{ mt: 1, fontSize: '0.875rem' }}>
+                                      Увімкніть "Накладні з архіву", щоб переглянути їх
+                                    </Typography>
+                                  </Alert>
+                                );
+                              }
+                            }
+                            
+                            // Стандартні повідомлення
+                            if (selectedInvoiceData.length > 0) {
+                              return (
+                                <Alert severity="info">
+                                  <Typography variant="body2" sx={{ mb: 1 }}>
+                                    Не знайдено відправок за вказаними фільтрами
+                                  </Typography>
+                                  <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                                    Вже додані до замовлення:
+                                  </Typography>
+                                  {selectedInvoiceData.map((invoice) => {
+                                    const saleInfo = invoiceToSaleMap.get(invoice._id);
+                                    return (
+                                      <Typography key={invoice._id} variant="body2" sx={{ ml: 1 }}>
+                                        • {invoice.documentNumber} {invoice.recipientFullName && `(${invoice.recipientFullName})`}
+                                        {saleInfo?.saleNumber && ` - В замовленні #${saleInfo.saleNumber}`}
+                                      </Typography>
+                                    );
+                                  })}
+                                </Alert>
+                              );
+                            }
+                            
+                            return (
+                              <Alert severity="info">
+                                Не знайдено відправок за вказаними фільтрами
+                              </Alert>
+                            );
+                          })()}
+                        </Box>
+                      ) : (
+                        <TableContainer sx={{ flex: 1, overflow: 'auto' }}>
+                <Table size="small" stickyHeader>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell sx={{ width: '60px', fontWeight: 600 }}></TableCell>
+                      <TableCell sx={{ fontWeight: 600, minWidth: '150px' }}>Номер накладної</TableCell>
+                      <TableCell sx={{ fontWeight: 600, minWidth: '130px', whiteSpace: 'nowrap' }}>Дата створення</TableCell>
+                      <TableCell sx={{ fontWeight: 600, minWidth: '200px', whiteSpace: 'nowrap' }}>Отримувач</TableCell>
+                      <TableCell sx={{ fontWeight: 600, minWidth: '130px', whiteSpace: 'nowrap' }}>Телефон</TableCell>
+                      <TableCell sx={{ fontWeight: 600, minWidth: '120px', whiteSpace: 'nowrap' }}>Адреса</TableCell>
+                      <TableCell sx={{ fontWeight: 600, minWidth: '120px', whiteSpace: 'nowrap' }}>Вартість</TableCell>
+                      <TableCell sx={{ fontWeight: 600, minWidth: '130px', whiteSpace: 'nowrap' }}>Відправник</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {shipments.map((shipment) => {
+                      // Нормалізуємо ID для ключа та перевірок
+                      let shipmentId: string;
+                      if (shipment._id) {
+                        if (typeof shipment._id === 'object' && shipment._id !== null && 'toString' in shipment._id && typeof (shipment._id as any).toString === 'function') {
+                          shipmentId = (shipment._id as any).toString();
+                        } else {
+                          shipmentId = String(shipment._id);
+                        }
+                      } else {
+                        shipmentId = '';
+                      }
+                      
+                      const isSelected = tempSelectedInvoices.has(shipmentId);
+                      const isAlreadyAdded = selectedInvoices.has(shipmentId);
+                      const isInOtherSale = usedInvoiceIds.has(shipmentId);
+                      const isArchived = (shipment as any).isArchived || shipment.status === 'archived';
+                      const isArchivedInOtherSale = isArchived && isInOtherSale;
+                      return (
+                        <TableRow
+                          key={shipmentId || `shipment-${generateStableId('shipment')}`}
+                          sx={{
+                            '&:hover': { bgcolor: 'action.hover' },
+                            bgcolor: isSelected ? 'action.selected' : 'inherit',
+                            opacity: isAlreadyAdded ? 0.5 : 1
+                          }}
+                        >
+                          <TableCell>
+                            <IconButton
+                              size="small"
+                              color={isSelected ? 'primary' : 'default'}
+                              disabled={isAlreadyAdded}
+                              title={isArchivedInOtherSale ? `Архівна накладна, додана до замовлення ${invoiceToSaleMap.get(shipmentId)?.saleNumber || ''}` : isAlreadyAdded ? 'Вже додана до замовлення' : ''}
+                              onClick={() => {
+                                if (isSelected) {
+                                  // Видаляємо з тимчасового вибору
+                                  setTempSelectedInvoices(prev => {
+                                    const newSet = new Set(prev);
+                                    newSet.delete(shipmentId);
+                                    return newSet;
+                                  });
+                                  setTempSelectedInvoiceData(prev => prev.filter(item => {
+                                    let itemId: string;
+                                    if (item._id) {
+                                      if (typeof item._id === 'object' && item._id !== null && 'toString' in item._id && typeof (item._id as any).toString === 'function') {
+                                        itemId = (item._id as any).toString();
+                                      } else {
+                                        itemId = String(item._id);
+                                      }
+                                    } else {
+                                      return false;
+                                    }
+                                    return itemId !== shipmentId;
+                                  }));
+                                } else {
+                                  // Перевіряємо телефон перед додаванням до тимчасового вибору
+                                  if (tempSelectedInvoiceData.length > 0) {
+                                    const firstInvoice = tempSelectedInvoiceData[0];
+                                    const firstPhone = firstInvoice.recipientPhone?.replace(/\D/g, '') || '';
+                                    const newPhone = shipment.recipientPhone?.replace(/\D/g, '') || '';
+                                    
+                                    if (firstPhone && newPhone && firstPhone !== newPhone) {
+                                      showNotification('Накладні повинні мати однаковий номер телефону', 'error');
+                                      return;
+                                    }
+                                    
+                                    // Перевіряємо дату
+                                    const firstDate = firstInvoice.dateCreated || firstInvoice.createdAt || '';
+                                    const newDate = shipment.dateCreated || shipment.createdAt || '';
+                                    
+                                    const normalizeDate = (dateStr: string) => {
+                                      if (!dateStr) return '';
+                                      const date = new Date(dateStr);
+                                      return date.toISOString().split('T')[0];
+                                    };
+                                    
+                                    const firstDateNormalized = normalizeDate(firstDate);
+                                    const newDateNormalized = normalizeDate(newDate);
+                                    
+                                    if (firstDateNormalized && newDateNormalized && firstDateNormalized !== newDateNormalized) {
+                                      showNotification('Накладні повинні мати однакову дату відправки', 'error');
+                                      return;
+                                    }
+                                  }
+                                  
+                                  // Додаємо до тимчасового вибору
+                                  setTempSelectedInvoices(prev => new Set([...prev, shipmentId]));
+                                  setTempSelectedInvoiceData(prev => [...prev, {
+                                    _id: shipmentId,
+                                    documentNumber: shipment.documentNumber,
+                                    recipientFullName: shipment.recipientFullName,
+                                    recipientPhone: shipment.recipientPhone,
+                                    dateCreated: shipment.dateCreated,
+                                    createdAt: shipment.createdAt,
+                                    status: shipment.status,
+                                    announcedPrice: (shipment as any).announcedPrice,
+                                    afterpaymentOnGoodsCost: (shipment as any).afterpaymentOnGoodsCost,
+                                    cityRecipient: (shipment as any).cityRecipient,
+                                    warehouseRecipientNumber: (shipment as any).warehouseRecipientNumber,
+                                    recipientDateTime: (shipment as any).recipientDateTime ? (typeof (shipment as any).recipientDateTime === 'string' ? (shipment as any).recipientDateTime : new Date((shipment as any).recipientDateTime).toISOString()) : undefined
+                                  }]);
+                                }
+                              }}
+                              sx={{
+                                border: `1px solid ${isSelected ? 'primary.main' : 'divider'}`,
+                                borderRadius: 1,
+                                '&:hover': {
+                                  bgcolor: isSelected ? 'primary.light' : 'action.hover'
+                                }
+                              }}
+                            >
+                              {isSelected ? <CheckCircleIcon fontSize="small" /> : <AddIcon fontSize="small" />}
+                            </IconButton>
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                            {shipment.documentNumber}
+                            {isArchived && (
+                              <Chip 
+                                label="Архів" 
+                                size="small" 
+                                color="default" 
+                                sx={{ ml: 1, fontSize: '0.7rem', height: '20px' }} 
+                              />
+                            )}
+                            {isArchivedInOtherSale && (
+                              <Chip 
+                                label={`В замовленні ${invoiceToSaleMap.get(shipmentId)?.saleNumber || ''}`} 
+                                size="small" 
+                                color="warning" 
+                                sx={{ ml: 1, fontSize: '0.7rem', height: '20px' }} 
+                              />
+                            )}
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                            {shipment.dateCreated
+                              ? new Date(shipment.dateCreated).toLocaleDateString('uk-UA')
+                              : new Date(shipment.createdAt).toLocaleDateString('uk-UA')}
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>{shipment.recipientFullName || '-'}</TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>{shipment.recipientPhone || '-'}</TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                            {(() => {
+                              const city = shipment.cityRecipient || '';
+                              const warehouseNumber = (shipment as any).warehouseRecipientNumber || '';
+                              if (city && warehouseNumber) {
+                                return `${city}, ${warehouseNumber}`;
+                              } else if (city) {
+                                return city;
+                              } else if (warehouseNumber) {
+                                return warehouseNumber;
+                              }
+                              return '-';
+                            })()}
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                            {shipment.announcedPrice ? `${shipment.announcedPrice.toFixed(2)} грн` : '-'}
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>{(shipment as any).senderName || (shipment as any).senderFullName || '-'}</TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+                      )}
+                    </>
+                  )}
+                </>
+              );
+            })()}
+          </Box>
+        </DialogContent>
+      </Dialog>
+
+      {/* Діалог внесення оплати */}
+      <Dialog
+        open={paymentDialogOpen}
+        onClose={() => {
+          setPaymentDialogOpen(false);
+          // Скидаємо вибір при закритті
+          setPaymentTypes([]);
+          setPrepaymentAmount(0);
+          setPrepaymentSource('');
+          setPrepaymentSenderId('');
+          setControlAmount(null);
+          setFopSenderId('');
+          setCashAmountUAH(0);
+          setCashAmountUSD(0);
+          setTransferAmount(0);
+        }}
+        maxWidth="md"
+        fullWidth
+        PaperProps={{
+          sx: {
+            m: { xs: 1, sm: 2 },
+            borderRadius: 2
+          }
+        }}
+      >
+        <DialogTitle>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Typography variant="h6" component="span">
+              Внести оплату
+            </Typography>
+            <IconButton
+              onClick={() => {
+                setPaymentDialogOpen(false);
+                // Скидаємо вибір при закритті
+                setPaymentTypes([]);
+                setPrepaymentAmount(0);
+                setPrepaymentSource('');
+                setPrepaymentSenderId('');
+                setControlAmount(null);
+                setFopSenderId('');
+                setCashAmountUAH(0);
+                setCashAmountUSD(0);
+                setTransferAmount(0);
+              }}
+              size="small"
+            >
+              <CloseIcon />
+            </IconButton>
+          </Box>
+        </DialogTitle>
+        <DialogContent sx={{ p: 3, pt: 3 }}>
+          <Stack spacing={2.5} sx={{ mt: 1 }}>
+            {/* Накладений платіж */}
+            <Box
+              sx={{
+                border: `1px solid ${paymentTypes.includes('cod') ? 'primary.main' : 'divider'}`,
+                borderRadius: 1,
+                p: 2,
+                transition: 'all 0.2s ease',
+                bgcolor: paymentTypes.includes('cod') ? 'action.selected' : 'transparent',
+                '&:hover': {
+                  borderColor: paymentTypes.includes('cod') ? 'primary.main' : 'text.secondary',
+                  bgcolor: paymentTypes.includes('cod') ? 'action.selected' : 'action.hover'
+                },
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 2
+              }}
+            >
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={paymentTypes.includes('cod')}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setPaymentTypes([...paymentTypes, 'cod']);
+                        let totalAnnouncedPrice = 0;
+                        let totalAfterpaymentOnGoodsCost = 0;
+                        selectedInvoiceData.forEach((invoice) => {
+                          totalAnnouncedPrice += invoice.announcedPrice || 0;
+                          totalAfterpaymentOnGoodsCost += invoice.afterpaymentOnGoodsCost || 0;
+                        });
+                        const prepayment = Math.max(0, totalAnnouncedPrice - totalAfterpaymentOnGoodsCost);
+                        if (prepayment > 0) {
+                          setPrepaymentAmount(prepayment);
+                        }
+                        if (totalAfterpaymentOnGoodsCost > 0) {
+                          setControlAmount(totalAfterpaymentOnGoodsCost);
+                        }
+                      } else {
+                        setPaymentTypes(paymentTypes.filter(t => t !== 'cod'));
+                        setPrepaymentAmount(0);
+                        setPrepaymentSource('');
+                        setPrepaymentSenderId('');
+                        setControlAmount(null);
+                      }
+                    }}
+                  />
+                }
+                label="Накладений платіж"
+                sx={{ flex: '0 0 auto' }}
+              />
+              
+              {paymentTypes.includes('cod') && (
+                <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  {/* Передоплата */}
+                  <TextField
+                    label="Передоплата (грн)"
+                    type="number"
+                    value={prepaymentAmount ?? 0}
+                          onChange={(e) => {
+                            const inputValue = e.target.value;
+                            // Якщо поле порожнє, встановлюємо 0
+                            if (inputValue === '' || inputValue === null) {
+                              setPrepaymentAmount(0);
+                              setPrepaymentSource('');
+                              setPrepaymentSenderId('');
+                              return;
+                            }
+                            const newAmount = parseFloat(inputValue) || 0;
+                            setPrepaymentAmount(newAmount);
+                            // Скидаємо вибір джерела, якщо передоплата = 0
+                            if (newAmount === 0) {
+                              setPrepaymentSource('');
+                              setPrepaymentSenderId('');
+                            }
+                          }}
+                          onFocus={() => {
+                            // Зберігаємо поточне значення перед втратою фокусу
+                            prepaymentValueBeforeBlurRef.current = prepaymentAmount ?? 0;
+                            isRadioClickRef.current = false;
+                          }}
+                          onBlur={(e) => {
+                            // Перевіряємо, чи фокус перейшов на радіо-кнопку або її контейнер
+                            const relatedTarget = e.relatedTarget as HTMLElement;
+                            const isRadioClick = isRadioClickRef.current || (relatedTarget && (
+                              relatedTarget.closest('[role="radio"]') ||
+                              relatedTarget.closest('input[type="radio"]') ||
+                              relatedTarget.closest('.MuiRadio-root') ||
+                              relatedTarget.closest('.MuiRadioGroup-root') ||
+                              relatedTarget.closest('.MuiFormControlLabel-root')
+                            ));
+                            
+                            // Якщо був клік на радіо-кнопку, не перераховуємо і не змінюємо значення
+                            if (isRadioClick) {
+                              // Скидаємо прапорець після затримки
+                              setTimeout(() => {
+                                isRadioClickRef.current = false;
+                              }, 200);
+                              return; // Повністю виходимо, не виконуючи жодних дій
+                            }
+                            
+                            // Використовуємо setTimeout для затримки, щоб переконатися, що радіо-кнопка встигла обробити клік
+                            setTimeout(() => {
+                              // Перевіряємо, чи фокус дійсно не на радіо-кнопці
+                              const activeElement = document.activeElement;
+                              if (activeElement && (
+                                activeElement.closest('[role="radio"]') ||
+                                activeElement.closest('input[type="radio"]') ||
+                                activeElement.closest('.MuiRadio-root') ||
+                                activeElement.closest('.MuiRadioGroup-root') ||
+                                activeElement.closest('.MuiFormControlLabel-root')
+                              )) {
+                                return; // Не перераховуємо, якщо фокус на радіо-кнопці
+                              }
+                              
+                              // Перевіряємо, чи не був клік на радіо-кнопку після затримки
+                              if (isRadioClickRef.current) {
+                                return; // Не перераховуємо, якщо був клік на радіо-кнопку
+                              }
+                              
+                              // Перевіряємо, чи не вибрано радіо-кнопку (ФОП або Переказ)
+                              // Якщо вибрано, не перераховуємо значення
+                              if (prepaymentSource === 'fop' || prepaymentSource === 'transfer') {
+                                return; // Не перераховуємо, якщо вибрано радіо-кнопку
+                              }
+                              
+                              // При втраті фокусу, якщо значення дорівнює 0, перераховуємо з selectedInvoiceData
+                              const currentValue = prepaymentAmount;
+                              // Перераховуємо тільки якщо значення дорівнює 0
+                              if (currentValue === 0) {
+                                let totalAnnouncedPrice = 0;
+                                let totalAfterpaymentOnGoodsCost = 0;
+                                
+                                // Використовуємо дані з selectedInvoiceData
+                                selectedInvoiceData.forEach((invoice) => {
+                                  totalAnnouncedPrice += (invoice.announcedPrice || 0);
+                                  totalAfterpaymentOnGoodsCost += (invoice.afterpaymentOnGoodsCost || 0);
+                                });
+                                
+                                // Передоплата = AnnouncedPrice - AfterpaymentOnGoodsCost
+                                const prepayment = Math.max(0, totalAnnouncedPrice - totalAfterpaymentOnGoodsCost);
+                                // Оновлюємо тільки якщо значення дійсно порожнє або 0
+                                if (prepayment > 0) {
+                                  setPrepaymentAmount(prepayment);
+                                }
+                              }
+                            }, 400);
+                          }}
+                    size="small"
+                    margin="dense"
+                  />
+                  
+                  {prepaymentSource === 'fop' && prepaymentAmount && prepaymentAmount > 0 && (
+                    <FormControl size="small">
+                      <InputLabel>Відправник (ФОП)</InputLabel>
+                      <Select
+                        value={prepaymentSenderId}
+                        onChange={(e) => setPrepaymentSenderId(e.target.value)}
+                        label="Відправник (ФОП)"
+                        margin="dense"
+                      >
+                        {senders.map((sender) => (
+                          <MenuItem key={sender._id} value={sender._id}>
+                            {sender.name}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  )}
+                  
+                  {/* Контроль оплати */}
+                  <TextField
+                    label="Контроль оплати (грн)"
+                    type="number"
+                    value={controlAmount ?? ''}
+                    onChange={(e) => setControlAmount(parseFloat(e.target.value) || 0)}
+                    onBlur={() => {
+                      // При втраті фокусу, якщо значення порожнє або 0, встановлюємо AfterpaymentOnGoodsCost з selectedInvoiceData
+                      if (!controlAmount || controlAmount === 0) {
+                        let totalAfterpaymentOnGoodsCost = 0;
+                        
+                        // Використовуємо дані з selectedInvoiceData
+                        selectedInvoiceData.forEach((invoice) => {
+                          totalAfterpaymentOnGoodsCost += (invoice.afterpaymentOnGoodsCost || 0);
+                        });
+                        
+                        // Контроль оплати = AfterpaymentOnGoodsCost
+                        setControlAmount(totalAfterpaymentOnGoodsCost);
+                      }
+                    }}
+                    size="small"
+                    margin="dense"
+                  />
+                </Box>
+              )}
+            </Box>
+            
+            {/* Оплата на ФОП */}
+            <Box
+              sx={{
+                border: `1px solid ${paymentTypes.includes('fop') ? 'primary.main' : 'divider'}`,
+                borderRadius: 1,
+                p: 2,
+                transition: 'all 0.2s ease',
+                bgcolor: paymentTypes.includes('fop') ? 'action.selected' : 'transparent',
+                '&:hover': {
+                  borderColor: paymentTypes.includes('fop') ? 'primary.main' : 'text.secondary',
+                  bgcolor: paymentTypes.includes('fop') ? 'action.selected' : 'action.hover'
+                },
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 2
+              }}
+            >
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={paymentTypes.includes('fop')}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setPaymentTypes([...paymentTypes, 'fop']);
+                      } else {
+                        setPaymentTypes(paymentTypes.filter(t => t !== 'fop'));
+                        setFopSenderId('');
+                      }
+                    }}
+                  />
+                }
+                label="Оплата на ФОП"
+                sx={{ flex: '0 0 auto' }}
+              />
+              
+              {paymentTypes.includes('fop') && (
+                <Box sx={{ flex: 1 }}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>Відправник (ФОП)</InputLabel>
+                    <Select
+                      value={fopSenderId}
+                      onChange={(e) => setFopSenderId(e.target.value)}
+                      label="Відправник (ФОП)"
+                    >
+                      {senders.map((sender) => (
+                        <MenuItem key={sender._id} value={sender._id}>
+                          {sender.name}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Box>
+              )}
+            </Box>
+            
+            {/* Грошовий переказ */}
+            <Box
+              sx={{
+                border: `1px solid ${paymentTypes.includes('transfer') ? 'primary.main' : 'divider'}`,
+                borderRadius: 1,
+                p: 2,
+                transition: 'all 0.2s ease',
+                bgcolor: paymentTypes.includes('transfer') ? 'action.selected' : 'transparent',
+                '&:hover': {
+                  borderColor: paymentTypes.includes('transfer') ? 'primary.main' : 'text.secondary',
+                  bgcolor: paymentTypes.includes('transfer') ? 'action.selected' : 'action.hover'
+                },
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 2
+              }}
+            >
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={paymentTypes.includes('transfer')}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setPaymentTypes([...paymentTypes, 'transfer']);
+                      } else {
+                        setPaymentTypes(paymentTypes.filter(t => t !== 'transfer'));
+                        setTransferAmount(0);
+                      }
+                    }}
+                  />
+                }
+                label="Грошовий переказ"
+                sx={{ flex: '0 0 auto' }}
+              />
+              
+              {paymentTypes.includes('transfer') && (
+                <Box sx={{ flex: 1 }}>
+                  <TextField
+                    label="Сума угоди (грн)"
+                    type="number"
+                    value={transferAmount ?? 0}
+                    onChange={(e) => setTransferAmount(parseFloat(e.target.value) || 0)}
+                    size="small"
+                    fullWidth
+                    margin="dense"
+                  />
+                </Box>
+              )}
+            </Box>
+            
+            {/* Готівка */}
+            <Box
+              sx={{
+                border: `1px solid ${paymentTypes.includes('cash') ? 'primary.main' : 'divider'}`,
+                borderRadius: 1,
+                p: 2,
+                transition: 'all 0.2s ease',
+                bgcolor: paymentTypes.includes('cash') ? 'action.selected' : 'transparent',
+                '&:hover': {
+                  borderColor: paymentTypes.includes('cash') ? 'primary.main' : 'text.secondary',
+                  bgcolor: paymentTypes.includes('cash') ? 'action.selected' : 'action.hover'
+                },
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 2
+              }}
+            >
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={paymentTypes.includes('cash')}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setPaymentTypes([...paymentTypes, 'cash']);
+                      } else {
+                        setPaymentTypes(paymentTypes.filter(t => t !== 'cash'));
+                        setCashAmountUAH(0);
+                        setCashAmountUSD(0);
+                      }
+                    }}
+                  />
+                }
+                label="Готівка"
+                sx={{ flex: '0 0 auto' }}
+              />
+              
+              {paymentTypes.includes('cash') && (
+                <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <TextField
+                    label="Сума (UAH)"
+                    type="number"
+                    value={cashAmountUAH ?? 0}
+                    onChange={(e) => setCashAmountUAH(parseFloat(e.target.value) || 0)}
+                    size="small"
+                    margin="dense"
+                  />
+                  <TextField
+                    label="Сума (USD)"
+                    type="number"
+                    value={cashAmountUSD ?? 0}
+                    onChange={(e) => setCashAmountUSD(parseFloat(e.target.value) || 0)}
+                    size="small"
+                    margin="dense"
+                  />
+                </Box>
+              )}
+            </Box>
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ p: 3, pt: 2, gap: 1.5 }}>
+          <Button
+            onClick={() => {
+              setPaymentDialogOpen(false);
+              // Скидаємо вибір при закритті
+              setPaymentTypes([]);
+              setPrepaymentAmount(0);
+              setPrepaymentSource('');
+              setPrepaymentSenderId('');
+              setControlAmount(null);
+              setFopSenderId('');
+              setCashAmountUAH(0);
+              setCashAmountUSD(0);
+              setTransferAmount(0);
+            }}
+            sx={{
+              px: 3,
+              py: 1,
+              borderRadius: 2,
+              textTransform: 'none',
+              fontWeight: 500
+            }}
+          >
+            Скасувати
+          </Button>
+          <Button
+            variant="contained"
+            disabled={paymentTypes.length === 0}
+            onClick={() => {
+              // Функція для обробки оплати
+              const processPayment = () => {
+                // Зберігаємо інформацію про оплату перед скиданням
+                const savedPaymentInfo: typeof paymentInfo = {
+                  types: [...paymentTypes],
+                };
+                
+                if (paymentTypes.includes('cod')) {
+                  if (prepaymentAmount && prepaymentAmount > 0) {
+                    savedPaymentInfo.prepaymentAmount = prepaymentAmount;
+                    savedPaymentInfo.prepaymentSource = finalPrepaymentSource || undefined;
+                    savedPaymentInfo.prepaymentSenderId = finalPrepaymentSenderId || undefined;
+                    if (finalPrepaymentSource === 'fop' && finalPrepaymentSenderId) {
+                      savedPaymentInfo.prepaymentSenderName = senders.find(s => s._id === finalPrepaymentSenderId)?.name;
+                    }
+                  }
+                  if (controlAmount && controlAmount > 0) {
+                    savedPaymentInfo.controlAmount = controlAmount;
+                  }
+                }
+                
+                if (paymentTypes.includes('fop')) {
+                  savedPaymentInfo.fopSenderId = fopSenderId;
+                  savedPaymentInfo.fopSenderName = senders.find(s => s._id === fopSenderId)?.name;
+                }
+                
+                if (paymentTypes.includes('transfer')) {
+                  savedPaymentInfo.transferAmount = transferAmount || 0;
+                }
+                
+                if (paymentTypes.includes('cash')) {
+                  savedPaymentInfo.cashAmountUAH = cashAmountUAH || 0;
+                  savedPaymentInfo.cashAmountUSD = cashAmountUSD || 0;
+                }
+                
+                setPaymentInfo(savedPaymentInfo);
+                setIsPaid(true);
+                
+                // Формуємо повідомлення про оплату
+                const paymentMessages: string[] = [];
+                
+                if (paymentTypes.includes('cod')) {
+                  const codParts: string[] = [];
+                  if (prepaymentAmount && prepaymentAmount > 0) {
+                    codParts.push(`Передоплата: ${prepaymentAmount.toFixed(2)} грн (${finalPrepaymentSource === 'fop' ? 'ФОП' : 'Переказ'})`);
+                  }
+                  if (controlAmount && controlAmount > 0) {
+                    codParts.push(`Контроль оплати: ${controlAmount.toFixed(2)} грн`);
+                  }
+                  if (codParts.length > 0) {
+                    paymentMessages.push(`Накладений платіж: ${codParts.join(', ')}`);
+                  } else {
+                    paymentMessages.push('Накладений платіж');
+                  }
+                }
+                
+                if (paymentTypes.includes('fop')) {
+                  const senderName = senders.find(s => s._id === fopSenderId)?.name || '';
+                  paymentMessages.push(`Оплата на ФОП: ${senderName}`);
+                }
+                
+                if (paymentTypes.includes('transfer')) {
+                  paymentMessages.push(`Грошовий переказ: ${transferAmount.toFixed(2)} грн`);
+                }
+                
+                if (paymentTypes.includes('cash')) {
+                  const cashParts: string[] = [];
+                  if (cashAmountUAH && cashAmountUAH > 0) {
+                    cashParts.push(`${cashAmountUAH.toFixed(2)} грн`);
+                  }
+                  if (cashAmountUSD && cashAmountUSD > 0) {
+                    cashParts.push(`${cashAmountUSD.toFixed(2)} USD`);
+                  }
+                  paymentMessages.push(`Готівка: ${cashParts.join(', ')}`);
+                }
+                
+                const paymentMessage = paymentMessages.length > 0 
+                  ? `Оплату внесено: ${paymentMessages.join(', ')}`
+                  : 'Оплату внесено';
+                
+                showNotification(paymentMessage, 'success');
+                
+                // Закриваємо діалог оплати але зберігаємо вибір способу оплати
+                setPaymentDialogOpen(false);
+              };
+
+              // Автоматично встановлюємо джерело передоплати, якщо вибрано FOP і є передоплата
+              let finalPrepaymentSource = prepaymentSource;
+              let finalPrepaymentSenderId = prepaymentSenderId;
+              
+              if (paymentTypes.includes('cod') && paymentTypes.includes('fop') && prepaymentAmount && prepaymentAmount > 0 && !finalPrepaymentSource && fopSenderId) {
+                finalPrepaymentSource = 'fop';
+                finalPrepaymentSenderId = fopSenderId;
+                setPrepaymentSource('fop');
+                setPrepaymentSenderId(fopSenderId);
+              }
+              
+              // Перевірка валідності вибору
+              if (paymentTypes.includes('cod')) {
+                // Для накладеного платежу перевіряємо передоплату та контроль оплати
+                //if (prepaymentAmount && prepaymentAmount > 0 && !finalPrepaymentSource) {
+                  //showNotification('Виберіть куди надійшла передоплата', 'error');
+                  //return;
+                //}
+                if (prepaymentAmount && prepaymentAmount > 0 && finalPrepaymentSource === 'fop' && !finalPrepaymentSenderId) {
+                  showNotification('Виберіть відправника (ФОП) для передоплати', 'error');
+                  return;
+                }
+              }
+              
+              if (paymentTypes.includes('fop') && !fopSenderId) {
+                showNotification('Виберіть відправника (ФОП)', 'error');
+                return;
+              }
+              
+              // Перевірка загальної суми
+              const totalPaymentAmount = 
+                (paymentTypes.includes('cod') ? (prepaymentAmount || 0) + (controlAmount || 0) : 0) +
+                (paymentTypes.includes('transfer') ? (transferAmount || 0) : 0) +
+                (paymentTypes.includes('cash') ? (cashAmountUAH || 0) + ((cashAmountUSD || 0) * (usdRate || 1)) : 0);
+              
+              // Для ліміту оплати в USD беремо суму угоди без Екстра/Екстра+; для НП також є declaredValue
+              const totalSumInUSD = totalAmount;
+              
+              // Визначаємо максимальну суму в залежності від способу доставки
+              let maxAmount = 0;
+              if (deliveryMethod === 'self-pickup' || !deliveryMethod) {
+                // Для самовивозу - розраховуємо за курсом з урахуванням Екстра
+                maxAmount = totalSumInUSD * (usdRate || 1);
+              } else {
+                // Для Нової Пошти - використовуємо declaredValue
+                maxAmount = declaredValue || (totalSumInUSD * (usdRate || 1));
+              }
+              
+              if (totalPaymentAmount > maxAmount + 0.10) { // +0.10 для уникнення помилок округлення
+                // Якщо є готівка і це ручне введення, пропонуємо підтвердження
+                const hasCashPayment = paymentTypes.includes('cash');
+                const isManualEntry = hasCashPayment && (cashAmountUAH > 0 || cashAmountUSD > 0);
+                
+                if (isManualEntry) {
+                  setConfirmDialog({
+                    open: true,
+                    title: 'Перевищення суми угоди',
+                    message: `Введена сума оплати (${totalPaymentAmount.toFixed(2)} грн) перевищує загальну суму угоди (${maxAmount.toFixed(2)} грн). Це може бути пов\'язано з ручним введенням готівки.\n\nПродовжити внесення оплати?`,
+                    onConfirm: () => {
+                      setConfirmDialog(prev => ({ ...prev, open: false }));
+                      // Продовжуємо обробку оплати
+                      processPayment();
+                    },
+                    onCancel: () => {
+                      setConfirmDialog(prev => ({ ...prev, open: false }));
+                    }
+                  });
+                } else {
+                  showNotification(`Загальна сума оплати (${totalPaymentAmount.toFixed(2)} грн) не може перевищувати загальну суму угоди (${maxAmount.toFixed(2)} грн)`, 'error');
+                }
+                return;
+              }
+              
+              // В іншому випадку викликаємо processPayment напряму
+              processPayment();
+            }}
+          >
+            Підтвердити
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Діалог підтвердження закриття */}
+      <Dialog
+        open={confirmDialogOpen}
+        onClose={closeConfirmDialog}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>
+          <Typography variant="h6" component="span">Підтвердження закриття</Typography>
+        </DialogTitle>
+        <DialogContent>
+          <Typography variant="body1" sx={{ mb: 2 }}>
+            У замовленні є незбережені зміни. Що ви хочете зробити?
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ p: 2, gap: 1 }}>
+          <Button
+            onClick={closeConfirmDialog}
+            variant="outlined"
+          >
+            Скасувати
+          </Button>
+          <Button
+            onClick={closeDialogWithoutSave}
+            variant="outlined"
+            color="error"
+          >
+            Закрити без збереження
+          </Button>
+          <Button
+            onClick={handleSaveAndClose}
+            variant="contained"
+            color="primary"
+          >
+            Зберегти і закрити
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Діалог підтвердження зміни дати */}
+      <Dialog
+        open={dateChangeDialogOpen}
+        onClose={() => {
+          // Не закриваємо діалог при кліку за межами
+        }}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Typography variant="h6" component="span">Зміна дати у замовленні</Typography>
+            <IconButton
+              aria-label="close"
+              onClick={() => {
+                // Скасовуємо зміну дати
+                setFormData({ ...formData, saleDate: previousSaleDate });
+                setDateChangeDialogOpen(false);
+                setPendingDateChange(null);
+              }}
+              sx={{ p: 0.5 }}
+            >
+              <CloseIcon />
+            </IconButton>
+          </Box>
+        </DialogTitle>
+        <DialogContent>
+          <Typography variant="body1" sx={{ mb: 2 }}>
+            У замовленні змінено дату. Оберіть, що робити з курсом валют
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ p: 2, gap: 1 }}>
+          <Button
+            onClick={() => {
+              // Залишаємо старий курс
+              if (pendingDateChange) {
+                setFormData({ ...formData, saleDate: pendingDateChange });
+                setPreviousSaleDate(pendingDateChange);
+              }
+              setDateChangeDialogOpen(false);
+              setPendingDateChange(null);
+            }}
+            variant="outlined"
+          >
+            Залишити
+          </Button>
+          <Button
+            onClick={async () => {
+              // Оновлюємо курс на нову дату
+              if (pendingDateChange) {
+                setFormData({ ...formData, saleDate: pendingDateChange });
+                setPreviousSaleDate(pendingDateChange);
+                await fetchUsdRateByDate(pendingDateChange, true);
+              }
+              setDateChangeDialogOpen(false);
+              setPendingDateChange(null);
+            }}
+            variant="contained"
+            color="primary"
+          >
+            Оновити
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Діалог детальної інформації про оплату */}
+      <Dialog
+        open={paymentDetailsDialogOpen}
+        onClose={() => setPaymentDetailsDialogOpen(false)}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>
+          Детальна інформація про оплату
+          <IconButton
+            aria-label="close"
+            onClick={() => setPaymentDetailsDialogOpen(false)}
+            sx={{
+              position: 'absolute',
+              right: 8,
+              top: 8,
+            }}
+          >
+            <CloseIcon />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent>
+          {isPaid && paymentInfo ? (
+            <Box sx={{ mt: 2 }}>
+              {paymentInfo.types && paymentInfo.types.includes('cod') && (
+                <Box>
+                  <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 600 }}>
+                    Накладений платіж
+                  </Typography>
+                  {paymentInfo.prepaymentAmount && paymentInfo.prepaymentAmount > 0 && (
+                    <Box sx={{ mb: 1 }}>
+                      <Typography variant="body2" color="text.secondary">
+                        Передоплата:
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {paymentInfo.prepaymentAmount.toFixed(2)} грн
+                        {paymentInfo.prepaymentSource && (
+                          <> ({paymentInfo.prepaymentSource === 'fop' ? 'ФОП' : 'Переказ'}{paymentInfo.prepaymentSenderName ? `: ${paymentInfo.prepaymentSenderName}` : ''})</>
+                        )}
+                      </Typography>
+                    </Box>
+                  )}
+                  {paymentInfo.controlAmount && paymentInfo.controlAmount > 0 && (
+                    <Box>
+                      <Typography variant="body2" color="text.secondary">
+                        Контроль оплати:
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {paymentInfo.controlAmount.toFixed(2)} грн
+                      </Typography>
+                    </Box>
+                  )}
+                </Box>
+              )}
+              {paymentInfo.types && paymentInfo.types.includes('fop') && (
+                <Box>
+                  <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 600 }}>
+                    Оплата на ФОП
+                  </Typography>
+                  {paymentInfo.fopSenderName && (
+                    <Typography variant="body1">
+                      {paymentInfo.fopSenderName}
+                    </Typography>
+                  )}
+                </Box>
+              )}
+              {paymentInfo.types && paymentInfo.types.includes('transfer') && (
+                <Box>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                    Грошовий переказ
+                  </Typography>
+                </Box>
+              )}
+              {paymentInfo.types && paymentInfo.types.includes('cash') && (
+                <Box>
+                  <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 600 }}>
+                    Готівка
+                  </Typography>
+                  <Typography variant="body1">
+                    Валюта: {paymentInfo.cashCurrency || 'UAH'}
+                  </Typography>
+                </Box>
+              )}
+            </Box>
+          ) : (
+            <Typography variant="body2" color="text.secondary">
+              Оплата не внесена
+            </Typography>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setPaymentDetailsDialogOpen(false)} variant="contained">
+            Закрити
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Діалог детальної інформації про відправлення */}
+      <Dialog 
+        open={shipmentDetailsOpen} 
+        onClose={(event, reason) => {
+          if (reason === 'backdropClick') {
+            return; // Не закривати при кліку поза межами
+          }
+          setShipmentDetailsOpen(false);
+        }}
+        maxWidth="md"
+        PaperProps={{
+          sx: {
+            width: { xs: '95vw', sm: '700px' },
+            maxWidth: { xs: '95vw', sm: '90vw' },
+            borderRadius: 2,
+            boxShadow: '0 8px 32px rgba(0, 0, 0, 0.12)',
+            mx: { xs: 2, sm: 'auto' }
+          }
+        }}
+      >
+        <DialogTitle sx={{ 
+          display: 'flex', 
+          flexDirection: 'column', 
+          gap: 1.5,
+          pb: 2,
+          borderBottom: '1px solid',
+          borderColor: 'divider'
+        }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+            <Typography variant="h5" component="div" sx={{ fontWeight: 600 }}>
+              Детальніше
+            </Typography>
+            <IconButton
+              size="small"
+              onClick={() => setShipmentDetailsOpen(false)}
+              sx={{
+                bgcolor: 'grey.100',
+                '&:hover': {
+                  bgcolor: 'grey.200'
+                }
+              }}
+            >
+              <CloseIcon />
+            </IconButton>
+          </Box>
+          {selectedShipment && (
+            <Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Typography 
+                  variant="h6" 
+                  sx={{ 
+                    fontWeight: 500,
+                    cursor: 'pointer'
+                  }}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(selectedShipment.documentNumber);
+                      showNotification('Номер ЕН скопійовано!', 'success');
+                    } catch (error) {
+                      const textArea = document.createElement('textarea');
+                      textArea.value = selectedShipment.documentNumber;
+                      document.body.appendChild(textArea);
+                      textArea.select();
+                      document.execCommand('copy');
+                      document.body.removeChild(textArea);
+                      showNotification('Номер ЕН скопійовано!', 'success');
+                    }
+                  }}
+                >
+                  {formatDocumentNumber(selectedShipment.documentNumber)}
+                </Typography>
+                <Box
+                  sx={{
+                    width: 12,
+                    height: 12,
+                    borderRadius: '50%',
+                    bgcolor: (theme) => {
+                      const statusColor = getShipmentStatusColor(selectedShipment.statusCode || 0, selectedShipment.status);
+                      if (statusColor === 'error') return theme.palette.error.main;
+                      if (statusColor === 'warning') return theme.palette.warning.main;
+                      if (statusColor === 'success') return theme.palette.success.main;
+                      if (statusColor === 'info') return theme.palette.info.main;
+                      return theme.palette.grey[500];
+                    }
+                  }}
+                />
+              </Box>
+            </Box>
+          )}
+        </DialogTitle>
+        <DialogContent sx={{ pt: 3, pb: 3, px: { xs: 2, sm: 3 } }}>
+          {loadingShipmentDetails ? (
+            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '200px' }}>
+              <CircularProgress />
+            </Box>
+          ) : selectedShipment ? (
+            <Box>
+              {/* Основна інформація */}
+              <Box sx={{ mb: 3 }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 2, color: 'primary.main' }}>
+                  Основна інформація
+                </Typography>
+                <Box sx={{ 
+                  display: 'grid', 
+                  gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, 
+                  gap: 2 
+                }}>
+                  {/* Статус */}
+                  <Box>
+                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                      Статус
+                    </Typography>
+                    <Chip
+                      label={selectedShipment.status || '-'}
+                      color={getShipmentStatusColor(selectedShipment.statusCode || 0, selectedShipment.status)}
+                      size="small"
+                    />
+                  </Box>
+                  
+                  {/* Дата створення */}
+                  <Box>
+                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                      Дата створення
+                    </Typography>
+                    <Typography variant="body2">
+                      {selectedShipment.dateCreated && selectedShipment.dateCreated !== null
+                        ? formatDate(selectedShipment.dateCreated)
+                        : selectedShipment.createdAt
+                          ? formatDate(selectedShipment.createdAt)
+                          : '-'}
+                    </Typography>
+                  </Box>
+                  
+                  {/* Оголошена вартість */}
+                  {selectedShipment.announcedPrice !== undefined && selectedShipment.announcedPrice !== null && (
+                    <Box>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                        Оголошена вартість
+                      </Typography>
+                      <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                        {formatNumber(selectedShipment.announcedPrice)} грн
+                      </Typography>
+                    </Box>
+                  )}
+                  
+                  {/* Грошовий переказ */}
+                  <Box>
+                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                      Грошовий переказ
+                    </Typography>
+                    <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                      {selectedShipment.redeliverySum !== undefined && selectedShipment.redeliverySum !== null && selectedShipment.redeliverySum !== 0
+                        ? `${formatNumber(selectedShipment.redeliverySum)} грн`
+                        : selectedShipment.afterpaymentOnGoodsCost !== undefined && selectedShipment.afterpaymentOnGoodsCost !== null && selectedShipment.afterpaymentOnGoodsCost !== 0
+                          ? `${formatNumber(selectedShipment.afterpaymentOnGoodsCost)} грн`
+                          : '0 грн'}
+                    </Typography>
+                  </Box>
+                  
+                  {/* Вартість доставки */}
+                  {selectedShipment.documentCost !== undefined && selectedShipment.documentCost !== null && (
+                    <Box>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                        Вартість доставки
+                      </Typography>
+                      <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                        {formatNumber(selectedShipment.documentCost)} грн
+                      </Typography>
+                    </Box>
+                  )}
+                  
+                  {/* Платне зберігання з */}
+                  {selectedShipment.datePayedKeeping && (
+                    <Box>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                        Платне зберігання з
+                      </Typography>
+                      <Typography variant="body2">
+                        {formatDate(selectedShipment.datePayedKeeping)}
+                      </Typography>
+                    </Box>
+                  )}
+                </Box>
+              </Box>
+              
+              {/* Інформація про отримувача та відправника */}
+              <Box sx={{ mb: 3 }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 2, color: 'primary.main' }}>
+                  Інформація про отримувача та відправника
+                </Typography>
+                <Box sx={{ 
+                  display: 'grid', 
+                  gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, 
+                  gap: { xs: 2, sm: 3 } 
+                }}>
+                  {/* Отримувач */}
+                  <Box>
+                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                      Отримувач
+                    </Typography>
+                    <Box sx={{ bgcolor: 'grey.50', p: 1.5, borderRadius: 1 }}>
+                      <Typography variant="body2" sx={{ mb: 0.5 }}>
+                        {selectedShipment.recipientFullName || '-'}
+                      </Typography>
+                      {selectedShipment.recipientPhone && (
+                        <Box
+                          component="a"
+                          href={`tel:+${selectedShipment.recipientPhone.replace(/\s/g, '').replace(/^\+/, '')}`}
+                          onClick={(e) => e.stopPropagation()}
+                          sx={{
+                            color: 'inherit',
+                            textDecoration: 'none',
+                            fontSize: '0.875rem'
+                          }}
+                        >
+                          {formatPhoneNumber(selectedShipment.recipientPhone)}
+                        </Box>
+                      )}
+                    </Box>
+                  </Box>
+                  
+                  {/* Відправник */}
+                  <Box>
+                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                      Відправник
+                    </Typography>
+                    <Box sx={{ bgcolor: 'grey.50', p: 1.5, borderRadius: 1 }}>
+                      <Typography variant="body2" sx={{ mb: 0.5 }}>
+                        {selectedShipment.senderName || '-'}
+                      </Typography>
+                      {selectedShipment.senderAddress && (
+                        <Typography variant="body2" color="text.secondary">
+                          {selectedShipment.senderAddress}
+                        </Typography>
+                      )}
+                    </Box>
+                  </Box>
+                </Box>
+                
+                {/* Місце доставки */}
+                {selectedShipment.recipientAddress && (
+                  <Box sx={{ mt: 2 }}>
+                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                      Місце доставки
+                    </Typography>
+                    <Box sx={{ bgcolor: 'grey.50', p: 1.5, borderRadius: 1 }}>
+                      <Typography variant="body2">
+                        {selectedShipment.recipientAddress}
+                      </Typography>
+                    </Box>
+                  </Box>
+                )}
+              </Box>
+            </Box>
+          ) : null}
+        </DialogContent>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: 3, pt: 0 }}>
+          <Button onClick={() => setShipmentDetailsOpen(false)} variant="contained">
+            Закрити
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <ScrollToTop />
+      
+      {/* Кастомний діалог підтвердження */}
+      <ConfirmDialog
+        open={confirmDialog.open}
+        onClose={() => setConfirmDialog(prev => ({ ...prev, open: false }))}
+        onConfirm={confirmDialog.onConfirm}
+        onCancel={confirmDialog.onCancel}
+        title={confirmDialog.title}
+        message={confirmDialog.message}
+        confirmText="Підтвердити"
+        cancelText="Скасувати"
+        type="info"
+      />
+    </>
+  );
+}
+
+// Компонент для додавання товару
+function AddItemToSaleDialog({ 
+  onAdd, 
+  onClose, 
+  existingItems = [],
+  onCloseDialog
+}: { 
+  onAdd: (item: { partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number } | Array<{ partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number }>) => void;
+  onClose: () => void;
+  existingItems?: Array<{ partId?: string; itemNumber: string; name: string; quantity?: number; price?: number; available?: number }>;
+  onCloseDialog?: () => void;
+}) {
+  const [tabValue, setTabValue] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [catalogResults, setCatalogResults] = useState<(any | null)[]>([]);
+  const [catalogTotalCount, setCatalogTotalCount] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const [loadingCatalog, setLoadingCatalog] = useState(false);
+  const [catalogPage, setCatalogPage] = useState(0);
+  const [catalogLimit] = useState(20);
+  const [hasMore, setHasMore] = useState(true);
+  const [selectedParts, setSelectedParts] = useState<any[]>([]); // Мультивибір
+  const isLoadingRef = useRef(false);
+  const catalogPageRef = useRef(0);
+  const hasMoreRef = useRef(true);
+  const loadingPagesRef = useRef<Set<number>>(new Set()); // Відстеження сторінок, які зараз завантажуються
+  const [manualItems, setManualItems] = useState<Array<{
+    itemNumber: string;
+    name: string;
+    quantity: number;
+    price: number;
+    priceDisplay: string;
+  }>>([]);
+  const [focusedFields, setFocusedFields] = useState<{[key: string]: boolean}>({});
+  const [partNames, setPartNames] = useState<string[]>([]);
+  const [loadingPartNames, setLoadingPartNames] = useState(false);
+  const [nameSearchQueries, setNameSearchQueries] = useState<{[key: number]: string}>({});
+
+  // Функція для генерації автоматичного номера (PRT-1, PRT-2, ...)
+  // Тепер використовує глобальний максимальний номер з усіх замовлень
+  const generateAutoItemNumber = useCallback(async (existingItems: Array<{ itemNumber?: string }>): Promise<string> => {
+    try {
+      // Отримуємо максимальний номер PRT з усіх замовлень
+      const response = await fetch('/api/sales?maxPrtNumber=true', {
+        credentials: 'include'
+      });
+      
+      let globalMaxNumber = 0;
+      if (response.ok) {
+        const data = await response.json();
+        globalMaxNumber = data.maxPrtNumber || 0;
+      }
+      
+      // Знаходимо всі автоматично згенеровані номери в поточному замовленні (формат: PRT-число)
+      const autoNumbers = existingItems
+        .map(item => item.itemNumber || '')
+        .filter(num => /^PRT-\d+$/i.test(num))
+        .map(num => {
+          const number = parseInt(num.split('-')[1]);
+          return number;
+        });
+
+      // Знаходимо максимальний номер серед поточних товарів
+      const localMaxNumber = autoNumbers.length > 0 ? Math.max(...autoNumbers) : 0;
+      
+      // Використовуємо більший з двох: глобальний або локальний
+      const maxNumber = Math.max(globalMaxNumber, localMaxNumber);
+      
+      // Генеруємо наступний номер
+      return `PRT-${maxNumber + 1}`;
+    } catch (error) {
+      console.error('Помилка при отриманні максимального номера PRT:', error);
+      // У разі помилки використовуємо локальну логіку
+    const autoNumbers = existingItems
+      .map(item => item.itemNumber || '')
+      .filter(num => /^PRT-\d+$/i.test(num))
+      .map(num => {
+        const number = parseInt(num.split('-')[1]);
+        return number;
+      });
+
+    if (autoNumbers.length === 0) {
+      return 'PRT-1';
+    }
+
+    const maxNumber = Math.max(...autoNumbers);
+    return `PRT-${maxNumber + 1}`;
+    }
+  }, []);
+
+  // Генеруємо номер для першого рядка при ініціалізації компонента
+  useEffect(() => {
+    // Перевіряємо, чи manualItems вже не ініціалізований
+    if (manualItems.length > 0) {
+      return;
+    }
+    
+    const generateInitialNumber = async () => {
+      const allExistingItems = [
+        ...existingItems.map(item => ({ itemNumber: item.itemNumber }))
+      ];
+      
+      const autoNumber = await generateAutoItemNumber(allExistingItems);
+      
+      setManualItems([{
+        itemNumber: autoNumber,
+        name: '',
+        quantity: 1,
+        price: 0,
+        priceDisplay: ''
+      }]);
+    };
+    
+    generateInitialNumber();
+  }, [existingItems, generateAutoItemNumber, manualItems.length]);
+
+
+  // Пошук в каталозі
+  const searchCatalog = async (query: string) => {
+    if (query.length < 2) {
+      setCatalogResults([]);
+      setCatalogTotalCount(0);
+      setCatalogPage(0);
+      setHasMore(true);
+      hasMoreRef.current = true;
+      loadCatalogPage(0);
+      return;
+    }
+
+    setSearching(true);
+    try {
+      const response = await fetch(`/api/parts?itemNumber=${encodeURIComponent(query)}&limit=${catalogLimit}`, {
+        credentials: 'include'
+      });
+      if (response.ok) {
+        const data = await response.json();
+        const newParts = data.parts || [];
+        setCatalogTotalCount(data.total || newParts.length);
+        // Для пошуку створюємо масив з null для віртуалізації
+        const searchResults: (any | null)[] = new Array(data.total || newParts.length).fill(null);
+        newParts.forEach((part: any, idx: number) => {
+          searchResults[idx] = part;
+        });
+        setCatalogResults(searchResults);
+        setHasMore(newParts.length === catalogLimit);
+        hasMoreRef.current = newParts.length === catalogLimit;
+        setCatalogPage(0);
+        catalogPageRef.current = 0;
+      }
+    } catch (error) {
+      console.error('Помилка пошуку:', error);
+    } finally {
+      setSearching(false);
+    }
+  };
+
+
+  // Завантаження каталогу при відкритті вкладки - завантажуємо першу порцію
+  useEffect(() => {
+    if (tabValue === 0 && catalogResults.length === 0 && !searchQuery) {
+      loadCatalogPage(0);
+    }
+  }, [tabValue]);
+  
+  // Завантаження каталогу (як в каталозі)
+  const loadCatalogPage = async (pageNum: number = 0): Promise<void> => {
+    // Перевіряємо, чи сторінка вже завантажується
+    if (loadingPagesRef.current.has(pageNum)) {
+      return;
+    }
+    
+    // Позначаємо сторінку як завантажувану
+    loadingPagesRef.current.add(pageNum);
+    
+    // Для першої сторінки встановлюємо загальний стан завантаження
+    if (pageNum === 0) {
+    isLoadingRef.current = true;
+    setLoadingCatalog(true);
+    }
+    
+    try {
+      const params = new URLSearchParams();
+      params.append('limit', catalogLimit.toString());
+      params.append('skip', (pageNum * catalogLimit).toString());
+
+      const response = await fetch(`/api/parts?${params.toString()}`, {
+        credentials: 'include'
+      });
+      if (response.ok) {
+        const data = await response.json();
+        const newParts = data.parts || [];
+        
+        // Оновлюємо totalCount тільки на першій сторінці
+        if (pageNum === 0) {
+          const total = data.total || 0;
+          setCatalogTotalCount(total);
+          // Створюємо масив з правильними індексами для віртуалізації
+          // Масив має бути рівний total, щоб VirtualizedTable міг правильно працювати
+          const newResults: (any | null)[] = new Array(total).fill(null);
+          newParts.forEach((part: any, idx: number) => {
+            if (idx < newResults.length) {
+            newResults[idx] = part;
+            }
+          });
+          setCatalogResults(newResults);
+        } else {
+          // Додаємо дані в правильну позицію для наступних сторінок (як в каталозі)
+          setCatalogResults(prev => {
+            const newResults = [...prev];
+            const startIndex = pageNum * catalogLimit;
+            // Переконаємося, що масив достатньо великий (як в каталозі)
+            while (newResults.length < startIndex + newParts.length) {
+              newResults.push(null);
+            }
+            newParts.forEach((part: any, idx: number) => {
+              if (startIndex + idx < newResults.length) {
+                newResults[startIndex + idx] = part;
+              }
+            });
+            return newResults;
+          });
+        }
+        
+        setHasMore(newParts.length === catalogLimit);
+        hasMoreRef.current = newParts.length === catalogLimit;
+        setCatalogPage(pageNum);
+        catalogPageRef.current = pageNum;
+      } else {
+        console.error('Помилка завантаження каталогу: статус', response.status);
+      }
+    } catch (error) {
+      console.error('Помилка завантаження каталогу:', error);
+    } finally {
+      // Видаляємо сторінку з набору завантажуваних
+      loadingPagesRef.current.delete(pageNum);
+      
+      // Для першої сторінки скидаємо загальний стан завантаження
+      if (pageNum === 0) {
+      setLoadingCatalog(false);
+      isLoadingRef.current = false;
+      }
+    }
+  };
+
+  const searchQueryRef = useRef('');
+  
+  useEffect(() => {
+    if (tabValue === 0) {
+      if (searchQuery.length >= 2) {
+        searchQueryRef.current = searchQuery;
+        const timeoutId = setTimeout(() => {
+          if (searchQueryRef.current === searchQuery) {
+            searchCatalog(searchQuery);
+          }
+        }, 300);
+        return () => clearTimeout(timeoutId);
+      } else if (searchQuery.length === 0 && searchQueryRef.current.length > 0) {
+        // Очищаємо результати пошуку тільки якщо раніше був пошук
+        searchQueryRef.current = '';
+        setCatalogResults([]);
+        setCatalogTotalCount(0);
+        setCatalogPage(0);
+        catalogPageRef.current = 0;
+        setHasMore(true);
+        hasMoreRef.current = true;
+        if (!isLoadingRef.current) {
+          loadCatalogPage(0);
+        }
+      }
+    }
+  }, [searchQuery, tabValue]);
+
+  // Очищення пошукового запиту при зміні вкладки
+  useEffect(() => {
+    if (tabValue !== 1) {
+      setNameSearchQueries({});
+      setPartNames([]);
+    }
+  }, [tabValue]);
+
+  // Очищення значень при закритті діалогу
+  useEffect(() => {
+    return () => {
+      // Очищаємо значення при розмонтуванні компонента (закриття діалогу)
+      setManualItems([{
+        itemNumber: '',
+        name: '',
+        quantity: 1,
+        price: 0,
+        priceDisplay: ''
+      }]);
+      setNameSearchQueries({});
+      setPartNames([]);
+      setTabValue(0);
+    };
+  }, []);
+
+  // Завантаження списку назв запчастин для автозаповнення
+  useEffect(() => {
+    if (tabValue === 1) {
+      // Знаходимо всі активні пошукові запити
+      const activeQueries = Object.values(nameSearchQueries).filter(q => q && q.length >= 2);
+      if (activeQueries.length > 0) {
+        const latestQuery = activeQueries[activeQueries.length - 1];
+        const timeoutId = setTimeout(async () => {
+          setLoadingPartNames(true);
+          try {
+            const params = new URLSearchParams();
+            params.append('field', 'name');
+            if (latestQuery) {
+              params.append('search', latestQuery);
+            }
+            
+            const response = await fetch(`/api/parts/unique-values?${params.toString()}`, {
+              credentials: 'include'
+            });
+            
+            if (response.ok) {
+              const data = await response.json();
+              // Перетворюємо назви на маленькі літери (перша літера маленька, решта як є)
+              const formattedNames = (data.values || []).map((name: string) => {
+                if (!name) return name;
+                return name.charAt(0).toLowerCase() + name.slice(1);
+              });
+              setPartNames(formattedNames);
+            }
+          } catch (error) {
+            console.error('Помилка завантаження назв запчастин:', error);
+          } finally {
+            setLoadingPartNames(false);
+          }
+        }, 300);
+        
+        return () => clearTimeout(timeoutId);
+      } else {
+        setPartNames([]);
+      }
+    }
+  }, [nameSearchQueries, tabValue]);
+
+  // Обробка вибору/зняття вибору запчастини
+  const handleTogglePartSelection = (part: any) => {
+    setSelectedParts(prev => {
+      const isSelected = prev.some(p => p._id === part._id);
+      if (isSelected) {
+        // Знімаємо вибір
+        return prev.filter(p => p._id !== part._id);
+      } else {
+        // Додаємо вибір
+        return [...prev, part];
+      }
+    });
+  };
+
+  // Додавання вибраних запчастин до списку
+  const handleAddSelectedParts = () => {
+    // Перевіряємо доступну кількість перед додаванням
+    const itemsToAdd = selectedParts.map(part => {
+      let name = part.nameUa || part.name || '';
+      
+      // Додаємо позицію та бік, якщо вони є
+      const position = part.position || '';
+      const side = part.side || '';
+      let additionalInfo = '';
+      if (position) {
+        additionalInfo += position;
+      }
+      if (side) {
+        additionalInfo += (additionalInfo ? ' ' : '') + side;
+      }
+      if (additionalInfo) {
+        name = `${name} ${additionalInfo}`.trim();
+      }
+      
+      // Якщо є номер донора, додаємо його в кінці назви в дужках
+      if (part.donorNumber && part.donorNumber.trim() !== '') {
+        // Перевіряємо, чи номер донора вже не додано в назву
+        if (!name.includes(`(${part.donorNumber})`) && !name.includes(`(vin-${part.donorNumber})`)) {
+          // Додаємо номер донора в форматі (vin-номер) або просто (номер)
+          name = `${name} (vin-${part.donorNumber})`;
+        }
+      }
+      
+      // Формуємо марку і модель
+      const brandModel = part.brand && part.model 
+        ? `${part.brand} ${part.model}`.trim()
+        : (part.brand || part.model || '');
+      
+      // Отримуємо доступну кількість з каталогу
+      const availableQuantity = part.availability?.free ?? 0;
+      
+      return {
+      partId: part._id,
+      itemNumber: part.itemNumber,
+        name: name,
+        brandModel: brandModel,
+      quantity: 1,
+      price: part.price || 0,
+      available: availableQuantity > 0 ? availableQuantity : undefined
+      };
+    });
+    
+    // Перевіряємо, чи всі товари мають достатню кількість
+    const itemsWithInsufficientQuantity = itemsToAdd.filter(item => 
+      item.available !== undefined && item.quantity > item.available
+    );
+    
+    if (itemsWithInsufficientQuantity.length > 0) {
+      const itemNames = itemsWithInsufficientQuantity.map(item => item.name || item.itemNumber).join(', ');
+      alert(`Недостатня кількість на складі для: ${itemNames}`);
+      return;
+    }
+    
+    // Додаємо всі товари одночасно
+    onAdd(itemsToAdd);
+    
+    // Не скидаємо вибір, щоб користувач міг перемикатися між вкладками
+    // setSelectedParts([]);
+  };
+
+  const handleAddManual = async () => {
+    // Фільтруємо тільки валідні товари (з назвою, номер може бути порожнім)
+    const validItems = manualItems.filter(item => item.name);
+    
+    if (validItems.length === 0) {
+      return;
+    }
+    
+    // Створюємо копію existingItems для відстеження нових номерів
+    let currentExistingItems = existingItems.map(item => ({ itemNumber: item.itemNumber }));
+    
+    // Генеруємо автоматичні номери для товарів без номерів та отримуємо brandModel
+    const itemsWithNumbers = await Promise.all(validItems.map(async (item) => {
+      let itemNumber = item.itemNumber;
+      
+      // Якщо номер порожній, генеруємо автоматичний
+      if (!itemNumber || itemNumber.trim() === '') {
+        // Генеруємо номер на основі поточних existingItems та глобального максимуму
+        itemNumber = await generateAutoItemNumber(currentExistingItems);
+        // Додаємо новий номер до списку для наступних ітерацій
+        currentExistingItems = [...currentExistingItems, { itemNumber }];
+      }
+      
+      // Беремо brandModel з останнього товару в замовленні або залишаємо порожнім
+      const lastItemBrandModel = existingItems.length > 0 
+        ? (existingItems[existingItems.length - 1] as any).brandModel || ''
+        : '';
+      
+      return {
+        itemNumber,
+        name: item.name,
+        brandModel: lastItemBrandModel,
+        quantity: item.quantity,
+        price: item.price
+      };
+    }));
+    
+    onAdd(itemsWithNumbers);
+    
+    // Не скидаємо форму, щоб користувач міг перемикатися між вкладками
+    // setManualItems([{
+    //   itemNumber: '',
+    //   name: '',
+    //   quantity: 1,
+    //   price: 0,
+    //   priceDisplay: ''
+    // }]);
+    // setNameSearchQueries({});
+    // setPartNames([]);
+  };
+
+  const handleAddRow = async () => {
+    // Створюємо список існуючих номерів для генерації унікального номера
+    const allExistingItems = [
+      ...existingItems.map(item => ({ itemNumber: item.itemNumber })),
+      ...manualItems.map(item => ({ itemNumber: item.itemNumber }))
+    ];
+    
+    // Генеруємо номер одразу при додаванні рядка
+    const autoNumber = await generateAutoItemNumber(allExistingItems);
+    
+    setManualItems([...manualItems, {
+      itemNumber: autoNumber,
+      name: '',
+      quantity: 1,
+      price: 0,
+      priceDisplay: ''
+    }]);
+  };
+
+  const handleRemoveRow = (index: number) => {
+    if (manualItems.length > 1) {
+      const newItems = manualItems.filter((_, i) => i !== index);
+      setManualItems(newItems);
+      // Очищаємо пошуковий запит для видаленого рядка
+      const newQueries = { ...nameSearchQueries };
+      delete newQueries[index];
+      // Переіндексуємо запити
+      const reindexedQueries: {[key: number]: string} = {};
+      Object.keys(newQueries).forEach(key => {
+        const oldIndex = parseInt(key);
+        if (oldIndex > index) {
+          reindexedQueries[oldIndex - 1] = newQueries[oldIndex];
+        } else if (oldIndex < index) {
+          reindexedQueries[oldIndex] = newQueries[oldIndex];
+        }
+      });
+      setNameSearchQueries(reindexedQueries);
+      // Очищаємо фокус для видаленого рядка
+      const newFocusedFields: {[key: string]: boolean} = {};
+      Object.keys(focusedFields).forEach(key => {
+        const [field, idx] = key.split('-');
+        const oldIndex = parseInt(idx);
+        if (oldIndex > index) {
+          newFocusedFields[`${field}-${oldIndex - 1}`] = focusedFields[key];
+        } else if (oldIndex < index) {
+          newFocusedFields[key] = focusedFields[key];
+        }
+      });
+      setFocusedFields(newFocusedFields);
+    }
+  };
+
+  const handleUpdateItem = async (index: number, field: string, value: any) => {
+    const newItems = [...manualItems];
+    
+    if (field === 'price') {
+      // Оновлюємо і числове значення, і рядкове для відображення
+      newItems[index] = { 
+        ...newItems[index], 
+        price: value,
+        priceDisplay: value === 0 ? '' : value.toString()
+      };
+    } else if (field === 'name') {
+      // Оновлюємо назву без автоматичної генерації номера (номер вже генерується при додаванні рядка)
+      newItems[index] = { ...newItems[index], [field]: value };
+    } else {
+      newItems[index] = { ...newItems[index], [field]: value };
+    }
+    
+    setManualItems(newItems);
+  };
+
+  // Колонки для таблиці каталогу
+  const catalogColumns = useMemo(() => [
+    { field: 'checkbox', label: '', minWidth: 30 },
+    { field: 'itemNumber', label: 'Номер', minWidth: 30 },
+    { field: 'name', label: 'Назва', minWidth: 400 },
+    { field: 'brand', label: 'Бренд', minWidth: 100 },
+    { field: 'model', label: 'Модель', minWidth: 100 },
+    { field: 'price', label: 'Ціна', minWidth: 100 }
+  ] as const, []);
+
+  // Функція для отримання української назви
+  const getNameUa = useCallback((part: any) => {
+    if (!part) return '';
+    const name = part.nameUa || part.name || '';
+    const position = part.position || '';
+    const side = part.side || '';
+    let additionalInfo = '';
+    if (position) {
+      additionalInfo += position;
+    }
+    if (side) {
+      additionalInfo += (additionalInfo ? ' ' : '') + side;
+    }
+    return (name + (additionalInfo ? ' ' + additionalInfo : '')).trim();
+  }, []);
+
+  // Перевірка, чи запчастина вже додана
+  const isPartAdded = useCallback((part: any) => {
+    if (!part) return false;
+    // Перевіряємо по partId (якщо є) або по itemNumber
+    if (part._id) {
+      return existingItems.some(item => item.partId === part._id);
+    }
+    return existingItems.some(item => item.itemNumber === part.itemNumber);
+  }, [existingItems]);
+
+  // Функція рендерингу комірки
+  const renderCatalogCell = useCallback((part: any | null, column: { field: string; label: string; minWidth: number }, colIndex: number, index: number) => {
+    if (!part) return null;
+    
+    const isSelected = selectedParts.some(p => p._id === part._id);
+    const isAdded = isPartAdded(part);
+    
+    switch (column.field) {
+      case 'checkbox':
+        return (
+          <Checkbox
+            size="small"
+            checked={isSelected}
+            disabled={isAdded}
+            onChange={(e) => {
+              e.stopPropagation();
+              if (!isAdded) {
+                handleTogglePartSelection(part);
+              }
+            }}
+            onClick={(e) => e.stopPropagation()}
+          />
+        );
+      case 'itemNumber':
+        return (
+          <Typography 
+            variant="body2" 
+            color={isAdded ? "text.disabled" : "primary"}
+            sx={isAdded ? { textDecoration: 'line-through', opacity: 0.6 } : {}}
+          >
+            {part.itemNumber}
+          </Typography>
+        );
+      case 'name':
+        return (
+          <Typography 
+            variant="body2"
+            sx={isAdded ? { textDecoration: 'line-through', opacity: 0.6, color: 'text.disabled' } : {}}
+          >
+            {getNameUa(part)}
+          </Typography>
+        );
+      case 'brand':
+        return (
+          <Typography 
+            variant="body2" 
+            color={isAdded ? "text.disabled" : "text.secondary"}
+            sx={isAdded ? { textDecoration: 'line-through', opacity: 0.6 } : {}}
+          >
+            {part.brand}
+          </Typography>
+        );
+      case 'model':
+        return (
+          <Typography 
+            variant="body2" 
+            color={isAdded ? "text.disabled" : "text.secondary"}
+            sx={isAdded ? { textDecoration: 'line-through', opacity: 0.6 } : {}}
+          >
+            {part.model}
+          </Typography>
+        );
+      case 'price':
+        return (
+          <Typography 
+            variant="body2" 
+            fontWeight={600} 
+            align="right"
+            sx={isAdded ? { textDecoration: 'line-through', opacity: 0.6, color: 'text.disabled' } : {}}
+          >
+            {part.price} {part.currency || 'USD'}
+          </Typography>
+        );
+      default:
+        return null;
+    }
+  }, [selectedParts, isPartAdded, handleTogglePartSelection, getNameUa]);
+
+  return (
+    <>
+      <DialogTitle>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Typography variant="h6" component="span">Додати товар</Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            {tabValue === 0 && selectedParts.length > 0 && (
+              <Button
+                variant="contained"
+                size="small"
+                onClick={handleAddSelectedParts}
+              >
+                Додати ({selectedParts.length})
+              </Button>
+            )}
+            {tabValue === 1 && (
+              <Button
+                variant="contained"
+                size="small"
+                onClick={handleAddManual}
+                disabled={manualItems.every(item => !item.name)}
+              >
+                Додати
+              </Button>
+            )}
+            <IconButton
+              onClick={onCloseDialog || onClose}
+              size="small"
+            >
+              <CloseIcon />
+            </IconButton>
+          </Box>
+        </Box>
+      </DialogTitle>
+      <DialogContent sx={{ p: { xs: 2, md: 3 } }}>
+      <Tabs value={tabValue} onChange={(_, v) => setTabValue(v)} sx={{ mb: 2 }}>
+        <Tab label="З каталогу" />
+        <Tab label="Вручну" />
+      </Tabs>
+
+      {tabValue === 0 ? (
+        <Box>
+          <TextField
+            fullWidth
+            label="Пошук в каталозі"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Введіть номер товару"
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon />
+                </InputAdornment>
+              ),
+              endAdornment: searchQuery && (
+                <InputAdornment position="end">
+                  <IconButton size="small" onClick={() => {
+                    setSearchQuery('');
+                    loadCatalogPage(0);
+                  }}>
+                    <ClearIcon />
+                  </IconButton>
+                </InputAdornment>
+              )
+            }}
+            sx={{ mb: 2 }}
+          />
+          {catalogTotalCount > 0 || catalogResults.length > 0 ? (
+            <TableContainer 
+              sx={{ 
+                maxHeight: 470, 
+                overflow: 'auto',
+                position: 'relative'
+              }}
+            >
+              {/* Індикатор завантаження поверх таблиці */}
+          {(searching || loadingCatalog) && (
+                <Box 
+                  sx={{ 
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    zIndex: 10,
+                    display: 'flex',
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    bgcolor: 'rgba(255, 255, 255, 0.9)',
+                    py: 1,
+                    borderBottom: '1px solid',
+                    borderColor: 'divider'
+                  }}
+                >
+              <CircularProgress size={24} />
+            </Box>
+          )}
+              <Table size="small" stickyHeader>
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={{ width: '40px' }}></TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>Номер</TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>Назва</TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>Бренд</TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>Модель</TableCell>
+                    <TableCell sx={{ fontWeight: 600, textAlign: 'right' }}>Ціна</TableCell>
+                  </TableRow>
+                </TableHead>
+                <VirtualizedTable
+                  items={catalogResults}
+                  totalCount={catalogTotalCount}
+                  itemHeight={40}
+                  containerHeight={500}
+                  columns={catalogColumns}
+                  isSimpleView={true}
+                  isEditMode={false}
+                  isLoading={loadingCatalog || searching}
+                  localChanges={{}}
+                  activeCell={null}
+                  activeCellValue=""
+                  setActiveCell={() => {}}
+                  setActiveCellValue={() => {}}
+                  setLocalChanges={() => {}}
+                  savePartField={async () => {}}
+                  handleRowClick={(part) => {
+                    if (part && !isPartAdded(part)) {
+                      handleTogglePartSelection(part);
+                    }
+                  }}
+                  handleNumberClick={() => () => {}}
+                  columnWidths={{}}
+                  renderCell={renderCatalogCell}
+                  onLoadRange={(startIndex: number, stopIndex: number) => {
+                    const itemsPerPage = catalogLimit;
+                    const startPage = Math.floor(startIndex / itemsPerPage);
+                    const stopPage = Math.floor(stopIndex / itemsPerPage);
+                    
+                    // Завантажуємо сторінки, які ще не завантажені (як в каталозі)
+                    // Використовуємо totalCount, якщо він встановлений, інакше завантажуємо принаймні до stopPage + 1
+                    const maxPage = catalogTotalCount > 0 
+                      ? Math.floor((catalogTotalCount - 1) / itemsPerPage)
+                      : stopPage + 2; // Якщо totalCount не встановлений, завантажуємо ще кілька сторінок вперед
+                    
+                    for (let p = Math.max(0, startPage - 1); p <= Math.min(stopPage + 1, maxPage); p++) {
+                      const pageStart = p * itemsPerPage;
+                      const pageEnd = catalogTotalCount > 0 
+                        ? Math.min((p + 1) * itemsPerPage, catalogTotalCount)
+                        : (p + 1) * itemsPerPage;
+                      
+                      // Перевіряємо чи сторінка вже завантажена (як в каталозі)
+                      const isPageLoaded = pageEnd <= catalogResults.length && 
+                        catalogResults.slice(pageStart, pageEnd).every(part => part !== null && part !== undefined);
+                      
+                      // Перевіряємо, чи сторінка вже завантажується
+                      const isPageLoading = loadingPagesRef.current.has(p);
+                      
+                      if (!isPageLoaded && !isPageLoading) {
+                        // Викликаємо loadCatalogPage для завантаження сторінки (як в каталозі)
+                        // loadCatalogPage сам керує loadingPagesRef
+                        loadCatalogPage(p).catch(() => {
+                          // Помилка завантаження сторінки
+                          loadingPagesRef.current.delete(p);
+                        });
+                      }
+                    }
+                  }}
+                  itemsPerPage={catalogLimit}
+                />
+              </Table>
+            </TableContainer>
+          ) : !searching && !loadingCatalog && catalogResults.length === 0 ? (
+            <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
+              <Typography variant="body2" color="text.secondary">
+                Немає даних для відображення
+              </Typography>
+            </Box>
+          ) : null}
+          {!searching && !loadingCatalog && searchQuery.length >= 2 && catalogResults.length === 0 && (
+            <Alert severity="info">
+              Товар не знайдено в каталозі. Перейдіть на вкладку "Вручну" для додавання.
+            </Alert>
+          )}
+          {!searching && !loadingCatalog && !searchQuery && catalogResults.length === 0 && (
+            <Alert severity="info">
+              Каталог порожній
+            </Alert>
+          )}
+        </Box>
+      ) : (
+        <Box>
+          {manualItems.map((item, index) => (
+            <Box key={`${item.itemNumber || 'manual'}-${index}`} sx={{ mb: 2 }}>
+              <Grid container spacing={2} sx={{ alignItems: 'flex-start' }}>
+                <Grid item xs={1.5}>
+          <TextField
+            fullWidth
+                    label="Номер товару"
+                    value={item.itemNumber}
+                    onChange={(e) => {
+                      // Видаляємо всі пробіли
+                      const value = e.target.value.replace(/\s/g, '');
+                      handleUpdateItem(index, 'itemNumber', value);
+                    }}
+                    onPaste={(e) => {
+                      // При вставці також видаляємо пробіли
+                      e.preventDefault();
+                      const pastedText = e.clipboardData.getData('text');
+                      const value = pastedText.replace(/\s/g, '');
+                      handleUpdateItem(index, 'itemNumber', value);
+                    }}
+                    size="small"
+            required
+          />
+                </Grid>
+                <Grid item xs={7}>
+                  <Autocomplete
+                    freeSolo
+                    options={partNames}
+                    loading={loadingPartNames}
+                    value={item.name}
+                    inputValue={nameSearchQueries[index] || ''}
+                    onInputChange={(_, newValue, reason) => {
+                      setNameSearchQueries({ ...nameSearchQueries, [index]: newValue });
+                      // Оновлюємо значення тільки при введенні тексту, не при виборі зі списку
+                      if (reason === 'input') {
+                        handleUpdateItem(index, 'name', newValue);
+                      }
+                    }}
+                    onChange={(_, newValue) => {
+                      // Обробляємо вибір зі списку або вільний ввід
+                      const value = typeof newValue === 'string' ? newValue : (newValue || '');
+                      handleUpdateItem(index, 'name', value);
+                      setNameSearchQueries({ ...nameSearchQueries, [index]: value });
+                    }}
+                    renderInput={(params) => (
+          <TextField
+                        {...params}
+                        label="Назва"
+            required
+                        size="small"
+                      />
+                    )}
+          />
+                </Grid>
+                <Grid item xs={1.25}>
+              <TextField
+                fullWidth
+                label="Кількість"
+                    value={focusedFields[`quantity-${index}`] && item.quantity === 1 ? '' : item.quantity}
+                    onChange={(e) => {
+                      // Дозволяємо тільки цифри
+                      const value = e.target.value.replace(/\D/g, '');
+                      handleUpdateItem(index, 'quantity', value ? parseInt(value) : 1);
+                    }}
+                    onBlur={(e) => {
+                      // Якщо поле порожнє, встановлюємо 1
+                      if (!e.target.value || e.target.value === '') {
+                        handleUpdateItem(index, 'quantity', 1);
+                      }
+                      setFocusedFields(prev => ({ ...prev, [`quantity-${index}`]: false }));
+                    }}
+                    onFocus={(e) => {
+                      setFocusedFields(prev => ({ ...prev, [`quantity-${index}`]: true }));
+                      // При фокусі, якщо значення 1, виділяємо весь текст для зручності заміни
+                      if (e.target.value === '1') {
+                        e.target.select();
+                      }
+                    }}
+                    size="small"
+                    inputProps={{
+                      inputMode: 'numeric',
+                      pattern: '[0-9]*'
+                    }}
+              />
+            </Grid>
+                <Grid item xs={1.5}>
+                  <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }}>
+              <TextField
+                fullWidth
+                label="Ціна"
+                      value={focusedFields[`price-${index}`] ? (item.priceDisplay || '') : (item.price === 0 ? '' : (item.priceDisplay || item.price.toString()))}
+                      onChange={(e) => {
+                        let value = e.target.value;
+                        
+                        // Спочатку замінюємо всі коми на крапки (глобальна заміна)
+                        value = value.replace(/,/g, '.');
+                        
+                        // Дозволяємо тільки цифри та одну крапку
+                        value = value.replace(/[^\d.]/g, '');
+                        
+                        // Перевіряємо, щоб була тільки одна крапка
+                        const parts = value.split('.');
+                        if (parts.length > 2) {
+                          // Якщо більше однієї крапки, залишаємо тільки першу
+                          value = parts[0] + '.' + parts.slice(1).join('');
+                        }
+                        
+                        // Оновлюємо рядкове значення для відображення
+                        const newItems = [...manualItems];
+                        newItems[index] = { 
+                          ...newItems[index], 
+                          priceDisplay: value
+                        };
+                        setManualItems(newItems);
+                        
+                        // Якщо значення порожнє або тільки крапка, встановлюємо 0
+                        const numValue = (value === '' || value === '.') ? 0 : parseFloat(value) || 0;
+                        const finalItems = [...newItems];
+                        finalItems[index] = { 
+                          ...finalItems[index], 
+                          price: numValue
+                        };
+                        setManualItems(finalItems);
+                      }}
+                      onBlur={(e) => {
+                        let value = e.target.value;
+                        // Якщо поле порожнє або містить тільки крапку, встановлюємо 0
+                        if (!value || value === '' || value === '.') {
+                          const newItems = [...manualItems];
+                          newItems[index] = { 
+                            ...newItems[index], 
+                            price: 0,
+                            priceDisplay: ''
+                          };
+                          setManualItems(newItems);
+                        } else {
+                          // Переконуємося, що значення коректне
+                          const numValue = parseFloat(value) || 0;
+                          const newItems = [...manualItems];
+                          newItems[index] = { 
+                            ...newItems[index], 
+                            price: numValue,
+                            priceDisplay: value
+                          };
+                          setManualItems(newItems);
+                        }
+                        setFocusedFields(prev => ({ ...prev, [`price-${index}`]: false }));
+                      }}
+                      onFocus={(e) => {
+                        setFocusedFields(prev => ({ ...prev, [`price-${index}`]: true }));
+                        // При фокусі, якщо значення 0, виділяємо весь текст для зручності заміни
+                        if (e.target.value === '0' || e.target.value === '') {
+                          e.target.select();
+                        }
+                      }}
+                      size="small"
+                      inputProps={{
+                        inputMode: 'decimal'
+                      }}
+                    />
+                    {manualItems.length > 1 && (
+                      <IconButton
+                        size="small"
+                        color="error"
+                        onClick={() => handleRemoveRow(index)}
+                        sx={{ mt: 0.5 }}
+                      >
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    )}
+                  </Box>
+                </Grid>
+                <Grid item xs={0.5}>
+                  {index === manualItems.length - 1 && (
+                    <IconButton
+                      size="small"
+                      color="primary"
+                      onClick={handleAddRow}
+                      sx={{ mt: 0.5 }}
+                    >
+                      <AddIcon fontSize="small" />
+                    </IconButton>
+                  )}
+                </Grid>
+              </Grid>
+            </Box>
+          ))}
+        </Box>
+      )}
+      </DialogContent>
+    </>
+  );
+}

@@ -1,0 +1,4212 @@
+﻿'use client';
+
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { Swiper, SwiperSlide } from 'swiper/react';
+import 'swiper/css';
+import dynamic from 'next/dynamic';
+import { useNotificationContext } from '../../contexts/NotificationContext';
+import Papa from 'papaparse';
+import { parseCSVLineSmart, parseCSVLineSmartWithMerge, parseCSVAlternative } from '../../lib/csv-parser';
+import ContextMenu from '../../../components/ui/ContextMenu';
+import { useImageUpload } from '../../../hooks/useImageUpload';
+import ImageGallery, { ExistingImage, ImageGallery as ImageGalleryComponent } from '../../../components/ImageGallery';
+import CompatibleCarsModal, { CompatibleCar } from '../../../components/CompatibleCarsModal';
+import ImageModal from '../../../components/ImageModal';
+import VirtualizedTable from '../../components/VirtualizedTable';
+
+// Динамічний імпорт HTML редактора
+const MDEditor = dynamic(
+  () => import('@uiw/react-md-editor').then((mod) => mod.default),
+  { ssr: false }
+);
+
+import {
+  Box,
+  Container,
+  Typography,
+  Button,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Paper,
+  TextField,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  IconButton,
+  Chip,
+  Autocomplete,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+  Grid,
+  Card,
+  CardContent,
+  CardActions,
+  CircularProgress,
+  InputAdornment,
+  Tooltip,
+  Menu,
+  Divider,
+  AppBar,
+  Toolbar,
+  LinearProgress,
+  Skeleton
+} from '@mui/material';
+import { ADMIN_PAGE_CONFIG } from '../../lib/admin-page-config';
+import {
+  Close as CloseIcon,
+  Add as AddIcon,
+  Edit as EditIcon,
+  Delete as DeleteIcon,
+  Search as SearchIcon,
+  Save as SaveIcon,
+  Cancel as CancelIcon,
+  Refresh as RefreshIcon,
+  DeleteSweep as DeleteSweepIcon,
+  MoreVert as MoreVertIcon,
+  FileDownload as FileDownloadIcon,
+  FileUpload as FileUploadIcon,
+  FilterList as FilterListIcon,
+  Visibility as VisibilityIcon,
+  Inventory as InventoryIcon,
+  ListAlt as ListAltIcon,
+  Folder as CategoryIcon,
+  FolderOpen as GroupIcon,
+  DirectionsCar as CarIcon,
+  CalendarToday as CalendarIcon,
+  Folder as FolderIcon,
+  ContentCopy as CopyIcon,
+  Image as ImageIcon,
+  CloudUpload as CloudUploadIcon,
+  ClearAll as ClearAllIcon
+} from '@mui/icons-material';
+
+interface PartReference {
+  _id: string;
+  partNumber: string;
+  crossNumbers: string[];
+  catalogNumber: string;
+  nameUA: string;
+  alternativeNameUA: string;
+  nameRU: string;
+  alternativeNameRU: string;
+  category: string;
+  group: string;
+  descriptionHTMLUA: string;
+  descriptionHTMLRU: string;
+  brand: string;
+  carModel: string;
+  brandModel?: string; // Додаємо опціональне поле
+  year: string;
+  siteSection: string;
+  brandSection: string;
+  mountingSide: string;
+  engineCode: string;
+  transmissionCode: string;
+  compatibleCars?: string;
+  additionalInfoUA: string;
+  additionalInfoRU: string;
+  images?: Array<{
+    url: string;
+    publicId: string;
+    width: number;
+    height: number;
+    size: number;
+    format?: string;
+    isMain?: boolean;
+  }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface PartNameDirectory {
+  _id: string;
+  nameUA: string;
+  alternativeNameUA: string;
+  nameRU: string;
+  alternativeNameRU: string;
+  category: string;
+  group: string;
+  mountingSide: string;
+}
+
+const PartReferencesPage = () => {
+  const { showNotification } = useNotificationContext();
+  
+  // Додаємо глобальні стилі для іконок щоб уникнути їх збільшення перед завантаженням стилів
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const style = document.createElement('style');
+      style.textContent = `
+        .MuiSvgIcon-root {
+          font-size: 20px !important;
+        }
+      `;
+      document.head.appendChild(style);
+      
+      return () => {
+        document.head.removeChild(style);
+      };
+    }
+  }, []);
+  
+  const [partReferences, setPartReferences] = useState<PartReference[]>([]);
+  const [partNames, setPartNames] = useState<PartNameDirectory[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [nameUASearch, setNameUASearch] = useState('');
+  const [open, setOpen] = useState(false);
+  const [editingPart, setEditingPart] = useState<PartReference | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('');
+  const [selectedBrand, setSelectedBrand] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+  const [deleteDialog, setDeleteDialog] = useState(false);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [cleanupDialog, setCleanupDialog] = useState(false);
+  const [viewDialog, setViewDialog] = useState(false);
+  const [viewPart, setViewPart] = useState<PartReference | null>(null);
+  const [brandModels, setBrandModels] = useState<string[]>([]);
+  const [years, setYears] = useState<string[]>([]);
+  const [siteSections, setSiteSections] = useState<string[]>([]);
+  const [availableBrands, setAvailableBrands] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [copying, setCopying] = useState<string | null>(null);
+  const [cleaning, setCleaning] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState({ current: 0, total: 0, message: '' });
+  const [importCancelled, setImportCancelled] = useState(false);
+  const [showProgressBar, setShowProgressBar] = useState(false);
+  const importCancelledRef = useRef(false);
+  const [brandInputValue, setBrandInputValue] = useState('');
+  
+  // Стан для віртуальної таблиці
+  const [totalCount, setTotalCount] = useState(0);
+  const [currentPage, setCurrentPage] = useState(0);
+  const [itemsPerPage] = useState(20);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  
+  // Стан для ширини стовпців
+  const [columnWidths, setColumnWidths] = useState<{[key: string]: number}>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('part-references-column-widths');
+      return saved ? JSON.parse(saved) : {
+        partNumber: 100,
+        crossNumbers: 200,
+        nameUA: 200,
+        nameRU: 200,
+        category: 80,
+        group: 80,
+        brand: 80,
+        carModel: 80,
+        year: 80,
+        siteSection: 80,
+        mountingSide: 80,
+        actions: 30
+      };
+    }
+    return {
+      partNumber: 100,
+      crossNumbers: 200,
+      nameUA: 200,
+      nameRU: 200,
+      category: 80,
+      group: 80,
+      brand: 80,
+      carModel: 80,
+      year: 80,
+      siteSection: 80,
+      mountingSide: 80,
+      actions: 30
+    };
+  });
+  
+  // Функція для зміни ширини стовпців
+  const handleColumnResize = (column: string, newWidth: number) => {
+    const maxWidthMap: Record<string, number> = {
+      partNumber: 100,
+      crossNumbers: 200,
+      nameUA: 200,
+      group: 80,
+      category: 80,
+      carModel: 80,
+      actions: 30
+    };
+    
+    const maxWidth = maxWidthMap[column] || 500; // Максимальна ширина для кожної колонки
+    
+    const newWidths = {
+      ...columnWidths,
+      [column]: Math.max(80, Math.min(maxWidth, newWidth)) // Мінімум 80px
+    };
+    
+    setColumnWidths(newWidths);
+    
+    // Зберігаємо в localStorage
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('part-references-column-widths', JSON.stringify(newWidths));
+    }
+  };
+
+  // Функція скасування імпорту
+  const handleCancelImport = () => {
+    setImportCancelled(true);
+    importCancelledRef.current = true;
+    setImportProgress({ current: 0, total: 0, message: 'Скасування імпорту...' });
+  };
+
+  // Завантажуємо збережені ширини стовпців після гідратації
+  useEffect(() => {
+    const saved = localStorage.getItem('part-references-column-widths');
+    if (saved) {
+      try {
+        const savedWidths = JSON.parse(saved);
+        setColumnWidths(savedWidths);
+      } catch (e) {
+        console.warn('Failed to parse saved column widths:', e);
+      }
+    }
+  }, []);
+
+  // Функція нормалізації номерів запчастин (прибирає дефіси для порівняння)
+  const normalizePartNumber = (partNumber: string): string => {
+    return partNumber.replace(/-/g, '').toUpperCase();
+  };
+
+  // Функція для оновлення HTML опису на основі змінених полів
+  const updateHTMLDescription = (fieldName: string, newValue: string, language: 'UA' | 'RU' = 'UA') => {
+    const currentDescription = language === 'UA' ? (formData.descriptionHTMLUA || '') : (formData.descriptionHTMLRU || '');
+    
+    // Створюємо регулярний вираз для пошуку та заміни значення поля
+    const fieldPatterns = {
+      engineCode: /<td[^>]*>Код двигуна<\/td>\s*<td[^>]*>([^<]*)<\/td>/gi,
+      transmissionCode: /<td[^>]*>Код коробки передач<\/td>\s*<td[^>]*>([^<]*)<\/td>/gi,
+      additionalInfoUA: /<td[^>]*>Додаткова інформація UA<\/td>\s*<td[^>]*>([^<]*)<\/td>/gi,
+      additionalInfoRU: /<td[^>]*>Додаткова інформація RU<\/td>\s*<td[^>]*>([^<]*)<\/td>/gi,
+      siteSection: /<td[^>]*>Розділи сайту<\/td>\s*<td[^>]*>([^<]*)<\/td>/gi,
+      brandModel: /<td[^>]*>Марка та модель<\/td>\s*<td[^>]*>([^<]*)<\/td>/gi,
+      year: /<td[^>]*>Рік<\/td>\s*<td[^>]*>([^<]*)<\/td>/gi
+    };
+
+    let updatedDescription = currentDescription;
+    
+    if (fieldPatterns[fieldName as keyof typeof fieldPatterns]) {
+      const pattern = fieldPatterns[fieldName as keyof typeof fieldPatterns];
+      updatedDescription = currentDescription.replace(pattern, (match, oldValue) => {
+        return match.replace(oldValue, newValue || '-');
+      });
+    }
+
+    // Якщо поле не знайдено в описі, не додаємо його автоматично
+    // Це запобігає створенню некоректного HTML коду
+
+    return updatedDescription;
+  };
+
+  
+  const [formData, setFormData] = useState({
+    partNumber: '',
+    crossNumbers: [] as string[],
+    crossNumbersString: '', // Додаємо окремий рядок для відображення
+    nameUA: '',
+    alternativeNameUA: '',
+    nameRU: '',
+    alternativeNameRU: '',
+    category: '',
+    group: '',
+    descriptionHTMLUA: '',
+    descriptionHTMLRU: '',
+    brandModel: '', // Об'єднане поле марка та модель
+    year: '',
+    brand: '', // Нове поле бренд
+    siteSection: '', // Нове поле розділи сайту
+    brandSection: '',
+    mountingSide: '',
+    engineCode: '',
+    transmissionCode: '',
+    compatibleCars: '',
+    additionalInfoUA: '',
+    additionalInfoRU: '',
+    images: [] as Array<{
+      url: string;
+      publicId: string;
+      width: number;
+      height: number;
+      size: number;
+      format?: string;
+      isMain?: boolean;
+    }>
+  });
+
+  // Hook для завантаження зображень
+  const { images, uploading, error, uploadImages, deleteImage, setMainImage, clearError, canUploadMore } = useImageUpload(
+    editingPart?._id || 'new',
+    {
+      maxImages: 5,
+      onImagesChange: (newImages) => {
+        setFormData(prev => ({ ...prev, images: newImages }));
+      }
+    }
+  );
+
+  // Стан для галереї існуючих зображень
+  const [galleryOpen, setGalleryOpen] = useState(false);
+
+  // Стан для модального вікна сумісних автомобілів
+  const [compatibleCarsModalOpen, setCompatibleCarsModalOpen] = useState(false);
+  const [compatibleCars, setCompatibleCars] = useState<CompatibleCar[]>([]);
+
+  // Стан для модального вікна перегляду зображення
+  const [imageModalOpen, setImageModalOpen] = useState(false);
+  const [selectedImage, setSelectedImage] = useState<{
+    url: string;
+    title: string;
+    size?: number;
+    format?: string;
+    index?: number;
+    partNameUA?: string;
+    partNumber?: string;
+  } | null>(null);
+
+  // Обробка вибору з галереї існуючих зображень
+  const handleGallerySelect = (selectedImages: any[]) => {
+    // Додаємо вибрані зображення до поточних
+    const updatedImages = [...formData.images];
+    
+    selectedImages.forEach(selectedImg => {
+      // Перевіряємо чи зображення вже не додано
+      const exists = updatedImages.some(img => img.publicId === selectedImg.publicId);
+      if (!exists && updatedImages.length < 5) {
+        updatedImages.push({
+          ...selectedImg,
+          isMain: updatedImages.length === 0 // Перше зображення робимо головним
+        });
+      }
+    });
+    
+    setFormData(prev => ({ ...prev, images: updatedImages }));
+  };
+
+  // Обробка відкриття модального вікна зображення
+  const handleImageClick = (image: any, index: number) => {
+    setSelectedImage({
+      url: image.url,
+      title: `Зображення ${index + 1}`,
+      size: image.size,
+      format: image.format,
+      index: index + 1,
+      partNameUA: viewPart?.nameUA || '',
+      partNumber: viewPart?.partNumber || ''
+    });
+    setImageModalOpen(true);
+  };
+
+  // Завантаження даних з підтримкою пагінації
+  const fetchPartReferences = async (page: number = 0, append: boolean = false) => {
+    if (!append) {
+      setLoading(true);
+    }
+    
+    try {
+      const params = new URLSearchParams();
+      params.append('page', page.toString());
+      params.append('limit', itemsPerPage.toString());
+      if (searchTerm) params.append('search', searchTerm);
+      if (selectedCategory) params.append('category', selectedCategory);
+      if (selectedBrand) params.append('brand', selectedBrand);
+      
+      const response = await fetch(`/api/part-references?${params}`);
+      
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      
+      const data = await response.json();
+      
+      if (append) {
+        // Додаємо нові дані до існуючих
+        setPartReferences(prev => {
+          const newItems = [...prev];
+          // Заповнюємо null значення для сторінки
+          data.parts.forEach((part: PartReference, index: number) => {
+            const itemIndex = page * itemsPerPage + index;
+            newItems[itemIndex] = part;
+          });
+          return newItems;
+        });
+      } else {
+        // Створюємо масив з правильним розміром та додаємо дані
+        const newItems = new Array(data.totalCount || 0).fill(null);
+        data.parts.forEach((part: PartReference, index: number) => {
+          newItems[page * itemsPerPage + index] = part;
+        });
+        setPartReferences(newItems);
+      }
+      
+      setTotalCount(data.totalCount || 0);
+      setHasLoadedOnce(true);
+      
+    } catch (error) {
+      console.error('Error fetching part references:', error);
+      showNotification('Помилка завантаження даних', 'error');
+    } finally {
+      if (!append) {
+        setLoading(false);
+      }
+    }
+  };
+
+  // Визначення колонок для віртуальної таблиці
+  const columns = useMemo(() => [
+    { field: 'partNumber', label: 'Номер на запчастині', minWidth: 80 },
+    { field: 'crossNumbers', label: 'Крос-номери', minWidth: 100 },
+    { field: 'nameUA', label: 'Назва UA', minWidth: 200 },
+    { field: 'group', label: 'Підгрупа', minWidth: 100 },
+    { field: 'category', label: 'Група', minWidth: 100 },
+    { field: 'brandModel', label: 'Марка та модель', minWidth: 150 },
+    { field: 'actions', label: 'Дії', minWidth: 40 }
+  ], []);
+
+  // Обробники подій - визначені раніше для використання в renderCell
+  const handleView = (part: PartReference) => {
+    setViewPart(part);
+    setViewDialog(true);
+  };
+
+  const handleEdit = (part: PartReference) => {
+    setEditingPart(part);
+    setFormData({
+      partNumber: part.partNumber || '',
+      crossNumbers: part.crossNumbers || [],
+      crossNumbersString: (part.crossNumbers || []).join(', '),
+      nameUA: part.nameUA || '',
+      alternativeNameUA: part.alternativeNameUA || '',
+      nameRU: part.nameRU || '',
+      alternativeNameRU: part.alternativeNameRU || '',
+      category: part.category || '',
+      group: part.group || '',
+      descriptionHTMLUA: part.descriptionHTMLUA || '',
+      descriptionHTMLRU: part.descriptionHTMLRU || '',
+      brandModel: part.brandModel || '',
+      year: part.year || '',
+      brand: part.brand || '',
+      siteSection: part.siteSection || '',
+      brandSection: part.brandSection || '',
+      mountingSide: part.mountingSide || '',
+      engineCode: part.engineCode || '',
+      transmissionCode: part.transmissionCode || '',
+      compatibleCars: part?.compatibleCars || '',
+      additionalInfoUA: part?.additionalInfoUA || '',
+      additionalInfoRU: part?.additionalInfoRU || '',
+      images: part?.images || []
+    });
+    setOpen(true);
+  };
+
+  const handleDelete = (id: string) => {
+    setDeleteId(id);
+    // ...
+    setDeleteDialog(true);
+  };
+
+  const handleOpen = () => {
+    resetForm();
+    setEditingPart(null);
+    setOpen(true);
+  };
+
+  const handleCopy = async (part: PartReference) => {
+    setCopying(part._id);
+    
+    try {
+      // Отримуємо всі існуючі основні номери для перевірки
+      const existingPartNumbers = new Set<string>();
+      partReferences.filter(p => p != null).forEach(p => {
+        existingPartNumbers.add(normalizePartNumber(p.partNumber));
+      });
+      
+      // Функція для створення копії з конкретним номером
+      const createCopy = async (newPartNumber: string) => {
+        // Створюємо глибоку копію об'єкта
+        const copyData = JSON.parse(JSON.stringify(part));
+        
+        // Оновлюємо необхідні поля
+        copyData.partNumber = newPartNumber;
+        copyData.isCopy = true; // Флаг, що це копія для обходу перевірки унікальності
+        
+        // Копіюємо зображення (посилання, а не файли)
+        if (part.images && part.images.length > 0) {
+          copyData.images = part.images.map(img => ({
+            ...img,
+            // Скидаємо isMain, щоб перше зображення стало головним
+            isMain: false
+          }));
+          
+          // Робимо перше зображення головним
+          if (copyData.images.length > 0) {
+            copyData.images[0].isMain = true;
+          }
+        } else {
+          copyData.images = [];
+        }
+        
+        // Видаляємо поля, які не повинні передаватися
+        delete copyData._id;
+        delete copyData.createdAt;
+        delete copyData.updatedAt;
+        
+        const response = await fetch('/api/part-references', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(copyData),
+        });
+
+        if (response.ok) {
+          return await response.json();
+        } else {
+          throw new Error('Failed to create copy');
+        }
+      };
+
+      // Основний номер запчастини
+      const mainPartNumber = part.partNumber;
+      
+      // Якщо основний номер ще не існує, створюємо копію з ним
+      if (!existingPartNumbers.has(normalizePartNumber(mainPartNumber))) {
+        await createCopy(mainPartNumber);
+        showNotification(`Запчастину ${mainPartNumber} скопійовано успішно`, 'success');
+      } else {
+        showNotification(`Основний номер ${mainPartNumber} вже існує`, 'warning');
+      }
+
+      // Крос-номери
+      if (part.crossNumbers && part.crossNumbers.length > 0) {
+        const skippedNumbers = [];
+        
+        for (const crossNumber of part.crossNumbers) {
+          const normalizedCrossNumber = normalizePartNumber(crossNumber);
+          
+          // Перевіряємо чи крос-номер не існує як основний номер
+          if (!existingPartNumbers.has(normalizedCrossNumber)) {
+            try {
+              await createCopy(crossNumber);
+              await new Promise(resolve => setTimeout(resolve, 100));
+            } catch (error) {
+              console.error(`Error copying cross number ${crossNumber}:`, error);
+            }
+          } else {
+            // Номер вже існує як основний - пропускаємо
+            skippedNumbers.push(crossNumber);
+          }
+        }
+        
+        if (skippedNumbers.length > 0) {
+          showNotification(`Пропущено існуючі номери: ${skippedNumbers.join(', ')}`, 'warning');
+        }
+      }
+      
+      // Перезавантажуємо дані
+      await fetchPartReferences();
+      
+    } catch (error) {
+      console.error('Помилка копіювання запчастини:', error);
+      showNotification('Помилка копіювання запчастини', 'error');
+    } finally {
+      setCopying(null);
+    }
+  };
+
+  // Зберігаємо ширину стовпців у localStorage при зміні
+  useEffect(() => {
+    if (typeof window !== 'undefined' && Object.keys(columnWidths).length > 0) {
+      localStorage.setItem('part-references-column-widths', JSON.stringify(columnWidths));
+    }
+  }, [columnWidths]);
+
+  // Функція рендерингу комірки
+  const renderCell = useCallback((part: PartReference | null, column: { field: string; label: string; minWidth: number }, colIndex: number, index: number) => {
+    if (!part) {
+      return <Skeleton animation="wave" />;
+    }
+
+    switch (column.field) {
+      case 'partNumber':
+        return (
+          <Tooltip 
+            title={part?.partNumber || '-'}
+            placement="top"
+            arrow
+            enterDelay={300}
+          >
+            <Typography 
+              variant="body2"
+              sx={{ 
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                display: 'block'
+              }}
+            >
+              {part?.partNumber || '-'}
+            </Typography>
+          </Tooltip>
+        );
+
+      case 'crossNumbers':
+        return (
+          <Tooltip 
+            title={part?.crossNumbers ? part.crossNumbers.join('; ') : '-'}
+            placement="top"
+            arrow
+            enterDelay={300}
+          >
+            <Typography 
+              variant="body2"
+              sx={{ 
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                display: 'block'
+              }}
+            >
+              {part?.crossNumbers ? part.crossNumbers.join('; ') : '-'}
+            </Typography>
+          </Tooltip>
+        );
+
+      case 'nameUA':
+        return (
+          <Tooltip 
+            title={part?.nameUA || '-'}
+            placement="top"
+            arrow
+            enterDelay={300}
+          >
+            <Typography 
+              variant="body2"
+              sx={{ 
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                display: 'block'
+              }}
+            >
+              {part?.nameUA || '-'}
+            </Typography>
+          </Tooltip>
+        );
+
+      case 'group':
+        return (
+          <Tooltip 
+            title={part?.group || '-'}
+            placement="top"
+            arrow
+            enterDelay={300}
+          >
+            <Typography 
+              variant="body2"
+              sx={{ 
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                display: 'block'
+              }}
+            >
+              {part?.group || '-'}
+            </Typography>
+          </Tooltip>
+        );
+
+      case 'category':
+        return (
+          <Tooltip 
+            title={part?.category || '-'}
+            placement="top"
+            arrow
+            enterDelay={300}
+          >
+            <Typography 
+              variant="body2"
+              sx={{ 
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                display: 'block'
+              }}
+            >
+              {part?.category || '-'}
+            </Typography>
+          </Tooltip>
+        );
+
+      case 'brandModel':
+        return (
+          <Tooltip 
+            title={
+              <Typography variant="body2" sx={{ whiteSpace: 'pre-line' }}>
+                {part?.brandModel || '-'}
+              </Typography>
+            }
+            placement="top"
+            arrow
+            enterDelay={300}
+            leaveDelay={100}
+          >
+            <Typography 
+              variant="body2" 
+              sx={{ 
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                display: 'block'
+              }}
+            >
+              {part?.brandModel || '-'}
+            </Typography>
+          </Tooltip>
+        );
+
+      case 'actions':
+        return (
+          <ContextMenu
+            actions={[
+              {
+                id: 'view',
+                label: 'Переглянути',
+                icon: <VisibilityIcon />,
+                onClick: () => handleView(part!),
+                color: 'primary'
+              },
+              {
+                id: 'edit',
+                label: 'Редагувати',
+                icon: <EditIcon />,
+                onClick: () => handleEdit(part!),
+                color: 'info'
+              },
+              {
+                id: 'copy',
+                label: copying === part?._id ? 'Копіювання...' : 'Копіювати',
+                icon: copying === part?._id ? null : <CopyIcon />,
+                onClick: () => handleCopy(part!),
+                loading: copying === part?._id,
+                disabled: copying === part?._id,
+                color: 'success'
+              },
+              {
+                id: 'delete',
+                label: deleting === part?._id ? 'Видалення...' : 'Видалити',
+                icon: deleting === part?._id ? null : <DeleteIcon />,
+                onClick: () => handleDelete(part!._id),
+                loading: deleting === part?._id,
+                disabled: deleting === part?._id,
+                color: 'error',
+                danger: true,
+                divider: true
+              }
+            ]}
+            menuId={`row-menu-${part?._id}`}
+            tooltip=""
+          />
+        );
+
+      default:
+        return null;
+    }
+  }, [copying, deleting, handleView, handleEdit, handleCopy, handleDelete]);
+
+  // Функція для обробки кліку на рядок
+  const handleRowClick = useCallback((part: PartReference) => {
+    // Можна додати логіку для обробки кліку на рядок
+    console.log('Row clicked:', part._id);
+  }, []);
+
+  // Функція для обробки кліку на номер
+  const handleNumberClick = useCallback((value: string, field: string) => {
+    return (e: React.MouseEvent) => {
+      e.stopPropagation();
+      // Можна додати логіку для обробки кліку на номер
+      console.log('Number clicked:', value, field);
+    };
+  }, []);
+
+  const fetchPartNames = async () => {
+    try {
+      const response = await fetch('/api/part-names');
+      const data = await response.json();
+      setPartNames(data.names || []);
+    } catch (error) {
+      console.error('Error fetching part names:', error);
+    }
+  };
+
+  const fetchPartNamesDirectory = async () => {
+    try {
+      const response = await fetch('/api/part-names');
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      const data = await response.json();
+      setPartNames(data.names || []);
+    } catch (error) {
+      console.error('Error fetching part names directory:', error);
+    }
+  };
+
+  // Завантаження марок та моделей
+  const fetchBrandModels = async () => {
+    try {
+      // Використовуємо правильний API для отримання всіх марок та моделей
+      const response = await fetch('/api/brand-models?limit=1000');
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      const data = await response.json();
+      // Отримуємо всі назви моделей з brand-models API
+      const models = data.brandModels?.map((item: any) => item.name).filter(Boolean) as string[];
+      setBrandModels(models.sort());
+    } catch (error) {
+      console.error('Error fetching brand models:', error);
+      // Встановлюємо порожній масив при помилці
+      setBrandModels([]);
+    }
+  };
+
+  // Завантаження років
+  const fetchYears = async () => {
+    try {
+      // Використовуємо правильний API для отримання всіх років
+      const response = await fetch('/api/years?limit=1000');
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      const data = await response.json();
+      // Отримуємо всі назви років з years API
+      const years = data.years?.map((item: any) => item.name).filter(Boolean) as string[];
+      setYears(years.sort());
+    } catch (error) {
+      console.error('Error fetching years:', error);
+      // Встановлюємо порожній масив при помилці
+      setYears([]);
+    }
+  };
+
+  // Завантаження розділів сайту
+  const fetchSiteSections = async () => {
+    try {
+      // Використовуємо правильний site-sections API
+      const response = await fetch('/api/site-sections');
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      const data = await response.json();
+      const sectionNames = data.siteSections?.map((section: any) => section.name) || [];
+      setSiteSections(sectionNames);
+    } catch (error) {
+      console.error('Error fetching site sections:', error);
+      // Встановлюємо порожній масив при помилці
+      setSiteSections([]);
+    }
+  };
+
+  // Формування списку брендів з марки та моделі
+  const generateBrandsFromBrandModels = () => {
+    const brandSet = new Set<string>();
+    
+    brandModels.forEach(brandModel => {
+      // Розділяємо кожну марку/модель по крапці з комою
+      const entries = brandModel.split('; ').filter(Boolean);
+      entries.forEach(entry => {
+        // Беремо тільки перше слово (бренд)
+        const firstWord = entry.trim().split(' ')[0];
+        if (firstWord && firstWord.length > 0) {
+          brandSet.add(firstWord);
+        }
+      });
+    });
+    
+    const uniqueBrands = Array.from(brandSet).sort();
+    setAvailableBrands(uniqueBrands);
+  };
+
+  useEffect(() => {
+    fetchPartReferences();
+  }, [searchTerm, selectedCategory, selectedBrand]);
+
+  // Завантаження даних для фільтрів при першому рендері
+  useEffect(() => {
+    fetchPartNamesDirectory();
+    fetchBrandModels();
+    fetchYears();
+    fetchSiteSections();
+  }, []);
+
+  // Додатковий useEffect для початкового завантаження даних
+  useEffect(() => {
+    // Якщо дані ще не завантажені, завантажуємо їх
+    if (partReferences.filter(p => p != null).length === 0 && !loading && !hasLoadedOnce) {
+      fetchPartReferences();
+    }
+  }, [partReferences.filter(p => p != null).length, loading, hasLoadedOnce]);
+
+  // Робимо функції глобальними для доступу з хедера
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      (window as any).handleExport = handleExport;
+      (window as any).handleImportClick = () => {
+        document.getElementById('import-file-parts')?.click();
+      };
+    }
+
+    return () => {
+      if (typeof window !== 'undefined') {
+        delete (window as any).handleExport;
+        delete (window as any).handleImportClick;
+      }
+    };
+  }, []);
+
+  // Генеруємо бренди після завантаження марки та моделі
+  useEffect(() => {
+    if (brandModels.length > 0) {
+      generateBrandsFromBrandModels();
+    }
+  }, [brandModels]);
+
+  // Обробка збереження
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      // Перевіряємо тільки наявність номера запчастини
+      if (!formData.partNumber.trim()) {
+        showNotification('Номер запчастини є обов\'язковим полем', 'error');
+        return;
+      }
+
+      // Перевіряємо унікальність номера запчастини проти всіх існуючих номерів
+      const normalizedPartNumber = normalizePartNumber(formData.partNumber);
+      
+      // Отримуємо всі існуючі номери (основні + крос-номери) для повної перевірки
+      const allExistingNumbers = new Set<string>();
+      partReferences.filter(p => p != null).forEach(p => {
+        // Додаємо основний номер (нормалізований)
+        allExistingNumbers.add(normalizePartNumber(p.partNumber));
+        // Додаємо всі крос-номери (нормалізовані)
+        if (p.crossNumbers) {
+          p.crossNumbers.forEach(cn => {
+            allExistingNumbers.add(normalizePartNumber(cn));
+          });
+        }
+      });
+      
+      // Перевіряємо чи новий номер існує (як основний або в крос-номерах)
+      // Але ігноруємо, якщо це та сама запчастина, яку ми редагуємо
+      const existingMain = partReferences.filter(p => p != null).find(p => 
+        normalizePartNumber(p.partNumber) === normalizedPartNumber && p._id !== editingPart?._id
+      );
+      
+      if (allExistingNumbers.has(normalizedPartNumber)) {
+        // Якщо це редагування і номер належить поточній запчастині - дозволяємо
+        if (editingPart && normalizePartNumber(editingPart.partNumber) === normalizedPartNumber) {
+          // Це редагування тієї ж запчастини з тим самим номером - дозволено
+        } else {
+          // Знаходимо, де саме існує цей номер
+          let existingLocation = '';
+          if (existingMain) {
+            existingLocation = `як основний номер (${existingMain.partNumber})`;
+          } else {
+            // Шукаємо в крос-номерах
+            for (const p of partReferences) {
+              if (p._id !== editingPart?._id && p.crossNumbers) {
+                const foundInCross = p.crossNumbers.find(cn => normalizePartNumber(cn) === normalizedPartNumber);
+                if (foundInCross) {
+                  existingLocation = `в крос-номерах запчастини ${p.partNumber}`;
+                  break;
+                }
+              }
+            }
+          }
+          
+          showNotification(`Номер запчастини "${formData.partNumber}" вже існує ${existingLocation}`, 'error');
+          return;
+        }
+      }
+
+      const url = editingPart ? `/api/part-references/${editingPart._id}` : '/api/part-references';
+      const method = editingPart ? 'PUT' : 'POST';
+      
+      // Валідація brandModel - перевіряємо, чи всі значення є в списку brandModels
+      if (formData.brandModel && brandModels.length > 0) {
+        const selectedBrandModels = formData.brandModel.split('; ').filter(Boolean);
+        const invalidBrandModels = selectedBrandModels.filter(bm => !brandModels.includes(bm));
+        
+        if (invalidBrandModels.length > 0) {
+          showNotification(`Невірні марки/моделі: ${invalidBrandModels.join(', ')}. Оберіть зі списку або додайте їх спочатку в розділ "Марки та Моделі".`, 'error');
+          return;
+        }
+      }
+      
+      // Валідація year - перевіряємо, чи всі значення є в списку years
+      if (formData.year && years.length > 0) {
+        const selectedYears = formData.year.split('; ').filter(Boolean);
+        const invalidYears = selectedYears.filter(y => !years.includes(y));
+        
+        if (invalidYears.length > 0) {
+          showNotification(`Невірні роки: ${invalidYears.join(', ')}. Оберіть зі списку або додайте їх спочатку в розділ "Роки випуску".`, 'error');
+          return;
+        }
+      }
+      
+      // Очищаємо крос-номери від зайвих ком в кінці
+      const cleanCrossNumbers = formData.crossNumbers.filter(num => num.trim() !== '');
+      
+      // Обробляємо brandModel та year як рядки з розділенням через '; '
+      const brandModelString = formData.brandModel;
+      const yearString = formData.year;
+      
+      // Автоматично заповнюємо siteSection якщо воно порожнє
+      let siteSectionValue = formData.siteSection;
+      if (!siteSectionValue && brandModelString) {
+        // Якщо siteSection порожнє, використовуємо brandModel
+        siteSectionValue = brandModelString;
+      }
+      
+      const dataToSave = {
+        ...formData,
+        crossNumbers: cleanCrossNumbers,
+        brandModel: brandModelString,
+        year: yearString,
+        siteSection: siteSectionValue,
+        compatibleCars: compatibleCars.length > 0 
+          ? compatibleCars.map(car => {
+              const parts = [car.year, car.make, car.model];
+              if (car.trim) parts.push(car.trim);
+              if (car.engine) parts.push(car.engine);
+              return parts.join('|'); // Використовуємо | як роздільник
+            }).join('\n')
+          : ''
+      };
+      
+      // Saving data with compatibleCars logging removed
+      
+      const response = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(dataToSave)
+      });
+
+      if (response.ok) {
+        const responseData = await response.json();
+        // API response logging removed
+        showNotification('Дані збережено успішно', 'success');
+        setOpen(false);
+        setEditingPart(null);
+        resetForm();
+        // Перезавантажуємо дані з урахуванням поточних фільтрів
+        fetchPartReferences();
+      } else {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to save');
+      }
+    } catch (error) {
+      console.error('Error saving part reference:', error);
+      const errorMessage = error instanceof Error ? error.message : 'Помилка збереження';
+      showNotification(errorMessage, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteId) return;
+    
+    setDeleting(deleteId);
+    try {
+      const response = await fetch(`/api/part-references/${deleteId}`, { method: 'DELETE' });
+      
+      if (response.ok) {
+        showNotification('Запис видалено успішно', 'success');
+        // Перезавантажуємо дані з урахуванням поточних фільтрів
+        fetchPartReferences();
+      } else {
+        throw new Error('Failed to delete');
+      }
+    } catch (error) {
+      console.error('Error deleting part reference:', error);
+      showNotification('Помилка видалення', 'error');
+    } finally {
+      setDeleteDialog(false);
+      setDeleteId(null);
+      setDeleting(null);
+    }
+  };
+
+  // Скидання форми
+  const resetForm = () => {
+    setFormData({
+      partNumber: '',
+      crossNumbers: [] as string[],
+      crossNumbersString: '',
+      nameUA: '',
+      alternativeNameUA: '',
+      nameRU: '',
+      alternativeNameRU: '',
+      category: '',
+      group: '',
+      descriptionHTMLUA: '',
+      descriptionHTMLRU: '',
+      brandModel: '',
+      year: '',
+      brand: '',
+      siteSection: '',
+      brandSection: '',
+      mountingSide: '',
+      engineCode: '',
+      transmissionCode: '',
+      compatibleCars: '',
+      additionalInfoUA: '',
+      additionalInfoRU: '',
+      images: []
+    });
+    // Очищаємо також стани вводу
+    setBrandInputValue('');
+    setCompatibleCars([]);
+    setEditingCompatibleCar(null);
+  };
+
+  // Функції для роботи з сумісними автомобілями
+  const [editingCompatibleCar, setEditingCompatibleCar] = useState<CompatibleCar | null>(null);
+
+  // Інтелектуальне розпізнавання розділів на основі сумісних автомобілів
+  const detectSiteSections = useCallback((cars: CompatibleCar[]) => {
+    if (!cars || cars.length === 0) return { brandModels: [], years: [], siteSections: [] };
+
+    // Список модифікаторів, які потрібно ігнорувати
+    const modelModifiers = ['Quattro', 'S', 'RS', 'Sport', 'Line', 'Edition', 'Ultra', 'e-tron', 'TFSI', 'TDI', 'FSI'];
+    
+    // Функція для очищення моделі від модифікаторів
+    const cleanModel = (model: string) => {
+      return model
+        .replace(new RegExp(`\\b(${modelModifiers.join('|')})\\b`, 'gi'), '') // Видаляємо модифікатори
+        .replace(/\s+/g, ' ') // Замінюємо множинні пробіли на один
+        .trim();
+    };
+
+    // Збираємо унікальні марки та моделі
+    const brandModelSet = new Set<string>();
+    const yearSet = new Set<string>();
+    const siteSectionMatches = new Set<string>();
+
+    cars.forEach(car => {
+      if (car.make && car.model) {
+        const cleanCarModel = cleanModel(car.model);
+        if (cleanCarModel) { // Додаємо тільки якщо після очищення щось залишилось
+          const brandModel = `${car.make} ${cleanCarModel}`;
+          brandModelSet.add(brandModel);
+        }
+        
+        if (car.year) {
+          yearSet.add(car.year);
+          
+          // Шукаємо відповідні розділи сайту
+          const matchingSections = siteSections.filter(section => {
+            const sectionLower = section.toLowerCase();
+            const carMakeLower = car.make.toLowerCase();
+            const cleanCarModelLower = cleanModel(car.model).toLowerCase();
+            const carYear = car.year;
+            
+            // Перевіряємо чи розділ містить марку та очищену модель (підтримуємо обидва формати)
+            const hasMakeAndModel = 
+              (sectionLower.includes(carMakeLower) && sectionLower.includes(cleanCarModelLower)) ||
+              (sectionLower.includes(`${carMakeLower}/${cleanCarModelLower}`)) || // для формату Audi/A4
+              (sectionLower.includes(`${carMakeLower} ${cleanCarModelLower}`));   // для формату Audi A4
+            
+            if (!hasMakeAndModel) {
+              return false;
+            }
+            
+            // Перевіряємо чи рік автомобіля входить в діапазон розділу
+            const yearRangeMatch = section.match(/(\d{4})-(\d{4})/);
+            if (yearRangeMatch) {
+              const startYear = parseInt(yearRangeMatch[1]);
+              const endYear = parseInt(yearRangeMatch[2]);
+              const carYearNum = parseInt(carYear);
+              return carYearNum >= startYear && carYearNum <= endYear;
+            }
+            
+            // Якщо є конкретний рік в розділі
+            const singleYearMatch = section.match(/\b(\d{4})\b/);
+            if (singleYearMatch) {
+              return singleYearMatch[1] === carYear;
+            }
+            
+            return false;
+          });
+          
+          matchingSections.forEach(section => siteSectionMatches.add(section));
+        }
+      }
+    });
+
+    return {
+      brandModels: Array.from(brandModelSet),
+      years: Array.from(yearSet).sort((a, b) => parseInt(b) - parseInt(a)), // Сортуємо роки за спаданням
+      siteSections: Array.from(siteSectionMatches)
+    };
+  }, [siteSections]);
+
+  // Автоматичне заповнення розділів на основі сумісних автомобілів
+  const autoFillSiteSections = useCallback(() => {
+    const detected = detectSiteSections(compatibleCars);
+    
+    // Оновлюємо "Марка та модель"
+    const brandModelValue = detected.brandModels.join('; ');
+    const updatedBrandModelDescription = updateHTMLDescription('brandModel', brandModelValue, 'UA');
+    
+    // Оновлюємо "Рік"
+    const yearValue = detected.years.join('; ');
+    const updatedYearDescription = updateHTMLDescription('year', yearValue, 'UA');
+    
+    // Оновлюємо "Розділи сайту"
+    const siteSectionValue = detected.siteSections.join('; ');
+    const updatedSiteSectionDescription = updateHTMLDescription('siteSection', siteSectionValue, 'UA');
+    
+    setFormData(prev => ({
+      ...prev,
+      brandModel: brandModelValue,
+      year: yearValue,
+      siteSection: siteSectionValue,
+      descriptionHTMLUA: updatedBrandModelDescription || updatedYearDescription || updatedSiteSectionDescription || prev.descriptionHTMLUA
+    }));
+    
+    console.log('Автоматично заповнено розділи:', detected);
+  }, [compatibleCars, detectSiteSections]);
+
+  // Функція для перекладу типів двигунів
+  const translateEngineType = (engineType: string, language: 'UA' | 'RU') => {
+    const translations = {
+      UA: {
+        'Diesel': 'Дизель',
+        'Electric/Gas': 'Електричний/Бензин',
+        'Flex': 'Бензин/Етанол',
+        'Gas': 'Бензин',
+        'Electric': 'Електричний',
+        'FULL HYBRID EV-GAS (FHEV)': 'FHEV',
+        'PLUG-IN HYBRID EV-GAS (PH': 'PHEV',
+        'MILD HYBRID EV-GAS (MHEV)': 'MHEV'
+      },
+      RU: {
+        'Diesel': 'Дизель',
+        'Electric/Gas': 'Электрический/Бензин',
+        'Flex': 'Бензин/Этанол',
+        'Gas': 'Бензин',
+        'Electric': 'Электрический',
+        'FULL HYBRID EV-GAS (FHEV)': 'FHEV',
+        'PLUG-IN HYBRID EV-GAS (PH': 'PHEV',
+        'MILD HYBRID EV-GAS (MHEV)': 'MHEV'
+      }
+    };
+
+    const langTranslations = translations[language];
+    
+    // Розбиваємо двигун на частини (якщо є кілька через кому)
+    const engines = engineType.split(',').map(e => e.trim());
+    const translatedEngines = engines.map(engine => {
+      // Шукаємо точний збіг
+      if ((langTranslations as Record<string, string>)[engine]) {
+        return (langTranslations as Record<string, string>)[engine];
+      }
+      
+      // Шукаємо частковий збіг (для складних типів)
+      for (const [key, value] of Object.entries(langTranslations)) {
+        if (engine.includes(key)) {
+          return engine.replace(key, value);
+        }
+      }
+      
+      // Повертаємо оригінал якщо не знайдено переклад
+      return engine;
+    });
+    
+    return translatedEngines.join(', ');
+  };
+
+  // Функція для генерації HTML таблиці сумісних автомобілів
+  const generateCompatibleCarsTable = (cars: CompatibleCar[], language: 'UA' | 'RU') => {
+    if (!cars || cars.length === 0) return '';
+
+    const headers = language === 'UA' 
+      ? ['Рік', 'Марка', 'Модель', 'Комплектація', 'Двигун']
+      : ['Год', 'Марка', 'Модель', 'Комплектация', 'Двигатель'];
+
+    // Сортуємо автомобілі за маркою, роком (за спаданням), моделлю
+    const sortedCars = [...cars].sort((a, b) => {
+      const makeA = a.make.toLowerCase();
+      const makeB = b.make.toLowerCase();
+      if (makeA !== makeB) return makeA.localeCompare(makeB); // Спочатку марка
+      
+      const yearA = parseInt(a.year) || 0;
+      const yearB = parseInt(b.year) || 0;
+      if (yearA !== yearB) return yearB - yearA; // Потім рік за спаданням
+      
+      const modelA = a.model.toLowerCase();
+      const modelB = b.model.toLowerCase();
+      return modelA.localeCompare(modelB); // В кінці модель
+    });
+
+    // Генеруємо HTML таблицю
+    let tableHTML = `<table>\n<thead>\n<tr>`;
+    headers.forEach(header => {
+      tableHTML += `<th scope='col'>${header}</th>`;
+    });
+    tableHTML += `</tr>\n</thead>\n<tbody>\n`;
+
+    sortedCars.forEach(car => {
+      const translatedEngine = translateEngineType(car.engine, language);
+      tableHTML += `<tr>`;
+      tableHTML += `<td>${car.year}</td>`;
+      tableHTML += `<td>${car.make}</td>`;
+      tableHTML += `<td>${car.model}</td>`;
+      tableHTML += `<td>${car.trim || '-'}</td>`;
+      tableHTML += `<td>${translatedEngine}</td>`;
+      tableHTML += `</tr>\n`;
+    });
+
+    tableHTML += `</tbody>\n</table>`;
+    return tableHTML;
+  };
+
+  // Автоматичне оновлення HTML описів при зміні сумісних автомобілів
+  const updateHTMLDescriptions = useCallback(() => {
+    if (compatibleCars.length > 0) {
+      const tableUA = generateCompatibleCarsTable(compatibleCars, 'UA');
+      const tableRU = generateCompatibleCarsTable(compatibleCars, 'RU');
+      
+      setFormData(prev => ({
+        ...prev,
+        descriptionHTMLUA: tableUA,
+        descriptionHTMLRU: tableRU
+      }));
+      
+      console.log('Автоматично оновлено HTML таблиці для', compatibleCars.length, 'автомобілів');
+    } else {
+      // Очищуємо таблиці коли немає автомобілів
+      setFormData(prev => ({
+        ...prev,
+        descriptionHTMLUA: '',
+        descriptionHTMLRU: ''
+      }));
+      console.log('Очищено HTML таблиці - немає сумісних автомобілів');
+    }
+  }, [compatibleCars]);
+
+  // Автоматично заповнюємо розділи при зміні сумісних автомобілів
+  useEffect(() => {
+    if (compatibleCars.length > 0) {
+      console.log('Автоматична генерація розділів для', compatibleCars.length, 'автомобілів');
+      autoFillSiteSections();
+    } else if (compatibleCars.length === 0) {
+      // Очищуємо розділи коли немає автомобілів
+      console.log('Очищення розділів - немає сумісних автомобілів');
+      setFormData(prev => ({
+        ...prev,
+        brandModel: '',
+        year: '',
+        siteSection: ''
+      }));
+    }
+  }, [compatibleCars, autoFillSiteSections]); // Змінено з compatibleCars.length на compatibleCars
+
+  // Автоматично оновлюємо HTML таблиці при зміні сумісних автомобілів
+  useEffect(() => {
+    updateHTMLDescriptions();
+  }, [updateHTMLDescriptions]);
+
+  const handleEditCompatibleCar = (carToEdit: CompatibleCar) => {
+    setEditingCompatibleCar(carToEdit);
+    setCompatibleCarsModalOpen(true);
+  };
+
+  const handleDeleteCompatibleCar = (carId: string) => {
+    const updatedCars = compatibleCars.filter(car => car.id !== carId);
+    setCompatibleCars(updatedCars);
+    
+    // Оновлюємо текстове поле
+    const formattedCars = updatedCars.map(car => {
+      const parts = [car.year, car.make, car.model];
+      if (car.trim) parts.push(car.trim);
+      if (car.engine) parts.push(car.engine);
+      return parts.join('|'); // Використовуємо | як роздільник
+    }).join('\n');
+    
+    setFormData({ ...formData, compatibleCars: formattedCars });
+  };
+
+  const handleClearAllCompatibleCars = () => {
+    setCompatibleCars([]);
+    setFormData({ ...formData, compatibleCars: '' });
+    setEditingCompatibleCar(null);
+  };
+
+  const handleCompatibleCarsModalClose = () => {
+    setCompatibleCarsModalOpen(false);
+    setEditingCompatibleCar(null);
+  };
+
+  // Валідація номера запчастини (тільки цифри, латинські букви та дефіс)
+  const validatePartNumber = (value: string) => {
+    return /^[A-Za-z0-9-]*$/.test(value);
+  };
+
+  // Обробка номера запчастини
+  const handlePartNumberChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value.toUpperCase();
+    if (validatePartNumber(value)) {
+      setFormData({ ...formData, partNumber: value });
+    }
+  };
+
+
+  // Обробка крос-номерів
+  const handleCrossNumbersChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    let value = e.target.value.toUpperCase();
+    
+    // Спочатку видаляємо всі недопустимі символи (тільки латинські букви, цифри, дефіс, кома, пробіл)
+    value = value.replace(/[^A-Z0-9\-, ]/g, '');
+    
+    // Замінюємо пробіли на коми з пробілом, але тільки якщо перед пробілом є валідний номер
+    value = value.replace(/([A-Z0-9-]+)\s+/g, '$1, ');
+    
+    // Видаляємо зайві коми (більше однієї підряд)
+    value = value.replace(/,+/g, ',');
+    
+    // Видаляємо коми в початку рядка
+    value = value.replace(/^,+\s*/, '');
+    
+    // Перевіряємо кожен номер окремо
+    const numbers = value.split(', ').map(num => num.trim());
+    const validNumbers = numbers.filter(num => {
+      if (num === '') return true; // Дозволяємо порожні номери (для останнього)
+      return validatePartNumber(num);
+    });
+    
+    // Оновлюємо і рядок для відображення, і масив для збереження
+    const filteredNumbers = validNumbers.filter(num => num !== '');
+    setFormData({ 
+      ...formData, 
+      crossNumbers: filteredNumbers,
+      crossNumbersString: value
+    });
+  };
+
+  // Очищення з автоматичним експортом
+  const handleCleanup = () => {
+    if (partReferences.filter(p => p != null).length === 0) {
+      showNotification('База даних вже порожня', 'info');
+      return;
+    }
+
+    setCleanupDialog(true);
+  };
+
+  const confirmCleanup = async () => {
+    setCleaning(true);
+    // Спочатку експортуємо дані
+    handleExport();
+    
+    // Потім очищаємо базу
+    setTimeout(async () => {
+      try {
+        const response = await fetch('/api/admin/cleanup-part-references', { method: 'POST' });
+        const data = await response.json();
+        
+        if (response.ok) {
+          showNotification(`База очищена. Експортовано ${data.exportedCount || partReferences.filter(p => p != null).length} запчастин`, 'success');
+          // Перезавантажуємо дані з урахуванням поточних фільтрів
+          fetchPartReferences();
+        } else {
+          showNotification(data.error || 'Помилка при очищенні бази', 'error');
+        }
+      } catch (error) {
+        console.error('Error cleaning up part references:', error);
+        showNotification('Помилка при очищенні бази', 'error');
+      } finally {
+        setCleaning(false);
+      }
+    }, 1000); // Затримка для завершення експорту
+    
+    setCleanupDialog(false);
+  };
+
+  // Автоматичне заповнення відсутніх даних
+  const handleAutoFill = async () => {
+    try {
+      const response = await fetch('/api/part-references/auto-fill', { method: 'POST' });
+      const data = await response.json();
+      
+      if (response.ok) {
+        showNotification(`Автозаповнення завершено. Перевірено: ${data.totalChecked}, заповнено: ${data.filled}`, 'success');
+        fetchPartReferences(); // Оновлюємо список
+      } else {
+        throw new Error(data.error || 'Failed to auto-fill');
+      }
+    } catch (error) {
+      console.error('Error auto-filling part references:', error);
+      showNotification('Помилка автозаповнення', 'error');
+    }
+  };
+
+  // Експорт OE бази запчастин
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      // Отримуємо всі дані для експорту (без фільтрів)
+      const response = await fetch('/api/part-references/export');
+      const data = await response.json();
+      
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to fetch data for export');
+      }
+      
+      const allParts = data.parts || [];
+      
+      const csvRows = [
+        ['Номер на запчастині', 'Крос-номери', 'Назва UA', 'Альтернативна назва UA', 'Назва RU', 'Альтернативна назва RU', 'Група', 'Підгрупа', 'Бренд', 'Марка та модель', 'Рік', 'Розділи сайту', 'Код двигуна', 'Код коробки передач', 'Сторона встановлення', 'Опис HTML UA', 'Опис HTML RU', 'Додаткова інформація UA', 'Додаткова інформація RU'],
+        ...allParts.map((part: PartReference) => [
+          part.partNumber || '',
+          part.crossNumbers ? part.crossNumbers.join('; ') : '',
+          part.nameUA || '',
+          part.alternativeNameUA || '',
+          part.nameRU || '',
+          part.alternativeNameRU || '',
+          part.category || '',
+          part.group || '',
+          part.brand || '',
+          part.brandModel || '',
+          part.year || '',
+          part.siteSection || '',
+          part.engineCode || '',
+          part.transmissionCode || '',
+          part.mountingSide || '',
+          part.descriptionHTMLUA || '',
+          part.descriptionHTMLRU || '',
+          part.additionalInfoUA || '',
+          part.additionalInfoRU || ''
+        ])
+      ];
+      
+      const csvContent = csvRows.map(row => row.map((cell: any) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const exportedCount = csvRows.length - 1; // Мінус заголовок
+
+      // Додаємо BOM для правильної кодування UTF-8 в Excel
+      const BOM = '\uFEFF';
+      const blob = new Blob([BOM + csvContent], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      const url = URL.createObjectURL(blob);
+      link.setAttribute('href', url);
+      link.setAttribute('download', `oe_base_part_catalog_${new Date().toISOString().split('T')[0]}.csv`);
+      link.style.visibility = 'hidden';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      
+      showNotification(`Експортовано ${exportedCount} запчастин`, 'success');
+      
+    } catch (error) {
+      console.error('Export error:', error);
+      showNotification('Помилка експорту', 'error');
+    } finally {
+      // Завершуємо індикацію завантаження після невеликої затримки
+      setTimeout(() => {
+        setExporting(false);
+      }, 500);
+    }
+  };
+
+  // Функція для правильного парсингу CSV з підтримкою HTML та нових рядків
+  const parseCSVWithPapaParse = (csv: string): string[][] => {
+    return parseCSVAlternative(csv);
+  };
+
+  // Альтернативний метод парсингу для складних випадків
+  const parseCSVAlternative = (csv: string): string[][] => {
+    
+    const lines = [];
+    let currentLine = '';
+    let inQuotes = false;
+    let quoteCount = 0;
+    
+    // Розбиваємо CSV на символи для детального аналізу
+    for (let i = 0; i < csv.length; i++) {
+      const char = csv[i];
+      
+      if (char === '"') {
+        quoteCount++;
+        inQuotes = !inQuotes;
+        currentLine += char;
+      } else if (char === '\n' && !inQuotes) {
+        // Новий рядок тільки якщо не в лапках
+        if (currentLine.trim()) {
+          lines.push(currentLine);
+        }
+        currentLine = '';
+      } else {
+        currentLine += char;
+      }
+    }
+    
+    // Додаємо останній рядок
+    if (currentLine.trim()) {
+      lines.push(currentLine);
+    }
+    
+    // Тепер парсимо кожен рядок
+    const parsedLines = [];
+    for (const line of lines) {
+      const parsedLine = parseCSVLineSmartWithMerge(line, 20); // 20 колонок для part-references
+      if (parsedLine.length > 0) {
+        parsedLines.push(parsedLine);
+      }
+    }
+    
+    return parsedLines;
+  };
+
+
+  // Імпорт OE бази запчастин
+  const handleImport = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    
+    setImporting(true);
+    setImportCancelled(false);
+    importCancelledRef.current = false;
+    setImportProgress({ current: 0, total: 0, message: 'Читання файлу...' });
+
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      try {
+        let csv = e.target?.result as string;
+        
+        // Видаляємо BOM якщо він є
+        if (csv.charCodeAt(0) === 0xFEFF) {
+          csv = csv.slice(1);
+        }
+        
+        // Використовуємо покращений парсинг з підтримкою HTML
+        const lines = parseCSVWithPapaParse(csv);
+        
+        if (lines.length < 2) {
+          throw new Error('Файл повинен містити заголовки та принаймні один рядок даних');
+        }
+        
+        const headers = lines[0];
+        
+        // Валідація заголовків - очікується 20 колонок
+        const expectedHeaders = [
+          'Номер на запчастині',
+          'Крос-номери',
+          'Назва UA',
+          'Альтернативна назва UA',
+          'Назва RU',
+          'Альтернативна назва RU',
+          'Підгрупа',
+          'Група',
+          'Бренд',
+          'Марка та модель',
+          'Рік',
+          'Розділи сайту',
+          'Код двигуна',
+          'Код коробки передач',
+          'Сторона встановлення',
+          'Опис HTML UA',
+          'Опис HTML RU',
+          'Додаткова інформація UA',
+          'Додаткова інформація RU'
+        ];
+        
+        // Перевіряємо кількість колонок
+        if (headers.length !== 20) {
+          throw new Error(`Невірний формат файлу. Очікується 20 колонок, знайдено: ${headers.length}`);
+        }
+        
+        // Перевіряємо всі 20 колонок
+        for (let i = 0; i < expectedHeaders.length; i++) {
+          if (headers[i] !== expectedHeaders[i]) {
+            throw new Error(`Невірний формат файлу. Очікується колонка "${expectedHeaders[i]}", знайдено: "${headers[i]}"`);
+          }
+        }
+        
+        setImportProgress({ current: 0, total: lines.length - 1, message: 'Обробка даних...' });
+
+        const importedParts = [];
+        const totalRows = lines.length - 1;
+        
+        for (let i = 1; i < lines.length; i++) {
+          // Перевіряємо чи скасовано імпорт
+          if (importCancelledRef.current) {
+            setImportProgress({ current: 0, total: 0, message: 'Імпорт скасовано' });
+            return;
+          }
+          
+          if (lines[i].length > 0) {
+            const values = lines[i];
+            
+            // Перевіряємо, чи рядок має правильну кількість колонок
+            if (values.length !== 20) {
+              console.warn(`Row ${i} has ${values.length} columns instead of 20. Skipping...`);
+              continue;
+            }
+            
+            if (values[0] && values[0].trim()) {
+              // Безпечно отримуємо значення з масиву
+              const getValue = (index: number) => values[index]?.trim() || '';
+              
+              importedParts.push({
+                partNumber: getValue(0),           // Номер на запчастині
+                crossNumbers: getValue(1) ? getValue(1).split(';').map(n => n.trim()).filter(n => n) : [], // Крос-номери
+                nameUA: getValue(2),               // Назва UA
+                alternativeNameUA: getValue(4),    // Альтернативна назва UA
+                nameRU: getValue(5),               // Назва RU
+                alternativeNameRU: getValue(6),    // Альтернативна назва RU
+                category: getValue(7),             // Підгрупа
+                group: getValue(8),                // Група
+                brand: getValue(9),                // Бренд
+                brandModel: getValue(10),          // Марка та модель
+                year: getValue(11),                // Рік
+                siteSection: getValue(12),         // Розділи сайту
+                engineCode: getValue(13),          // Код двигуна
+                transmissionCode: getValue(14),   // Код коробки передач
+                mountingSide: getValue(15),       // Сторона встановлення
+                descriptionHTMLUA: getValue(16),   // Опис HTML UA
+                descriptionHTMLRU: getValue(17),   // Опис HTML RU
+                additionalInfoUA: getValue(18),    // Додаткова інформація UA
+                additionalInfoRU: getValue(19)     // Додаткова інформація RU
+              });
+            }
+          }
+          
+          // Оновлюємо прогрес для кожного рядка з невеликою затримкою для візуального ефекту
+          const progress = i;
+          const percentage = Math.round((progress / totalRows) * 100);
+          
+          setImportProgress({ 
+            current: progress, 
+            total: totalRows, 
+            message: `Оброблено ${progress} з ${totalRows} рядків (${percentage}%)` 
+          });
+          
+          // Додаємо невелику затримку для кожного оновлення прогресу, щоб React встиг відобразити зміни
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+
+        if (importedParts.length === 0) {
+          throw new Error('Файл не містить валідних даних');
+        }
+
+        // Відправляємо на сервер з покроковим прогресом
+        setImportProgress({ 
+          current: totalRows, 
+          total: totalRows, 
+          message: 'Підготовка до відправки...' 
+        });
+        
+        // Перевіряємо чи скасовано імпорт перед відправкою
+        if (importCancelledRef.current) {
+          setImportProgress({ current: 0, total: 0, message: 'Імпорт скасовано' });
+          return;
+        }
+        
+        // Невелика затримка для візуального ефекту
+        await new Promise(resolve => setTimeout(resolve, 200));
+        
+        setImportProgress({ 
+          current: totalRows, 
+          total: totalRows, 
+          message: 'Відправка на сервер...' 
+        });
+        
+        // Додаткова затримка для візуального ефекту
+        await new Promise(resolve => setTimeout(resolve, 300));
+        
+        const response = await fetch('/api/part-references/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ partReferences: importedParts })
+        });
+
+        const responseData = await response.json();
+
+        if (response.ok) {
+          setImportProgress({ 
+            current: totalRows, 
+            total: totalRows, 
+            message: 'Обробка відповіді сервера...' 
+          });
+          
+          // Перевіряємо чи скасовано імпорт після успішної відповіді
+          if (importCancelledRef.current) {
+            setImportProgress({ current: 0, total: 0, message: 'Імпорт скасовано' });
+            return;
+          }
+          
+          // Невелика затримка перед завершенням
+          await new Promise(resolve => setTimeout(resolve, 200));
+          
+          setImportProgress({ 
+            current: totalRows, 
+            total: totalRows, 
+            message: 'Завершення імпорту...' 
+          });
+          
+          // Додаткова затримка для візуального ефекту
+          await new Promise(resolve => setTimeout(resolve, 300));
+          
+          setImportProgress({ 
+            current: totalRows, 
+            total: totalRows, 
+            message: 'Завершено!' 
+          });
+          
+          const message = `Імпортовано ${responseData.imported || 0} запчастин${responseData.updated ? `, оновлено ${responseData.updated}` : ''}${responseData.skipped ? `, пропущено ${responseData.skipped}` : ''}`;
+          showNotification(message, 'success');
+          // Перезавантажуємо дані з урахуванням поточних фільтрів
+          fetchPartReferences();
+        } else {
+          throw new Error(responseData.error || 'Помилка імпорту');
+        }
+      } catch (error) {
+        console.error('Import error:', error);
+        showNotification(error instanceof Error ? error.message : 'Помилка імпорту файлу', 'error');
+      } finally {
+        setImporting(false);
+        setImportCancelled(false);
+        importCancelledRef.current = false;
+        setImportProgress({ current: 0, total: 0, message: '' });
+        setShowProgressBar(false); // Ховаємо індикатор прогресу після завершення імпорту
+        // Очищаємо input
+        event.target.value = '';
+      }
+    };
+    reader.readAsText(file, 'utf-8');
+  };
+
+  // Обробка вибору назви UA з довідника
+  const handleNameUASelect = (selectedName: string) => {
+    const selectedPartName = partNames.find(name => name.nameUA === selectedName);
+    if (selectedPartName) {
+      setFormData(prev => ({
+        ...prev,
+        nameUA: selectedPartName.nameUA,
+        alternativeNameUA: selectedPartName.alternativeNameUA,
+        nameRU: selectedPartName.nameRU,
+        alternativeNameRU: selectedPartName.alternativeNameRU,
+        category: selectedPartName.category,
+        group: selectedPartName.group,
+        mountingSide: selectedPartName.mountingSide
+      }));
+    }
+  };
+
+  // Отримання унікальних значень для фільтрів
+  const categories = useMemo(() => 
+    Array.from(new Set(partReferences.filter(p => p != null).map(p => p.category).filter(Boolean))), 
+    [partReferences]
+  );
+  const brands = useMemo(() => 
+    Array.from(new Set(partReferences.filter(p => p != null).map(p => p.brand).filter(Boolean))), 
+    [partReferences]
+  );
+
+  return (
+    <Box sx={ADMIN_PAGE_CONFIG.containerStyles}>
+      <Container maxWidth="xl" sx={ADMIN_PAGE_CONFIG.contentStyles}>
+        <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <Box sx={{ 
+          display: 'flex', 
+          flexDirection: { xs: 'column', md: 'row' },
+          justifyContent: 'space-between', 
+          alignItems: { xs: 'stretch', md: 'center' }, 
+          gap: 2,
+          mb: 2 
+        }}>
+          {/* Навігація між сторінками */}
+            <Swiper
+              modules={[]}
+              spaceBetween={8}
+              slidesPerView="auto"
+              style={{ width: '100%' }}
+            >
+              <SwiperSlide style={{ width: 'auto' }}>
+                <Card 
+                  sx={{ 
+                    cursor: 'pointer',
+                    width: '140px',
+                    height: '64px',
+                    backgroundColor: 'primary.main',
+                    color: 'white',
+                    '&:hover': {
+                      boxShadow: 2,
+                      transform: 'translateY(-1px)',
+                      backgroundColor: 'primary.dark'
+                    },
+                    transition: 'all 0.2s ease-in-out'
+                  }}
+                  onClick={() => window.location.href = '/admin/part-references'}
+                >
+                  <CardContent sx={{ 
+                    display: 'flex', 
+                    flexDirection: 'column', 
+                    alignItems: 'center', 
+                    justifyContent: 'center',
+                    py: 0.5,
+                    px: 1,
+                    height: '100%'
+                  }}>
+                  <InventoryIcon 
+                    sx={{ fontSize: 20, color: 'white', mb: 0.25 }} 
+                    suppressHydrationWarning
+                  />
+                  <Typography variant="caption" align="center" fontWeight="medium" color="white" sx={{ fontSize: '0.75rem' }}>
+                    OE номери запчастин
+                  </Typography>
+                  </CardContent>
+                </Card>
+              </SwiperSlide>
+              
+              <SwiperSlide style={{ width: 'auto' }}>
+                <Card 
+                  sx={{ 
+                    cursor: 'pointer',
+                    width: '140px',
+                    height: '64px',
+                    '&:hover': {
+                      boxShadow: 2,
+                      transform: 'translateY(-1px)'
+                    },
+                    transition: 'all 0.2s ease-in-out'
+                  }}
+                  onClick={() => window.location.href = '/admin/part-names'}
+                >
+                <CardContent sx={{ 
+                  display: 'flex', 
+                  flexDirection: 'column', 
+                  alignItems: 'center', 
+                  py: 1.5,
+                  px: 1
+                }}>
+                  <ListAltIcon 
+                    sx={{ fontSize: 20, color: 'primary.main', mb: 0.25 }} 
+                    suppressHydrationWarning
+                  />
+                  <Typography variant="caption" align="center" fontWeight="medium" sx={{ fontSize: '0.7rem', lineHeight: 1.2 }}>
+                    Довідник найменувань
+                  </Typography>
+                </CardContent>
+              </Card>
+              </SwiperSlide>
+              
+              <SwiperSlide style={{ width: 'auto' }}>
+                <Card 
+                  sx={{ 
+                    cursor: 'pointer',
+                    width: '140px',
+                    height: '64px',
+                    '&:hover': {
+                      boxShadow: 2,
+                      transform: 'translateY(-1px)'
+                    },
+                    transition: 'all 0.2s ease-in-out'
+                  }}
+                  onClick={() => window.location.href = '/admin/groups'}
+                >
+                <CardContent sx={{ 
+                  display: 'flex', 
+                  flexDirection: 'column', 
+                  alignItems: 'center', 
+                  py: 1.5,
+                  px: 1
+                }}>
+                  <CategoryIcon 
+                    sx={{ fontSize: 20, color: 'primary.main', mb: 0.25 }} 
+                    suppressHydrationWarning
+                  />
+                  <Typography variant="caption" align="center" fontWeight="medium" sx={{ fontSize: '0.7rem', lineHeight: 1.2 }}>
+                    Групи
+                  </Typography>
+                </CardContent>
+              </Card>
+              </SwiperSlide>
+              
+              <SwiperSlide style={{ width: 'auto' }}>
+                <Card 
+                  sx={{ 
+                    cursor: 'pointer',
+                    width: '140px',
+                    height: '64px',
+                    '&:hover': {
+                      boxShadow: 2,
+                      transform: 'translateY(-1px)'
+                    },
+                    transition: 'all 0.2s ease-in-out'
+                  }}
+                  onClick={() => window.location.href = '/admin/categories'}
+                >
+                <CardContent sx={{ 
+                  display: 'flex', 
+                  flexDirection: 'column', 
+                  alignItems: 'center', 
+                  py: 1.5,
+                  px: 1
+                }}>
+                  <GroupIcon 
+                    sx={{ fontSize: 20, color: 'primary.main', mb: 0.25 }} 
+                    suppressHydrationWarning
+                  />
+                  <Typography variant="caption" align="center" fontWeight="medium" sx={{ fontSize: '0.7rem', lineHeight: 1.2 }}>
+                    Підгрупи
+                  </Typography>
+                </CardContent>
+              </Card>
+              </SwiperSlide>
+              
+              <SwiperSlide style={{ width: 'auto' }}>
+                <Card 
+                  sx={{ 
+                    cursor: 'pointer',
+                    width: '140px',
+                    height: '64px',
+                    '&:hover': {
+                      boxShadow: 2,
+                      transform: 'translateY(-1px)'
+                    },
+                    transition: 'all 0.2s ease-in-out'
+                  }}
+                  onClick={() => window.location.href = '/admin/brand-models'}
+                >
+                <CardContent sx={{ 
+                  display: 'flex', 
+                  flexDirection: 'column', 
+                  alignItems: 'center', 
+                  py: 1.5,
+                  px: 1
+                }}>
+                  <CarIcon 
+                    sx={{ fontSize: 20, color: 'primary.main', mb: 0.25 }} 
+                    suppressHydrationWarning
+                  />
+                  <Typography variant="caption" align="center" fontWeight="medium" sx={{ fontSize: '0.7rem', lineHeight: 1.2 }}>
+                    Марки та Моделі
+                  </Typography>
+                </CardContent>
+              </Card>
+              </SwiperSlide>
+              
+              <SwiperSlide style={{ width: 'auto' }}>
+                <Card 
+                  sx={{ 
+                    cursor: 'pointer',
+                    width: '140px',
+                    height: '64px',
+                    '&:hover': {
+                      boxShadow: 2,
+                      transform: 'translateY(-1px)'
+                    },
+                    transition: 'all 0.2s ease-in-out'
+                  }}
+                  onClick={() => window.location.href = '/admin/years'}
+                >
+                  <CardContent sx={{ 
+                    display: 'flex', 
+                    flexDirection: 'column', 
+                    alignItems: 'center', 
+                    justifyContent: 'center',
+                    py: 0.5,
+                    px: 1,
+                    height: '100%'
+                  }}>
+                    <CalendarIcon 
+                      sx={{ fontSize: 20, color: 'primary.main', mb: 0.25 }} 
+                      suppressHydrationWarning
+                    />
+                    <Typography variant="caption" align="center" fontWeight="medium" sx={{ fontSize: '0.7rem', lineHeight: 1.2 }}>
+                      Роки випуску
+                    </Typography>
+                  </CardContent>
+                </Card>
+              </SwiperSlide>
+              
+              <SwiperSlide style={{ width: 'auto' }}>
+                <Card 
+                  sx={{ 
+                    cursor: 'pointer',
+                    width: '140px',
+                    height: '64px',
+                    '&:hover': {
+                      boxShadow: 2,
+                      transform: 'translateY(-1px)'
+                    },
+                    transition: 'all 0.2s ease-in-out'
+                  }}
+                  onClick={() => window.location.href = '/admin/site-sections'}
+                >
+                  <CardContent sx={{ 
+                    display: 'flex', 
+                    flexDirection: 'column', 
+                    alignItems: 'center', 
+                    justifyContent: 'center',
+                    py: 0.5,
+                    px: 1,
+                    height: '100%'
+                  }}>
+                    <FolderIcon 
+                      sx={{ fontSize: 20, color: 'primary.main', mb: 0.25 }} 
+                      suppressHydrationWarning
+                    />
+                    <Typography variant="caption" align="center" fontWeight="medium" sx={{ fontSize: '0.7rem', lineHeight: 1.2 }}>
+                      Розділи сайту
+                    </Typography>
+                  </CardContent>
+                </Card>
+              </SwiperSlide>
+            </Swiper>
+          
+          {/* Кнопки дій */}
+          <Box sx={{ 
+            display: 'flex', 
+            gap: 1,
+            justifyContent: 'flex-end'
+          }}>
+            <IconButton
+              sx={{ 
+                backgroundColor: 'error.main',
+                color: 'white',
+                '&:hover': {
+                  backgroundColor: 'error.dark',
+                  transform: 'scale(1.05)'
+                },
+                transition: 'all 0.2s ease-in-out',
+                width: 48,
+                height: 48
+              }}
+              onClick={handleCleanup}
+            >
+              <DeleteSweepIcon />
+            </IconButton>
+            
+            <IconButton
+              sx={{ 
+                backgroundColor: 'primary.main',
+                color: 'white',
+                '&:hover': {
+                  backgroundColor: 'primary.dark',
+                  transform: 'scale(1.05)'
+                },
+                transition: 'all 0.2s ease-in-out',
+                width: 48,
+                height: 48
+              }}
+              onClick={handleOpen}
+            >
+              <AddIcon />
+            </IconButton>
+          </Box>
+        </Box>
+
+        {/* Фільтри */}
+        <Card sx={{ mb: 1 }}>
+          <CardContent>
+            {/* Кнопка розгортання фільтрів на мобільних */}
+            <Box sx={{ 
+              display: { xs: 'flex', md: 'none' }, 
+              justifyContent: 'space-between', 
+              alignItems: 'center', 
+              mb: 2 
+            }}>
+              <Typography variant="h6">Фільтри</Typography>
+              <Button
+                variant="outlined"
+                startIcon={<FilterListIcon />}
+                onClick={() => setShowFilters(!showFilters)}
+                sx={{
+                  fontWeight: 'medium',
+                  textTransform: 'none',
+                  fontSize: '0.875rem'
+                }}
+              >
+                {showFilters ? 'Приховати' : 'Показати'}
+              </Button>
+            </Box>
+
+            {/* Поля фільтрів */}
+            <Box sx={{ 
+              display: { xs: showFilters ? 'block' : 'none', md: 'block' }
+            }}>
+              <Grid container spacing={2} alignItems="center">
+                <Grid item xs={12} md={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Пошук"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    InputProps={{
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchIcon />
+                        </InputAdornment>
+                      )
+                    }}
+                  />
+                </Grid>
+                <Grid item xs={12} md={3}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>Група</InputLabel>
+                    <Select
+                      value={selectedCategory}
+                      onChange={(e) => setSelectedCategory(e.target.value)}
+                      label="Група"
+                    >
+                      <MenuItem value="Всі групи">Всі групи</MenuItem>
+                      {categories.map(category => (
+                        <MenuItem key={category} value={category}>
+                          {category}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12} md={3}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>Марка</InputLabel>
+                    <Select
+                      value={selectedBrand}
+                      onChange={(e) => setSelectedBrand(e.target.value)}
+                      label="Марка"
+                    >
+                      <MenuItem value="">Всі марки</MenuItem>
+                      {brands.map(brand => (
+                        <MenuItem key={brand} value={brand}>
+                          {brand}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12} md={2}>
+                  <Button
+                    fullWidth
+                    size="small"
+                    variant="outlined"
+                    startIcon={<RefreshIcon />}
+                    onClick={() => fetchPartReferences()}
+                    disabled={loading}
+                  >
+                    Оновити
+                  </Button>
+                </Grid>
+              </Grid>
+            </Box>
+          </CardContent>
+        </Card>
+
+        {/* Таблиця */}
+        <Paper sx={ADMIN_PAGE_CONFIG.paperStyles}>
+          <TableContainer 
+            sx={{ 
+              maxHeight: 'calc(100vh - 300px)',
+              '&::-webkit-scrollbar': {
+                width: '8px',
+              },
+              '&::-webkit-scrollbar-track': {
+                background: '#f1f1f1',
+              },
+              '&::-webkit-scrollbar-thumb': {
+                background: '#c1c1c1',
+                borderRadius: '4px',
+              },
+              '&::-webkit-scrollbar-thumb:hover': {
+                background: '#a8a8a8',
+              }
+            }}
+          >
+            <Table stickyHeader sx={{ tableLayout: 'fixed' }} key={JSON.stringify(columnWidths)}>
+              <TableHead>
+                <TableRow sx={{ 
+                  height: '48px',
+                  '& .MuiTableCell-root': {
+                    padding: '8px 16px',
+                    fontWeight: 'bold',
+                    backgroundColor: 'background.paper',
+                    borderBottom: '1px solid',
+                    borderBottomColor: 'divider',
+                    position: 'sticky',
+                    top: 0,
+                    zIndex: 1
+                  }
+                }}>
+                  <TableCell sx={{ 
+                    width: columnWidths.partNumber, 
+                    minWidth: 40, 
+                    maxWidth: 100,
+                    padding: '8px 16px',
+                    position: 'relative'
+                  }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span>Номер на запчастині</span>
+                      <Box
+                        sx={{
+                          width: '4px',
+                          height: '20px',
+                          backgroundColor: 'grey.300',
+                          cursor: 'col-resize',
+                          '&:hover': { backgroundColor: 'primary.main' },
+                          position: 'absolute',
+                          right: '8px',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          zIndex: 2
+                        }}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const startX = e.clientX;
+                          const startWidth = columnWidths.partNumber;
+                          
+                          const handleMouseMove = (e: MouseEvent) => {
+                            const newWidth = startWidth + (e.clientX - startX);
+                            handleColumnResize('partNumber', newWidth);
+                          };
+                          
+                          const handleMouseUp = () => {
+                            document.removeEventListener('mousemove', handleMouseMove);
+                            document.removeEventListener('mouseup', handleMouseUp);
+                          };
+                          
+                          document.addEventListener('mousemove', handleMouseMove);
+                          document.addEventListener('mouseup', handleMouseUp);
+                        }}
+                      />
+                    </Box>
+                  </TableCell>
+                  <TableCell sx={{ 
+                    width: columnWidths.crossNumbers, 
+                    minWidth: 40, 
+                    maxWidth: 200,
+                    padding: '8px 16px',
+                    position: 'relative'
+                  }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span>Крос-номери</span>
+                      <Box
+                        sx={{
+                          width: '4px',
+                          height: '20px',
+                          backgroundColor: 'grey.300',
+                          cursor: 'col-resize',
+                          '&:hover': { backgroundColor: 'primary.main' },
+                          position: 'absolute',
+                          right: '8px',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          zIndex: 2
+                        }}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const startX = e.clientX;
+                          const startWidth = columnWidths.crossNumbers;
+                          
+                          const handleMouseMove = (e: MouseEvent) => {
+                            const newWidth = startWidth + (e.clientX - startX);
+                            handleColumnResize('crossNumbers', newWidth);
+                          };
+                          
+                          const handleMouseUp = () => {
+                            document.removeEventListener('mousemove', handleMouseMove);
+                            document.removeEventListener('mouseup', handleMouseUp);
+                          };
+                          
+                          document.addEventListener('mousemove', handleMouseMove);
+                          document.addEventListener('mouseup', handleMouseUp);
+                        }}
+                      />
+                    </Box>
+                  </TableCell>
+                  <TableCell sx={{ 
+                    width: columnWidths.nameUA, 
+                    maxWidth: 200,
+                    padding: '8px 16px',
+                    position: 'relative'
+                  }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span>Назва UA</span>
+                      <Box
+                        sx={{
+                          width: '4px',
+                          height: '20px',
+                          backgroundColor: 'grey.300',
+                          cursor: 'col-resize',
+                          '&:hover': { backgroundColor: 'primary.main' },
+                          position: 'absolute',
+                          right: '8px',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          zIndex: 2
+                        }}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const startX = e.clientX;
+                          const startWidth = columnWidths.nameUA;
+                          
+                          const handleMouseMove = (e: MouseEvent) => {
+                            const newWidth = startWidth + (e.clientX - startX);
+                            handleColumnResize('nameUA', newWidth);
+                          };
+                          
+                          const handleMouseUp = () => {
+                            document.removeEventListener('mousemove', handleMouseMove);
+                            document.removeEventListener('mouseup', handleMouseUp);
+                          };
+                          
+                          document.addEventListener('mousemove', handleMouseMove);
+                          document.addEventListener('mouseup', handleMouseUp);
+                        }}
+                      />
+                    </Box>
+                  </TableCell>
+                  <TableCell sx={{ 
+                    width: columnWidths.group, 
+                    maxWidth: 80,
+                    padding: '8px 16px',
+                    position: 'relative'
+                  }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span>Група</span>
+                      <Box
+                        sx={{
+                          width: '4px',
+                          height: '20px',
+                          backgroundColor: 'grey.300',
+                          cursor: 'col-resize',
+                          '&:hover': { backgroundColor: 'primary.main' },
+                          position: 'absolute',
+                          right: '8px',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          zIndex: 2
+                        }}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const startX = e.clientX;
+                          const startWidth = columnWidths.group;
+                          
+                          const handleMouseMove = (e: MouseEvent) => {
+                            const newWidth = startWidth + (e.clientX - startX);
+                            handleColumnResize('group', newWidth);
+                          };
+                          
+                          const handleMouseUp = () => {
+                            document.removeEventListener('mousemove', handleMouseMove);
+                            document.removeEventListener('mouseup', handleMouseUp);
+                          };
+                          
+                          document.addEventListener('mousemove', handleMouseMove);
+                          document.addEventListener('mouseup', handleMouseUp);
+                        }}
+                      />
+                    </Box>
+                  </TableCell>
+                  <TableCell sx={{ 
+                    width: columnWidths.category, 
+                    maxWidth: 80,
+                    padding: '8px 16px',
+                    position: 'relative'
+                  }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span>Підгрупа</span>
+                      <Box
+                        sx={{
+                          width: '4px',
+                          height: '20px',
+                          backgroundColor: 'grey.300',
+                          cursor: 'col-resize',
+                          '&:hover': { backgroundColor: 'primary.main' },
+                          position: 'absolute',
+                          right: '8px',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          zIndex: 2
+                        }}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const startX = e.clientX;
+                          const startWidth = columnWidths.category;
+                          
+                          const handleMouseMove = (e: MouseEvent) => {
+                            const newWidth = startWidth + (e.clientX - startX);
+                            handleColumnResize('category', newWidth);
+                          };
+                          
+                          const handleMouseUp = () => {
+                            document.removeEventListener('mousemove', handleMouseMove);
+                            document.removeEventListener('mouseup', handleMouseUp);
+                          };
+                          
+                          document.addEventListener('mousemove', handleMouseMove);
+                          document.addEventListener('mouseup', handleMouseUp);
+                        }}
+                      />
+                    </Box>
+                  </TableCell>
+                  <TableCell sx={{ 
+                    width: columnWidths.carModel, 
+                    maxWidth: 80,
+                    padding: '8px 16px',
+                    position: 'relative'
+                  }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span>Марка та модель</span>
+                      <Box
+                        sx={{
+                          width: '4px',
+                          height: '20px',
+                          backgroundColor: 'grey.300',
+                          cursor: 'col-resize',
+                          '&:hover': { backgroundColor: 'primary.main' },
+                          position: 'absolute',
+                          right: '8px',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          zIndex: 2
+                        }}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const startX = e.clientX;
+                          const startWidth = columnWidths.carModel;
+                          
+                          const handleMouseMove = (e: MouseEvent) => {
+                            const newWidth = startWidth + (e.clientX - startX);
+                            handleColumnResize('carModel', newWidth);
+                          };
+                          
+                          const handleMouseUp = () => {
+                            document.removeEventListener('mousemove', handleMouseMove);
+                            document.removeEventListener('mouseup', handleMouseUp);
+                          };
+                          
+                          document.addEventListener('mousemove', handleMouseMove);
+                          document.addEventListener('mouseup', handleMouseUp);
+                        }}
+                      />
+                    </Box>
+                  </TableCell>
+                  <TableCell align="right" sx={{ 
+                    width: columnWidths.actions, 
+                    maxWidth: 30,
+                    padding: '8px 16px'
+                  }}>
+                    <span>Дії</span>
+                  </TableCell>
+                </TableRow>
+              </TableHead>
+              {loading && partReferences.length === 0 ? (
+                <TableBody>
+                  <TableRow>
+                    <TableCell colSpan={columns.length} sx={{ textAlign: 'center', py: 4 }}>
+                      <CircularProgress />
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              ) : totalCount > 0 ? (
+                <VirtualizedTable
+                  items={partReferences}
+                  totalCount={totalCount}
+                  itemHeight={53}
+                  containerHeight={typeof window !== 'undefined' ? window.innerHeight - 300 : 600}
+                  columns={columns}
+                  isSimpleView={false}
+                  isEditMode={false}
+                  isLoading={loading}
+                  localChanges={{}}
+                  activeCell={null}
+                  activeCellValue=""
+                  setActiveCell={() => {}}
+                  setActiveCellValue={() => {}}
+                  setLocalChanges={() => {}}
+                  savePartField={async () => {}}
+                  handleRowClick={handleRowClick}
+                  handleNumberClick={handleNumberClick}
+                  columnWidths={columnWidths}
+                  onColumnResize={handleColumnResize}
+                  renderCell={renderCell}
+                  onLoadRange={(startIndex: number, stopIndex: number) => {
+                    const itemsPerPage = 20;
+                    const startPage = Math.floor(startIndex / itemsPerPage);
+                    const stopPage = Math.floor(stopIndex / itemsPerPage);
+                    
+                    // Завантажуємо сторінки, які ще не завантажені
+                    for (let p = Math.max(0, startPage - 1); p <= Math.min(stopPage + 1, Math.floor(totalCount / itemsPerPage)); p++) {
+                      const pageStart = p * itemsPerPage;
+                      const pageEnd = Math.min((p + 1) * itemsPerPage, totalCount);
+                      
+                      // Перевіряємо чи сторінка вже завантажена
+                      const isPageLoaded = pageEnd <= partReferences.filter(p => p != null).length && 
+                        partReferences.slice(pageStart, pageEnd).every(part => part !== null && part !== undefined);
+                      
+                      if (!isPageLoaded) {
+                        // Викликаємо fetchPartReferences для завантаження сторінки
+                        fetchPartReferences(p, true).catch(() => {
+                          // Помилка завантаження сторінки
+                        });
+                      }
+                    }
+                  }}
+                  itemsPerPage={20}
+                />
+              ) : (
+                <TableBody>
+                  <TableRow>
+                    <TableCell colSpan={columns.length} sx={{ textAlign: 'center', py: 4 }}>
+                      <Typography variant="body1" color="text.secondary">
+                        {searchTerm || selectedCategory || selectedBrand 
+                          ? 'Запчастини не знайдено' 
+                          : 'Немає даних'}
+                      </Typography>
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              )}
+            </Table>
+          </TableContainer>
+        </Paper>
+        </Box>
+
+        {/* Діалог редагування */}
+        <Dialog open={open} onClose={() => setOpen(false)} maxWidth="lg" fullWidth>
+          <DialogTitle>
+            {editingPart ? 'Редагувати запчастину' : 'Додати запчастину'}
+          </DialogTitle>
+          <DialogContent>
+            <Grid container spacing={2} sx={{ mt: 1 }}>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Номер на запчастині"
+                  value={formData.partNumber}
+                  onChange={handlePartNumberChange}
+                  helperText="Тільки цифри, латинські букви та дефіс"
+                />
+              </Grid>
+              <Grid item xs={12}>
+                <TextField
+                  fullWidth
+                  label="Крос-номери"
+                  value={formData.crossNumbersString}
+                  onChange={handleCrossNumbersChange}
+                  helperText="Номери через кому з пробілом. Пробіл автоматично замінюється на ', '"
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <Autocomplete
+                  freeSolo
+                  options={partNames.map(name => name.nameUA)}
+                  value={formData.nameUA}
+                  inputValue={nameUASearch}
+                  onInputChange={(_, newInputValue) => setNameUASearch(newInputValue)}
+                  onChange={(_, newValue) => {
+                    handleNameUASelect(newValue || '');
+                    setNameUASearch(newValue || '');
+                  }}
+                  filterOptions={(options, { inputValue }) => {
+                    return options.filter(option =>
+                      option.toLowerCase().includes(inputValue.toLowerCase())
+                    );
+                  }}
+                  renderInput={(params) => (
+                    <TextField {...params} label="Назва UA" />
+                  )}
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Альтернативна назва UA"
+                  value={formData.alternativeNameUA}
+                  disabled
+                  helperText="Заповнюється автоматично з довідника"
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Назва RU"
+                  value={formData.nameRU}
+                  disabled
+                  helperText="Заповнюється автоматично з довідника"
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Альтернативна назва RU"
+                  value={formData.alternativeNameRU}
+                  disabled
+                  helperText="Заповнюється автоматично з довідника"
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Підгрупа"
+                  value={formData.group}
+                  disabled
+                  helperText="Заповнюється автоматично з довідника"
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Група"
+                  value={formData.category}
+                  disabled
+                  helperText="Заповнюється автоматично з довідника"
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Сторона монтажу"
+                  value={formData.mountingSide}
+                  disabled
+                  helperText="Заповнюється автоматично з довідника"
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Код двигуна"
+                  value={formData.engineCode}
+                  onChange={(e) => {
+                    const newValue = e.target.value;
+                    const updatedDescription = updateHTMLDescription('engineCode', newValue, 'UA');
+                    setFormData({ 
+                      ...formData, 
+                      engineCode: newValue,
+                      descriptionHTMLUA: updatedDescription
+                    });
+                  }}
+                  helperText="Введіть код двигуна (автоматично оновлює опис)"
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Код коробки передач"
+                  value={formData.transmissionCode}
+                  onChange={(e) => {
+                    const newValue = e.target.value;
+                    const updatedDescription = updateHTMLDescription('transmissionCode', newValue, 'UA');
+                    setFormData({ 
+                      ...formData, 
+                      transmissionCode: newValue,
+                      descriptionHTMLUA: updatedDescription
+                    });
+                  }}
+                  helperText="Введіть код коробки передач (автоматично оновлює опис)"
+                />
+              </Grid>
+              
+              {/* Секція завантаження зображень */}
+              <Grid item xs={12}>
+                <Typography variant="h6" sx={{ mt: 3, mb: 2, color: 'primary.main' }}>
+                  <ImageIcon sx={{ mr: 1, verticalAlign: 'middle' }} />
+                  Зображення запчастини
+                </Typography>
+                
+                {error && (
+                  <Box sx={{ mb: 2 }}>
+                    <Typography color="error" variant="body2">
+                      {error}
+                    </Typography>
+                    <Button size="small" onClick={clearError}>
+                      Очистити помилку
+                    </Button>
+                  </Box>
+                )}
+                
+                {/* Кнопка завантаження */}
+                <Box sx={{ mb: 2, display: 'flex', gap: 2, alignItems: 'center' }}>
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/*"
+                    onChange={(e) => {
+                      if (e.target.files && e.target.files.length > 0) {
+                        uploadImages(e.target.files);
+                      }
+                    }}
+                    disabled={uploading || !canUploadMore}
+                    style={{ display: 'none' }}
+                    id="image-upload-input"
+                  />
+                  <label htmlFor="image-upload-input">
+                    <Button
+                      variant="outlined"
+                      component="span"
+                      startIcon={<CloudUploadIcon />}
+                      disabled={uploading || !canUploadMore}
+                    >
+                      {uploading ? 'Завантаження...' : `Додати (${formData.images.length}/5)`}
+                    </Button>
+                  </label>
+                  
+                  <Button
+                    variant="outlined"
+                    startIcon={<ImageIcon />}
+                    onClick={() => setGalleryOpen(true)}
+                    disabled={formData.images.length >= 5}
+                  >
+                    Галерея
+                  </Button>
+                </Box>
+                
+                <Typography variant="caption" color="textSecondary">
+                  Максимальний розмір файлу: 10MB. Формати: JPEG, PNG, GIF, WebP
+                </Typography>
+                
+                {/* Список завантажених зображень */}
+                {formData.images.length > 0 && (
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 2 }}>
+                    {formData.images.map((image, index) => (
+                      <Box
+                        key={image.publicId}
+                        sx={{
+                          position: 'relative',
+                          width: 120,
+                          height: 120,
+                          border: '1px solid #ddd',
+                          borderRadius: 1,
+                          overflow: 'hidden',
+                          '&:hover .image-actions': {
+                            opacity: 1
+                          }
+                        }}
+                      >
+                        <img
+                          src={image.url}
+                          alt={`Зображення ${index + 1}`}
+                          style={{
+                            width: '100%',
+                            height: '100%',
+                            objectFit: 'cover'
+                          }}
+                          loading="lazy"
+                        />
+                        
+                        {/* Бейдж головного зображення */}
+                        {image.isMain && (
+                          <Box
+                            sx={{
+                              position: 'absolute',
+                              top: 4,
+                              left: 4,
+                              backgroundColor: 'primary.main',
+                              color: 'white',
+                              fontSize: '10px',
+                              padding: '2px 6px',
+                              borderRadius: 1
+                            }}
+                          >
+                            Головне
+                          </Box>
+                        )}
+                        
+                        {/* Кнопки дій */}
+                        <Box
+                          className="image-actions"
+                          sx={{
+                            position: 'absolute',
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            backgroundColor: 'rgba(0,0,0,0.5)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 1,
+                            opacity: 0,
+                            transition: 'opacity 0.2s'
+                          }}
+                        >
+                          {!image.isMain && (
+                            <Button
+                              size="small"
+                              onClick={() => setMainImage(image.publicId)}
+                              sx={{
+                                minWidth: 'auto',
+                                p: 0.5,
+                                backgroundColor: 'white',
+                                '&:hover': {
+                                  backgroundColor: 'grey.200'
+                                }
+                              }}
+                              title="Зробити головним"
+                            >
+                              <SaveIcon sx={{ fontSize: 16 }} />
+                            </Button>
+                          )}
+                          <Button
+                            size="small"
+                            onClick={() => deleteImage(image.publicId)}
+                            sx={{
+                              minWidth: 'auto',
+                              p: 0.5,
+                              backgroundColor: 'error.main',
+                              color: 'white',
+                              '&:hover': {
+                                backgroundColor: 'error.dark'
+                              }
+                            }}
+                            title="Видалити"
+                          >
+                            <DeleteIcon sx={{ fontSize: 16 }} />
+                          </Button>
+                        </Box>
+                      </Box>
+                    ))}
+                  </Box>
+                )}
+                
+                {/* Порожній стан */}
+                {formData.images.length === 0 && (
+                  <Box
+                    sx={{
+                      border: '2px dashed #ccc',
+                      borderRadius: 1,
+                      p: 3,
+                      textAlign: 'center',
+                      backgroundColor: '#fafafa'
+                    }}
+                  >
+                    <ImageIcon sx={{ fontSize: 48, color: '#ccc', mb: 1 }} />
+                    <Typography color="textSecondary" gutterBottom>
+                      Немає завантажених зображень
+                    </Typography>
+                    <Typography variant="caption" color="textSecondary">
+                      Натисніть "Додати" для завантаження фотографій запчастини
+                    </Typography>
+                  </Box>
+                )}
+              </Grid>
+              {/* Сумісні автомобілі */}
+              <Grid item xs={12}>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+                  <Typography variant="h6" sx={{ color: 'primary.main' }}>
+                    Сумісні автомобілі
+                  </Typography>
+                </Box>
+              </Grid>
+              <Grid item xs={12}>
+                <Button
+                  variant="outlined"
+                  startIcon={<CarIcon />}
+                  onClick={() => setCompatibleCarsModalOpen(true)}
+                  sx={{ mr: 2, mb: 2 }}
+                >
+                  Додати/Редагувати ({compatibleCars.length})
+                </Button>
+                
+                {/* Таблиця сумісних автомобілів */}
+                {compatibleCars.length > 0 && (
+                  <Box sx={{ 
+                    border: '1px solid',
+                    borderColor: 'grey.300',
+                    borderRadius: 2,
+                    maxHeight: 300,
+                    overflowY: 'auto'
+                  }}>
+                    <Table stickyHeader sx={{ tableLayout: 'fixed' }} key={JSON.stringify(columnWidths)}>
+                      <TableHead>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.100', width: '20px' }}>Рік</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.100', width: '40px' }}>Марка</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.100', width: '110px' }}>Модель</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.100', width: '280px' }}>Комплектація</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.100', width: '250px' }}>Двигун</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {compatibleCars.map((car, index) => (
+                          <TableRow 
+                            key={car.id}
+                            sx={{ 
+                              '&:hover': { bgcolor: 'grey.50' },
+                              '&:last-child td, &:last-child th': { border: 0 },
+                              py: 0.5
+                            }}
+                          >
+                            <TableCell sx={{ py: 1 }}>{car.year}</TableCell>
+                            <TableCell sx={{ py: 1 }}>{car.make}</TableCell>
+                            <TableCell sx={{ py: 1 }}>{car.model}</TableCell>
+                            <TableCell sx={{ py: 1 }}>{car.trim || '-'}</TableCell>
+                            <TableCell sx={{ py: 1 }}>{car.engine || '-'}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </Box>
+                )}
+                
+                {compatibleCars.length === 0 && (
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                    Немає доданих сумісних автомобілів
+                  </Typography>
+                )}
+              </Grid>
+              {/* Розділи для сайту */}
+              <Grid item xs={12}>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 3, mb: 2 }}>
+                  <Typography variant="h6" sx={{ color: 'primary.main' }}>
+                    Розділи для сайту
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Генеруються автоматично - редагування заборонено
+                  </Typography>
+                </Box>
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Марка та модель"
+                  value={formData.brandModel}
+                  disabled
+                  helperText="Автоматично генерується з сумісних автомобілів"
+                  InputProps={{
+                    readOnly: true,
+                    style: { backgroundColor: '#f5f5f5' }
+                  }}
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Рік"
+                  value={formData.year}
+                  disabled
+                  helperText="Автоматично генерується з сумісних автомобілів"
+                  InputProps={{
+                    readOnly: true,
+                    style: { backgroundColor: '#f5f5f5' }
+                  }}
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <Autocomplete
+                  freeSolo
+                  fullWidth
+                  options={availableBrands}
+                  value={formData.brand}
+                  inputValue={brandInputValue}
+                  onChange={(event, newValue) => {
+                    setFormData({ 
+                      ...formData, 
+                      brand: newValue || ''
+                    });
+                    setBrandInputValue('');
+                  }}
+                  onInputChange={(event, newInputValue) => {
+                    setBrandInputValue(newInputValue);
+                  }}
+                  onBlur={() => {
+                    // Додаємо одиночне значення при втраті фокусу
+                    if (brandInputValue.trim() && !formData.brand) {
+                      setFormData({ 
+                        ...formData, 
+                        brand: brandInputValue.trim()
+                      });
+                      setBrandInputValue('');
+                    }
+                  }}
+                  renderInput={(params) => (
+                    <TextField 
+                      {...params} 
+                      label="Бренд"
+                      helperText="Оберіть бренд зі списку або введіть вручну"
+                    />
+                  )}
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Розділи сайту"
+                  value={formData.siteSection}
+                  disabled
+                  helperText="Автоматично генеруються на основі сумісних автомобілів"
+                  InputProps={{
+                    readOnly: true,
+                    style: { backgroundColor: '#f5f5f5' }
+                  }}
+                />
+              </Grid>
+              <Grid item xs={12}>
+                <Box sx={{ mb: 2 }}>
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                    <Typography variant="subtitle2">
+                      Опис HTML UA
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Автоматично генерується з сумісних автомобілів
+                    </Typography>
+                  </Box>
+                  <MDEditor
+                    value={formData.descriptionHTMLUA}
+                    onChange={(value) => setFormData({ ...formData, descriptionHTMLUA: value || '' })}
+                    preview="preview"
+                    hideToolbar={false}
+                  />
+                </Box>
+              </Grid>
+              <Grid item xs={12}>
+                <Box sx={{ mb: 2 }}>
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                    <Typography variant="subtitle2">
+                      Опис HTML RU
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Автоматично генерується з сумісних автомобілів
+                    </Typography>
+                  </Box>
+                  <MDEditor
+                    value={formData.descriptionHTMLRU}
+                    onChange={(value) => setFormData({ ...formData, descriptionHTMLRU: value || '' })}
+                    preview="preview"
+                    hideToolbar={false}
+                  />
+                </Box>
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  multiline
+                  rows={3}
+                  label="Додаткова інформація UA"
+                  value={formData.additionalInfoUA}
+                  onChange={(e) => {
+                    const newValue = e.target.value;
+                    const updatedDescription = updateHTMLDescription('additionalInfoUA', newValue, 'UA');
+                    setFormData({ 
+                      ...formData, 
+                      additionalInfoUA: newValue,
+                      descriptionHTMLUA: updatedDescription
+                    });
+                  }}
+                  helperText="Додаткова інформація українською мовою (автоматично оновлює опис)"
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  multiline
+                  rows={3}
+                  label="Додаткова інформація RU"
+                  value={formData.additionalInfoRU}
+                  onChange={(e) => {
+                    const newValue = e.target.value;
+                    const updatedDescription = updateHTMLDescription('additionalInfoRU', newValue, 'RU');
+                    setFormData({ 
+                      ...formData, 
+                      additionalInfoRU: newValue,
+                      descriptionHTMLRU: updatedDescription
+                    });
+                  }}
+                  helperText="Додаткова інформація російською мовою (автоматично оновлює опис)"
+                />
+              </Grid>
+            </Grid>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setOpen(false)} startIcon={<CancelIcon />}>
+              Скасувати
+            </Button>
+            <Button 
+              onClick={handleSave} 
+              variant="contained" 
+              startIcon={saving ? <CircularProgress size={20} color="inherit" /> : <SaveIcon />}
+              disabled={saving}
+            >
+              {saving ? 'Збереження...' : 'Зберегти'}
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Індикатор прогресу імпорту */}
+        {importing && (
+          <Dialog 
+            open={importing} 
+            maxWidth="sm" 
+            fullWidth
+            onClose={() => {
+              if (!importCancelled) {
+                // Закриваємо діалог, але показуємо індикатор прогресу у статус-барі
+                setImporting(false);
+                setShowProgressBar(true);
+              }
+            }}
+          >
+            <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              Імпорт OE запчастин
+              <IconButton
+                onClick={() => {
+                  if (!importCancelled) {
+                    setImporting(false);
+                    setShowProgressBar(true);
+                  }
+                }}
+                size="small"
+                sx={{ color: 'text.secondary' }}
+              >
+                <CloseIcon />
+              </IconButton>
+            </DialogTitle>
+            <DialogContent>
+              <Box sx={{ mt: 2 }}>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                  {importProgress.message}
+                </Typography>
+                <LinearProgress 
+                  variant={importProgress.total > 0 ? "determinate" : "indeterminate"}
+                  value={importProgress.total > 0 ? (importProgress.current / importProgress.total) * 100 : 0}
+                  sx={{ mb: 1 }}
+                />
+                {importProgress.total > 0 && (
+                  <Typography variant="caption" color="text.secondary">
+                    {importProgress.current} з {importProgress.total} ({Math.round((importProgress.current / importProgress.total) * 100)}%)
+                  </Typography>
+                )}
+              </Box>
+            </DialogContent>
+            <DialogActions>
+              <Button 
+                onClick={handleCancelImport} 
+                color="error"
+                disabled={importCancelled}
+              >
+                Скасувати
+              </Button>
+            </DialogActions>
+          </Dialog>
+        )}
+
+        {/* Індикатор прогресу імпорту після закриття діалогу */}
+        {showProgressBar && importProgress.total > 0 && !importCancelled && (
+          <Box sx={{ 
+            position: 'fixed', 
+            top: 16, 
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 9999,
+            backgroundColor: 'rgba(255, 255, 255, 0.98)',
+            backdropFilter: 'blur(8px)',
+            p: 1.5,
+            borderRadius: 2,
+            boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+            minWidth: 300,
+            maxWidth: 500
+          }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 500 }}>
+                Імпорт OE запчастин...
+              </Typography>
+              <IconButton
+                onClick={handleCancelImport}
+                size="small"
+                color="error"
+                disabled={importCancelled}
+                sx={{ ml: 'auto' }}
+              >
+                <CloseIcon />
+              </IconButton>
+            </Box>
+            <LinearProgress 
+              variant="determinate" 
+              value={(importProgress.current / importProgress.total) * 100}
+              sx={{ mb: 0.5, height: 6, borderRadius: 3 }}
+            />
+            <Typography variant="caption" sx={{ textAlign: 'center', color: 'text.secondary', display: 'block' }}>
+              {importProgress.current} з {importProgress.total} ({Math.round((importProgress.current / importProgress.total) * 100)}%)
+            </Typography>
+          </Box>
+        )}
+
+        {/* Прихований input для імпорту */}
+        <input
+          type="file"
+          accept=".csv"
+          onChange={handleImport}
+          style={{ display: 'none' }}
+          id="import-file-parts"
+        />
+
+
+        {/* Діалог підтвердження видалення */}
+        <Dialog open={deleteDialog} onClose={() => setDeleteDialog(false)}>
+          <DialogTitle>Видалення запчастини</DialogTitle>
+          <DialogContent>
+            <Typography>
+              Ви впевнені, що хочете видалити цей запис? Цю дію неможливо скасувати.
+            </Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setDeleteDialog(false)} startIcon={<CancelIcon />}>
+              Скасувати
+            </Button>
+            <Button onClick={confirmDelete} color="error" startIcon={<DeleteIcon />}>
+              Видалити
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Діалог підтвердження очищення */}
+        <Dialog open={cleanupDialog} onClose={() => setCleanupDialog(false)}>
+          <DialogTitle>Очищення бази даних</DialogTitle>
+          <DialogContent>
+            <Typography>
+              Ви впевнені, що хочете очистити всю базу даних? Це видалить всі запчастини. 
+              Перед очищенням буде виконано автоматичний експорт даних. Цю дію неможливо скасувати.
+            </Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setCleanupDialog(false)} startIcon={<CancelIcon />}>
+              Скасувати
+            </Button>
+            <Button 
+              onClick={confirmCleanup} 
+              color="error" 
+              startIcon={cleaning ? <CircularProgress size={20} color="inherit" /> : <DeleteIcon />}
+              disabled={cleaning}
+            >
+              {cleaning ? 'Очищення...' : 'Очистити всі запчастини'}
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Модальне вікно для перегляду запчастини */}
+        <Dialog 
+          open={viewDialog} 
+          onClose={() => setViewDialog(false)} 
+          maxWidth="lg" 
+          fullWidth
+          PaperProps={{
+            sx: {
+              borderRadius: 2,
+              boxShadow: '0 8px 32px rgba(0,0,0,0.12)',
+              margin: { xs: 1, sm: 2 }, // Зменшені відступи з боків
+              maxHeight: '90vh', // Максимальна висота
+              width: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 32px)' }, // Ширина з урахуванням відступів
+              maxWidth: { xs: 'none', sm: '1000px' } // Максимальна ширина для великих екранів
+            }
+          }}
+        >
+          <DialogTitle sx={{ 
+            pb: 1, 
+            display: 'flex', 
+            justifyContent: 'space-between', 
+            alignItems: 'center',
+            background: 'linear-gradient(135deg, #1976d2 0%, #1565c0 100%)',
+            color: 'white',
+            position: 'relative'
+          }}>
+            <Typography variant="h5" component="div" sx={{ fontWeight: 600 }}>
+              Перегляд
+            </Typography>
+            <IconButton
+              onClick={() => setViewDialog(false)}
+              sx={{ 
+                color: 'white',
+                '&:hover': { 
+                  backgroundColor: 'rgba(255,255,255,0.1)' 
+                }
+              }}
+            >
+              <CancelIcon />
+            </IconButton>
+          </DialogTitle>
+          <DialogContent sx={{ p: 0 }}>
+            {viewPart && (
+              <Box sx={{ p: 3 }}>
+                {/* Секція зображень */}
+                {viewPart.images && viewPart.images.length > 0 ? (
+                  <Box sx={{ mb: 4 }}>
+                    <Typography variant="h6" sx={{ mb: 2, color: 'primary.main', display: 'flex', alignItems: 'center' }}>
+                      <ImageIcon sx={{ mr: 1 }} />
+                      Зображення ({viewPart.images.length})
+                    </Typography>
+                    
+                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
+                      {viewPart.images.map((image, index) => (
+                        <Box
+                          key={image.publicId}
+                          sx={{
+                            position: 'relative',
+                            width: 150,
+                            height: 150,
+                            border: '2px solid',
+                            borderColor: image.isMain ? 'primary.main' : 'grey.300',
+                            borderRadius: 2,
+                            overflow: 'hidden',
+                            cursor: 'pointer',
+                            transition: 'all 0.2s',
+                            '&:hover': {
+                              transform: 'scale(1.05)',
+                              boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
+                            }
+                          }}
+                          onClick={() => {
+                            // Відкрити зображення в модальному вікні
+                            handleImageClick(image, index);
+                          }}
+                        >
+                          <img
+                            src={image.url}
+                            alt={`Зображення ${index + 1}`}
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              objectFit: 'cover'
+                            }}
+                            loading="lazy"
+                          />
+                          
+                          {/* Бейдж головного зображення */}
+                          {image.isMain && (
+                            <Box
+                              sx={{
+                                position: 'absolute',
+                                top: 4,
+                                left: 4,
+                                backgroundColor: 'primary.main',
+                                color: 'white',
+                                fontSize: '10px',
+                                padding: '2px 6px',
+                                borderRadius: 1,
+                                fontWeight: 'bold'
+                              }}
+                            >
+                              Головне
+                            </Box>
+                          )}
+                          
+                          {/* Інформація про зображення */}
+                          <Box
+                            sx={{
+                              position: 'absolute',
+                              bottom: 0,
+                              left: 0,
+                              right: 0,
+                              background: 'linear-gradient(to top, rgba(0,0,0,0.7), transparent)',
+                              color: 'white',
+                              padding: '4px 8px',
+                              fontSize: '10px'
+                            }}
+                          >
+                            {(image.size / 1024).toFixed(1)} KB
+                            {image.format && ` • ${image.format.toUpperCase()}`}
+                          </Box>
+                        </Box>
+                      ))}
+                    </Box>
+                    
+                    <Typography variant="caption" color="textSecondary" sx={{ mt: 1, display: 'block' }}>
+                      Натисніть на зображення для відкриття в повному розмірі
+                    </Typography>
+                  </Box>
+                ) : (
+                  <Box sx={{ mb: 4 }}>
+                    <Typography variant="h6" sx={{ mb: 2, color: 'text.secondary', display: 'flex', alignItems: 'center' }}>
+                      <ImageIcon sx={{ mr: 1 }} />
+                      Зображення відсутні
+                    </Typography>
+                    
+                    <Box
+                      sx={{
+                        border: '2px dashed #ccc',
+                        borderRadius: 2,
+                        p: 3,
+                        textAlign: 'center',
+                        backgroundColor: '#fafafa'
+                      }}
+                    >
+                      <ImageIcon sx={{ fontSize: 48, color: '#ccc', mb: 1 }} />
+                      <Typography color="textSecondary" gutterBottom>
+                        Немає завантажених зображень
+                      </Typography>
+                      <Typography variant="caption" color="textSecondary">
+                        Для цієї запчастини ще не додано фотографій
+                      </Typography>
+                    </Box>
+                  </Box>
+                )}
+
+                <Grid container spacing={3}>
+                  {/* Номер на запчастині */}
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Номер на запчастині
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.partNumber}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Каталожний номер */}
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Каталожний номер
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.catalogNumber || '-'}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Крос-номери */}
+                  <Grid item xs={12}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Крос-номери
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.crossNumbers && viewPart.crossNumbers.length > 0 
+                          ? viewPart.crossNumbers.join(', ') 
+                          : '-'
+                        }
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Назва UA */}
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Назва UA
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.nameUA}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Альтернативна назва UA */}
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Альтернативна назва UA
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.alternativeNameUA || '-'}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Назва RU */}
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Назва RU
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.nameRU || '-'}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Альтернативна назва RU */}
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Альтернативна назва RU
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.alternativeNameRU || '-'}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Підгрупа */}
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Підгрупа
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.group}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Група */}
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Група
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.category}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Сторона монтажу */}
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Сторона монтажу
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.mountingSide || '-'}
+                      </Typography>
+                    </Box>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Код двигуна
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.engineCode || '-'}
+                      </Typography>
+                    </Box>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Код коробки передач
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.transmissionCode || '-'}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Сумісні автомобілі */}
+                  <Grid item xs={12}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Сумісні автомобілі
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500, whiteSpace: 'pre-line' }}>
+                        {(viewPart as any).compatibleCars || '-'}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Розділи для сайту - заголовок */}
+                  <Grid item xs={12}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 3, mb: 2 }}>
+                      <Typography variant="h6" sx={{ color: 'primary.main' }}>
+                        Розділи для сайту
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Заповнені на основі сумісних автомобілів
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Марка та модель */}
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Марка та модель
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.brandModel || '-'}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Рік */}
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Рік
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.year || '-'}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Бренд */}
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Бренд
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.brand || '-'}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Розділи сайту */}
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Розділи сайту
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.siteSection || '-'}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Опис HTML UA */}
+                  <Grid item xs={12}>
+                    <Box sx={{ 
+                      p: 3, 
+                      borderRadius: 3, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200',
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
+                    }}>
+                      <Typography variant="h6" sx={{ 
+                        mb: 3, 
+                        color: 'primary.main', 
+                        fontWeight: 600,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 1
+                      }}>
+                        <Box sx={{ 
+                          width: 4, 
+                          height: 20, 
+                          bgcolor: 'primary.main', 
+                          borderRadius: 1 
+                        }} />
+                        Опис HTML UA
+                      </Typography>
+                      <Box sx={{ 
+                        p: 3, 
+                        bgcolor: 'white', 
+                        borderRadius: 2, 
+                        border: '1px solid',
+                        borderColor: 'grey.300',
+                        minHeight: 150,
+                        boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.1)',
+                        '& table': {
+                          width: '100%',
+                          borderCollapse: 'collapse',
+                          '& th, & td': {
+                            border: '1px solid #e0e0e0',
+                            padding: '8px 12px',
+                            textAlign: 'left'
+                          },
+                          '& th': {
+                            backgroundColor: '#f5f5f5',
+                            fontWeight: 600,
+                            color: '#333'
+                          }
+                        },
+                        '& p': {
+                          margin: '0 0 12px 0',
+                          lineHeight: 1.6
+                        },
+                        '& ul, & ol': {
+                          margin: '0 0 12px 0',
+                          paddingLeft: '20px'
+                        },
+                        '& li': {
+                          marginBottom: '4px',
+                          lineHeight: 1.5
+                        },
+                        '& h1, & h2, & h3, & h4, & h5, & h6': {
+                          margin: '0 0 12px 0',
+                          fontWeight: 600,
+                          color: '#333'
+                        },
+                        '& strong, & b': {
+                          fontWeight: 600,
+                          color: '#333'
+                        },
+                        '& em, & i': {
+                          fontStyle: 'italic'
+                        },
+                        '& code': {
+                          backgroundColor: '#f5f5f5',
+                          padding: '2px 4px',
+                          borderRadius: '3px',
+                          fontFamily: 'monospace',
+                          fontSize: '0.9em'
+                        },
+                        '& blockquote': {
+                          margin: '0 0 12px 0',
+                          padding: '12px 16px',
+                          backgroundColor: '#f9f9f9',
+                          borderLeft: '4px solid #1976d2',
+                          borderRadius: '0 4px 4px 0'
+                        }
+                      }}>
+                        {viewPart.descriptionHTMLUA ? (
+                          <div dangerouslySetInnerHTML={{ __html: viewPart.descriptionHTMLUA }} />
+                        ) : (
+                          <Typography variant="body2" color="text.secondary" sx={{ 
+                            fontStyle: 'italic',
+                            textAlign: 'center',
+                            py: 4
+                          }}>
+                            Опис відсутній
+                          </Typography>
+                        )}
+                      </Box>
+                    </Box>
+                  </Grid>
+
+                  {/* Опис HTML RU */}
+                  <Grid item xs={12}>
+                    <Box sx={{ 
+                      p: 3, 
+                      borderRadius: 3, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200',
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
+                    }}>
+                      <Typography variant="h6" sx={{ 
+                        mb: 3, 
+                        color: 'primary.main', 
+                        fontWeight: 600,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 1
+                      }}>
+                        <Box sx={{ 
+                          width: 4, 
+                          height: 20, 
+                          bgcolor: 'primary.main', 
+                          borderRadius: 1 
+                        }} />
+                        Опис HTML RU
+                      </Typography>
+                      <Box sx={{ 
+                        p: 3, 
+                        bgcolor: 'white', 
+                        borderRadius: 2, 
+                        border: '1px solid',
+                        borderColor: 'grey.300',
+                        minHeight: 150,
+                        boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.1)',
+                        '& table': {
+                          width: '100%',
+                          borderCollapse: 'collapse',
+                          '& th, & td': {
+                            border: '1px solid #e0e0e0',
+                            padding: '8px 12px',
+                            textAlign: 'left'
+                          },
+                          '& th': {
+                            backgroundColor: '#f5f5f5',
+                            fontWeight: 600,
+                            color: '#333'
+                          }
+                        },
+                        '& p': {
+                          margin: '0 0 12px 0',
+                          lineHeight: 1.6
+                        },
+                        '& ul, & ol': {
+                          margin: '0 0 12px 0',
+                          paddingLeft: '20px'
+                        },
+                        '& li': {
+                          marginBottom: '4px',
+                          lineHeight: 1.5
+                        },
+                        '& h1, & h2, & h3, & h4, & h5, & h6': {
+                          margin: '0 0 12px 0',
+                          fontWeight: 600,
+                          color: '#333'
+                        },
+                        '& strong, & b': {
+                          fontWeight: 600,
+                          color: '#333'
+                        },
+                        '& em, & i': {
+                          fontStyle: 'italic'
+                        },
+                        '& code': {
+                          backgroundColor: '#f5f5f5',
+                          padding: '2px 4px',
+                          borderRadius: '3px',
+                          fontFamily: 'monospace',
+                          fontSize: '0.9em'
+                        },
+                        '& blockquote': {
+                          margin: '0 0 12px 0',
+                          padding: '12px 16px',
+                          backgroundColor: '#f9f9f9',
+                          borderLeft: '4px solid #1976d2',
+                          borderRadius: '0 4px 4px 0'
+                        }
+                      }}>
+                        {viewPart.descriptionHTMLRU ? (
+                          <div dangerouslySetInnerHTML={{ __html: viewPart.descriptionHTMLRU }} />
+                        ) : (
+                          <Typography variant="body2" color="text.secondary" sx={{ 
+                            fontStyle: 'italic',
+                            textAlign: 'center',
+                            py: 4
+                          }}>
+                            Опис відсутній
+                          </Typography>
+                        )}
+                      </Box>
+                    </Box>
+                  </Grid>
+
+                  {/* Додаткова інформація */}
+                  {(viewPart.additionalInfoUA || viewPart.additionalInfoRU) && (
+                    <>
+                      <Grid item xs={12}>
+                        <Typography variant="h6" sx={{ mt: 3, mb: 2, color: 'primary.main' }}>
+                          Додаткова інформація
+                        </Typography>
+                      </Grid>
+                      {viewPart.additionalInfoUA && (
+                        <Grid item xs={12} md={6}>
+                          <Box sx={{ 
+                            p: 3, 
+                            borderRadius: 3, 
+                            bgcolor: 'grey.50',
+                            border: '1px solid',
+                            borderColor: 'grey.200',
+                            boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
+                          }}>
+                            <Typography variant="h6" sx={{ 
+                              mb: 2, 
+                              display: 'flex', 
+                              alignItems: 'center',
+                              color: 'primary.main'
+                            }}>
+                              <Box sx={{ 
+                                mr: 1, 
+                                width: 4, 
+                                height: 20, 
+                                bgcolor: 'primary.main', 
+                                borderRadius: 1 
+                              }} />
+                              Додаткова інформація UA
+                            </Typography>
+                            <Typography variant="body1" sx={{ 
+                              whiteSpace: 'pre-wrap',
+                              lineHeight: 1.6
+                            }}>
+                              {viewPart.additionalInfoUA}
+                            </Typography>
+                          </Box>
+                        </Grid>
+                      )}
+                      {viewPart.additionalInfoRU && (
+                        <Grid item xs={12} md={6}>
+                          <Box sx={{ 
+                            p: 3, 
+                            borderRadius: 3, 
+                            bgcolor: 'grey.50',
+                            border: '1px solid',
+                            borderColor: 'grey.200',
+                            boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
+                          }}>
+                            <Typography variant="h6" sx={{ 
+                              mb: 2, 
+                              display: 'flex', 
+                              alignItems: 'center',
+                              color: 'primary.main'
+                            }}>
+                              <Box sx={{ 
+                                mr: 1, 
+                                width: 4, 
+                                height: 20, 
+                                bgcolor: 'primary.main', 
+                                borderRadius: 1 
+                              }} />
+                              Додаткова інформація RU
+                            </Typography>
+                            <Typography variant="body1" sx={{ 
+                              whiteSpace: 'pre-wrap',
+                              lineHeight: 1.6
+                            }}>
+                              {viewPart.additionalInfoRU}
+                            </Typography>
+                          </Box>
+                        </Grid>
+                      )}
+                    </>
+                  )}
+                </Grid>
+              </Box>
+            )}
+          </DialogContent>
+        </Dialog>
+
+        {/* Галерея існуючих зображень */}
+        <ImageGalleryComponent
+          open={galleryOpen}
+          onClose={() => setGalleryOpen(false)}
+          onSelectImages={handleGallerySelect}
+          maxSelection={5 - formData.images.length}
+        />
+
+        {/* Модальне вікно перегляду зображення */}
+        <ImageModal
+          open={imageModalOpen}
+          onClose={() => setImageModalOpen(false)}
+          imageUrl={selectedImage?.url || ''}
+          title={selectedImage?.title || ''}
+          size={selectedImage?.size}
+          format={selectedImage?.format}
+          index={selectedImage?.index || 1}
+          partNameUA={selectedImage?.partNameUA || ''}
+          partNumber={selectedImage?.partNumber || ''}
+        />
+
+        {/* Модальне вікно сумісних автомобілів */}
+        <CompatibleCarsModal
+          open={compatibleCarsModalOpen}
+          onClose={handleCompatibleCarsModalClose}
+          onSave={(cars) => {
+            setCompatibleCars(cars);
+            // Форматуємо дані для відображення в полі
+            const formattedCars = cars.map(car => {
+              const parts = [car.year, car.make, car.model];
+              if (car.trim) parts.push(car.trim);
+              if (car.engine) parts.push(car.engine);
+              return parts.join('|'); // Використовуємо | як роздільник
+            }).join('\n');
+            
+            setFormData({ ...formData, compatibleCars: formattedCars });
+          }}
+          initialCars={compatibleCars}
+          editingCar={editingCompatibleCar}
+        />
+      </Container>
+    </Box>
+  );
+};
+
+export default PartReferencesPage;
