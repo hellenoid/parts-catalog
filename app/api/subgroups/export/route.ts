@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../../lib/mongodb';
-import Subgroup from '../../../models/Subgroup';
+import Subgroup from '../../../models/Category';
 
 export async function GET(request: NextRequest) {
   try {
