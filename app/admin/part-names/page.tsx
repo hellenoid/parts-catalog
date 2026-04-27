@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react';
 import { useNotificationContext } from '../../contexts/NotificationContext';
 import { useImportContext } from '../../contexts/ImportContext';
 import { Swiper, SwiperSlide } from 'swiper/react';
@@ -80,6 +80,153 @@ interface PartNameDirectory {
   createdAt: string;
   updatedAt: string;
 }
+
+// Мемоізований компонент для рядка таблиці
+const PartNameRow = memo(({ 
+  name, 
+  index, 
+  columnWidths, 
+  deleting, 
+  handleEditItem, 
+  handleDeleteItem 
+}: {
+  name: PartNameDirectory;
+  index: number;
+  columnWidths: any;
+  deleting: string | null;
+  handleEditItem: (name: PartNameDirectory) => void;
+  handleDeleteItem: (id: string) => void;
+}) => {
+  // Мемоізуємо дані для рядка
+  const rowData = useMemo(() => ({
+    id: `${name._id}-${index}`,
+    nameUA: name.nameUA,
+    nameRU: name.nameRU || '-',
+    group: name.group || '-',
+    category: name.category || '-',
+    mountingSide: name.mountingSide || '-'
+  }), [name._id, index, name.nameUA, name.nameRU, name.group, name.category, name.mountingSide]);
+
+  return (
+    <TableRow 
+      key={rowData.id}
+      hover
+      sx={{ 
+        height: '48px',
+        '& .MuiTableCell-root': {
+          padding: '8px 16px',
+          verticalAlign: 'middle'
+        }
+      }}
+    >
+      <TableCell sx={{ width: columnWidths.nameUA, maxWidth: columnWidths.nameUA }}>
+        <Tooltip title={rowData.nameUA} placement="top" arrow enterDelay={300}>
+          <Typography 
+            variant="body2" 
+            sx={{ 
+              fontWeight: 500,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              display: 'block'
+            }}
+          >
+            {rowData.nameUA}
+          </Typography>
+        </Tooltip>
+      </TableCell>
+      <TableCell sx={{ width: columnWidths.nameRU, maxWidth: columnWidths.nameRU }}>
+        <Tooltip title={rowData.nameRU} placement="top" arrow enterDelay={300}>
+          <Typography 
+            variant="body2"
+            sx={{ 
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              display: 'block'
+            }}
+          >
+            {rowData.nameRU}
+          </Typography>
+        </Tooltip>
+      </TableCell>
+      <TableCell sx={{ width: columnWidths.category, maxWidth: columnWidths.category }}>
+        <Tooltip title={rowData.group} placement="top" arrow enterDelay={300}>
+          <Typography 
+            variant="body2"
+            sx={{ 
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              display: 'block'
+            }}
+          >
+            {rowData.group}
+          </Typography>
+        </Tooltip>
+      </TableCell>
+      <TableCell sx={{ width: columnWidths.group, maxWidth: columnWidths.group }}>
+        <Tooltip title={rowData.category} placement="top" arrow enterDelay={300}>
+          <Typography 
+            variant="body2"
+            sx={{ 
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              display: 'block'
+            }}
+          >
+            {rowData.category}
+          </Typography>
+        </Tooltip>
+      </TableCell>
+      <TableCell sx={{ width: columnWidths.mountingSide, maxWidth: columnWidths.mountingSide }}>
+        <Tooltip title={rowData.mountingSide} placement="top" arrow enterDelay={300}>
+          <Typography 
+            variant="body2"
+            sx={{ 
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              display: 'block'
+            }}
+          >
+            {rowData.mountingSide}
+          </Typography>
+        </Tooltip>
+      </TableCell>
+      <TableCell align="right" sx={{ width: columnWidths.actions, maxWidth: columnWidths.actions }}>
+        <ContextMenu
+          actions={[
+            {
+              id: 'edit',
+              label: 'Редагувати',
+              icon: <EditIcon />,
+              onClick: () => handleEditItem(name),
+              color: 'info'
+            },
+            {
+              id: 'delete',
+              label: deleting === name._id ? 'Видалення...' : 'Видалити',
+              icon: deleting === name._id ? null : <DeleteIcon />,
+              onClick: () => handleDeleteItem(name._id),
+              loading: deleting === name._id,
+              disabled: deleting === name._id,
+              color: 'error',
+              danger: true,
+              divider: true
+            }
+          ]}
+          menuId={`part-name-menu-${name._id}`}
+          tooltip="Дії з назвою"
+          buttonSize="small"
+        />
+      </TableCell>
+    </TableRow>
+  );
+});
+
+PartNameRow.displayName = 'PartNameRow';
 
 const PartNamesPage = () => {
   const { showNotification } = useNotificationContext();
@@ -197,27 +344,39 @@ const PartNamesPage = () => {
     mountingSide: ''
   });
 
-  // Функція для зміни ширини стовпців
-  const handleColumnResize = (column: string, newWidth: number) => {
-    const newWidths = {
-      ...columnWidths,
-      [column]: Math.max(80, Math.min(500, newWidth)) // Мінімум 80px, максимум 500px
-    };
-    
-    setColumnWidths(newWidths);
-    
-    // Зберігаємо в localStorage
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('part-names-column-widths', JSON.stringify(newWidths));
-    }
-  };
+  // Мемоізовані пошукові функції
+  const findGroupByName = useCallback((name: string) => 
+    groupsList.find((g: any) => g.nameUA === name),
+    [groupsList]
+  );
 
-  // Функція скасування імпорту
-  const handleCancelImport = () => {
-    setImportCancelled(true);
-    importCancelledRef.current = true;
-    setImportProgress({ current: 0, total: 0, message: 'Скасування імпорту...' });
-  };
+  const findSubgroupByName = useCallback((name: string) => 
+    subgroupsList.find((g: any) => g.nameUA === name),
+    [subgroupsList]
+  );
+
+  // Мемоізовані відсортовані списки для resetForm
+  const sortedSubgroupsForReset = useMemo(() => 
+    [...subgroupsList].sort((a: any, b: any) => a.nameUA.localeCompare(b.nameUA, 'uk')),
+    [subgroupsList]
+  );
+
+  // Скидання форми - оптимізовано
+  const resetForm = useCallback(() => {
+    setFormData({
+      nameUA: '',
+      alternativeNameUA: '',
+      nameRU: '',
+      alternativeNameRU: '',
+      category: '',
+      group: '',
+      mountingSide: ''
+    });
+    
+    // Використовуємо мемоізовані відсортовані дані
+    setFilteredGroups(sortedSubgroupsForReset);
+    setFilteredCategories(groupsList);
+  }, [sortedSubgroupsForReset, groupsList]);
 
   // Завантажуємо збережені ширини стовпців після гідратації
   useEffect(() => {
@@ -232,9 +391,9 @@ const PartNamesPage = () => {
     }
   }, []);
 
-  // Завантаження даних
-  const fetchPartNames = async () => {
-      setLoading(true);
+  // Оптимізоване завантаження даних з useCallback
+  const fetchPartNames = useCallback(async () => {
+    setLoading(true);
     
     try {
       const params = new URLSearchParams();
@@ -251,7 +410,7 @@ const PartNamesPage = () => {
       }
       
       const data = await response.json();
-        setPartNames(data.names || []);
+      setPartNames(data.names || []);
       setTotalCount(data.totalCount || 0);
     } catch (error) {
       console.error('Error fetching part names:', error);
@@ -259,7 +418,7 @@ const PartNamesPage = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [searchTerm, selectedCategory, selectedGroup]);
 
   const fetchGroups = async (pageNum = 1, reset = false) => {
     if (reset) {
@@ -273,20 +432,24 @@ const PartNamesPage = () => {
       params.append('page', pageNum.toString());
       params.append('limit', '1000'); // Великий ліміт для модальних вікон
       
-      const response = await fetch(`/api/categories?${params}`);
+      const response = await fetch(`/api/groups?${params}`);
       const data = await response.json();
       
+      // Debug: логуємо дані для перевірки
+      console.log('Groups API response:', data);
+      console.log('Groups data:', data.groups);
+      
       // Сортуємо за sequenceNumber
-      const sortedCategories = (data.categories || []).sort((a: any, b: any) => a.sequenceNumber - b.sequenceNumber);
+      const sortedGroups = (data.groups || []).sort((a: any, b: any) => a.sequenceNumber - b.sequenceNumber);
       
       if (reset) {
-        setGroupsList(sortedCategories);
+        setGroupsList(sortedGroups);
       } else {
-        setGroupsList(prev => [...prev, ...sortedCategories]);
+        setGroupsList(prev => [...prev, ...sortedGroups]);
       }
       
       setGroupsTotalCount(data.totalCount || 0);
-      setGroupsHasMore(data.categories && data.categories.length === 1000);
+      setGroupsHasMore(data.groups && data.groups.length === 1000);
     } catch (error) {
     } finally {
       setGroupsLoading(false);
@@ -309,51 +472,47 @@ const PartNamesPage = () => {
         params.append('category', categoryFilter);
       }
       
-      const response = await fetch(`/api/groups?${params}`);
+      const response = await fetch(`/api/subgroups?${params}`);
       const data = await response.json();
       
+      // Debug: логуємо дані для перевірки
+      console.log('Subgroups API response:', data);
+      console.log('Subgroups data:', data.subgroups);
+      
       // Сортуємо за назвою (оскільки немає sequenceNumber)
-      const sortedGroups = (data.groups || []).sort((a: any, b: any) => a.nameUA.localeCompare(b.nameUA, 'uk'));
+      const sortedSubgroups = (data.subgroups || []).sort((a: any, b: any) => a.nameUA.localeCompare(b.nameUA, 'uk'));
       
       if (reset) {
-        setSubgroupsList(sortedGroups);
-        setFilteredGroups(sortedGroups);
+        setSubgroupsList(sortedSubgroups);
+        setFilteredGroups(sortedSubgroups);
       } else {
-        setSubgroupsList(prev => [...prev, ...sortedGroups]);
-        setFilteredGroups(prev => [...prev, ...sortedGroups]);
+        setSubgroupsList(prev => [...prev, ...sortedSubgroups]);
+        setFilteredGroups(prev => [...prev, ...sortedSubgroups]);
       }
       
       setSubgroupsTotalCount(data.totalCount || 0);
-      setSubgroupsHasMore(data.groups && data.groups.length === 1000);
+      setSubgroupsHasMore(data.subgroups && data.subgroups.length === 1000);
     } catch (error) {
     } finally {
       setSubgroupsLoading(false);
     }
   };
 
-  // Завантаження наступної сторінки груп
-  const loadMoreGroups = () => {
-    if (!subgroupsLoading && subgroupsHasMore) {
-      const nextPage = subgroupsPage + 1;
-      setSubgroupsPage(nextPage);
-      fetchSubgroups(nextPage, false);
-    }
-  };
-
-  // Завантаження наступної сторінки підгруп
-  const loadMoreCategories = () => {
-    if (!groupsLoading && groupsHasMore) {
-      const nextPage = groupsPage + 1;
-      setGroupsPage(nextPage);
-      fetchGroups(nextPage, false);
-    }
-  };
-
+  
+  // Дебаунс для пошуку та фільтрів
   useEffect(() => {
-    fetchPartNames();
+    const timeoutId = setTimeout(() => {
+      fetchPartNames();
+    }, 300); // 300ms дебаунс
+
+    return () => clearTimeout(timeoutId);
+  }, [fetchPartNames]);
+
+  // Окремі ефекти для завантаження груп та підгруп
+  useEffect(() => {
     fetchGroups(1, true);
     fetchSubgroups(1, true);
-  }, [searchTerm, selectedCategory, selectedGroup]);
+  }, []);
 
   // Завантаження дозволів користувача
   useEffect(() => {
@@ -374,33 +533,31 @@ const PartNamesPage = () => {
   // Початкове завантаження при монтуванні компонента
   useEffect(() => {
     fetchPartNames();
-    fetchGroups(1, true);
-    fetchSubgroups(1, true);
-  }, []);
+  }, [fetchPartNames]);
 
-  // Ініціалізація фільтрованих списків після завантаження даних
+  // Ініціалізація фільтрованих списків після завантаження даних - оптимізовано
   useEffect(() => {
-    if (groupsList.length > 0) {
+    if (groupsList.length > 0 && filteredGroups.length === 0) {
       // Групи вже відсортовані за sequenceNumber
-      setFilteredCategories(groupsList);
+      setFilteredGroups(groupsList);
     }
-  }, [groupsList]);
+  }, [groupsList.length, filteredGroups.length]);
 
   useEffect(() => {
-    if (subgroupsList.length > 0) {
+    if (subgroupsList.length > 0 && filteredGroups.length === 0) {
       // Сортуємо підгрупи за назвою
       const sortedSubgroups = [...subgroupsList].sort((a: any, b: any) => a.nameUA.localeCompare(b.nameUA, 'uk'));
       setFilteredGroups(sortedSubgroups);
     }
-  }, [subgroupsList]);
+  }, [subgroupsList.length, filteredGroups.length]);
 
-  // Обробка збереження
-  const handleSave = async () => {
+  // Обробка збереження - оптимізовано
+  const handleSave = useCallback(async () => {
     try {
       // Валідація відповідності між Групою та Підгрупою
       if (formData.group && formData.category) {
         // Знаходимо підгрупу в списку підгруп
-        const selectedSubgroup = subgroupsList.find((subgroup: any) => subgroup.nameUA === formData.category);
+        const selectedSubgroup = findSubgroupByName(formData.category);
         
         if (!selectedSubgroup) {
           showNotification('Обрана підгрупа не знайдена в базі даних', 'error');
@@ -435,112 +592,39 @@ const PartNamesPage = () => {
     } catch (error) {
       showNotification('Помилка збереження', 'error');
     }
-  };
+  }, [formData, editingName, findSubgroupByName, fetchPartNames, resetForm]);
 
-  // Обробка видалення
-  const handleDelete = async (id: string) => {
-    setConfirmDialog({
-      open: true,
-      title: 'Підтвердження видалення',
-      message: 'Ви впевнені, що хочете видалити цей запис? Цю дію неможливо скасувати.',
-      type: 'warning',
-      loading: false,
-      onConfirm: async () => {
-        setConfirmDialog(prev => ({ ...prev, loading: true }));
-        setDeleting(id);
-        try {
-          const response = await fetch(`/api/part-names/${id}`, { method: 'DELETE' });
-          
-          if (response.ok) {
-            showNotification('Запис видалено успішно', 'success');
-            fetchPartNames();
-            setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
-          } else {
-            throw new Error('Failed to delete');
-          }
-        } catch (error) {
-          showNotification('Помилка видалення', 'error');
-          setConfirmDialog(prev => ({ ...prev, loading: false }));
-        } finally {
-          setDeleting(null);
-        }
-      }
-    });
-  };
-
-  // Обробка редагування
-  const handleEdit = (name: PartNameDirectory) => {
-    setEditingName(name);
-    setFormData({
-      nameUA: name.nameUA || '',
-      alternativeNameUA: name.alternativeNameUA || '',
-      nameRU: name.nameRU || '',
-      alternativeNameRU: name.alternativeNameRU || '',
-      category: name.category || '',
-      group: name.group || '',
-      mountingSide: name.mountingSide || ''
-    });
-    setOpen(true);
-  };
-
-  // Скидання форми
-  const resetForm = () => {
-    setFormData({
-      nameUA: '',
-      alternativeNameUA: '',
-      nameRU: '',
-      alternativeNameRU: '',
-      category: '',
-      group: '',
-      mountingSide: ''
-    });
-    
-    // Сортуємо підгрупи за назвою
-    const sortedSubgroups = [...subgroupsList].sort((a: any, b: any) => a.nameUA.localeCompare(b.nameUA, 'uk'));
-    setFilteredGroups(sortedSubgroups);
-    
-    // Групи вже відсортовані за sequenceNumber
-    setFilteredCategories(groupsList);
-  };
-
-  // Обробка зміни групи
-  const handleGroupChange = (newGroup: string) => {
-    setFormData({ ...formData, group: newGroup });
+  // Оптимізовані обробники зміни з useCallback
+  const handleGroupChange = useCallback((newGroup: string) => {
+    setFormData(prev => ({ ...prev, group: newGroup }));
     
     if (newGroup) {
       // Знаходимо підгрупу для вибраної групи
-      const selectedGroup = groupsList.find((g: any) => g.nameUA === newGroup);
+      const selectedGroup = findGroupByName(newGroup);
       if (selectedGroup) {
         setFormData(prev => ({ ...prev, category: '', group: newGroup }));
         // Фільтруємо підгрупи, щоб показати тільки відповідні
         fetchSubgroups(1, true, newGroup);
       }
     }
-  };
+  }, [findGroupByName]);
 
-  // Обробка зміни підгрупи
-  const handleCategoryChange = (newCategory: string) => {
-    setFormData({ ...formData, category: newCategory });
+  const handleCategoryChange = useCallback((newCategory: string) => {
+    setFormData(prev => ({ ...prev, category: newCategory }));
     
     if (newCategory) {
       // Знаходимо групу для вибраної підгрупи
-      const selectedSubgroup = subgroupsList.find((g: any) => g.nameUA === newCategory);
+      const selectedSubgroup = findSubgroupByName(newCategory);
       if (selectedSubgroup && selectedSubgroup.category) {
         setFormData(prev => ({ ...prev, category: newCategory, group: selectedSubgroup.category || '' }));
       }
     } else {
       // Якщо підгрупа не вибрана, показуємо всі групи
-      setFilteredCategories(groupsList);
+      setFilteredGroups(groupsList);
     }
-  };
+  }, [findSubgroupByName, groupsList]);
 
-  // Обробка відкриття діалогу
-  const handleOpen = () => {
-    resetForm();
-    setEditingName(null);
-    setOpen(true);
-  };
-
+  
   // Очищення з автоматичним експортом
   const handleCleanup = () => {
     if (partNames.length === 0) {
@@ -850,12 +934,171 @@ const PartNamesPage = () => {
     reader.readAsText(file);
   };
 
-  // Отримання унікальних значень для фільтрів
-  // Використовуємо відсортовані списки з бази даних
-  // Групи сортуємо за sequenceNumber як в адмін-панелі
-  const sortedGroupsForFilter = [...groupsList].sort((a: any, b: any) => a.sequenceNumber - b.sequenceNumber).map((g: any) => g.nameUA);
-  // Підгрупи - унікальні назви, відсортовані за алфавітом
-  const sortedCategoriesForFilter = [...new Set(subgroupsList.map((c: any) => c.nameUA))].sort((a, b) => a.localeCompare(b, 'uk'));
+  // Оптимізовані фільтровані списки з useMemo
+  const sortedGroupsForFilter = useMemo(() => 
+    [...groupsList].sort((a: any, b: any) => a.sequenceNumber - b.sequenceNumber).map((g: any) => g.nameUA),
+    [groupsList]
+  );
+  
+  const sortedCategoriesForFilter = useMemo(() => 
+    [...new Set(subgroupsList.map((c: any) => c.nameUA))].sort((a, b) => a.localeCompare(b, 'uk')),
+    [subgroupsList]
+  );
+
+  // Мемоізовані опції для Autocomplete
+  const groupOptions = useMemo(() => {
+    const options = [...new Set(groupsList.map((group: any) => group.nameUA))];
+    console.log('Group options:', options);
+    return options;
+  }, [groupsList]);
+
+  const subgroupOptions = useMemo(() => {
+    const options = [...new Set(subgroupsList.map((subgroup: any) => subgroup.nameUA))];
+    console.log('Subgroup options:', options);
+    return options;
+  }, [subgroupsList]);
+
+  
+  // Оптимізовано обробники подій
+  const handleFormInputChange = useCallback((field: string, value: string) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+  }, []);
+
+  const handleSearchChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    setSearchTerm(e.target.value);
+  }, []);
+
+  const handleGroupFilterChange = useCallback((event: any, newValue: string | null) => {
+    setSelectedGroup(newValue || '');
+  }, []);
+
+  const handleCategoryFilterChange = useCallback((event: any, newValue: string | null) => {
+    setSelectedCategory(newValue || '');
+  }, []);
+
+  const handleMountingSideChange = useCallback((event: any, newValue: string[]) => {
+    setFormData(prev => ({ ...prev, mountingSide: newValue.join('; ') }));
+  }, []);
+
+  const handleLoadMoreGroups = useCallback(() => {
+    if (!subgroupsLoading && subgroupsHasMore) {
+      const nextPage = subgroupsPage + 1;
+      setSubgroupsPage(nextPage);
+      fetchSubgroups(nextPage, false);
+    }
+  }, [subgroupsLoading, subgroupsHasMore, subgroupsPage]);
+
+  const handleLoadMoreCategories = useCallback(() => {
+    if (!groupsLoading && groupsHasMore) {
+      const nextPage = groupsPage + 1;
+      setGroupsPage(nextPage);
+      fetchGroups(nextPage, false);
+    }
+  }, [groupsLoading, groupsHasMore, groupsPage]);
+
+  // Оптимізовані обробники для зміни ширини стовпців
+  const handleColumnResize = useCallback((column: string, newWidth: number) => {
+    const newWidths = {
+      ...columnWidths,
+      [column]: Math.max(80, Math.min(500, newWidth)) // Мінімум 80px, максимум 500px
+    };
+    
+    setColumnWidths(newWidths);
+    
+    // Зберігаємо в localStorage
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('part-names-column-widths', JSON.stringify(newWidths));
+    }
+  }, [columnWidths]);
+
+  // Оптимізовані обробники для інших дій
+  const handleToggleFilters = useCallback(() => {
+    setShowFilters(prev => !prev);
+  }, []);
+
+  const handleCancelImport = useCallback(() => {
+    setImportCancelled(true);
+    importCancelledRef.current = true;
+    setImportProgress({ current: 0, total: 0, message: 'Скасування імпорту...' });
+  }, []);
+
+  const handleOpenModal = useCallback(() => {
+    resetForm();
+    setEditingName(null);
+    setOpen(true);
+  }, []);
+
+  const handleCloseModal = useCallback(() => {
+    setOpen(false);
+  }, []);
+
+  // Оптимізовані обробники для кнопок
+  const handleRefreshData = useCallback(() => {
+    fetchPartNames();
+  }, [fetchPartNames]);
+
+  const handleMenuClick = useCallback((event: React.MouseEvent<HTMLElement>) => {
+    setMenuAnchor(event.currentTarget);
+  }, []);
+
+  const handleMenuClose = useCallback(() => {
+    setMenuAnchor(null);
+  }, []);
+
+  const handleExportClick = useCallback(() => {
+    handleExport();
+    handleMenuClose();
+  }, [handleExport, handleMenuClose]);
+
+  const handleImportClick = useCallback(() => {
+    handleMenuClose();
+    document.getElementById('import-file-names')?.click();
+  }, [handleMenuClose]);
+
+  // Оптимізовані обробники для таблиці
+  const handleEditItem = useCallback((name: PartNameDirectory) => {
+    setEditingName(name);
+    setFormData({
+      nameUA: name.nameUA || '',
+      alternativeNameUA: name.alternativeNameUA || '',
+      nameRU: name.nameRU || '',
+      alternativeNameRU: name.alternativeNameRU || '',
+      category: name.category || '',
+      group: name.group || '',
+      mountingSide: name.mountingSide || ''
+    });
+    setOpen(true);
+  }, []);
+
+  const handleDeleteItem = useCallback((id: string) => {
+    setConfirmDialog({
+      open: true,
+      title: 'Підтвердження видалення',
+      message: 'Ви впевнені, що хочете видалити цей запис? Цю дію неможливо скасувати.',
+      type: 'warning',
+      loading: false,
+      onConfirm: async () => {
+        setConfirmDialog(prev => ({ ...prev, loading: true }));
+        setDeleting(id);
+        try {
+          const response = await fetch(`/api/part-names/${id}`, { method: 'DELETE' });
+          
+          if (response.ok) {
+            showNotification('Запис видалено успішно', 'success');
+            fetchPartNames();
+            setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
+          } else {
+            throw new Error('Failed to delete');
+          }
+        } catch (error) {
+          showNotification('Помилка видалення', 'error');
+          setConfirmDialog(prev => ({ ...prev, loading: false }));
+        } finally {
+          setDeleting(null);
+        }
+      }
+    });
+  }, [fetchPartNames]);
 
   // Перевірка дозволів
   if (permissionsLoading) {
@@ -1148,7 +1391,7 @@ const PartNamesPage = () => {
                   width: 48,
                   height: 48
                 }}
-                onClick={handleOpen}
+                onClick={handleOpenModal}
               >
                 <AddIcon />
               </IconButton>
@@ -1169,7 +1412,7 @@ const PartNamesPage = () => {
               <Button
                 variant="outlined"
                 startIcon={<FilterListIcon />}
-                onClick={() => setShowFilters(!showFilters)}
+                onClick={handleToggleFilters}
                 sx={{
                   fontWeight: 500,
                   textTransform: 'none',
@@ -1197,7 +1440,7 @@ const PartNamesPage = () => {
                     size="small"
                     label="Пошук"
                     value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
+                    onChange={handleSearchChange}
                     InputProps={{
                       startAdornment: (
                         <InputAdornment position="start">
@@ -1213,9 +1456,7 @@ const PartNamesPage = () => {
                     size="small"
                     options={['', ...sortedGroupsForFilter]}
                     value={selectedGroup}
-                    onChange={(event, newValue) => {
-                      setSelectedGroup(newValue || '');
-                    }}
+                    onChange={handleGroupFilterChange}
                     renderInput={(params) => (
                       <TextField 
                         {...params} 
@@ -1239,9 +1480,7 @@ const PartNamesPage = () => {
                     size="small"
                     options={['', ...sortedCategoriesForFilter]}
                     value={selectedCategory}
-                    onChange={(event, newValue) => {
-                      setSelectedCategory(newValue || '');
-                    }}
+                    onChange={handleCategoryFilterChange}
                     renderInput={(params) => (
                       <TextField 
                         {...params} 
@@ -1265,7 +1504,7 @@ const PartNamesPage = () => {
                     size="small"
                     variant="outlined"
                     startIcon={<RefreshIcon />}
-                    onClick={() => fetchPartNames()}
+                    onClick={handleRefreshData}
                     disabled={loading}
                     sx={{
                       fontWeight: 500,
@@ -1504,121 +1743,15 @@ const PartNamesPage = () => {
                   </TableRow>
                 ) : (
                   partNames.map((name, index) => (
-                    <TableRow 
+                    <PartNameRow
                       key={`${name._id}-${index}`}
-                      hover
-                      sx={{ 
-                        height: '48px',
-                        '& .MuiTableCell-root': {
-                          padding: '8px 16px',
-                          verticalAlign: 'middle'
-                        }
-                      }}
-                    >
-                      <TableCell sx={{ width: columnWidths.nameUA, maxWidth: columnWidths.nameUA }}>
-                        <Tooltip title={name.nameUA} placement="top" arrow enterDelay={300}>
-                          <Typography 
-                            variant="body2" 
-                            sx={{ 
-                              fontWeight: 500,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                              display: 'block'
-                            }}
-                          >
-                            {name.nameUA}
-                          </Typography>
-                        </Tooltip>
-                      </TableCell>
-                      <TableCell sx={{ width: columnWidths.nameRU, maxWidth: columnWidths.nameRU }}>
-                        <Tooltip title={name.nameRU || '-'} placement="top" arrow enterDelay={300}>
-                          <Typography 
-                            variant="body2"
-                            sx={{ 
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                              display: 'block'
-                            }}
-                          >
-                            {name.nameRU || '-'}
-                          </Typography>
-                        </Tooltip>
-                      </TableCell>
-                      <TableCell sx={{ width: columnWidths.category, maxWidth: columnWidths.category }}>
-                        <Tooltip title={name.group || '-'} placement="top" arrow enterDelay={300}>
-                          <Typography 
-                            variant="body2"
-                            sx={{ 
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                              display: 'block'
-                            }}
-                          >
-                            {name.group || '-'}
-                          </Typography>
-                        </Tooltip>
-                      </TableCell>
-                      <TableCell sx={{ width: columnWidths.group, maxWidth: columnWidths.group }}>
-                        <Tooltip title={name.category || '-'} placement="top" arrow enterDelay={300}>
-                          <Typography 
-                            variant="body2"
-                            sx={{ 
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                              display: 'block'
-                            }}
-                          >
-                            {name.category || '-'}
-                          </Typography>
-                        </Tooltip>
-                      </TableCell>
-                      <TableCell sx={{ width: columnWidths.mountingSide, maxWidth: columnWidths.mountingSide }}>
-                        <Tooltip title={name.mountingSide || '-'} placement="top" arrow enterDelay={300}>
-                          <Typography 
-                            variant="body2"
-                            sx={{ 
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                              display: 'block'
-                            }}
-                          >
-                            {name.mountingSide || '-'}
-                          </Typography>
-                        </Tooltip>
-                      </TableCell>
-                      <TableCell align="right" sx={{ width: columnWidths.actions, maxWidth: columnWidths.actions }}>
-                        <ContextMenu
-                          actions={[
-                            {
-                              id: 'edit',
-                              label: 'Редагувати',
-                              icon: <EditIcon />,
-                              onClick: () => handleEdit(name),
-                              color: 'info'
-                            },
-                            {
-                              id: 'delete',
-                              label: deleting === name._id ? 'Видалення...' : 'Видалити',
-                              icon: deleting === name._id ? null : <DeleteIcon />,
-                              onClick: () => handleDelete(name._id),
-                              loading: deleting === name._id,
-                              disabled: deleting === name._id,
-                              color: 'error',
-                              danger: true,
-                              divider: true
-                            }
-                          ]}
-                          menuId={`part-name-menu-${name._id}`}
-                          tooltip="Дії з назвою"
-                          buttonSize="small"
-                        />
-                      </TableCell>
-                    </TableRow>
+                      name={name}
+                      index={index}
+                      columnWidths={columnWidths}
+                      deleting={deleting}
+                      handleEditItem={handleEditItem}
+                      handleDeleteItem={handleDeleteItem}
+                    />
                   ))
                 )}
               </TableBody>
@@ -1634,7 +1767,7 @@ const PartNamesPage = () => {
         </Paper>
 
         {/* Діалог редагування */}
-        <Dialog open={open} onClose={() => setOpen(false)} maxWidth="lg" fullWidth>
+        <Dialog open={open} onClose={handleCloseModal} maxWidth="lg" fullWidth>
           <DialogTitle>
             {editingName ? 'Редагувати найменування' : 'Додати найменування'}
           </DialogTitle>
@@ -1645,7 +1778,7 @@ const PartNamesPage = () => {
                   fullWidth
                   label="Назва UA"
                   value={formData.nameUA}
-                  onChange={(e) => setFormData({ ...formData, nameUA: e.target.value })}
+                  onChange={(e) => handleFormInputChange('nameUA', e.target.value)}
                   required
                 />
               </Grid>
@@ -1654,7 +1787,7 @@ const PartNamesPage = () => {
                   fullWidth
                   label="Альтернативна назва UA"
                   value={formData.alternativeNameUA}
-                  onChange={(e) => setFormData({ ...formData, alternativeNameUA: e.target.value })}
+                  onChange={(e) => handleFormInputChange('alternativeNameUA', e.target.value)}
                 />
               </Grid>
               <Grid item xs={12} md={6}>
@@ -1662,7 +1795,7 @@ const PartNamesPage = () => {
                   fullWidth
                   label="Назва RU"
                   value={formData.nameRU}
-                  onChange={(e) => setFormData({ ...formData, nameRU: e.target.value })}
+                  onChange={(e) => handleFormInputChange('nameRU', e.target.value)}
                 />
               </Grid>
               <Grid item xs={12} md={6}>
@@ -1670,13 +1803,13 @@ const PartNamesPage = () => {
                   fullWidth
                   label="Альтернативна назва RU"
                   value={formData.alternativeNameRU}
-                  onChange={(e) => setFormData({ ...formData, alternativeNameRU: e.target.value })}
+                  onChange={(e) => handleFormInputChange('alternativeNameRU', e.target.value)}
                 />
               </Grid>
               <Grid item xs={12} md={6}>
                 <Autocomplete
                   fullWidth
-                  options={filteredCategories.length > 0 ? [...new Set(filteredCategories.map((category: any) => category.nameUA))] : [...new Set(groupsList.map((category: any) => category.nameUA))]}
+                  options={groupOptions}
                   value={formData.group}
                   onChange={(event, newValue) => {
                     handleGroupChange(newValue || '');
@@ -1686,7 +1819,7 @@ const PartNamesPage = () => {
                       const { target } = event;
                       const listboxNode = target as HTMLElement;
                       if (listboxNode.scrollTop + listboxNode.clientHeight >= listboxNode.scrollHeight - 10) {
-                        loadMoreCategories();
+                        handleLoadMoreGroups();
                       }
                     }
                   }}
@@ -1716,24 +1849,17 @@ const PartNamesPage = () => {
               <Grid item xs={12} md={6}>
                 <Autocomplete
                   fullWidth
-                  options={filteredGroups.length > 0 ? [...new Set(filteredGroups.map((group: any) => group.nameUA))] : [...new Set(subgroupsList.map((group: any) => group.nameUA))]}
+                  options={subgroupOptions}
                   value={formData.category}
                   onChange={(event, newValue) => {
                     handleCategoryChange(newValue || '');
-                  }}
-                  onScroll={(event) => {
-                    const { target } = event;
-                    const listboxNode = target as HTMLElement;
-                    if (listboxNode.scrollTop + listboxNode.clientHeight >= listboxNode.scrollHeight - 10) {
-                      loadMoreGroups();
-                    }
                   }}
                   ListboxProps={{
                     onScroll: (event) => {
                       const { target } = event;
                       const listboxNode = target as HTMLElement;
                       if (listboxNode.scrollTop + listboxNode.clientHeight >= listboxNode.scrollHeight - 10) {
-                        loadMoreGroups();
+                        handleLoadMoreCategories();
                       }
                     }
                   }}
@@ -1783,9 +1909,7 @@ const PartNamesPage = () => {
                     'ліворуч знизу'
                   ]}
                   value={formData.mountingSide ? formData.mountingSide.split('; ').filter(Boolean) : []}
-                  onChange={(event, newValue) => {
-                    setFormData({ ...formData, mountingSide: newValue.join('; ') });
-                  }}
+                  onChange={handleMountingSideChange}
                   renderInput={(params) => (
                     <TextField {...params} label="Сторона монтажу" />
                   )}
@@ -1795,7 +1919,7 @@ const PartNamesPage = () => {
           </DialogContent>
           <DialogActions sx={{ gap: 1 }}>
             <Button 
-              onClick={() => setOpen(false)} 
+              onClick={handleCloseModal} 
               variant="outlined"
               sx={{
                 textTransform: 'none',
@@ -1828,20 +1952,14 @@ const PartNamesPage = () => {
         <Menu
           anchorEl={menuAnchor}
           open={Boolean(menuAnchor)}
-          onClose={() => setMenuAnchor(null)}
+          onClose={handleMenuClose}
         >
-          <MenuItem onClick={() => {
-            handleExport();
-            setMenuAnchor(null);
-          }}>
+          <MenuItem onClick={handleExportClick}>
             <FileDownloadIcon sx={{ mr: 1 }} />
             Завантажити CSV
           </MenuItem>
           <MenuItem 
-            onClick={() => {
-              setMenuAnchor(null);
-              document.getElementById('import-file-names')?.click();
-            }}
+            onClick={handleImportClick}
             disabled={importing}
           >
             {importing ? (
