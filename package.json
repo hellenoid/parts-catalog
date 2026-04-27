@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.10.042",
+  "version": "2.10.043",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
@@ -78,11 +78,12 @@
     "jspdf": "^4.2.0",
     "mongodb": "7.1.0",
     "mongoose": "^9.2.4",
-    "next": "^16.1.6",
+    "next": "^16.2.3",
     "next-cloudinary": "^6.17.5",
     "node-cron": "^4.2.1",
     "node-fetch": "^2.7.0",
     "papaparse": "^5.5.3",
+    "postcss": "^8.5.10",
     "re-resizable": "^6.11.2",
     "react": "^18.3.1",
     "react-datepicker": "^9.1.0",
@@ -136,5 +137,8 @@
     "minimatch": ">=10.2.1",
     "serialize-javascript": ">=7.0.3",
     "effect": ">=3.20.0"
+  },
+  "resolutions": {
+    "postcss": "8.5.10"
   }
 }
