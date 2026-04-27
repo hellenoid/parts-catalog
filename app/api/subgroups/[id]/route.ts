@@ -1,16 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connect from '../../lib/mongodb';
+import connect from '../../../lib/mongodb';
 import Subgroup from '../../models/Subgroup';
 
 export async function PUT(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await connect();
     
     const body = await request.json();
-    const { id } = params;
+    const { id } = await params;
     
     // Валідація обов'язкових полів
     const missingFields = [];
@@ -90,12 +90,12 @@ export async function PUT(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await connect();
     
-    const { id } = params;
+    const { id } = await params;
     
     const deletedSubgroup = await Subgroup.findByIdAndDelete(id);
     
@@ -111,7 +111,7 @@ export async function DELETE(
       deletedSubgroup
     });
     
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error deleting subgroup:', error);
     return NextResponse.json(
       { error: error.message || 'Failed to delete subgroup' },

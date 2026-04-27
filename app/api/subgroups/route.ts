@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connect from '../lib/mongodb';
+import connect from '../../lib/mongodb';
 import Subgroup from '../models/Subgroup';
 
 export async function GET(request: NextRequest): Promise<NextResponse> {

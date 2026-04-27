@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connect from '../../../lib/mongodb';
-import Subgroup from '../../../models/Category';
+import connect from '../../lib/mongodb';
+import Subgroup from '../../models/Subgroup';
 
 export async function POST(request: NextRequest) {
   try {
@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
         await subgroup.save();
         importedCount++;
         
-      } catch (error) {
+      } catch (error: any) {
         errors.push({
           nameUA: subgroupData.nameUA,
           error: error.message
@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
       errors: errors.slice(0, 10) // Повертаємо тільки перші 10 помилок
     });
     
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error importing subgroups:', error);
     return NextResponse.json(
       { error: error.message || 'Failed to import subgroups' },
