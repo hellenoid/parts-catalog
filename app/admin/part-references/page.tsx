@@ -84,7 +84,8 @@ import {
   ContentCopy as CopyIcon,
   Image as ImageIcon,
   CloudUpload as CloudUploadIcon,
-  ClearAll as ClearAllIcon
+  ClearAll as ClearAllIcon,
+  Clear as ClearIcon
 } from '@mui/icons-material';
 
 interface PartReference {
@@ -175,6 +176,7 @@ const PartReferencesPage = () => {
   const [years, setYears] = useState<string[]>([]);
   const [siteSections, setSiteSections] = useState<string[]>([]);
   const [availableBrands, setAvailableBrands] = useState<string[]>([]);
+  const [groups, setGroups] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [copying, setCopying] = useState<string | null>(null);
@@ -520,6 +522,11 @@ const PartReferencesPage = () => {
     resetForm();
     setEditingPart(null);
     setOpen(true);
+  };
+
+  // Функція для очищення пошуку
+  const handleClearSearch = () => {
+    setSearchTerm('');
   };
 
   const handleCopy = async (part: PartReference) => {
@@ -919,6 +926,23 @@ const PartReferencesPage = () => {
     }
   };
 
+  // Завантаження груп
+  const fetchGroups = async () => {
+    try {
+      const response = await fetch('/api/groups?limit=1000');
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      const data = await response.json();
+      const groupNames = data.groups?.map((group: any) => group.nameUA) || [];
+      setGroups(groupNames.sort());
+    } catch (error) {
+      console.error('Error fetching groups:', error);
+      // Встановлюємо порожній масив при помилці
+      setGroups([]);
+    }
+  };
+
   // Формування списку брендів з марки та моделі
   const generateBrandsFromBrandModels = () => {
     const brandSet = new Set<string>();
@@ -949,6 +973,7 @@ const PartReferencesPage = () => {
     fetchBrandModels();
     fetchYears();
     fetchSiteSections();
+    fetchGroups();
   }, []);
 
   // Додатковий useEffect для початкового завантаження даних
@@ -2265,7 +2290,22 @@ const PartReferencesPage = () => {
                         <InputAdornment position="start">
                           <SearchIcon />
                         </InputAdornment>
-                      )
+                      ),
+                      endAdornment: searchTerm ? (
+                        <InputAdornment position="end">
+                          <IconButton
+                            size="small"
+                            onClick={handleClearSearch}
+                            sx={{ 
+                              '&:hover': { 
+                                backgroundColor: 'action.hover' 
+                              } 
+                            }}
+                          >
+                            <ClearIcon fontSize="small" />
+                          </IconButton>
+                        </InputAdornment>
+                      ) : null
                     }}
                   />
                 </Grid>
@@ -2278,9 +2318,9 @@ const PartReferencesPage = () => {
                       label="Група"
                     >
                       <MenuItem value="Всі групи">Всі групи</MenuItem>
-                      {categories.map(category => (
-                        <MenuItem key={category} value={category}>
-                          {category}
+                      {groups.map(group => (
+                        <MenuItem key={group} value={group}>
+                          {group}
                         </MenuItem>
                       ))}
                     </Select>

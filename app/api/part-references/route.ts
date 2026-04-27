@@ -55,12 +55,29 @@ export async function GET(request: NextRequest) {
     const filters: any = {};
     
     if (search) {
+      // Створюємо патерни для пошуку
+      const searchWithHyphens = search;
+      const searchWithoutHyphens = search.replace(/-/g, '');
+      
+      // Створюємо патерн, який дозволяє опціональні дефіси між символами
+      const flexiblePattern = search.split('').join('-?');
+      
       filters.$or = [
-        { partNumber: { $regex: search, $options: 'i' } },
-        { catalogNumber: { $regex: search, $options: 'i' } },
+        // Пошук по partNumber
+        { partNumber: { $regex: searchWithHyphens, $options: 'i' } },
+        { partNumber: { $regex: searchWithoutHyphens, $options: 'i' } },
+        { partNumber: { $regex: flexiblePattern, $options: 'i' } },
+        // Пошук по catalogNumber
+        { catalogNumber: { $regex: searchWithHyphens, $options: 'i' } },
+        { catalogNumber: { $regex: searchWithoutHyphens, $options: 'i' } },
+        { catalogNumber: { $regex: flexiblePattern, $options: 'i' } },
+        // Пошук по crossNumbers (масив)
+        { crossNumbers: { $regex: searchWithHyphens, $options: 'i' } },
+        { crossNumbers: { $regex: searchWithoutHyphens, $options: 'i' } },
+        { crossNumbers: { $regex: flexiblePattern, $options: 'i' } },
+        // Пошук по назвах
         { nameUA: { $regex: search, $options: 'i' } },
-        { nameRU: { $regex: search, $options: 'i' } },
-        { crossNumbers: { $in: [new RegExp(search, 'i')] } }
+        { nameRU: { $regex: search, $options: 'i' } }
       ];
     }
     
@@ -72,40 +89,13 @@ export async function GET(request: NextRequest) {
       filters.brand = brand;
     }
     
-    const parts = await PartReference.aggregate([
-      { $match: filters },
-      {
-        $addFields: {
-          sortOrder: {
-            $cond: [
-              { $regexMatch: { input: "$partNumber", regex: /A10/ } },
-              1,
-              { $cond: [
-                { $regexMatch: { input: "$partNumber", regex: /A11/ } },
-                2,
-                3
-              ]}
-            ]
-          }
-        }
-      },
-      { $sort: { sortOrder: 1, createdAt: -1 } },
-      { $skip: page * limit },
-      { $limit: limit },
-      { $project: { sortOrder: 0 } } // Видаляємо тимчасове поле
-    ]);
+        
+    const parts = await PartReference.find(filters)
+      .sort({ createdAt: -1 })
+      .skip(page * limit)
+      .limit(limit);
     
-    // Логуємо перший елемент для перевірки
-    if (parts.length > 0) {
-      const firstPart = parts[0];
-      console.log('First part from list:', {
-        partNumber: firstPart.partNumber,
-        hasCompatibleCars: 'compatibleCars' in firstPart,
-        compatibleCars: firstPart.compatibleCars,
-        allFields: Object.keys(firstPart)
-      });
-    }
-    
+        
     const totalCount = await PartReference.countDocuments(filters);
     
     return NextResponse.json({

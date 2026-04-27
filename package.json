@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.10.044",
+  "version": "2.10.045",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
@@ -136,9 +136,9 @@
     "ajv": "^8.18.0",
     "minimatch": ">=10.2.1",
     "serialize-javascript": ">=7.0.3",
-    "effect": ">=3.20.0"
-  },
-  "resolutions": {
-    "postcss": "8.5.10"
+    "effect": ">=3.20.0",
+    "next": {
+      "postcss": "8.5.10"
+    }
   }
 }
