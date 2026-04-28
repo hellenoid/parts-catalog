@@ -100,7 +100,11 @@ export async function PUT(
     }
     
     // Виконуємо синхронізацію з OE базою
-    let syncResults = [];
+    let syncResults: Array<{
+      fieldName: string;
+      matchedCount: number;
+      modifiedCount: number;
+    }> = [];
     if (syncPromises.length > 0) {
       try {
         syncResults = await Promise.all(syncPromises);
