@@ -48,7 +48,7 @@ async function searchOEParts(query: string, limit: number = 10) {
       mountingSide: part.mountingSide || '',
       engineCode: part.engineCode || '',
       gearboxCode: part.transmissionCode || '',
-      category: part.category || '',
+      category: part.subgroup || part.category || '',
       subgroup: part.group || ''
     }));
     
@@ -121,7 +121,7 @@ async function findOEPartByNumber(partNumber: string) {
       mountingSide: part.mountingSide || '',
       engineCode: part.engineCode || '',
       gearboxCode: part.transmissionCode || '',
-      category: part.category || '',
+      category: part.subgroup || part.category || '',
       subgroup: part.group || ''
     };
     

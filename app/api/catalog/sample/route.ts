@@ -235,7 +235,8 @@ export async function GET(request: Request) {
         // Поля з partreferences
         alternativeNameUA: part.alternativeNameUA || '',
         alternativeNameRU: part.alternativeNameRU || '',
-        category: part.category || '',
+        category: part.subgroup || part.category || '',
+        subgroup: part.subgroup || part.category || '',
         group: part.group || '',
         descriptionHTMLUA: part.descriptionHTMLUA || '',
         descriptionHTMLRU: part.descriptionHTMLRU || '',

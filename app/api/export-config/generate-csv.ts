@@ -449,6 +449,25 @@ export async function generateCSV(
       return 0;
     }
     
+    // Спеціальна обробка для полів category, subgroup та group
+    if (col === 'category') {
+      // Повертаємо дані з поля subgroup (нове поле), якщо є, інакше з category (старе поле)
+      const categoryValue = partData.subgroup || partData.category || '';
+      return categoryValue;
+    }
+    
+    if (col === 'subgroup') {
+      // Повертаємо дані з поля subgroup, якщо є, інакше з category
+      const subgroupValue = partData.subgroup || partData.category || '';
+      return subgroupValue;
+    }
+    
+    if (col === 'group') {
+      // Повертаємо дані з поля group (Група)
+      const groupValue = partData.group || '';
+      return groupValue;
+    }
+    
     return partData[col];
   };
 

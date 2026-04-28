@@ -144,6 +144,7 @@ export async function GET() {
         images: 'Зображення',
         createdAt: 'Дата створення товару',
         category: 'Підгрупа',
+        subgroup: 'Підгрупа (alt)',
         group: 'Група',
         descriptionHTMLUA: 'Опис HTML українською',
         descriptionHTMLRU: 'Опис HTML російською',
