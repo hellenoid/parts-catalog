@@ -395,8 +395,16 @@ export async function generateCSV(
       
       // Спеціальна обробка для oe_category
       if (col === 'oe_category') {
-        // oe_category має брати дані підгрупи, але в OE базі category містить дані групи
-        // Спробуємо взяти з основної бази даних
+        // В OE базі поля переплутані: category містить дані групи, group містить дані підгрупи
+        // Тому oe_category має брати дані з oeData.group
+        const oeSubgroupValue = oeData?.group || '';
+        if (oeSubgroupValue) {
+          if (parts.indexOf(partData) === 0) {
+            console.log('DEBUG: oe_category using OE group (subgroup):', oeSubgroupValue);
+          }
+          return oeSubgroupValue;
+        }
+        // Fallback на основну базу даних
         const mainCategoryValue = partData.subgroup || partData.category || '';
         if (mainCategoryValue) {
           if (parts.indexOf(partData) === 0) {
@@ -404,28 +412,39 @@ export async function generateCSV(
           }
           return mainCategoryValue;
         }
-        // Якщо в основній базі немає, використовуємо OE category
+        // Останній fallback на OE category (хоч це і група)
         const oeCategoryValue = oeData?.category || '';
         if (parts.indexOf(partData) === 0) {
-          console.log('DEBUG: oe_category using OE data:', oeCategoryValue);
+          console.log('DEBUG: oe_category using OE category (group) as last fallback:', oeCategoryValue);
         }
         return oeCategoryValue;
       }
       
       // Спеціальна обробка для oe_group
       if (col === 'oe_group') {
-        // oe_group має брати дані групи
-        const mainGroupValue = partData.group || '';
-        const oeGroupValue = oeData?.group || '';
-        const finalGroupValue = oeGroupValue || mainGroupValue;
-        if (parts.indexOf(partData) === 0) {
-          console.log('DEBUG: oe_group:', {
-            mainGroup: mainGroupValue,
-            oeGroup: oeGroupValue,
-            final: finalGroupValue
-          });
+        // В OE базі поля переплутані: category містить дані групи, group містить дані підгрупи
+        // Тому oe_group має брати дані з oeData.category
+        const oeGroupValue = oeData?.category || '';
+        if (oeGroupValue) {
+          if (parts.indexOf(partData) === 0) {
+            console.log('DEBUG: oe_group using OE category (group):', oeGroupValue);
+          }
+          return oeGroupValue;
         }
-        return finalGroupValue;
+        // Fallback на основну базу даних
+        const mainGroupValue = partData.group || '';
+        if (mainGroupValue) {
+          if (parts.indexOf(partData) === 0) {
+            console.log('DEBUG: oe_group using main data:', mainGroupValue);
+          }
+          return mainGroupValue;
+        }
+        // Останній fallback на OE group (хоч це і підгрупа)
+        const oeSubgroupValue = oeData?.group || '';
+        if (parts.indexOf(partData) === 0) {
+          console.log('DEBUG: oe_group using OE group (subgroup) as last fallback:', oeSubgroupValue);
+        }
+        return oeSubgroupValue;
       }
       
       const oeValue = oeData?.[actualCol];
