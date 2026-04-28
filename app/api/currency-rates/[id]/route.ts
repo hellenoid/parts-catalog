@@ -37,15 +37,12 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    console.log('🔍 PUT /api/currency-rates/[id] started');
     await connect();
     
     const resolvedParams = await params;
     const id = resolvedParams.id;
-    console.log('📝 Updating rate ID:', id);
     
     const body = await request.json();
-    console.log('📝 Request body:', body);
     
     // Валідація валюти
     if (body.currency) {
@@ -141,25 +138,18 @@ export async function PUT(
     if (body.buyRate !== undefined) updateData.buyRate = parseFloat(body.buyRate);
     if (body.sellRate !== undefined) updateData.sellRate = parseFloat(body.sellRate);
     
-    console.log('🔄 Update data prepared:', updateData);
-    
     const currencyRate = await CurrencyRate.findByIdAndUpdate(
       id,
-      updateData,
+      { $set: updateData },
       { new: true, runValidators: true }
     );
     
-    console.log('📄 Update result:', currencyRate ? currencyRate._id : null);
-    
     if (!currencyRate) {
-      console.log('❌ Currency rate not found for update');
       return NextResponse.json(
         { error: 'Курс валют не знайдено' },
         { status: 404 }
       );
     }
-    
-    console.log('✅ Currency rate updated successfully:', currencyRate._id);
     
     return NextResponse.json(currencyRate);
     

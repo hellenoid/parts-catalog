@@ -37,11 +37,10 @@ export async function GET(request: NextRequest) {
     // Фільтруємо за користувачем, якщо не адмін
     if (currentUser && currentUser.role !== 'admin') {
       query.userId = currentUser._id;
-      console.log('🔒 Фільтруємо аукціони для користувача:', currentUser._id);
     } else if (currentUser && currentUser.role === 'admin') {
-      console.log('👑 Адмін бачить всі аукціони');
+      // Адмін бачить всі аукціони
     } else {
-      console.log('❌ Користувач не автентифікований, показуємо всі аукціони');
+      // Користувач не автентифікований, показуємо всі аукціони
     }
     
     const auctions = await Auction.find(query)
@@ -73,19 +72,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    console.log('POST request body:', body);
-    console.log('POST request specific fields:', {
-      carMake: body.carMake,
-      carModel: body.carModel,
-      carYear: body.carYear,
-      engineVolume: body.engineVolume,
-      auctionName: body.auctionName,
-      carMakeType: typeof body.carMake,
-      carModelType: typeof body.carModel,
-      carYearType: typeof body.carYear,
-      engineVolumeType: typeof body.engineVolume,
-      auctionNameType: typeof body.auctionName
-    });
+    
+    const { carMake, carModel, carYear, carVin, carBody, carEngine, carTransmission, carDrive, carColor, carMileage, carMileageUnit, carFuelType, carDescription, carImages, carStatus, auctionUrl, bidAmount, userId, auctionEndTime } = body;
+    
     await connectToDatabase();
 
     // Get user information
@@ -162,21 +151,8 @@ export async function POST(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   try {
     const body = await request.json();
-    console.log('PUT request body:', body);
-    console.log('PUT request specific fields:', {
-      carMake: body.carMake,
-      carModel: body.carModel,
-      carYear: body.carYear,
-      engineVolume: body.engineVolume,
-      auctionName: body.auctionName,
-      carMakeType: typeof body.carMake,
-      carModelType: typeof body.carModel,
-      carYearType: typeof body.carYear,
-      engineVolumeType: typeof body.engineVolume,
-      auctionNameType: typeof body.auctionName
-    });
     
-    const { id } = body;
+    const { id, carMake, carModel, carYear, carVin, carBody, carEngine, carTransmission, carDrive, carColor, carMileage, carMileageUnit, carFuelType, carDescription, carImages, carStatus, auctionUrl, bidAmount, userId, auctionEndTime } = body;
     
     if (!id) {
       console.error('PUT error: Missing auction ID');
@@ -207,13 +183,6 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    console.log('Updating auction with data:', {
-      carMake: body.carMake,
-      carModel: body.carModel,
-      carYear: body.carYear,
-      engineVolume: body.engineVolume
-    });
-
     // Підготовка даних для оновлення
     const updateData = {
       carMake: body.carMake,
@@ -242,14 +211,11 @@ export async function PUT(request: NextRequest) {
       );
 
       if (!updatedAuction) {
-        console.error('PUT error: Auction not found for id:', id);
         return NextResponse.json(
           { error: 'Auction not found' },
           { status: 404 }
         );
       }
-
-      console.log('Auction updated successfully:', updatedAuction);
 
       // Convert dates to strings for JSON serialization
       const formattedAuction = {

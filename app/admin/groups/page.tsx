@@ -167,11 +167,7 @@ const GroupsPage = () => {
       const response = await fetch(`/api/groups?${params}`);
       const data = await response.json();
       
-      console.log('Groups API response:', data);
-      
-            
       if (reset) {
-        console.log('Setting groups:', data.groups || []);
         setGroups(data.groups || []);
       } else {
         setGroups(prev => {
@@ -725,7 +721,7 @@ const GroupsPage = () => {
                     },
                     transition: 'all 0.2s ease-in-out'
                   }}
-                  onClick={() => window.location.href = '/admin/categories'}
+                  onClick={() => window.location.href = '/admin/subgroups'}
                 >
                   <CardContent sx={{ 
                     display: 'flex', 

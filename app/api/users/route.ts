@@ -131,7 +131,7 @@ export async function POST(request: NextRequest) {
               await collection.dropIndex('email_1');
             } catch (e: any) {
               if (e.code !== 27) { // 27 = IndexNotFound
-                console.log('Index drop error:', e.message);
+                // Silent fail for index drop errors
               }
             }
             

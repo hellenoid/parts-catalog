@@ -6,7 +6,7 @@ param(
 )
 
 # Функція для визначення типу змін автоматично
-function Detect-ChangeType {
+function Get-ChangeType {
     Write-Host "Аналізуючи зміни для визначення типу оновлення..." -ForegroundColor Yellow
     
     try {
@@ -31,7 +31,7 @@ function Detect-ChangeType {
 
 # Отримуємо тип оновлення
 if ($ChangeType -eq "auto") {
-    $ChangeType = Detect-ChangeType
+    $ChangeType = Get-ChangeType
 }
 
 Write-Host "Тип оновлення: $ChangeType" -ForegroundColor Green

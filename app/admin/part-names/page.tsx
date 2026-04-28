@@ -332,7 +332,7 @@ const PartNamesPage = () => {
   
   // Стан для фільтрованих списків
   const [filteredGroups, setFilteredGroups] = useState<{_id: string, nameUA: string, nameRU: string, category?: string}[]>([]);
-  const [filteredCategories, setFilteredCategories] = useState<{_id: string, nameUA: string, nameRU: string}[]>([]);
+  const [filteredSubgroups, setFilteredSubgroups] = useState<{_id: string, nameUA: string, nameRU: string}[]>([]);
   
   const [formData, setFormData] = useState({
     nameUA: '',
@@ -375,7 +375,7 @@ const PartNamesPage = () => {
     
     // Використовуємо мемоізовані відсортовані дані
     setFilteredGroups(sortedSubgroupsForReset);
-    setFilteredCategories(groupsList);
+    setFilteredSubgroups(groupsList);
   }, [sortedSubgroupsForReset, groupsList]);
 
   // Завантажуємо збережені ширини стовпців після гідратації
@@ -386,7 +386,7 @@ const PartNamesPage = () => {
         const savedWidths = JSON.parse(saved);
         setColumnWidths(savedWidths);
       } catch (e) {
-        console.warn('Failed to parse saved column widths:', e);
+        // Silent fail for localStorage parsing errors
       }
     }
   }, []);
@@ -435,10 +435,6 @@ const PartNamesPage = () => {
       const response = await fetch(`/api/groups?${params}`);
       const data = await response.json();
       
-      // Debug: логуємо дані для перевірки
-      console.log('Groups API response:', data);
-      console.log('Groups data:', data.groups);
-      
       // Сортуємо за sequenceNumber
       const sortedGroups = (data.groups || []).sort((a: any, b: any) => a.sequenceNumber - b.sequenceNumber);
       
@@ -475,19 +471,15 @@ const PartNamesPage = () => {
       const response = await fetch(`/api/subgroups?${params}`);
       const data = await response.json();
       
-      // Debug: логуємо дані для перевірки
-      console.log('Subgroups API response:', data);
-      console.log('Subgroups data:', data.subgroups);
-      
       // Сортуємо за назвою (оскільки немає sequenceNumber)
       const sortedSubgroups = (data.subgroups || []).sort((a: any, b: any) => a.nameUA.localeCompare(b.nameUA, 'uk'));
       
       if (reset) {
         setSubgroupsList(sortedSubgroups);
-        setFilteredGroups(sortedSubgroups);
+        setFilteredSubgroups(sortedSubgroups);
       } else {
         setSubgroupsList(prev => [...prev, ...sortedSubgroups]);
-        setFilteredGroups(prev => [...prev, ...sortedSubgroups]);
+        setFilteredSubgroups(prev => [...prev, ...sortedSubgroups]);
       }
       
       setSubgroupsTotalCount(data.totalCount || 0);
@@ -537,11 +529,11 @@ const PartNamesPage = () => {
 
   // Ініціалізація фільтрованих списків після завантаження даних - оптимізовано
   useEffect(() => {
-    if (groupsList.length > 0 && filteredGroups.length === 0) {
+    if (groupsList.length > 0 && filteredSubgroups.length === 0) {
       // Групи вже відсортовані за sequenceNumber
-      setFilteredGroups(groupsList);
+      setFilteredSubgroups(groupsList);
     }
-  }, [groupsList.length, filteredGroups.length]);
+  }, [groupsList.length, filteredSubgroups.length]);
 
   useEffect(() => {
     if (subgroupsList.length > 0 && filteredGroups.length === 0) {
@@ -581,7 +573,18 @@ const PartNamesPage = () => {
       });
 
       if (response.ok) {
-        showNotification('Дані збережено успішно', 'success');
+        const data = await response.json();
+        let message = 'Дані збережено успішно';
+        
+        // Якщо є інформація про синхронізацію, додаємо до повідомлення
+        if (data.syncResults && data.syncResults.length > 0) {
+          const totalSynced = data.syncResults.reduce((sum: number, result: any) => sum + result.modifiedCount, 0);
+          if (totalSynced > 0) {
+            message += `. Оновлено ${totalSynced} записів в OE базі запчастин`;
+          }
+        }
+        
+        showNotification(message, 'success');
         setOpen(false);
         setEditingName(null);
         resetForm();
@@ -604,10 +607,11 @@ const PartNamesPage = () => {
       if (selectedGroup) {
         setFormData(prev => ({ ...prev, category: '', group: newGroup }));
         // Фільтруємо підгрупи, щоб показати тільки відповідні
-        fetchSubgroups(1, true, newGroup);
+        const filteredSubgroups = subgroupsList.filter((subgroup: any) => subgroup.category === newGroup);
+        setFilteredGroups(filteredSubgroups);
       }
     }
-  }, [findGroupByName]);
+  }, [findGroupByName, subgroupsList]);
 
   const handleCategoryChange = useCallback((newCategory: string) => {
     setFormData(prev => ({ ...prev, category: newCategory }));
@@ -620,7 +624,7 @@ const PartNamesPage = () => {
       }
     } else {
       // Якщо підгрупа не вибрана, показуємо всі групи
-      setFilteredGroups(groupsList);
+      setFilteredSubgroups(groupsList);
     }
   }, [findSubgroupByName, groupsList]);
 
@@ -940,7 +944,7 @@ const PartNamesPage = () => {
     [groupsList]
   );
   
-  const sortedCategoriesForFilter = useMemo(() => 
+  const sortedSubgroupsForFilter = useMemo(() => 
     [...new Set(subgroupsList.map((c: any) => c.nameUA))].sort((a, b) => a.localeCompare(b, 'uk')),
     [subgroupsList]
   );
@@ -948,13 +952,11 @@ const PartNamesPage = () => {
   // Мемоізовані опції для Autocomplete
   const groupOptions = useMemo(() => {
     const options = [...new Set(groupsList.map((group: any) => group.nameUA))];
-    console.log('Group options:', options);
     return options;
   }, [groupsList]);
 
   const subgroupOptions = useMemo(() => {
     const options = [...new Set(subgroupsList.map((subgroup: any) => subgroup.nameUA))];
-    console.log('Subgroup options:', options);
     return options;
   }, [subgroupsList]);
 
@@ -988,7 +990,7 @@ const PartNamesPage = () => {
     }
   }, [subgroupsLoading, subgroupsHasMore, subgroupsPage]);
 
-  const handleLoadMoreCategories = useCallback(() => {
+  const handleLoadMoreSubgroups = useCallback(() => {
     if (!groupsLoading && groupsHasMore) {
       const nextPage = groupsPage + 1;
       setGroupsPage(nextPage);
@@ -1478,7 +1480,7 @@ const PartNamesPage = () => {
                   <Autocomplete
                     fullWidth
                     size="small"
-                    options={['', ...sortedCategoriesForFilter]}
+                    options={['', ...sortedSubgroupsForFilter]}
                     value={selectedCategory}
                     onChange={handleCategoryFilterChange}
                     renderInput={(params) => (
@@ -1859,7 +1861,7 @@ const PartNamesPage = () => {
                       const { target } = event;
                       const listboxNode = target as HTMLElement;
                       if (listboxNode.scrollTop + listboxNode.clientHeight >= listboxNode.scrollHeight - 10) {
-                        handleLoadMoreCategories();
+                        handleLoadMoreSubgroups();
                       }
                     }
                   }}

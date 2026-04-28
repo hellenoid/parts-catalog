@@ -50,6 +50,7 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search') || '';
     const category = searchParams.get('category') || '';
     const brand = searchParams.get('brand') || '';
+    const subgroup = searchParams.get('subgroup') || '';
     
     // Побудова фільтрів
     const filters: any = {};
@@ -87,6 +88,10 @@ export async function GET(request: NextRequest) {
     
     if (brand) {
       filters.brand = brand;
+    }
+    
+    if (subgroup) {
+      filters.group = subgroup;
     }
     
         

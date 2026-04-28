@@ -265,7 +265,7 @@ const ToolsPage = () => {
                     </Typography>
                   </CardContent>
                   <CardActions>
-                    <Link href="/admin/categories" passHref>
+                    <Link href="/admin/subgroups" passHref>
                       <Buttons.Custom type="primary" text="Відкрити" />
                     </Link>
                   </CardActions>

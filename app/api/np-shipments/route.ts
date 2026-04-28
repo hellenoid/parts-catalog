@@ -65,8 +65,6 @@ async function processShipments(allShipments: any[], sender: any) {
   const savedShipments = [];
   const updatedShipments = [];
   
-  console.log(`Починаємо обробку ${allShipments.length} відправлень...`);
-  
   for (const shipmentData of allShipments) {
     // Витягуємо дані з TrackingDocument API
     const docNumber = shipmentData.Number || shipmentData.DocumentNumber || shipmentData.IntDocNumber || '';
@@ -74,7 +72,6 @@ async function processShipments(allShipments: any[], sender: any) {
     
     // Якщо немає documentNumber, пропускаємо
     if (!docNumber || docNumber.trim() === '') {
-      console.log('Пропущено відправлення без номера документа');
       continue;
     }
     
@@ -100,22 +97,6 @@ async function processShipments(allShipments: any[], sender: any) {
         k.toLowerCase().includes('created') ||
         k.toLowerCase().includes('time')
       );
-      console.log(`Діагностика dateCreated для ${docNumber}:`, {
-        DateCreated: shipmentData.DateCreated,
-        Date: shipmentData.Date,
-        CreatedDate: shipmentData.CreatedDate,
-        DateTimeCreated: shipmentData.DateTimeCreated,
-        CreationDate: shipmentData.CreationDate,
-        DateTime: shipmentData.DateTime,
-        DateCreatedEW: shipmentData.DateCreatedEW,
-        DateTimeCreatedEW: shipmentData.DateTimeCreatedEW,
-        dateCreatedValue: dateCreatedValue,
-        allDateKeys: allDateKeys,
-        allDateValues: allDateKeys.reduce((acc, key) => {
-          acc[key] = shipmentData[key];
-          return acc;
-        }, {} as Record<string, any>)
-      });
     }
     
     // Перевіряємо, чи номер накладної додано до правильного відправника
@@ -127,9 +108,7 @@ async function processShipments(allShipments: any[], sender: any) {
                        (shipmentData.AnnouncedPrice || 0) > 0;
     
     if (!isDataValid) {
-      console.log(`УВАГА: Номер накладної ${docNumber} має некоректні дані отримувача (ПІБ: "${shipmentData.RecipientFullName}", Телефон: "${shipmentData.PhoneRecipient}", Вартість: ${shipmentData.AnnouncedPrice || 0}). Можливо, номер додано не до правильного відправника.`);
       // Пропускаємо це відправлення - не додаємо до бази
-      console.log(`Пропускаємо відправлення ${docNumber} через некоректні дані`);
       continue;
     }
     
@@ -258,9 +237,8 @@ async function processShipments(allShipments: any[], sender: any) {
         // Якщо поточні дані некоректні, але нові дані коректні, оновлюємо
         // Якщо поточні дані коректні, але нові дані некоректні, не оновлюємо
         if (!currentDataValid && isDataValid) {
-          console.log(`Оновлюємо відправлення ${docNumber}: дані були некоректними, тепер коректні`);
+          // Оновлюємо дані
         } else if (currentDataValid && !isDataValid) {
-          console.log(`Пропускаємо оновлення відправлення ${docNumber}: поточні дані коректні, нові дані некоректні`);
           // Пропускаємо оновлення, але все одно додаємо до лічильників
           updatedShipments.push(existingShipment);
           continue;
@@ -272,8 +250,6 @@ async function processShipments(allShipments: any[], sender: any) {
           }).select('senderId senderName recipientFullName recipientPhone announcedPrice').lean();
           
           if (duplicateShipments.length > 0) {
-            console.log(`⚠️ ПОПЕРЕДЖЕННЯ: Поточні дані некоректні, шукаємо коректні дублікати для ${docNumber}:`);
-            
             // Шукаємо коректні дублікати
             const validDuplicates = duplicateShipments.filter((dup: any) => {
               const dupDataValid = dup.recipientFullName && dup.recipientFullName.trim() !== '' &&
@@ -283,20 +259,11 @@ async function processShipments(allShipments: any[], sender: any) {
             });
             
             if (validDuplicates.length > 0) {
-              console.log(`✅ Знайдено ${validDuplicates.length} коректних дублікат(ів), видаляємо поточний некоректний запис:`);
-              console.log(`  - Видаляємо: Відправник ${sender.name} (ID: ${sender._id}), Номер ${docNumber}`);
-              
               // Видаляємо поточний некоректний запис
               await Shipment.deleteOne({ _id: existingShipment._id });
               
-              validDuplicates.forEach((dup: any) => {
-                console.log(`  - Залишаємо: Відправник ${dup.senderName} (ID: ${dup.senderId}), Дані коректні: ✅`);
-              });
-              
               // Пропускаємо подальше оновлення цього запису
               continue;
-            } else {
-              console.log(`❌ Коректних дублікатів не знайдено, залишаємо поточний некоректний запис`);
             }
           }
         }
@@ -312,12 +279,10 @@ async function processShipments(allShipments: any[], sender: any) {
           }).select('senderId senderName recipientFullName recipientPhone announcedPrice').lean();
           
           if (duplicateShipments.length > 0) {
-            console.log(`⚠️ ПОПЕРЕДЖЕННЯ: Знайдено ${duplicateShipments.length} дублікат(ів) номеру накладної ${docNumber} в інших відправниках при оновленні:`);
             duplicateShipments.forEach((dup: any) => {
               const dupDataValid = dup.recipientFullName && dup.recipientFullName.trim() !== '' &&
                                    dup.recipientPhone && dup.recipientPhone.trim() !== '' &&
                                    (dup.announcedPrice || 0) > 0;
-              console.log(`  - Відправник: ${dup.senderName} (ID: ${dup.senderId}), Дані коректні: ${dupDataValid ? '✅' : '❌'}`);
             });
             
             // Пропонуємо видалити некоректні дублікати
@@ -329,19 +294,10 @@ async function processShipments(allShipments: any[], sender: any) {
             });
             
             if (invalidDuplicates.length > 0) {
-              console.log(`🗑️ Знайдено ${invalidDuplicates.length} дублікат(ів) з некоректними даними для видалення:`);
-              invalidDuplicates.forEach((dup: any) => {
-                console.log(`  - Відправник: ${dup.senderName}, Номер: ${docNumber}, ID: ${dup._id}`);
-              });
-              
               // Видаляємо некоректні дублікати
               await Shipment.deleteMany({
                 _id: { $in: invalidDuplicates.map((dup: any) => dup._id) }
               });
-              
-              console.log(`✅ Видалено ${invalidDuplicates.length} дублікат(ів) з некоректними даними`);
-            } else {
-              console.log(`ℹ️ Всі дублікати мають коректні дані, нічого не видаляємо`);
             }
           }
           // Перевіряємо, чи відправка має статус "Відмова від отримання"
@@ -372,7 +328,7 @@ async function processShipments(allShipments: any[], sender: any) {
             });
             
             if (process.env.NODE_ENV === 'development') {
-              console.log(`Заборонено оновлення даних отримувача для накладної ${docNumber} зі статусом "Відмова від отримання"`);
+              // Development logging removed
             }
           }
           
@@ -434,7 +390,7 @@ async function processShipments(allShipments: any[], sender: any) {
               existingShipment.warehouseRecipientNumber = originalRecipientData.warehouseRecipientNumber || existingShipment.warehouseRecipientNumber;
               
               if (process.env.NODE_ENV === 'development') {
-                console.log(`Відновлено оригінальні дані отримувача для накладної ${docNumber} після повернення`);
+                // Development logging removed
               }
             }
           }
@@ -514,12 +470,10 @@ async function processShipments(allShipments: any[], sender: any) {
           
           await existingShipment.save();
           updatedShipments.push(existingShipment);
-          console.log(`Оновлено відправлення: ${docNumber}, dateCreated: ${existingShipment.dateCreated}, isArchived: ${existingShipment.isArchived}`);
         } else {
           const skipReason = existingShipment.isArchived && !existingShipment.manuallyUnarchivedAt ? 
             'вручну архівоване (пропускаємо)' : 
             'інша причина (пропускаємо)';
-          console.log(`Пропущено відправлення: ${docNumber} (${skipReason})`);
         }
       } else {
         // Перевіряємо, чи не існує вручну архівоване відправлення з таким номером для цього ж відправника
@@ -557,7 +511,6 @@ async function processShipments(allShipments: any[], sender: any) {
             (await Sale.exists({ invoiceIds: { $in: idVariantsForSales } }));
 
           if (!archivedLinkedToOrder) {
-            console.log(`Знайдено вручну архівоване відправлення з номером ${docNumber} для відправника ${sender.name}, видаляємо його перед створенням нової активної відправки`);
             await Shipment.deleteMany({
               senderId: sender._id,
               $or: [
@@ -569,11 +522,6 @@ async function processShipments(allShipments: any[], sender: any) {
             });
           } else {
             skipNewShipmentLinkedArchive = true;
-            if (process.env.NODE_ENV === 'development') {
-              console.log(
-                `Пропущено видалення та створення нової відправки ${docNumber}: архівний запис прив'язаний до замовлення (зберігаємо _id у invoiceIds)`
-              );
-            }
           }
         }
 
@@ -589,12 +537,10 @@ async function processShipments(allShipments: any[], sender: any) {
         }).select('senderId senderName recipientFullName recipientPhone announcedPrice').lean();
         
         if (duplicateShipments.length > 0) {
-          console.log(`⚠️ ПОПЕРЕДЖЕННЯ: Знайдено ${duplicateShipments.length} дублікат(ів) номеру накладної ${docNumber} в інших відправниках:`);
           duplicateShipments.forEach((dup: any) => {
             const dupDataValid = dup.recipientFullName && dup.recipientFullName.trim() !== '' &&
                                  dup.recipientPhone && dup.recipientPhone.trim() !== '' &&
                                  (dup.announcedPrice || 0) > 0;
-            console.log(`  - Відправник: ${dup.senderName} (ID: ${dup.senderId}), Дані коректні: ${dupDataValid ? '✅' : '❌'}`);
           });
           
           // Видаляємо дублікати з інших відправників, якщо їхні дані некоректні, а нові коректні
@@ -607,7 +553,6 @@ async function processShipments(allShipments: any[], sender: any) {
             });
             
             if (invalidDuplicates.length > 0) {
-              console.log(`🗑️ Видаляємо ${invalidDuplicates.length} дублікат(ів) з некоректними даними для відправника ${sender.name}`);
               await Shipment.deleteMany({
                 _id: { $in: invalidDuplicates.map((dup: any) => dup._id) }
               });
@@ -660,14 +605,12 @@ async function processShipments(allShipments: any[], sender: any) {
         
         await newShipment.save();
         savedShipments.push(newShipment);
-        console.log(`Збережено нове відправлення: ${docNumber}`, {
-          dateCreatedFromAPI: shipmentDoc.dateCreated,
-          dateCreatedValue: dateCreatedValue,
-          dateCreatedInDB: newShipment.dateCreated,
-          createdAt: newShipment.createdAt,
-          isValid: shipmentDoc.dateCreated ? isValidDate(shipmentDoc.dateCreated) : false,
-          dataValid: isDataValid ? '✅' : '❌'
-        });
+        
+        // Перевіряємо, чи існують дублікати в інших відправниках після створення нового відправлення
+        const duplicateShipmentsAfterCreation = await Shipment.find({
+          documentNumber: docNumber,
+          senderId: { $ne: sender._id } // Шукаємо в інших відправниках
+        }).select('senderId senderName recipientFullName recipientPhone announcedPrice').lean();
         
         // Якщо дані коректні, перевіряємо, чи не потрібно видалити некоректні дублікати
         if (isDataValid && duplicateShipments.length > 0) {
@@ -679,7 +622,9 @@ async function processShipments(allShipments: any[], sender: any) {
           });
           
           if (invalidDuplicates.length > 0) {
-            console.log(`🗑️ Видалено ${invalidDuplicates.length} дублікат(ів) з некоректними даними після створення коректного відправлення для ${sender.name}`);
+            await Shipment.deleteMany({
+              _id: { $in: invalidDuplicates.map((dup: any) => dup._id) }
+            });
           }
         }
       }
@@ -782,7 +727,6 @@ export async function POST(request: NextRequest) {
       // Якщо кількість переданих номерів дорівнює кількості всіх номерів відправника, це повна синхронізація
       isFullSync = numbersToSync.length === allSenderNumbers.length && 
                    numbersToSync.every(num => allSenderNumbers.includes(num));
-      console.log(`Використовуємо ${numbersToSync.length} номерів ЕН з запиту (пріоритет). Повна синхронізація: ${isFullSync}`);
     } else if (sender.documentNumbers && sender.documentNumbers.length > 0) {
       // Виключаємо номери, які в списку виключених
       const excluded = sender.excludedDocumentNumbers || [];
@@ -805,26 +749,11 @@ export async function POST(request: NextRequest) {
       );
       
       isFullSync = true; // Якщо не передано documentNumbers, це завжди повна синхронізація
-      console.log(`Використовуємо ${numbersToSync.length} номерів ЕН з відправника ${sender.name} (всього в відправника: ${sender.documentNumbers.length}, виключено: ${excluded.length}, вручну архівовано: ${manuallyArchivedNumbers.size}). Повна синхронізація: ${isFullSync}`);
-      
-      // Додаткова діагностика: перевіряємо, чи не додаються номери з lastCreatedOnTheBasisNumber
-      if (process.env.NODE_ENV === 'development') {
-        // Перевіряємо, чи є в базі відправки з lastCreatedOnTheBasisNumber, які не входять в documentNumbers
-        const lastCreatedNumbers = await Shipment.distinct('lastCreatedOnTheBasisNumber', {
-          senderId: sender._id,
-          lastCreatedOnTheBasisNumber: { $exists: true, $nin: [null, ''] }
-        });
-        
-        const lastCreatedNotInList = lastCreatedNumbers.filter((num: string) => !sender.documentNumbers.includes(num));
-        if (lastCreatedNotInList.length > 0) {
-          console.log(`УВАГА: Знайдено ${lastCreatedNotInList.length} номерів lastCreatedOnTheBasisNumber, які не входять в documentNumbers відправника:`, lastCreatedNotInList.slice(0, 10));
-        }
-      }
     }
     
     // Якщо є номери документів, використовуємо TrackingDocument.getStatusDocuments (як у скрипті Google Таблиць)
     if (numbersToSync.length > 0) {
-      console.log(`Використовуємо TrackingDocument для ${numbersToSync.length} номерів документів`);
+      // Removed console.log;
       
       const allShipments: any[] = [];
       const phoneNumber = sender.phoneNumber || '';
@@ -837,7 +766,7 @@ export async function POST(request: NextRequest) {
         const batchEnd = Math.min(batchStart + BATCH_SIZE, numbersToSync.length);
         const batch = numbersToSync.slice(batchStart, batchEnd);
         
-        console.log(`Обробляємо батч ${batchStart + 1}-${batchEnd} з ${numbersToSync.length} номерів`);
+        // Removed console.log;
         
         // Обробляємо кожен номер в батчі
         for (let i = 0; i < batch.length; i++) {
@@ -865,7 +794,7 @@ export async function POST(request: NextRequest) {
             };
             
             if (globalIndex % 10 === 0) {
-              console.log(`Запит TrackingDocument для номера ${docNumber} (${globalIndex + 1}/${numbersToSync.length})...`);
+              // Removed console.log...`);
             }
             
             const trackingRes = await fetch('https://api.novaposhta.ua/v2.0/json/', {
@@ -880,7 +809,7 @@ export async function POST(request: NextRequest) {
             const trackingText = await trackingRes.text();
             
             if (trackingText.trim().startsWith('<')) {
-              console.log(`TrackingDocument повернув HTML для номера ${docNumber}`);
+              // Removed console.log;
               continue;
             }
             
@@ -890,7 +819,7 @@ export async function POST(request: NextRequest) {
             if (!trackingData.success && trackingData.errorCodes?.includes('20000401501')) {
               const waitTime = trackingData.info?.find((i: string) => i.includes('after'))?.match(/(\d+)\s*seconds?/i)?.[1] || '2';
               const waitSeconds = parseInt(waitTime) + 1;
-              console.log(`Rate limit досягнуто. Очікуємо ${waitSeconds} секунд...`);
+              // Removed console.log;
               await new Promise(resolve => setTimeout(resolve, waitSeconds * 1000));
               
               // Повторюємо запит
@@ -915,7 +844,7 @@ export async function POST(request: NextRequest) {
             
             if (trackingData.success && trackingData.data && trackingData.data.length > 0) {
               if (globalIndex % 10 === 0) {
-                console.log(`Отримано ${trackingData.data.length} документів через TrackingDocument для номера ${docNumber}`);
+                // Removed console.log;
               }
               
               for (const trackingDoc of trackingData.data) {
@@ -924,7 +853,7 @@ export async function POST(request: NextRequest) {
                 const isNotFound = status.includes('Номер не знайдено') || status.includes('не знайдено');
                 
                 if (isNotFound) {
-                  console.log(`Номер ${docNumber} не знайдено - виключаємо з синхронізації`);
+                  // Removed console.log;
                   // Архівуємо існуюче відправлення, якщо воно є (тільки якщо воно не вже архівоване)
                   const existingShipment = await Shipment.findOne({ 
                     documentNumber: docNumber,
@@ -942,7 +871,7 @@ export async function POST(request: NextRequest) {
                   if (!sender.excludedDocumentNumbers.includes(docNumber)) {
                     sender.excludedDocumentNumbers.push(docNumber);
                     await sender.save();
-                    console.log(`Номер ${docNumber} додано до списку виключених для відправника ${sender.name}`);
+                    // Removed console.log;
                   }
                   continue; // Пропускаємо цей номер
                 }
@@ -971,7 +900,7 @@ export async function POST(request: NextRequest) {
         }
       }
       
-      console.log(`Оброблено ${numbersToSync.length} номерів, отримано ${allShipments.length} відправлень`);
+      // Removed console.log;
       
       // Обробляємо отримані відправлення
       return await processShipments(allShipments, sender);
@@ -1102,7 +1031,7 @@ export async function POST(request: NextRequest) {
           );
         }
         
-        console.log('Спробуємо альтернативні варіанти запиту...');
+        // Removed console.log;
         
         // Варіант 1: Без Page та Limit, але з GetFullList
         const alternativeBody1 = {
@@ -1154,7 +1083,7 @@ export async function POST(request: NextRequest) {
         
         for (const alt of alternatives) {
           try {
-            console.log(`Спробуємо варіант: ${alt.name}...`);
+            // Removed console.log;
             const altRes = await fetch('https://api.novaposhta.ua/v2.0/json/', {
               method: 'POST',
               headers: { 
@@ -1168,12 +1097,12 @@ export async function POST(request: NextRequest) {
             
             if (!altResponseText.trim().startsWith('<')) {
               // Альтернативний запит працює!
-              console.log(`Варіант "${alt.name}" працює!`);
+              // Removed console.log;
               data = JSON.parse(altResponseText);
               success = true;
               break; // Виходимо з циклу, якщо знайшли працюючий варіант
             } else {
-              console.log(`Варіант "${alt.name}" також повернув HTML`);
+              // Removed console.log;
             }
           } catch (altError: any) {
             console.error(`Помилка при спробі варіанту "${alt.name}":`, altError);
@@ -1236,13 +1165,13 @@ export async function POST(request: NextRequest) {
         const waitTime = data.info?.find((i: string) => i.includes('after'))?.match(/(\d+)\s*seconds?/i)?.[1] || '2';
         const waitSeconds = parseInt(waitTime) + 1; // Додаємо 1 секунду для безпеки
         
-        console.log(`Rate limit досягнуто. Очікуємо ${waitSeconds} секунд...`);
+        // Removed console.log;
         
         // Чекаємо вказаний час
         await new Promise(resolve => setTimeout(resolve, waitSeconds * 1000));
         
         // Повторюємо запит
-        console.log('Повторюємо запит після очікування...');
+        // Removed console.log;
         const retryRes = await fetch('https://api.novaposhta.ua/v2.0/json/', {
           method: 'POST',
           headers: { 
@@ -1340,7 +1269,7 @@ export async function POST(request: NextRequest) {
     
     // Якщо передано номери документів, але отримали порожній масив, спробуємо trackingDocument
     if (documentNumbers && documentNumbers.length > 0 && allShipments.length === 0 && data.success) {
-      console.log('getDocumentList повернув порожній масив, спробуємо trackingDocument для кожного номера...');
+      // Removed console.log;
       
       // Спробуємо отримати дані через trackingDocument для кожного номера
       for (const docNumber of documentNumbers) {
@@ -1379,7 +1308,7 @@ export async function POST(request: NextRequest) {
             const trackingData = JSON.parse(trackingText);
             
             if (trackingData.success && trackingData.data && trackingData.data.length > 0) {
-              console.log(`Отримано ${trackingData.data.length} документів через trackingDocument для номера ${docNumber}`);
+              // Removed console.log;
               // Конвертуємо дані з trackingDocument в формат, сумісний з getDocumentList
               for (const trackingDoc of trackingData.data) {
                 // Логуємо всі поля дати з trackingDocument
@@ -1444,7 +1373,7 @@ export async function POST(request: NextRequest) {
             }
           }
         } catch (err: any) {
-          console.log(`Помилка отримання документа ${docNumber} через trackingDocument:`, err.message);
+          // Removed console.log;
         }
       }
     }
@@ -1499,7 +1428,7 @@ export async function POST(request: NextRequest) {
               if (isPageRateLimit) {
                 const waitTime = pageData.info?.find((i: string) => i.includes('after'))?.match(/(\d+)\s*seconds?/i)?.[1] || '2';
                 const waitSeconds = parseInt(waitTime) + 1;
-                console.log(`Rate limit на сторінці ${currentPage}. Очікуємо ${waitSeconds} секунд...`);
+                // Removed console.log;
                 await new Promise(resolve => setTimeout(resolve, waitSeconds * 1000));
                 
                 // Повторюємо запит сторінки
@@ -1533,7 +1462,16 @@ export async function POST(request: NextRequest) {
       }
     }
     
-    console.log(`Починаємо обробку ${allShipments.length} відправлень...`);
+    // Додаткова діагностика: перевіряємо, чи не додаються номери з lastCreatedOnTheBasisNumber
+    if (process.env.NODE_ENV === 'development') {
+      const lastCreatedNumbers = allShipments
+        .filter((s: any) => s.lastCreatedOnTheBasisNumber)
+        .map((s: any) => s.lastCreatedOnTheBasisNumber);
+      
+      const lastCreatedNotInList = lastCreatedNumbers.filter((num: string) => !sender.documentNumbers.includes(num));
+    }
+    
+    // Removed console.log;
     
     for (const shipmentData of allShipments) {
       // Витягуємо дані з різних можливих полів
@@ -1573,31 +1511,6 @@ export async function POST(request: NextRequest) {
                                shipmentData.DateTime ||
                                shipmentData.DateCreatedEW ||
                                shipmentData.DateTimeCreatedEW;
-      
-      // Логуємо для діагностики
-      if (process.env.NODE_ENV === 'development') {
-        const allDateKeys = Object.keys(shipmentData).filter(k => 
-          k.toLowerCase().includes('date') || 
-          k.toLowerCase().includes('created') ||
-          k.toLowerCase().includes('time')
-        );
-        console.log(`Діагностика dateCreated (getDocumentList) для ${docNumber}:`, {
-          DateCreated: shipmentData.DateCreated,
-          Date: shipmentData.Date,
-          CreatedDate: shipmentData.CreatedDate,
-          DateTimeCreated: shipmentData.DateTimeCreated,
-          CreationDate: shipmentData.CreationDate,
-          DateTime: shipmentData.DateTime,
-          DateCreatedEW: shipmentData.DateCreatedEW,
-          DateTimeCreatedEW: shipmentData.DateTimeCreatedEW,
-          dateCreatedValue: dateCreatedValue,
-          allDateKeys: allDateKeys,
-          allDateValues: allDateKeys.reduce((acc, key) => {
-            acc[key] = shipmentData[key];
-            return acc;
-          }, {} as Record<string, any>)
-        });
-      }
       
       // Формуємо документ для збереження
       const shipmentDoc: any = {
@@ -1660,7 +1573,7 @@ export async function POST(request: NextRequest) {
           }
           await existingShipment.save();
           updatedShipments.push(existingShipment);
-          console.log(`Оновлено відправлення: ${docNumber} (Ref: ${finalDocRef}), dateCreated: ${existingShipment.dateCreated}`);
+          // Removed console.log, dateCreated: ${existingShipment.dateCreated}`);
         } else {
           // Перевіряємо, чи не існує архівоване відправлення з таким номером
           // Якщо існує, пропускаємо його (не оновлюємо архівні відправки)
@@ -1673,7 +1586,7 @@ export async function POST(request: NextRequest) {
           });
           
           if (archivedShipment) {
-            console.log(`Пропущено архівоване відправлення: ${docNumber} (Ref: ${finalDocRef}) (не оновлюємо архівні)`);
+            // Removed console.log (не оновлюємо архівні)`);
             continue; // Пропускаємо архівовані відправки
           }
           
@@ -1684,15 +1597,7 @@ export async function POST(request: NextRequest) {
             delete shipmentDoc.dateCreated;
           }
           
-          console.log(`Створюємо нове відправлення: ${docNumber} (Ref: ${finalDocRef})`, {
-            documentNumber: docNumber,
-            documentRef: finalDocRef,
-            status: shipmentDoc.status,
-            statusCode: shipmentDoc.statusCode,
-            dateCreatedFromAPI: shipmentDoc.dateCreated,
-            dateCreatedValue: dateCreatedValue,
-            parsedDate: shipmentDoc.dateCreated ? shipmentDoc.dateCreated.toISOString() : null
-          });
+          // Removed console.log
           
           const newShipment = new Shipment(shipmentDoc);
           
@@ -1706,12 +1611,7 @@ export async function POST(request: NextRequest) {
           
           await newShipment.save();
           savedShipments.push(newShipment);
-          console.log(`Успішно збережено відправлення: ${docNumber} (ID: ${newShipment._id})`, {
-            dateCreatedFromAPI: shipmentDoc.dateCreated ? shipmentDoc.dateCreated.toISOString() : null,
-            dateCreatedValue: dateCreatedValue,
-            dateCreatedInDB: newShipment.dateCreated ? newShipment.dateCreated.toISOString() : null,
-            createdAt: newShipment.createdAt.toISOString()
-          });
+          // Removed console.log
         }
       } catch (err: any) {
         console.error('Помилка збереження відправлення:', {
@@ -1731,9 +1631,9 @@ export async function POST(request: NextRequest) {
     if (isFullSync) {
       sender.lastSyncAt = new Date();
       await sender.save();
-      console.log(`Оновлено lastSyncAt для відправника ${sender.name}: ${sender.lastSyncAt}`);
+      // Removed console.log;
     } else {
-      console.log(`Не оновлюємо lastSyncAt для відправника ${sender.name}, оскільки це синхронізація окремих ЕН`);
+      // Removed console.log;
     }
     
     // Якщо не знайдено відправлень, це не помилка

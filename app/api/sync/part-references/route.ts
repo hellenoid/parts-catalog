@@ -6,7 +6,8 @@ export async function POST(request: NextRequest) {
   try {
     await connect();
     
-    const { type, oldValue, newValue } = await request.json();
+    const body = await request.json();
+    const { type, oldValue, newValue } = body;
     
     
     let updateQuery: any = {};
@@ -84,6 +85,38 @@ export async function POST(request: NextRequest) {
             replacement: newValue 
           }
         };
+        break;
+        
+      case 'partName':
+        // Оновлюємо назви запчастин в OE базі при зміні в довіднику найменувань
+        updateQuery = { 
+          $or: [
+            { nameUA: oldValue },
+            { nameRU: oldValue },
+            { alternativeNameUA: oldValue },
+            { alternativeNameRU: oldValue }
+          ]
+        };
+        updateData = { 
+          $set: { 
+            updatedAt: new Date()
+          }
+        };
+        // Оновлюємо відповідні поля назв в залежності від того, що змінилося
+        // Передаємо додаткову інформацію про те, які поля саме оновлювати
+        if (body && body.fields) {
+          const { fields } = body;
+          if (fields.nameUA) updateData.$set.nameUA = newValue;
+          if (fields.nameRU) updateData.$set.nameRU = newValue;
+          if (fields.alternativeNameUA) updateData.$set.alternativeNameUA = newValue;
+          if (fields.alternativeNameRU) updateData.$set.alternativeNameRU = newValue;
+        } else {
+          // Якщо поля не вказані, оновлюємо всі можливі поля з новим значенням
+          updateData.$set.nameUA = newValue;
+          updateData.$set.nameRU = newValue;
+          updateData.$set.alternativeNameUA = newValue;
+          updateData.$set.alternativeNameRU = newValue;
+        }
         break;
         
       default:

@@ -613,6 +613,7 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
                       if (pathname.startsWith('/admin/part-names')) return 'import-file-names';
                       if (pathname.startsWith('/admin/groups')) return 'import-file-groups';
                       if (pathname.startsWith('/admin/categories')) return 'import-file-categories';
+                      if (pathname.startsWith('/admin/subgroups')) return 'import-file-subgroups';
                       if (pathname.startsWith('/admin/site-sections')) return 'import-file-site-sections';
                       if (pathname.startsWith('/admin/years')) return 'import-file-years';
                       if (pathname.startsWith('/admin/brand-models')) return 'import-file-brand-models';

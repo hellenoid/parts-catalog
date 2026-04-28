@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import PartNameDirectory from '../../models/PartNameDirectory';
+import PartReference from '../../models/PartReference';
 
 export async function GET(
   request: NextRequest,
@@ -43,20 +44,72 @@ export async function PUT(
     const id = resolvedParams.id;
     const body = await request.json();
     
-    const partName = await PartNameDirectory.findByIdAndUpdate(
-      id,
-      body,
-      { new: true, runValidators: true }
-    );
+    // Отримуємо старі дані для порівняння
+    const oldPartName = await PartNameDirectory.findById(id);
     
-    if (!partName) {
+    if (!oldPartName) {
       return NextResponse.json(
         { error: 'Part name not found' },
         { status: 404 }
       );
     }
     
-    return NextResponse.json(partName);
+    // Оновлюємо запис у довіднику
+    const updatedPartName = await PartNameDirectory.findByIdAndUpdate(
+      id,
+      body,
+      { new: true, runValidators: true }
+    );
+    
+    // Визначаємо, які поля змінилися
+    const changedFields = {};
+    const syncPromises = [];
+    
+    // Перевіряємо зміни в кожному полі назви
+    if (oldPartName.nameUA !== body.nameUA && body.nameUA) {
+      changedFields.nameUA = true;
+      syncPromises.push(
+        syncPartReferences(oldPartName.nameUA, body.nameUA, 'nameUA')
+      );
+    }
+    
+    if (oldPartName.nameRU !== body.nameRU && body.nameRU) {
+      changedFields.nameRU = true;
+      syncPromises.push(
+        syncPartReferences(oldPartName.nameRU, body.nameRU, 'nameRU')
+      );
+    }
+    
+    if (oldPartName.alternativeNameUA !== body.alternativeNameUA && body.alternativeNameUA) {
+      changedFields.alternativeNameUA = true;
+      syncPromises.push(
+        syncPartReferences(oldPartName.alternativeNameUA, body.alternativeNameUA, 'alternativeNameUA')
+      );
+    }
+    
+    if (oldPartName.alternativeNameRU !== body.alternativeNameRU && body.alternativeNameRU) {
+      changedFields.alternativeNameRU = true;
+      syncPromises.push(
+        syncPartReferences(oldPartName.alternativeNameRU, body.alternativeNameRU, 'alternativeNameRU')
+      );
+    }
+    
+    // Виконуємо синхронізацію з OE базою
+    let syncResults = [];
+    if (syncPromises.length > 0) {
+      try {
+        syncResults = await Promise.all(syncPromises);
+        console.log('Sync results:', syncResults);
+      } catch (syncError) {
+        console.error('Error syncing part references:', syncError);
+        // Не перериваємо операцію, але логуємо помилку
+      }
+    }
+    
+    return NextResponse.json({
+      ...updatedPartName.toObject(),
+      syncResults
+    });
     
   } catch (error) {
     console.error('Error updating part name:', error);
@@ -64,6 +117,48 @@ export async function PUT(
       { error: 'Failed to update part name' },
       { status: 500 }
     );
+  }
+}
+
+// Функція для синхронізації з OE базою
+async function syncPartReferences(oldValue: string, newValue: string, fieldName: string) {
+  try {
+    await connect();
+    
+    // Визначаємо, в якому полі шукати старе значення
+    let updateQuery: any = {};
+    let updateData: any = {};
+    
+    switch (fieldName) {
+      case 'nameUA':
+        updateQuery = { nameUA: oldValue };
+        updateData = { $set: { nameUA: newValue, updatedAt: new Date() } };
+        break;
+      case 'nameRU':
+        updateQuery = { nameRU: oldValue };
+        updateData = { $set: { nameRU: newValue, updatedAt: new Date() } };
+        break;
+      case 'alternativeNameUA':
+        updateQuery = { alternativeNameUA: oldValue };
+        updateData = { $set: { alternativeNameUA: newValue, updatedAt: new Date() } };
+        break;
+      case 'alternativeNameRU':
+        updateQuery = { alternativeNameRU: oldValue };
+        updateData = { $set: { alternativeNameRU: newValue, updatedAt: new Date() } };
+        break;
+    }
+    
+    const result = await PartReference.updateMany(updateQuery, updateData);
+    
+    return {
+      fieldName,
+      matchedCount: result.matchedCount,
+      modifiedCount: result.modifiedCount
+    };
+    
+  } catch (error) {
+    console.error(`Error syncing ${fieldName}:`, error);
+    throw error;
   }
 }
 

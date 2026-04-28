@@ -161,7 +161,7 @@ const SiteSectionsPage = () => {
         const savedWidths = JSON.parse(saved);
         setColumnWidths(savedWidths);
       } catch (e) {
-        console.warn('Failed to parse saved column widths:', e);
+        // Silent fail for localStorage parsing errors
       }
     }
   }, []);
@@ -901,7 +901,7 @@ const SiteSectionsPage = () => {
                     },
                     transition: 'all 0.2s ease-in-out'
                   }}
-                  onClick={() => window.location.href = '/admin/categories'}
+                  onClick={() => window.location.href = '/admin/subgroups'}
                 >
                   <CardContent sx={{ 
                     display: 'flex', 

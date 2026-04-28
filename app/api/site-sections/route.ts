@@ -28,8 +28,6 @@ export async function GET(request: NextRequest) {
       .skip(page * limit)
       .limit(limit);
     
-    console.log('GET /api/site-sections - перший запис:', siteSections[0]);
-    
     const totalCount = await SiteSection.countDocuments(filters);
     
     return NextResponse.json({

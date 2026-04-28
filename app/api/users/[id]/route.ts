@@ -7,8 +7,6 @@ import bcrypt from 'bcryptjs';
 
 export async function PUT(request: Request) {
   try {
-    console.log('🔍 API: Updating user...');
-    
     const cookieStore = await cookies();
     const token = cookieStore.get('token')?.value;
     if (!token) {
@@ -22,16 +20,6 @@ export async function PUT(request: Request) {
 
     const body = await request.json();
     const { name, email, phone, password, role, permissions } = body;
-    
-    console.log('📝 API: User data received:', {
-      name,
-      email,
-      phone,
-      role,
-      permissions,
-      shipmentsView: permissions?.shipmentsView,
-      shipmentsEdit: permissions?.shipmentsEdit
-    });
 
     if (!name || !phone) {
       return NextResponse.json({ error: 'Обовʼязкові поля: імʼя, телефон' }, { status: 400 });
@@ -79,12 +67,6 @@ export async function PUT(request: Request) {
       ...permissions
     } : currentPermissions;
 
-    console.log('🔍 API: Current permissions:', currentPermissions);
-    console.log('🔍 API: Received permissions:', permissions);
-    console.log('🔍 API: Merged permissions:', mergedPermissions);
-    console.log('🔍 API: shipmentsView:', mergedPermissions.shipmentsView);
-    console.log('🔍 API: shipmentsEdit:', mergedPermissions.shipmentsEdit);
-
     const updateData: any = {
       name,
       phone: currentUser.phone, // Використовуємо поточний телефон, не дозволяємо змінювати
@@ -108,16 +90,12 @@ export async function PUT(request: Request) {
       updateQuery.$set[`permissions.${key}`] = value === undefined ? false : value;
     });
     
-    console.log('🔧 API: Update query with permissions:', JSON.stringify(updateQuery, null, 2));
-    
     if (normalizedEmail) {
       updateQuery.$set.email = normalizedEmail;
     } else {
       // Видаляємо поле email, якщо воно порожнє
       updateQuery.$unset = { email: '' };
     }
-
-    console.log('🔧 API: Update query prepared:', updateQuery);
 
     try {
       const user = await User.findByIdAndUpdate(
@@ -129,12 +107,6 @@ export async function PUT(request: Request) {
       if (!user) {
         return NextResponse.json({ error: 'Користувача не знайдено' }, { status: 404 });
       }
-
-      console.log('✅ API: User updated successfully:', {
-        id: user._id,
-        name: user.name,
-        permissions: user.permissions
-      });
 
       return NextResponse.json({ user });
     } catch (updateError: any) {
@@ -157,7 +129,7 @@ export async function PUT(request: Request) {
               await collection.dropIndex('email_1');
             } catch (e: any) {
               if (e.code !== 27) { // 27 = IndexNotFound
-                console.log('Index drop error:', e.message);
+                // Silent fail for index drop errors
               }
             }
             

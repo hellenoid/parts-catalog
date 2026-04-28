@@ -17,8 +17,6 @@ export async function GET(request: Request) {
     const supply = searchParams.get('supply'); // Фільтр по поставці
     const sortBy = searchParams.get('sortBy'); // Параметр сортування
     
-    console.log('API Cars GET:', { universalSearch, carType, supply, sortBy, limit, skip });
-    
     await connectDB();
     
     if (universalSearch) {
@@ -114,8 +112,6 @@ export async function GET(request: Request) {
       const cars = result[0].cars;
       const total = result[0].totalCount[0] ? result[0].totalCount[0].total : 0;
       
-      console.log('API Cars Result:', { carsCount: cars.length, total, hasMore: skip + cars.length < total });
-      
       return NextResponse.json({
         cars,
         total,
@@ -188,8 +184,6 @@ export async function GET(request: Request) {
     
         const total = await Car.countDocuments(query);
         
-        console.log('API Cars Non-search Result:', { carsCount: cars.length, total, hasMore: skip + cars.length < total });
-    
         return NextResponse.json({
           cars,
           total,

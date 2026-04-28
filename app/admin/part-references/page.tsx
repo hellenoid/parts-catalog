@@ -166,6 +166,7 @@ const PartReferencesPage = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedBrand, setSelectedBrand] = useState('');
+  const [selectedSubgroup, setSelectedSubgroup] = useState('');
   const [showFilters, setShowFilters] = useState(false);
   const [deleteDialog, setDeleteDialog] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -177,6 +178,7 @@ const PartReferencesPage = () => {
   const [siteSections, setSiteSections] = useState<string[]>([]);
   const [availableBrands, setAvailableBrands] = useState<string[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
+  const [subgroups, setSubgroups] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [copying, setCopying] = useState<string | null>(null);
@@ -272,7 +274,7 @@ const PartReferencesPage = () => {
         const savedWidths = JSON.parse(saved);
         setColumnWidths(savedWidths);
       } catch (e) {
-        console.warn('Failed to parse saved column widths:', e);
+        // Silent fail for localStorage parsing errors
       }
     }
   }, []);
@@ -423,6 +425,7 @@ const PartReferencesPage = () => {
       if (searchTerm) params.append('search', searchTerm);
       if (selectedCategory) params.append('category', selectedCategory);
       if (selectedBrand) params.append('brand', selectedBrand);
+      if (selectedSubgroup) params.append('subgroup', selectedSubgroup);
       
       const response = await fetch(`/api/part-references?${params}`);
       
@@ -484,6 +487,11 @@ const PartReferencesPage = () => {
 
   const handleEdit = (part: PartReference) => {
     setEditingPart(part);
+    
+    // Парсимо існуючі сумісні автомобілі з HTML
+    const existingCars = parseCompatibleCarsFromHTML(part.descriptionHTMLUA || '');
+    setCompatibleCars(existingCars);
+    
     setFormData({
       partNumber: part.partNumber || '',
       crossNumbers: part.crossNumbers || [],
@@ -521,6 +529,7 @@ const PartReferencesPage = () => {
   const handleOpen = () => {
     resetForm();
     setEditingPart(null);
+    setCompatibleCars([]); // Очищуємо сумісні автомобілі для нової запчастини
     setOpen(true);
   };
 
@@ -835,7 +844,6 @@ const PartReferencesPage = () => {
   // Функція для обробки кліку на рядок
   const handleRowClick = useCallback((part: PartReference) => {
     // Можна додати логіку для обробки кліку на рядок
-    console.log('Row clicked:', part._id);
   }, []);
 
   // Функція для обробки кліку на номер
@@ -843,7 +851,6 @@ const PartReferencesPage = () => {
     return (e: React.MouseEvent) => {
       e.stopPropagation();
       // Можна додати логіку для обробки кліку на номер
-      console.log('Number clicked:', value, field);
     };
   }, []);
 
@@ -943,6 +950,23 @@ const PartReferencesPage = () => {
     }
   };
 
+  // Завантаження підгруп
+  const fetchSubgroups = async () => {
+    try {
+      const response = await fetch('/api/subgroups?limit=1000');
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      const data = await response.json();
+      const subgroupNames = data.subgroups?.map((subgroup: any) => subgroup.nameUA) || [];
+      setSubgroups(subgroupNames.sort());
+    } catch (error) {
+      console.error('Error fetching subgroups:', error);
+      // Встановлюємо порожній масив при помилці
+      setSubgroups([]);
+    }
+  };
+
   // Формування списку брендів з марки та моделі
   const generateBrandsFromBrandModels = () => {
     const brandSet = new Set<string>();
@@ -965,7 +989,7 @@ const PartReferencesPage = () => {
 
   useEffect(() => {
     fetchPartReferences();
-  }, [searchTerm, selectedCategory, selectedBrand]);
+  }, [searchTerm, selectedCategory, selectedBrand, selectedSubgroup]);
 
   // Завантаження даних для фільтрів при першому рендері
   useEffect(() => {
@@ -974,6 +998,7 @@ const PartReferencesPage = () => {
     fetchYears();
     fetchSiteSections();
     fetchGroups();
+    fetchSubgroups();
   }, []);
 
   // Додатковий useEffect для початкового завантаження даних
@@ -1313,8 +1338,6 @@ const PartReferencesPage = () => {
       siteSection: siteSectionValue,
       descriptionHTMLUA: updatedBrandModelDescription || updatedYearDescription || updatedSiteSectionDescription || prev.descriptionHTMLUA
     }));
-    
-    console.log('Автоматично заповнено розділи:', detected);
   }, [compatibleCars, detectSiteSections]);
 
   // Функція для перекладу типів двигунів
@@ -1366,13 +1389,52 @@ const PartReferencesPage = () => {
     return translatedEngines.join(', ');
   };
 
+  // Функція для парсингу сумісних автомобілів з HTML таблиці
+  const parseCompatibleCarsFromHTML = (html: string): CompatibleCar[] => {
+    if (!html) return [];
+    
+    const cars: CompatibleCar[] = [];
+    
+    // Створюємо DOM елемент для парсингу HTML
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, 'text/html');
+    
+    // Знаходимо всі рядки таблиці
+    const rows = doc.querySelectorAll('table tbody tr');
+    
+    rows.forEach((row, index) => {
+      const cells = row.querySelectorAll('td');
+      if (cells.length >= 4) { // Мінімум 4 клітинки (Рік, Марка, Модель, Двигун)
+        const car: CompatibleCar = {
+          id: (Date.now() + index).toString(),
+          year: cells[0]?.textContent?.trim() || '',
+          make: cells[1]?.textContent?.trim() || '',
+          model: cells[2]?.textContent?.trim() || '',
+          trim: cells.length > 4 ? cells[3]?.textContent?.trim() || '' : '', // Якщо 5 колонок
+          engine: cells.length > 4 ? cells[4]?.textContent?.trim() || '' : (cells[3]?.textContent?.trim() || '') // Якщо 5 колонок
+        };
+        
+        // Пропускаємо порожні рядки
+        if (car.year && car.make && car.model) {
+          cars.push(car);
+        }
+      }
+    });
+    
+    return cars;
+  };
+
   // Функція для генерації HTML таблиці сумісних автомобілів
-  const generateCompatibleCarsTable = (cars: CompatibleCar[], language: 'UA' | 'RU') => {
+  const generateCompatibleCarsTable = (cars: CompatibleCar[], language: 'UA' | 'RU', includeTrim: boolean = false) => {
     if (!cars || cars.length === 0) return '';
 
-    const headers = language === 'UA' 
-      ? ['Рік', 'Марка', 'Модель', 'Комплектація', 'Двигун']
-      : ['Год', 'Марка', 'Модель', 'Комплектация', 'Двигатель'];
+    const headers = includeTrim 
+      ? (language === 'UA' 
+        ? ['Рік', 'Марка', 'Модель', 'Комплектація', 'Двигун']
+        : ['Год', 'Марка', 'Модель', 'Комплектация', 'Двигатель'])
+      : (language === 'UA' 
+        ? ['Рік', 'Марка', 'Модель', 'Двигун']
+        : ['Год', 'Марка', 'Модель', 'Двигатель']);
 
     // Сортуємо автомобілі за маркою, роком (за спаданням), моделлю
     const sortedCars = [...cars].sort((a, b) => {
@@ -1402,7 +1464,9 @@ const PartReferencesPage = () => {
       tableHTML += `<td>${car.year}</td>`;
       tableHTML += `<td>${car.make}</td>`;
       tableHTML += `<td>${car.model}</td>`;
-      tableHTML += `<td>${car.trim || '-'}</td>`;
+      if (includeTrim) {
+        tableHTML += `<td>${car.trim || '-'}</td>`;
+      }
       tableHTML += `<td>${translatedEngine}</td>`;
       tableHTML += `</tr>\n`;
     });
@@ -1414,16 +1478,15 @@ const PartReferencesPage = () => {
   // Автоматичне оновлення HTML описів при зміні сумісних автомобілів
   const updateHTMLDescriptions = useCallback(() => {
     if (compatibleCars.length > 0) {
-      const tableUA = generateCompatibleCarsTable(compatibleCars, 'UA');
-      const tableRU = generateCompatibleCarsTable(compatibleCars, 'RU');
+      // Генеруємо таблиці без колонки комплектації для нових записів
+      const tableUA = generateCompatibleCarsTable(compatibleCars, 'UA', false);
+      const tableRU = generateCompatibleCarsTable(compatibleCars, 'RU', false);
       
       setFormData(prev => ({
         ...prev,
         descriptionHTMLUA: tableUA,
         descriptionHTMLRU: tableRU
       }));
-      
-      console.log('Автоматично оновлено HTML таблиці для', compatibleCars.length, 'автомобілів');
     } else {
       // Очищуємо таблиці коли немає автомобілів
       setFormData(prev => ({
@@ -1431,18 +1494,15 @@ const PartReferencesPage = () => {
         descriptionHTMLUA: '',
         descriptionHTMLRU: ''
       }));
-      console.log('Очищено HTML таблиці - немає сумісних автомобілів');
     }
   }, [compatibleCars]);
 
   // Автоматично заповнюємо розділи при зміні сумісних автомобілів
   useEffect(() => {
     if (compatibleCars.length > 0) {
-      console.log('Автоматична генерація розділів для', compatibleCars.length, 'автомобілів');
       autoFillSiteSections();
     } else if (compatibleCars.length === 0) {
       // Очищуємо розділи коли немає автомобілів
-      console.log('Очищення розділів - немає сумісних автомобілів');
       setFormData(prev => ({
         ...prev,
         brandModel: '',
@@ -2085,7 +2145,7 @@ const PartReferencesPage = () => {
                     },
                     transition: 'all 0.2s ease-in-out'
                   }}
-                  onClick={() => window.location.href = '/admin/categories'}
+                  onClick={() => window.location.href = '/admin/subgroups'}
                 >
                 <CardContent sx={{ 
                   display: 'flex', 
@@ -2338,6 +2398,23 @@ const PartReferencesPage = () => {
                       {brands.map(brand => (
                         <MenuItem key={brand} value={brand}>
                           {brand}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12} md={3}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>Підгрупа</InputLabel>
+                    <Select
+                      value={selectedSubgroup}
+                      onChange={(e) => setSelectedSubgroup(e.target.value)}
+                      label="Підгрупа"
+                    >
+                      <MenuItem value="Всі підгрупи">Всі підгрупи</MenuItem>
+                      {subgroups.map(subgroup => (
+                        <MenuItem key={subgroup} value={subgroup}>
+                          {subgroup}
                         </MenuItem>
                       ))}
                     </Select>
@@ -2717,7 +2794,7 @@ const PartReferencesPage = () => {
                   <TableRow>
                     <TableCell colSpan={columns.length} sx={{ textAlign: 'center', py: 4 }}>
                       <Typography variant="body1" color="text.secondary">
-                        {searchTerm || selectedCategory || selectedBrand 
+                        {searchTerm || selectedCategory || selectedBrand || selectedSubgroup
                           ? 'Запчастини не знайдено' 
                           : 'Немає даних'}
                       </Typography>
@@ -3060,7 +3137,12 @@ const PartReferencesPage = () => {
                 <Button
                   variant="outlined"
                   startIcon={<CarIcon />}
-                  onClick={() => setCompatibleCarsModalOpen(true)}
+                  onClick={() => {
+    // Парсимо існуючі автомобілі з HTML при відкритті модального вікна
+    const existingCars = parseCompatibleCarsFromHTML(formData.descriptionHTMLUA || '');
+    setCompatibleCars(existingCars);
+    setCompatibleCarsModalOpen(true);
+  }}
                   sx={{ mr: 2, mb: 2 }}
                 >
                   Додати/Редагувати ({compatibleCars.length})

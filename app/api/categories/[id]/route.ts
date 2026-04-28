@@ -88,8 +88,6 @@ export async function PUT(
       );
     }
     
-    console.log(`✅ Оновлено категорію "${category.nameUA}" з sequenceNumber: ${category.sequenceNumber}`);
-    
     return NextResponse.json(category);
     
   } catch (error: any) {

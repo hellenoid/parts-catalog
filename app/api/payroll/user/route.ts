@@ -116,77 +116,33 @@ export async function GET(request: NextRequest) {
       let receivedUAHFromUAHPayments = 0;
       let receivedUAHFromUSDPayments = 0;
       if (userPayroll.payments && Array.isArray(userPayroll.payments)) {
-        console.log('=== ДІАГНОСТИКА API USER PAYROLL ===');
-        console.log('Кількість платежів:', userPayroll.payments.length);
-        console.log('Повний список платежів:');
-        userPayroll.payments.forEach((payment: any, index: number) => {
-          console.log(`Платіж ${index + 1}:`, {
-            amount: payment.amount,
-            currency: payment.currency,
-            originalCurrency: payment.originalCurrency,
-            exchangeRate: payment.exchangeRate,
-            paymentDate: payment.paymentDate
-          });
-        });
-        console.log('=====================================');
-        
         receivedAmountUSD = userPayroll.payments.reduce((sum: number, payment: any) => {
-          console.log(`Платіж для receivedAmountUSD: amount=${payment.amount}, currency=${payment.currency}, originalCurrency=${payment.originalCurrency}, exchangeRate=${payment.exchangeRate}, relatedUahPayment=${payment.relatedUahPayment}, isAutoDeducted=${payment.isAutoDeducted}`);
-          console.log(`  -> Перевіряємо умови:`);
-          console.log(`     payment.originalCurrency === 'USD': ${payment.originalCurrency === 'USD'}`);
-          console.log(`     payment.isAutoDeducted: ${payment.isAutoDeducted}`);
-          console.log(`     payment.exchangeRate: ${payment.exchangeRate}`);
-          console.log(`     payment.currency === 'UAH': ${payment.currency === 'UAH'}`);
-          console.log(`     payment.currency === 'USD': ${payment.currency === 'USD'}`);
-          
           if (payment.originalCurrency === 'USD' && payment.exchangeRate) {
             const originalAmount = payment.amount / payment.exchangeRate;
             const uahAmount = payment.relatedUahPayment || payment.amount; // Використовуємо relatedUahPayment якщо є
             receivedUAHFromUSDPayments += uahAmount; // Додаємо UAH суму конвертованих платежів з USD
-            console.log(`  -> СПРАЦЮВАЛА умова originalCurrency === 'USD' && exchangeRate`);
-            console.log(`  -> Конвертований платіж (originalCurrency): ${uahAmount} UAH = ${originalAmount} USD, додаємо до receivedUAHFromUSDPayments: ${receivedUAHFromUSDPayments}`);
-            console.log(`  -> Додаємо до receivedAmountUSD: ${originalAmount}, поточна сума: ${sum + originalAmount}`);
             return sum + originalAmount;
           } else if (payment.isAutoDeducted && payment.exchangeRate && payment.currency === 'USD') {
             // Це автоматично списаний платіж з USD, payment.amount вже є оригінальною сумою в USD
             const originalAmount = payment.amount; // Не конвертуємо, бо payment.amount вже в USD
             const uahAmount = payment.relatedUahPayment || payment.amount; // Використовуємо relatedUahPayment якщо є
             receivedUAHFromUSDPayments += uahAmount; // Додаємо UAH суму конвертованих платежів з USD
-            console.log(`  -> СПРАЦЮВАЛА умова isAutoDeducted && exchangeRate && currency === 'USD'`);
-            console.log(`  -> Автоматично списаний платіж: ${uahAmount} UAH = ${originalAmount} USD, додаємо до receivedUAHFromUSDPayments: ${receivedUAHFromUSDPayments}`);
-            console.log(`  -> Додаємо до receivedAmountUSD: ${originalAmount}, поточна сума: ${sum + originalAmount}`);
             return sum + originalAmount;
           } else if (payment.currency === 'UAH') {
             receivedUAHFromUAHPayments += payment.amount; // Додаємо UAH суму платежів в UAH
-            console.log(`  -> СПРАЦЮВАЛА умова currency === 'UAH'`);
-            console.log(`  -> Платіж в UAH: ${payment.amount} UAH, додаємо до receivedUAHFromUAHPayments: ${receivedUAHFromUAHPayments}`);
-            console.log(`  -> Не додаємо до receivedAmountUSD (це UAH платіж)`);
             return sum;
           } else if (payment.currency === 'USD' && payment.exchangeRate) {
             // Це також конвертований платіж, але originalCurrency не встановлено
             const originalAmount = payment.amount / payment.exchangeRate;
             const uahAmount = payment.relatedUahPayment || payment.amount; // Використовуємо relatedUahPayment якщо є
             receivedUAHFromUSDPayments += uahAmount; // Додаємо UAH суму конвертованих платежів з USD
-            console.log(`  -> СПРАЦЮВАЛА умова currency === 'USD' && exchangeRate`);
-            console.log(`  -> Конвертований платіж (currency+exchangeRate, originalCurrency undefined): ${uahAmount} UAH = ${originalAmount} USD, додаємо до receivedUAHFromUSDPayments: ${receivedUAHFromUSDPayments}`);
-            console.log(`  -> Додаємо до receivedAmountUSD: ${originalAmount}, поточна сума: ${sum + originalAmount}`);
             return sum + originalAmount;
           } else if (payment.currency === 'USD') {
-            console.log(`  -> СПРАЦЮВАЛА умова currency === 'USD' (без exchangeRate)`);
-            console.log(`  -> Звичайний USD платіж: ${payment.amount} USD`);
-            console.log(`  -> Додаємо до receivedAmountUSD: ${payment.amount}, поточна сума: ${sum + payment.amount}`);
             return sum + payment.amount;
           } else {
-            console.log(`  -> НЕ СПРАЦЮВАЛА жодна умова, пропускаємо платіж`);
             return sum;
           }
         }, 0);
-        
-        console.log('Підсумки API:');
-        console.log('receivedAmountUSD:', receivedAmountUSD);
-        console.log('receivedUAHFromUAHPayments:', receivedUAHFromUAHPayments);
-        console.log('receivedUAHFromUSDPayments:', receivedUAHFromUSDPayments);
-        console.log('=====================================');
       }
 
       return NextResponse.json({

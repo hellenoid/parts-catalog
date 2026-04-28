@@ -893,7 +893,7 @@ const BrandModelsPage = () => {
                     },
                     transition: 'all 0.2s ease-in-out'
                   }}
-                  onClick={() => window.location.href = '/admin/categories'}
+                  onClick={() => window.location.href = '/admin/subgroups'}
                 >
                 <CardContent sx={{ 
                   display: 'flex', 

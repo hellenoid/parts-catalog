@@ -37,15 +37,6 @@ export async function GET(
       return NextResponse.json({ error: 'Продаж не знайдено' }, { status: 404 });
     }
     
-    // Діагностика: логуємо дані замовлення при завантаженні
-    console.log('GET /api/sales/[id] - завантаження замовлення:', {
-      id,
-      saleItems: sale.saleItems?.length || 0,
-      partIds: sale.partIds?.length || 0,
-      manualItems: sale.manualItems?.length || 0
-    });
-    console.log('SaleItems з бази даних:', sale.saleItems);
-    
     // Нормалізуємо invoiceIds до рядків
     if (sale.invoiceIds && Array.isArray(sale.invoiceIds)) {
       (sale as any).invoiceIds = sale.invoiceIds.map((id: any) => {
@@ -92,12 +83,6 @@ export async function PUT(
     }
 
     const body = await request.json();
-    
-    // Діагностика: логуємо вхідні дані
-    console.log('PUT /api/sales/[id] - отримані дані:', {
-      saleItems: body.saleItems?.length || 0
-    });
-    console.log('SaleItems від клієнта:', body.saleItems);
     
     const {
       carId,
@@ -156,7 +141,6 @@ export async function PUT(
       updateData.invoiceIds = normalizedInvoiceIds;
     }
     if (saleItems !== undefined) {
-      console.log('Оновлення saleItems:', saleItems.length, 'товарів');
       updateData.saleItems = saleItems.length > 0 ? JSON.parse(JSON.stringify(saleItems)) : [];
       // Видаляємо старі поля сумісності при оновленні saleItems
       if (!updateData.$unset) {
@@ -236,9 +220,6 @@ export async function PUT(
     if (unsetFields && Object.keys(unsetFields).length > 0) {
       updateQuery.$unset = unsetFields;
     }
-
-    // Діагностика: логуємо фінальний запит на оновлення
-    console.log('Фінальний запит оновлення:', JSON.stringify(updateQuery, null, 2));
 
     // Використовуємо findByIdAndUpdate з $set для безпечного оновлення
     // Використовуємо upsert: false, щоб не створювати новий документ

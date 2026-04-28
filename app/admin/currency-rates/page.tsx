@@ -136,11 +136,6 @@ const CurrencyRatesPage = () => {
       const rates = data.rates || [];
       setCurrencyRates(rates);
       
-      // Діагностика для відлагодження
-      if (rates.length > 0) {
-        console.log('Завантажено курсів валют:', rates.length);
-        // Видаляємо детальне логування для продуктивності
-      }
     } catch (error) {
       console.error('Error fetching currency rates:', error);
       showNotification('Помилка завантаження даних', 'error');

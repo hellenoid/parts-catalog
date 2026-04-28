@@ -42,11 +42,10 @@ export async function GET(request: Request) {
     // Фільтруємо за користувачем, якщо не адмін
     if (currentUser && currentUser.role !== 'admin') {
       query.responsible = currentUser._id;
-      console.log('🔒 Фільтруємо автомобілі для користувача:', currentUser._id);
     } else if (currentUser && currentUser.role === 'admin') {
-      console.log('👑 Адмін бачить всі автомобілі');
+      // Адмін бачить всі автомобілі
     } else {
-      console.log('❌ Користувач не автентифікований, показуємо всі автомобілі');
+      // Користувач не автентифікований, показуємо всі автомобілі
     }
 
     // Фільтр за статусом
@@ -124,21 +123,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    console.log('🚗 POST /api/cars-restored - отримані дані:', JSON.stringify(body, null, 2));
     
     const { brand, modelName, bodyType, restoredNumber, equipment, engine, year, mileage, mileageUnit, color, vin, note, images, videos, expenses, status, responsible, rewardAmount, createdAt } = body;
-
-    console.log('🚗 Отримані поля:', {
-      brand: !!brand,
-      modelName: !!modelName,
-      restoredNumber: !!restoredNumber,
-      images: images,
-      videos: videos,
-      imagesType: typeof images,
-      videosType: typeof videos,
-      imagesIsArray: Array.isArray(images),
-      videosIsArray: Array.isArray(videos)
-    });
 
     // Валідація обов'язкових полів
     if (!brand?.trim()) {
@@ -159,7 +145,6 @@ export async function POST(request: Request) {
     });
     
     if (existingCar) {
-      console.log('❌ Автомобіль з таким номером вже існує:', existingCar._id);
       return NextResponse.json(
         { error: 'Автомобіль з таким номером вже існує' },
         { status: 409 }
@@ -173,7 +158,6 @@ export async function POST(request: Request) {
       });
       
       if (existingVin) {
-        console.log('❌ Автомобіль з таким VIN вже існує:', existingVin._id);
         return NextResponse.json(
           { error: 'Автомобіль з таким VIN вже існує' },
           { status: 409 }
@@ -249,12 +233,9 @@ export async function POST(request: Request) {
       carData.createdAt = newDate;
     }
     
-    console.log('🚗 Дані для збереження:', JSON.stringify(carData, null, 2));
-    
     const newCar = new CarRestored(carData);
 
     const savedCar = await newCar.save();
-    console.log('✅ Автомобіль успішно збережено:', savedCar._id);
 
     return NextResponse.json(savedCar, { status: 201 });
   } catch (error) {

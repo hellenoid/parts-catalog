@@ -80,30 +80,30 @@ interface Category {
 }
 
 // Функція для виправлення кодування тексту
-const fixEncoding = (text: string) => {
-  if (!text) return text;
-  
-  // Спробуємо виправити поширені проблеми з кодуванням
-  try {
-    // Конвертуємо з можливих неправильних кодувань
-    return text
-      .replace(/Ã¯Ã¿Ã½/g, 'ї')
-      .replace(/Ã¯Ã¿Â½/g, 'ї')
-      .replace(/Ã¯Ã¿Â§/g, 'ї')
-      .replace(/Ã¯Ã¿Â/g, 'ї')
-      .replace(/Ã¯Ã¿/g, 'ї')
-      .replace(/Ã¯/g, 'ї')
-      .replace(/Ã¿/g, 'я')
-      .replace(/Ã/g, 'І')
-      .replace(/Â/g, 'і')
-      .replace(/Ã/g, 'Г')
-      .replace(/Â/g, 'в')
-      .replace(/Ã/g, 'Д')
-      .replace(/Â/g, 'д');
-  } catch (error) {
-    return text;
-  }
-};
+  const fixEncoding = (text: string) => {
+    if (!text) return text;
+    
+    // Спробуємо виправити поширені проблеми з кодуванням
+    try {
+      // Конвертуємо з можливих неправильних кодувань
+      return text
+        .replace(/Ã¯Ã¿Ã½/g, 'ї')
+        .replace(/Ã¯Ã¿Â½/g, 'ї')
+        .replace(/Ã¯Ã¿Â§/g, 'ї')
+        .replace(/Ã¯Ã¿Â/g, 'ї')
+        .replace(/Ã¯Ã¿/g, 'ї')
+        .replace(/Ã¯/g, 'ї')
+        .replace(/Ã¿/g, 'я')
+        .replace(/Ã/g, 'І')
+        .replace(/Â/g, 'і')
+        .replace(/Ã/g, 'Г')
+        .replace(/Â/g, 'в')
+        .replace(/Ã/g, 'Д')
+        .replace(/Â/g, 'д');
+    } catch (error) {
+      return text;
+    }
+  };
 
 const CategoriesPage = () => {
   // Встановлюємо заголовок сторінки
@@ -176,7 +176,7 @@ const CategoriesPage = () => {
         const savedWidths = JSON.parse(saved);
         setColumnWidths(savedWidths);
       } catch (e) {
-        console.warn('Failed to parse saved column widths:', e);
+        // Silent fail for localStorage parsing errors
       }
     }
   }, []);
@@ -189,7 +189,7 @@ const CategoriesPage = () => {
   });
 
   // Завантаження даних
-  const fetchGroups = async (pageNum = 1, reset = false) => {
+  const fetchSubgroups = async (pageNum = 1, reset = false) => {
     if (reset) {
       setLoading(true);
       setPage(1);
@@ -237,7 +237,7 @@ const CategoriesPage = () => {
     }
   };
 
-  const fetchGroupsList = async () => {
+  const fetchGroups = async () => {
     try {
       const response = await fetch('/api/groups');
       const data = await response.json();
@@ -251,14 +251,14 @@ const CategoriesPage = () => {
     if (!isLoadingMore && hasMore) {
       const nextPage = page + 1;
       setPage(nextPage);
-      fetchGroups(nextPage, false);
+      fetchSubgroups(nextPage, false);
     }
   };
 
   useEffect(() => {
-    fetchGroups(1, true);
+    fetchSubgroups(1, true);
     fetchCategories();
-    fetchGroupsList();
+    fetchGroups();
   }, [searchTerm, selectedCategory]);
 
   // Робимо функції глобальними для доступу з хедера
@@ -314,7 +314,7 @@ const CategoriesPage = () => {
         setOpen(false);
         setEditingGroup(null);
         resetForm();
-        fetchGroups();
+        fetchSubgroups();
       } else {
         let errorMessage = 'Помилка збереження підгрупи';
         try {
@@ -345,7 +345,7 @@ const CategoriesPage = () => {
           
           if (response.ok) {
             setSnackbar({ open: true, message: 'Підгрупу видалено успішно', severity: 'success' });
-            fetchGroups();
+            fetchSubgroups();
           } else {
             throw new Error('Failed to delete');
           }
@@ -412,7 +412,7 @@ const CategoriesPage = () => {
             message: `База очищена. Експортовано ${data.exportedCount || groups.length} підгруп`, 
             severity: 'success' 
           });
-          fetchGroups();
+          fetchSubgroups();
         } else {
           setSnackbar({ 
             open: true, 
@@ -604,7 +604,7 @@ const CategoriesPage = () => {
             message: `Імпортовано ${importedGroups.length} підгруп`,
             severity: 'success'
           });
-          fetchGroups();
+          fetchSubgroups();
         } else {
           throw new Error('Помилка імпорту');
         }

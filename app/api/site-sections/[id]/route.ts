@@ -43,8 +43,6 @@ export async function PUT(
     const id = resolvedParams.id;
     const body = await request.json();
     
-    console.log('PUT /api/site-sections/[id] - отримано тіло:', body);
-    
     // Перевіряємо унікальність назви (виключаючи поточний запис)
     if (body.name) {
       const existingSiteSection = await SiteSection.findOne({
@@ -62,15 +60,12 @@ export async function PUT(
     
     // Явно вказуємо, що потрібно оновити всі поля, включаючи нові
     const updateData: any = { ...body };
-    console.log('PUT /api/site-sections/[id] - дані для оновлення:', updateData);
     
     const siteSection = await SiteSection.findByIdAndUpdate(
       id,
       { $set: updateData },
       { new: true, runValidators: true, upsert: false }
     );
-    
-    console.log('PUT /api/site-sections/[id] - збережено:', siteSection);
     
     if (!siteSection) {
       return NextResponse.json(

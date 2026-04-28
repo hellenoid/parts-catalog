@@ -72,7 +72,7 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
   // Оновлюємо стан при зміні пропсів
   useEffect(() => {
     setCars(initialCars);
-    // Завжди скидаємо форму в режим додавання
+    // Скидаємо форму тільки при зміні initialCars
     setEditingCarState(null);
     setNewCar({
       id: '',
@@ -82,15 +82,24 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
       trim: '',
       engine: ''
     });
-  }, [initialCars, editingCar]);
+  }, [initialCars]);
 
   const handleAddCar = () => {
     if (newCar.year && newCar.make && newCar.model) {
-      const carToAdd = {
-        ...newCar,
-        id: Date.now().toString()
-      };
-      setCars([...cars, carToAdd]);
+      if (editingCarState) {
+        // Оновлюємо існуючий автомобіль
+        setCars(cars.map(car => 
+          car.id === editingCarState.id ? { ...newCar, id: editingCarState.id } : car
+        ));
+        setEditingCarState(null);
+      } else {
+        // Додаємо новий автомобіль
+        const carToAdd = {
+          ...newCar,
+          id: Date.now().toString()
+        };
+        setCars([...cars, carToAdd]);
+      }
       setNewCar({
         id: '',
         year: '',
@@ -108,14 +117,14 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
 
   const handleEditCar = (car: CompatibleCar) => {
     setEditingCarState(car);
-    // Не заповнюємо форму - залишаємо чистою для додавання
+    // Заповнюємо форму даними автомобіля для редагування
     setNewCar({
-      id: '',
-      year: '',
-      make: '',
-      model: '',
-      trim: '',
-      engine: ''
+      id: car.id,
+      year: car.year,
+      make: car.make,
+      model: car.model,
+      trim: car.trim,
+      engine: car.engine
     });
   };
 
@@ -270,7 +279,7 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
         {/* Форма додавання/редагування нового автомобіля */}
         <Box sx={{ mb: 3 }}>
           <Typography variant="h6" sx={{ mb: 2 }}>
-            Додати автомобіль
+            {editingCarState ? 'Редагувати автомобіль' : 'Додати автомобіль'}
           </Typography>
           <Grid container spacing={2} alignItems="center">
             <Grid item xs={12} sm={6} md={2}>
@@ -318,17 +327,31 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
                 placeholder="2.0L L4"
               />
             </Grid>
-            <Grid item xs={12} sm={6} md={2}>
+            <Grid item xs={12} sm={6} md={1.5}>
               <Button
                 fullWidth
                 variant="contained"
-                startIcon={<AddIcon />}
+                startIcon={editingCarState ? <SaveIcon /> : <AddIcon />}
                 onClick={handleAddCar}
                 sx={{ height: '56px' }}
               >
-                Додати
+                {editingCarState ? 'Оновити' : 'Додати'}
               </Button>
             </Grid>
+            {editingCarState && (
+              <Grid item xs={12} sm={6} md={0.5}>
+                <Button
+                  fullWidth
+                  variant="outlined"
+                  startIcon={<CancelIcon />}
+                  onClick={handleCancelEdit}
+                  sx={{ height: '56px' }}
+                  title="Скасувати редагування"
+                >
+                  ×
+                </Button>
+              </Grid>
+            )}
           </Grid>
         </Box>
 
@@ -410,7 +433,8 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
                       key={car.id}
                       sx={{ 
                         '&:hover': { bgcolor: 'grey.50' },
-                        '&:last-child td, &:last-child th': { border: 0 }
+                        '&:last-child td, &:last-child th': { border: 0 },
+                        bgcolor: editingCarState?.id === car.id ? 'primary.light' : 'inherit'
                       }}
                     >
                       <TableCell sx={{ py: 1 }}>{car.year}</TableCell>

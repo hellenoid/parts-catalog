@@ -83,20 +83,9 @@ export async function PUT(request: Request) {
     }
 
     // Якщо приходить createdAt з імпорту, оновлюємо його
-    console.log('📅 Обробка дати створення в API:', {
-      'createdAt з запиту': createdAt,
-      'Тип даних': typeof createdAt,
-      'Валідна дата': createdAt ? !isNaN(new Date(createdAt).getTime()) : false
-    });
     
     if (createdAt) {
-      const newDate = new Date(createdAt);
-      console.log('📅 Встановлюємо нову дату створення:', {
-        'Сире значення': createdAt,
-        'Парсована дата': newDate,
-        'ISO строка': newDate.toISOString()
-      });
-      updateData.createdAt = newDate;
+      updateData.createdAt = new Date(createdAt);
     }
     
     // Завжди оновлюємо updatedAt при зміні запису
@@ -104,12 +93,6 @@ export async function PUT(request: Request) {
     
     // Завжди використовуємо $set для примусового оновлення всіх полів, включаючи createdAt
     const updateQuery = { $set: updateData };
-    
-    console.log('📅 Запит на оновлення:', {
-      'ID автомобіля': id,
-      'Дані для оновлення': updateData,
-      'createdAt в запиті': updateData.createdAt
-    });
     
     // Використовуємо прямий MongoDB запит для примусового оновлення createdAt
     try {
@@ -120,23 +103,12 @@ export async function PUT(request: Request) {
         { _id: new (require('mongoose').Types.ObjectId)(id) }, 
         updateQuery
       );
-      
-      console.log('📅 Результат прямого MongoDB оновлення:', {
-        'matchedCount': result.matchedCount,
-        'modifiedCount': result.modifiedCount
-      });
     } catch (dbError) {
-      console.log('📅 Fallback до Mongoose оновлення:', dbError);
       // Fallback до звичайного Mongoose оновлення
       const result = await CarRestored.findByIdAndUpdate(id, updateQuery, { 
         new: true, 
         runValidators: true,
         timestamps: false
-      });
-      
-      console.log('📅 Результат Mongoose оновлення:', {
-        'Оновлений документ': result ? 'знайдено' : 'не знайдено',
-        'createdAt': result?.createdAt
       });
     }
     
