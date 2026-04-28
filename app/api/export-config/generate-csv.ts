@@ -393,8 +393,47 @@ export async function generateCSV(
         return '';
       }
       
+      // Спеціальна обробка для oe_category
+      if (col === 'oe_category') {
+        // oe_category має брати дані підгрупи, але в OE базі category містить дані групи
+        // Спробуємо взяти з основної бази даних
+        const mainCategoryValue = partData.subgroup || partData.category || '';
+        if (mainCategoryValue) {
+          if (parts.indexOf(partData) === 0) {
+            console.log('DEBUG: oe_category using main data:', mainCategoryValue);
+          }
+          return mainCategoryValue;
+        }
+        // Якщо в основній базі немає, використовуємо OE category
+        const oeCategoryValue = oeData?.category || '';
+        if (parts.indexOf(partData) === 0) {
+          console.log('DEBUG: oe_category using OE data:', oeCategoryValue);
+        }
+        return oeCategoryValue;
+      }
+      
+      // Спеціальна обробка для oe_group
+      if (col === 'oe_group') {
+        // oe_group має брати дані групи
+        const mainGroupValue = partData.group || '';
+        const oeGroupValue = oeData?.group || '';
+        const finalGroupValue = oeGroupValue || mainGroupValue;
+        if (parts.indexOf(partData) === 0) {
+          console.log('DEBUG: oe_group:', {
+            mainGroup: mainGroupValue,
+            oeGroup: oeGroupValue,
+            final: finalGroupValue
+          });
+        }
+        return finalGroupValue;
+      }
+      
       const oeValue = oeData?.[actualCol];
       if (oeValue !== undefined && oeValue !== null) {
+        // Логування для діагностики OE полів
+        if (parts.indexOf(partData) === 0 && (actualCol === 'group' || actualCol === 'category')) {
+          console.log(`DEBUG: OE ${actualCol}:`, oeValue);
+        }
         if (actualCol === 'crossNumbers') {
           if (Array.isArray(oeValue)) {
             return oeValue.length > 0 ? oeValue.join(', ') : '';
@@ -459,6 +498,16 @@ export async function generateCSV(
     if (col === 'subgroup') {
       // Повертаємо дані з поля subgroup, якщо є, інакше з category
       const subgroupValue = partData.subgroup || partData.category || '';
+      // Логування для діагностики
+      if (parts.indexOf(partData) === 0) {
+        console.log('DEBUG: First item data:', {
+          group: partData.group,
+          subgroup: partData.subgroup,
+          category: partData.category,
+          groupValue: partData.group || '',
+          subgroupValue: subgroupValue
+        });
+      }
       return subgroupValue;
     }
     
