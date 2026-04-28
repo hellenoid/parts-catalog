@@ -599,19 +599,31 @@ const PartNamesPage = () => {
 
   // Оптимізовані обробники зміни з useCallback
   const handleGroupChange = useCallback((newGroup: string) => {
-    setFormData(prev => ({ ...prev, group: newGroup }));
-    
-    if (newGroup) {
-      // Знаходимо підгрупу для вибраної групи
-      const selectedGroup = findGroupByName(newGroup);
-      if (selectedGroup) {
-        setFormData(prev => ({ ...prev, category: '', group: newGroup }));
-        // Фільтруємо підгрупи, щоб показати тільки відповідні
-        const filteredSubgroups = subgroupsList.filter((subgroup: any) => subgroup.category === newGroup);
-        setFilteredGroups(filteredSubgroups);
+    // Перевіряємо, чи поточна підгрупа відповідає новій групі
+    let shouldClearCategory = false;
+    if (newGroup && formData.category) {
+      const currentSubgroup = findSubgroupByName(formData.category);
+      if (currentSubgroup && currentSubgroup.category !== newGroup) {
+        // Якщо підгрупа не відповідає новій групі, очищуємо її
+        shouldClearCategory = true;
       }
     }
-  }, [findGroupByName, subgroupsList]);
+    
+    setFormData(prev => ({ 
+      ...prev, 
+      group: newGroup,
+      ...(shouldClearCategory && { category: '' })
+    }));
+    
+    // Оновлюємо фільтровані підгрупи для відображення
+    if (newGroup) {
+      const filteredSubgroups = subgroupsList.filter((subgroup: any) => subgroup.category === newGroup);
+      setFilteredGroups(filteredSubgroups);
+    } else {
+      // Якщо група не вибрана, показуємо всі підгрупи
+      setFilteredGroups(subgroupsList);
+    }
+  }, [findSubgroupByName, subgroupsList, formData.category]);
 
   const handleCategoryChange = useCallback((newCategory: string) => {
     setFormData(prev => ({ ...prev, category: newCategory }));
@@ -620,13 +632,21 @@ const PartNamesPage = () => {
       // Знаходимо групу для вибраної підгрупи
       const selectedSubgroup = findSubgroupByName(newCategory);
       if (selectedSubgroup && selectedSubgroup.category) {
-        setFormData(prev => ({ ...prev, category: newCategory, group: selectedSubgroup.category || '' }));
+        // Оновлюємо групу тільки якщо вона відрізняється від поточної
+        // або якщо поточна група порожня
+        if (!formData.group || formData.group !== selectedSubgroup.category) {
+          setFormData(prev => ({ 
+            ...prev, 
+            category: newCategory, 
+            group: selectedSubgroup.category || '' 
+          }));
+        }
       }
     } else {
       // Якщо підгрупа не вибрана, показуємо всі групи
       setFilteredSubgroups(groupsList);
     }
-  }, [findSubgroupByName, groupsList]);
+  }, [findSubgroupByName, groupsList, formData.group]);
 
   
   // Очищення з автоматичним експортом
@@ -956,9 +976,14 @@ const PartNamesPage = () => {
   }, [groupsList]);
 
   const subgroupOptions = useMemo(() => {
-    const options = [...new Set(subgroupsList.map((subgroup: any) => subgroup.nameUA))];
-    return options;
-  }, [subgroupsList]);
+    // Якщо група вибрана, показуємо тільки підгрупи цієї групи
+    if (formData.group) {
+      const filtered = subgroupsList.filter((subgroup: any) => subgroup.category === formData.group);
+      return [...new Set(filtered.map((subgroup: any) => subgroup.nameUA))];
+    }
+    // Інакше показуємо всі підгрупи
+    return [...new Set(subgroupsList.map((subgroup: any) => subgroup.nameUA))];
+  }, [subgroupsList, formData.group]);
 
   
   // Оптимізовано обробники подій
@@ -983,20 +1008,20 @@ const PartNamesPage = () => {
   }, []);
 
   const handleLoadMoreGroups = useCallback(() => {
-    if (!subgroupsLoading && subgroupsHasMore) {
-      const nextPage = subgroupsPage + 1;
-      setSubgroupsPage(nextPage);
-      fetchSubgroups(nextPage, false);
-    }
-  }, [subgroupsLoading, subgroupsHasMore, subgroupsPage]);
-
-  const handleLoadMoreSubgroups = useCallback(() => {
     if (!groupsLoading && groupsHasMore) {
       const nextPage = groupsPage + 1;
       setGroupsPage(nextPage);
       fetchGroups(nextPage, false);
     }
   }, [groupsLoading, groupsHasMore, groupsPage]);
+
+  const handleLoadMoreSubgroups = useCallback(() => {
+    if (!subgroupsLoading && subgroupsHasMore) {
+      const nextPage = subgroupsPage + 1;
+      setSubgroupsPage(nextPage);
+      fetchSubgroups(nextPage, false);
+    }
+  }, [subgroupsLoading, subgroupsHasMore, subgroupsPage]);
 
   // Оптимізовані обробники для зміни ширини стовпців
   const handleColumnResize = useCallback((column: string, newWidth: number) => {
