@@ -62,7 +62,12 @@ export async function PUT(
     );
     
     // Визначаємо, які поля змінилися
-    const changedFields = {};
+    const changedFields: {
+      nameUA?: boolean;
+      nameRU?: boolean;
+      alternativeNameUA?: boolean;
+      alternativeNameRU?: boolean;
+    } = {};
     const syncPromises = [];
     
     // Перевіряємо зміни в кожному полі назви
