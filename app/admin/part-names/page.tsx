@@ -546,8 +546,13 @@ const PartNamesPage = () => {
   // Обробка збереження - оптимізовано
   const handleSave = useCallback(async () => {
     try {
-      // Валідація відповідності між Групою та Підгрупою
-      if (formData.group && formData.category) {
+      // Валідація - спочатку має бути обрана група, потім підгрупа
+      if (!formData.group) {
+        showNotification('Спочатку оберіть групу', 'error');
+        return;
+      }
+      
+      if (formData.category) {
         // Знаходимо підгрупу в списку підгруп
         const selectedSubgroup = findSubgroupByName(formData.category);
         
@@ -558,7 +563,7 @@ const PartNamesPage = () => {
         
         // Перевіряємо, чи підгрупа належить до обраної групи
         if (selectedSubgroup.category !== formData.group) {
-          showNotification('Підгрупа не відповідає обраній групі. Будь ласка, виберіть правильну комбінацію', 'error');
+          showNotification('Підгрупа не відповідає обраній групі. Будь ласка, виберіть підгрупу зі списку', 'error');
           return;
         }
       }
@@ -599,20 +604,11 @@ const PartNamesPage = () => {
 
   // Оптимізовані обробники зміни з useCallback
   const handleGroupChange = useCallback((newGroup: string) => {
-    // Перевіряємо, чи поточна підгрупа відповідає новій групі
-    let shouldClearCategory = false;
-    if (newGroup && formData.category) {
-      const currentSubgroup = findSubgroupByName(formData.category);
-      if (currentSubgroup && currentSubgroup.category !== newGroup) {
-        // Якщо підгрупа не відповідає новій групі, очищуємо її
-        shouldClearCategory = true;
-      }
-    }
-    
+    // При зміні групи завжди очищуємо підгрупу, оскільки спочатку обирається група, потім підгрупа
     setFormData(prev => ({ 
       ...prev, 
       group: newGroup,
-      ...(shouldClearCategory && { category: '' })
+      category: '' // Завжди очищаємо підгрупу при зміні групи
     }));
     
     // Оновлюємо фільтровані підгрупи для відображення
@@ -623,30 +619,12 @@ const PartNamesPage = () => {
       // Якщо група не вибрана, показуємо всі підгрупи
       setFilteredGroups(subgroupsList);
     }
-  }, [findSubgroupByName, subgroupsList, formData.category]);
+  }, [subgroupsList]);
 
   const handleCategoryChange = useCallback((newCategory: string) => {
     setFormData(prev => ({ ...prev, category: newCategory }));
-    
-    if (newCategory) {
-      // Знаходимо групу для вибраної підгрупи
-      const selectedSubgroup = findSubgroupByName(newCategory);
-      if (selectedSubgroup && selectedSubgroup.category) {
-        // Оновлюємо групу тільки якщо вона відрізняється від поточної
-        // або якщо поточна група порожня
-        if (!formData.group || formData.group !== selectedSubgroup.category) {
-          setFormData(prev => ({ 
-            ...prev, 
-            category: newCategory, 
-            group: selectedSubgroup.category || '' 
-          }));
-        }
-      }
-    } else {
-      // Якщо підгрупа не вибрана, показуємо всі групи
-      setFilteredSubgroups(groupsList);
-    }
-  }, [findSubgroupByName, groupsList, formData.group]);
+    // Групу не змінюємо, оскільки спочатку має бути обрана група, потім підгрупа
+  }, []);
 
   
   // Очищення з автоматичним експортом
@@ -976,13 +954,13 @@ const PartNamesPage = () => {
   }, [groupsList]);
 
   const subgroupOptions = useMemo(() => {
-    // Якщо група вибрана, показуємо тільки підгрупи цієї групи
+    // Показуємо тільки підгрупи з обраної групи
     if (formData.group) {
       const filtered = subgroupsList.filter((subgroup: any) => subgroup.category === formData.group);
       return [...new Set(filtered.map((subgroup: any) => subgroup.nameUA))];
     }
-    // Інакше показуємо всі підгрупи
-    return [...new Set(subgroupsList.map((subgroup: any) => subgroup.nameUA))];
+    // Якщо група не обрана, підгрупи не доступні
+    return [];
   }, [subgroupsList, formData.group]);
 
   
@@ -1085,17 +1063,39 @@ const PartNamesPage = () => {
   // Оптимізовані обробники для таблиці
   const handleEditItem = useCallback((name: PartNameDirectory) => {
     setEditingName(name);
+    
+    // Спочатку встановлюємо групу
+    const groupValue = name.group || '';
     setFormData({
       nameUA: name.nameUA || '',
       alternativeNameUA: name.alternativeNameUA || '',
       nameRU: name.nameRU || '',
       alternativeNameRU: name.alternativeNameRU || '',
-      category: name.category || '',
-      group: name.group || '',
+      category: '', // Поки не встановлюємо підгрупу
+      group: groupValue,
       mountingSide: name.mountingSide || ''
     });
+    
+    // Фільтруємо підгрупи для обраної групи
+    if (groupValue) {
+      const filteredSubgroups = subgroupsList.filter((subgroup: any) => subgroup.category === groupValue);
+      setFilteredGroups(filteredSubgroups);
+      
+      // Перевіряємо, чи існує підгрупа в відфільтрованому списку
+      const categoryValue = name.category || '';
+      if (categoryValue) {
+        const isValidSubgroup = filteredSubgroups.some((subgroup: any) => subgroup.nameUA === categoryValue);
+        if (isValidSubgroup) {
+          // Встановлюємо підгрупу з невеликою затримкою, щоб UI встиг оновитися
+          setTimeout(() => {
+            setFormData(prev => ({ ...prev, category: categoryValue }));
+          }, 50);
+        }
+      }
+    }
+    
     setOpen(true);
-  }, []);
+  }, [subgroupsList]);
 
   const handleDeleteItem = useCallback((id: string) => {
     setConfirmDialog({
@@ -1881,6 +1881,7 @@ const PartNamesPage = () => {
                   onChange={(event, newValue) => {
                     handleCategoryChange(newValue || '');
                   }}
+                  disabled={!formData.group}
                   ListboxProps={{
                     onScroll: (event) => {
                       const { target } = event;
@@ -1895,6 +1896,8 @@ const PartNamesPage = () => {
                       {...params} 
                       label="Підгрупа" 
                       required 
+                      disabled={!formData.group}
+                      helperText={!formData.group ? "Спочатку оберіть групу" : ""}
                       InputProps={{
                         ...params.InputProps,
                         endAdornment: (
