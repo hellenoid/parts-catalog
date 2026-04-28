@@ -393,14 +393,14 @@ export async function generateCSV(
         return '';
       }
       
-      // Спеціальна обробка для oe_category
-      if (col === 'oe_category') {
+      // Спеціальна обробка для oe_subgroup (раніше oe_category)
+      if (col === 'oe_subgroup') {
         // В OE базі поля переплутані: category містить дані групи, group містить дані підгрупи
-        // Тому oe_category має брати дані з oeData.group
+        // Тому oe_subgroup має брати дані з oeData.group
         const oeSubgroupValue = oeData?.group || '';
         if (oeSubgroupValue) {
           if (parts.indexOf(partData) === 0) {
-            console.log('DEBUG: oe_category using OE group (subgroup):', oeSubgroupValue);
+            console.log('DEBUG: oe_subgroup using OE group (subgroup):', oeSubgroupValue);
           }
           return oeSubgroupValue;
         }
@@ -408,14 +408,14 @@ export async function generateCSV(
         const mainCategoryValue = partData.subgroup || partData.category || '';
         if (mainCategoryValue) {
           if (parts.indexOf(partData) === 0) {
-            console.log('DEBUG: oe_category using main data:', mainCategoryValue);
+            console.log('DEBUG: oe_subgroup using main data:', mainCategoryValue);
           }
           return mainCategoryValue;
         }
         // Останній fallback на OE category (хоч це і група)
         const oeCategoryValue = oeData?.category || '';
         if (parts.indexOf(partData) === 0) {
-          console.log('DEBUG: oe_category using OE category (group) as last fallback:', oeCategoryValue);
+          console.log('DEBUG: oe_subgroup using OE category (group) as last fallback:', oeCategoryValue);
         }
         return oeCategoryValue;
       }

@@ -529,7 +529,7 @@ export async function GET(
             return oeValue; // Інакше повертаємо group як є
           }
           if (actualCol === 'category') {
-            // oe_category має показувати Підгрупу
+            // oe_subgroup має показувати Підгрупу
             const oeGroupValue = oeData?.group;
             if (oeGroupValue && oeValue !== oeGroupValue) {
               // Якщо oeValue не є підгрупою, але oeGroupValue є підгрупою, свопаємо

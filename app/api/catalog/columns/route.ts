@@ -170,7 +170,7 @@ export async function GET() {
         oe_alternativeNameUA: 'Альтернативна назва українською (OE)',
         oe_nameRU: 'Назва російською (OE)',
         oe_alternativeNameRU: 'Альтернативна назва російською (OE)',
-        oe_category: 'Підгрупа (OE)',
+        oe_subgroup: 'Підгрупа (OE)',
         oe_group: 'Група (OE)',
         oe_descriptionHTMLUA: 'Опис HTML українською (OE)',
         oe_descriptionHTMLRU: 'Опис HTML російською (OE)',

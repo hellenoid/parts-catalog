@@ -311,7 +311,7 @@ export async function GET(request: Request) {
           oe_alternativeNameUA: oePart.alternativeNameUA || '',
           oe_nameRU: oePart.nameRU || part.name || part.nameRU || '',
           oe_alternativeNameRU: oePart.alternativeNameRU || '',
-          oe_category: oePart.category || '',
+          oe_subgroup: oePart.category || '',
           oe_group: oePart.group || '',
           oe_descriptionHTMLUA: oePart.descriptionHTMLUA || '',
           oe_descriptionHTMLRU: oePart.descriptionHTMLRU || '',
