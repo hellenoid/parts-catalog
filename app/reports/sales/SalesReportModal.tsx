@@ -33,8 +33,10 @@ import { useNotificationContext } from '../../contexts/NotificationContext';
 import { 
   processSaleItems, 
   createEmptySalesData, 
-  getEffectiveQuantity,
-  SalesData 
+  SalesData,
+  SALES_REPORT_WEBSITE_ROW_KEY,
+  accumulateWebsiteSplitRowFromItems,
+  sumExtraAndPercentPartsFromItems,
 } from '../../../lib/sales-calculations';
 
 interface Sale {
@@ -64,6 +66,8 @@ interface Sale {
     pricePercent?: number;
   }>;
   responsibleUserId?: string | { _id: any; toString?: () => string };
+  /** Розподіл у звіті: суми продажів — на «Сайт», екстра та заробіток — на відповідального */
+  websiteSalesSplit?: boolean;
   saleDate: string;
 }
 
@@ -75,11 +79,46 @@ interface User {
 interface ReportData extends SalesData {
   userId: string;
   userName: string;
+  /** Сума відсотків (#1 + #2) з угод «Сайт» — входить до Заробітку, але не показується в колонках % */
+  websiteSplitPercentSum: number;
+  /** Не додавати ordersCount цього рядка до «Всього замовлень» у блоці загального підсумку */
+  excludeFromFooterOrderCount?: boolean;
+  /** Кількість замовлень, що враховується у загальному підсумку */
+  ordersCountForFooter: number;
 }
 
 interface SalesReportModalProps {
   open: boolean;
   onClose: () => void;
+}
+
+function normalizeSaleResponsibleId(
+  sale: Sale,
+  noResponsibleKey: string
+): string {
+  let responsibleId: string = noResponsibleKey;
+  if (sale.responsibleUserId) {
+    if (typeof sale.responsibleUserId === 'object') {
+      if (sale.responsibleUserId._id) {
+        responsibleId = sale.responsibleUserId._id.toString();
+      } else if (sale.responsibleUserId.toString) {
+        responsibleId = sale.responsibleUserId.toString();
+      }
+    } else {
+      responsibleId = String(sale.responsibleUserId);
+    }
+  }
+  return responsibleId;
+}
+
+function getSaleLineItems(sale: Sale): NonNullable<Sale['saleItems']> | NonNullable<Sale['manualItems']> {
+  if (sale.saleItems && sale.saleItems.length > 0) {
+    return sale.saleItems;
+  }
+  if (sale.manualItems && sale.manualItems.length > 0) {
+    return sale.manualItems;
+  }
+  return [];
 }
 
 export default function SalesReportModal({ open, onClose }: SalesReportModalProps) {
@@ -105,7 +144,7 @@ export default function SalesReportModal({ open, onClose }: SalesReportModalProp
     if (open) {
       loadSales();
     }
-  }, [open, selectedMonth, dateFrom, dateTo, useDateRange, responsibleFilter]);
+  }, [open, selectedMonth, dateFrom, dateTo, useDateRange]);
 
   const loadUsers = async () => {
     try {
@@ -184,134 +223,174 @@ export default function SalesReportModal({ open, onClose }: SalesReportModalProp
     }
   };
 
+  const filteredSalesForReport = useMemo(() => {
+    const noResponsibleKey = '__no_responsible__';
+    if (responsibleFilter === 'all') {
+      return sales;
+    }
+    if (responsibleFilter === '__no_responsible__') {
+      return sales.filter(
+        (sale) => normalizeSaleResponsibleId(sale, noResponsibleKey) === noResponsibleKey
+      );
+    }
+    const target = responsibleFilter.trim();
+    return sales.filter(
+      (sale) => normalizeSaleResponsibleId(sale, noResponsibleKey).trim() === target
+    );
+  }, [sales, responsibleFilter]);
+
   const reportData = useMemo(() => {
     const groupedByUser = new Map<string, ReportData>();
+    const noResponsibleKey = '__no_responsible__';
+    // Якщо в списку активних користувачів вже є реальний "Сайт",
+    // то рядок з відмітки "Сайт" не створюємо окремо (щоб не дублювати).
+    const realWebsiteUser = users.find(
+      (u) => (u.name || '').trim().toLowerCase() === 'сайт'
+    );
+    const websiteReceiverUserId = realWebsiteUser?._id || SALES_REPORT_WEBSITE_ROW_KEY;
 
-    // Ініціалізуємо дані для всіх користувачів
-    users.forEach((user) => {
-      groupedByUser.set(user._id, {
-        userId: user._id,
-        userName: user.name,
-        ...createEmptySalesData(),
-      });
+    const makeBaseRow = (
+      userId: string,
+      userName: string,
+      opts?: { excludeFromFooterOrderCount?: boolean }
+    ): ReportData => ({
+      userId,
+      userName,
+      ...createEmptySalesData(),
+      websiteSplitPercentSum: 0,
+      excludeFromFooterOrderCount: opts?.excludeFromFooterOrderCount,
+      ordersCountForFooter: 0,
     });
 
-    // Додаємо запис для замовлень без відповідального
-    const noResponsibleKey = '__no_responsible__';
+    users.forEach((user) => {
+      groupedByUser.set(user._id, makeBaseRow(user._id, user.name));
+    });
+
     if (!groupedByUser.has(noResponsibleKey)) {
-      groupedByUser.set(noResponsibleKey, {
-        userId: noResponsibleKey,
-        userName: 'Не обрано',
-        ...createEmptySalesData(),
-      });
+      groupedByUser.set(noResponsibleKey, makeBaseRow(noResponsibleKey, 'Не обрано'));
     }
 
-    // Обробляємо продажі
-    sales.forEach((sale) => {
-      // Нормалізуємо responsibleUserId (ТОЧНО як у /api/payroll/earnings)
-      let responsibleId: string = noResponsibleKey;
-      if (sale.responsibleUserId) {
-        if (typeof sale.responsibleUserId === 'object') {
-          if (sale.responsibleUserId._id) {
-            responsibleId = sale.responsibleUserId._id.toString();
-          } else if (sale.responsibleUserId.toString) {
-            responsibleId = sale.responsibleUserId.toString();
-          }
-        } else {
-          responsibleId = String(sale.responsibleUserId);
-        }
-      }
+    // Синтетичний рядок для відмітки "Сайт" створюємо тільки коли реального користувача немає.
+    if (!realWebsiteUser) {
+      groupedByUser.set(
+        SALES_REPORT_WEBSITE_ROW_KEY,
+        makeBaseRow(SALES_REPORT_WEBSITE_ROW_KEY, 'Сайт', { excludeFromFooterOrderCount: true })
+      );
+    }
+
+    // Якщо ми злили "Сайт" (realWebsiteUser існує), треба виключити внесок % від відмітки з колонки "Заробіток".
+    let excludedPercentFromMergedWebsiteReceiverZarobitok = 0;
+
+    filteredSalesForReport.forEach((sale) => {
+      let responsibleId: string = normalizeSaleResponsibleId(sale, noResponsibleKey);
 
       let userData = groupedByUser.get(responsibleId);
       if (!userData) {
-        // Якщо користувача немає в списку, додаємо його
         let userName = 'Невідомий';
         if (responsibleId !== noResponsibleKey) {
-          // Нормалізуємо responsibleId для порівняння
           const normalizedResponsibleId = responsibleId.trim();
-          
-          // Шукаємо користувача в списку активних
           const foundUser = users.find((u) => {
             if (!u._id) return false;
             const userIdStr = u._id.toString ? u._id.toString() : String(u._id);
             return userIdStr.trim() === normalizedResponsibleId;
           });
-          
           if (foundUser && foundUser.name) {
             userName = foundUser.name;
           }
         } else {
           userName = 'Не обрано';
         }
-        
-        const newUserData: ReportData = {
-          userId: responsibleId,
-          userName,
-          ...createEmptySalesData(),
-        };
-        groupedByUser.set(responsibleId, newUserData);
-        userData = newUserData;
+        userData = makeBaseRow(responsibleId, userName);
+        groupedByUser.set(responsibleId, userData);
       }
 
-      const data = groupedByUser.get(responsibleId)!;
-      data.ordersCount += 1;
+      const lineItems = getSaleLineItems(sale);
 
-      // Обробляємо saleItems з використанням утиліт
-      // ВАЖЛИВО: saleItems вже містить всі товари, включно з доданими вручну
-      // manualItems - це тільки копія для сумісності, тому не обробляємо їх окремо
-      if (sale.saleItems && Array.isArray(sale.saleItems)) {
-        processSaleItems(sale.saleItems, data);
+      if (sale.websiteSalesSplit) {
+        const siteData = groupedByUser.get(websiteReceiverUserId)!;
+        siteData.ordersCount += 1;
+        accumulateWebsiteSplitRowFromItems(lineItems as any, siteData);
+        siteData.total = siteData.sum1 + siteData.sum2;
+        if (!realWebsiteUser) {
+          // Синтетичний рядок "Сайт": заробіток має бути 0
+          siteData.extra = 0;
+          siteData.zarobitok = 0;
+        }
+
+        const { extraSum, percentSum } = sumExtraAndPercentPartsFromItems(lineItems as any);
+        userData.extra += extraSum;
+        userData.websiteSplitPercentSum += percentSum;
+        userData.total = userData.sum1 + userData.sum2;
+        userData.zarobitok =
+          userData.percent1Amount +
+          userData.percent2Amount +
+          userData.extra +
+          userData.websiteSplitPercentSum;
+
+        // При злитті в реального користувача "Сайт" відмітка має впливати на Суму/%,
+        // але не має впливати на колонку "Заробіток" (його вже рахуємо як для штатного відповідального).
+        if (realWebsiteUser) {
+          excludedPercentFromMergedWebsiteReceiverZarobitok += percentSum;
+        }
+        return;
       }
 
-      // Якщо saleItems немає або порожнє, використовуємо manualItems (для старих замовлень)
-      // Але перевіряємо, щоб не рахувати двічі
-      if ((!sale.saleItems || sale.saleItems.length === 0) && sale.manualItems && Array.isArray(sale.manualItems)) {
-        processSaleItems(sale.manualItems, data);
+      userData.ordersCount += 1;
+      userData.ordersCountForFooter += 1;
+      if (sale.saleItems && sale.saleItems.length > 0) {
+        processSaleItems(sale.saleItems as any, userData);
+      } else if (sale.manualItems && sale.manualItems.length > 0) {
+        processSaleItems(sale.manualItems as any, userData);
       }
-
-      // Всього = Сума #1 + Сума #2 (без Екстра)
-      data.total = data.sum1 + data.sum2;
-      
-      // Заробіток = % #1 + % #2 + Екстра
-      data.zarobitok = data.percent1Amount + data.percent2Amount + data.extra;
+      userData.total = userData.sum1 + userData.sum2;
+      userData.zarobitok =
+        userData.percent1Amount +
+        userData.percent2Amount +
+        userData.extra +
+        userData.websiteSplitPercentSum;
     });
 
-    // Фільтруємо за відповідальним та тільки тих, хто має замовлення
-    let filtered = Array.from(groupedByUser.values())
-      .filter((data) => data.ordersCount > 0);
-
-    // Застосовуємо фільтр за відповідальним
-    if (responsibleFilter !== 'all') {
-      if (responsibleFilter === '__no_responsible__') {
-        filtered = filtered.filter((data) => data.userId === noResponsibleKey);
-      } else {
-        filtered = filtered.filter((data) => data.userId === responsibleFilter);
+    if (realWebsiteUser && excludedPercentFromMergedWebsiteReceiverZarobitok > 0) {
+      const receiverRow = groupedByUser.get(websiteReceiverUserId);
+      if (receiverRow) {
+        // Заробіток має рахуватись тільки з "штатних" замовлень відповідального.
+        // Внесок % від відмітки "Сайт" (receiverRow.percent1Amount/percent2Amount з siteData)
+        // віднімаємо назад.
+        receiverRow.zarobitok = Math.max(
+          0,
+          receiverRow.percent1Amount +
+            receiverRow.percent2Amount +
+            receiverRow.extra +
+            receiverRow.websiteSplitPercentSum -
+            excludedPercentFromMergedWebsiteReceiverZarobitok
+        );
       }
     }
 
+    const filtered = Array.from(groupedByUser.values()).filter((data) => data.ordersCount > 0);
+
     return filtered.sort((a, b) => {
-      // "Не обрано" завжди останнє
-      if (a.userId === noResponsibleKey) return 1;
-      if (b.userId === noResponsibleKey) return -1;
-      // Інші сортуємо за алфавітом
       return a.userName.localeCompare(b.userName, 'uk');
     });
-  }, [sales, users]);
+  }, [filteredSalesForReport, users]);
 
   const grandTotal = useMemo(() => {
-    return reportData.reduce(
-      (acc, data) => ({
-        ordersCount: acc.ordersCount + data.ordersCount,
-        sum1: acc.sum1 + data.sum1,
-        sum2: acc.sum2 + data.sum2,
-        extra: acc.extra + data.extra,
-        total: acc.total + data.total,
-        percent1Amount: acc.percent1Amount + data.percent1Amount,
-        percent2Amount: acc.percent2Amount + data.percent2Amount,
-        zarobitok: acc.zarobitok + data.zarobitok,
+    const acc = reportData.reduce(
+      (a, data) => ({
+        sum1: a.sum1 + data.sum1,
+        sum2: a.sum2 + data.sum2,
+        extra: a.extra + data.extra,
+        total: a.total + data.total,
+        percent1Amount: a.percent1Amount + data.percent1Amount,
+        percent2Amount: a.percent2Amount + data.percent2Amount,
+        zarobitok: a.zarobitok + data.zarobitok,
       }),
-      { ordersCount: 0, sum1: 0, sum2: 0, extra: 0, total: 0, percent1Amount: 0, percent2Amount: 0, zarobitok: 0 }
+      { sum1: 0, sum2: 0, extra: 0, total: 0, percent1Amount: 0, percent2Amount: 0, zarobitok: 0 }
     );
+
+    const ordersCount = reportData.reduce((n, data) => n + (data.ordersCountForFooter || 0), 0);
+
+    return { ...acc, ordersCount };
   }, [reportData]);
 
   return (

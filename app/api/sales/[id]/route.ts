@@ -90,6 +90,7 @@ export async function PUT(
       saleItems,
       deliveryMethod,
       responsibleUserId,
+      websiteSalesSplit,
       customerName,
       customerPhone,
       customerEmail,
@@ -151,6 +152,7 @@ export async function PUT(
     }
     if (deliveryMethod !== undefined) updateData.deliveryMethod = deliveryMethod || undefined;
     if (responsibleUserId !== undefined) updateData.responsibleUserId = responsibleUserId || undefined;
+    if (websiteSalesSplit !== undefined) updateData.websiteSalesSplit = Boolean(websiteSalesSplit);
     if (customerName !== undefined) updateData.customerName = customerName || undefined;
     if (customerPhone !== undefined) updateData.customerPhone = customerPhone || undefined;
     if (customerEmail !== undefined) updateData.customerEmail = customerEmail || undefined;

@@ -64,6 +64,11 @@ import { useRouter } from 'next/navigation';
 import { useNotificationContext } from '../../contexts/NotificationContext';
 import { formatDate } from '../../lib/date-utils';
 import { getDateColor, getDateText, calculateDays, MarkedDates, syncMarkedDatesWithDays } from '../../../lib/calendar-utils';
+import {
+  SALES_REPORT_WEBSITE_ROW_KEY,
+  accumulateWebsiteSplitRowFromItems,
+  sumExtraAndPercentPartsFromItems,
+} from '../../../lib/sales-calculations';
 import { fetchUsers, showNotification } from '../../lib/api';
 import VersionFooter from '../../components/VersionFooter';
 import UserSelectionDialog from '../../components/UserSelectionDialog';
@@ -288,6 +293,8 @@ export default function PayrollPage() {
     total: number;
     percent1Amount: number;
     percent2Amount: number;
+    /** Частина заробітку з угод «Сайт» (сума % #1 + % #2 по позиціях), без колонок % у рядку відповідального */
+    websiteSplitPercentSum: number;
     zapobitok: number;
   }>>([]);
   const [earningsLoading, setEarningsLoading] = useState(false);
@@ -1565,7 +1572,7 @@ export default function PayrollPage() {
           // Фільтруємо користувачів з нульовим балансом
           const filteredUsers = percentageUsers.filter((user: any) => {
             const balance = user.balance || 0;
-            return balance !== 0;
+            return balance !== 0 && user.userId !== SALES_REPORT_WEBSITE_ROW_KEY;
           });
           setPercentagePayroll(filteredUsers);
           
@@ -1729,6 +1736,7 @@ export default function PayrollPage() {
           total: 0,
           percent1Amount: 0,
           percent2Amount: 0,
+          websiteSplitPercentSum: 0,
           zapobitok: 0,
         });
       });
@@ -1745,11 +1753,26 @@ export default function PayrollPage() {
           total: 0,
           percent1Amount: 0,
           percent2Amount: 0,
+          websiteSplitPercentSum: 0,
           zapobitok: 0,
         });
       }
+
+      groupedByUser.set(SALES_REPORT_WEBSITE_ROW_KEY, {
+        userId: SALES_REPORT_WEBSITE_ROW_KEY,
+        userName: 'Сайт',
+        ordersCount: 0,
+        sum1: 0,
+        sum2: 0,
+        extra: 0,
+        total: 0,
+        percent1Amount: 0,
+        percent2Amount: 0,
+        websiteSplitPercentSum: 0,
+        zapobitok: 0,
+      });
       
-      // Обробляємо продажі (ТОЧНО як у звіті)
+      // Обробляємо продажі (узгоджено з SalesReportModal та /api/payroll/earnings)
       allSales.forEach((sale: any) => {
         // Нормалізуємо responsibleUserId (ТОЧНО як у звіті)
         let responsibleId: string = noResponsibleKey;
@@ -1793,6 +1816,7 @@ export default function PayrollPage() {
             total: 0,
             percent1Amount: 0,
             percent2Amount: 0,
+            websiteSplitPercentSum: 0,
             zapobitok: 0,
           };
           groupedByUser.set(responsibleId, newUserData);
@@ -1800,6 +1824,33 @@ export default function PayrollPage() {
         }
         
         const data = groupedByUser.get(responsibleId)!;
+        const lineItems =
+          sale.saleItems?.length > 0
+            ? sale.saleItems
+            : sale.manualItems?.length > 0
+              ? sale.manualItems
+              : [];
+
+        if (sale.websiteSalesSplit) {
+          const siteData = groupedByUser.get(SALES_REPORT_WEBSITE_ROW_KEY)!;
+          siteData.ordersCount += 1;
+          accumulateWebsiteSplitRowFromItems(lineItems as any, siteData);
+          siteData.total = siteData.sum1 + siteData.sum2;
+          siteData.extra = 0;
+          siteData.zapobitok = 0;
+
+          const { extraSum, percentSum } = sumExtraAndPercentPartsFromItems(lineItems as any);
+          data.extra += extraSum;
+          data.websiteSplitPercentSum += percentSum;
+          data.total = data.sum1 + data.sum2;
+          data.zapobitok =
+            data.percent1Amount +
+            data.percent2Amount +
+            data.extra +
+            data.websiteSplitPercentSum;
+          return;
+        }
+
         data.ordersCount += 1;
         
         // Обробляємо saleItems (ТОЧНО як у звіті)
@@ -1846,23 +1897,39 @@ export default function PayrollPage() {
         // Всього = Сума #1 + Сума #2 (без Екстра)
         data.total = data.sum1 + data.sum2;
         
-        // Запобіток = % #1 + % #2 + Екстра
-        data.zapobitok = data.percent1Amount + data.percent2Amount + data.extra;
+        // Запобіток = % #1 + % #2 + Екстра (+ сума відсотків з угод «Сайт»)
+        data.zapobitok =
+          data.percent1Amount + data.percent2Amount + data.extra + data.websiteSplitPercentSum;
       });
       
       // Показуємо всіх користувачів з відсотками (навіть без замовлень за поточний місяць)
-      const earnings = Array.from(groupedByUser.values())
-        .sort((a, b) => {
-          if (a.userId === noResponsibleKey) return 1;
-            if (b.userId === noResponsibleKey) return -1;
-            return a.userName.localeCompare(b.userName, 'uk');
-        });
-      
-      setEarnings(earnings);
+      const earnings = Array.from(groupedByUser.values()).sort((a, b) => {
+        const siteKey = SALES_REPORT_WEBSITE_ROW_KEY;
+        if (a.userId === siteKey && b.userId !== siteKey) return -1;
+        if (b.userId === siteKey && a.userId !== siteKey) return 1;
+        if (a.userId === noResponsibleKey) return 1;
+        if (b.userId === noResponsibleKey) return -1;
+        return a.userName.localeCompare(b.userName, 'uk');
+      });
+
+      // Для сторінки payroll рядок "Сайт" не має відображатись як окремий працівник:
+      // він використовується лише для розрахунку частки в заробітку, але не для таблиці працівників.
+      const earningsForUi = earnings.filter((e: any) => e?.userId !== SALES_REPORT_WEBSITE_ROW_KEY);
+
+      setEarnings(earningsForUi);
       
       console.log('📊 ДІАГНОСТИКА EARNINGS:', {
-        totalEarnings: earnings.length,
-        earningsSample: earnings.filter((e: any) => e && e.userId && e.userId !== '__no_responsible__').slice(0, 3).map(e => ({
+        totalEarnings: earningsForUi.length,
+        earningsSample: earningsForUi
+          .filter(
+            (e: any) =>
+              e &&
+              e.userId &&
+              e.userId !== '__no_responsible__' &&
+              e.userId !== SALES_REPORT_WEBSITE_ROW_KEY
+          )
+          .slice(0, 3)
+          .map((e) => ({
           userId: e.userId,
           userName: e.userName,
           ordersCount: e.ordersCount,
@@ -1923,7 +1990,7 @@ export default function PayrollPage() {
             // Фільтруємо користувачів з нульовим балансом
             const filteredUsers = currentPayroll.percentageUsers.filter((user: any) => {
               const balance = user.balance || 0;
-              return balance !== 0;
+              return balance !== 0 && user.userId !== SALES_REPORT_WEBSITE_ROW_KEY;
             });
             setPercentagePayroll(filteredUsers);
           } else {
@@ -1964,7 +2031,13 @@ export default function PayrollPage() {
         }
 
         // Оновлюємо існуючих та додаємо нових працівників
-        const usersToSync = earnings.filter((e: any) => e && e.userId && e.userId !== '__no_responsible__').map((e: any) => {
+        const usersToSync = earnings.filter(
+          (e: any) =>
+            e &&
+            e.userId &&
+            e.userId !== '__no_responsible__' &&
+            e.userId !== SALES_REPORT_WEBSITE_ROW_KEY
+        ).map((e: any) => {
           const earningUserId = String(e.userId || '').trim();
           
           const existingUser = currentPayroll?.percentageUsers?.find((u: PercentageUserPayroll) => {
@@ -2049,7 +2122,15 @@ export default function PayrollPage() {
         });
         
         // Визначаємо, яких працівників потрібно видалити (яких немає в earnings)
-        const earningsUserIds = earnings.filter((e: any) => e && e.userId && e.userId !== '__no_responsible__').map((e: any) => String(e.userId || '').trim());
+        const earningsUserIds = earnings
+          .filter(
+            (e: any) =>
+              e &&
+              e.userId &&
+              e.userId !== '__no_responsible__' &&
+              e.userId !== SALES_REPORT_WEBSITE_ROW_KEY
+          )
+          .map((e: any) => String(e.userId || '').trim());
         console.log('🔄 СИНХРОНІЗАЦІЯ З EARNINGS:', {
           earningsUserIds,
           currentPayrollUsers: currentPayroll?.percentageUsers?.map(u => ({
@@ -2141,7 +2222,7 @@ export default function PayrollPage() {
                 // Фільтруємо користувачів з нульовим балансом
                 const filteredUsers = updatedUsers.filter((user: any) => {
                   const balance = user.balance || 0;
-                  return balance !== 0;
+                  return balance !== 0 && user.userId !== SALES_REPORT_WEBSITE_ROW_KEY;
                 });
                 setPercentagePayroll(filteredUsers);
               }
@@ -2154,7 +2235,7 @@ export default function PayrollPage() {
             // Фільтруємо користувачів з нульовим балансом
             const filteredUsers = usersToSync.filter((user: any) => {
               const balance = user.balance || 0;
-              return balance !== 0;
+              return balance !== 0 && user.userId !== SALES_REPORT_WEBSITE_ROW_KEY;
             });
             setPercentagePayroll(filteredUsers);
           }
@@ -2163,7 +2244,7 @@ export default function PayrollPage() {
           // Фільтруємо користувачів з нульовим балансом
           const filteredUsers = usersToSync.filter((user: any) => {
             const balance = user.balance || 0;
-            return balance !== 0;
+            return balance !== 0 && user.userId !== SALES_REPORT_WEBSITE_ROW_KEY;
           });
           setPercentagePayroll(filteredUsers);
         }
@@ -2953,7 +3034,7 @@ export default function PayrollPage() {
                   // Фільтруємо користувачів з нульовим балансом
                   const filteredUsers = data.payroll.percentageUsers.filter((user: any) => {
                     const balance = user.balance || 0;
-                    return balance !== 0;
+                    return balance !== 0 && user.userId !== SALES_REPORT_WEBSITE_ROW_KEY;
                   });
                   setPercentagePayroll(filteredUsers);
                 }
@@ -3383,7 +3464,7 @@ export default function PayrollPage() {
                 // Фільтруємо користувачів з нульовим балансом
                 const filteredUsers = data.payroll.percentageUsers.filter((user: any) => {
                   const balance = user.balance || 0;
-                  return balance !== 0;
+                  return balance !== 0 && user.userId !== SALES_REPORT_WEBSITE_ROW_KEY;
                 });
                 setPercentagePayroll(filteredUsers);
               }
@@ -3456,7 +3537,7 @@ export default function PayrollPage() {
                 // Фільтруємо користувачів з нульовим балансом
                 const filteredUsers = data.payroll.percentageUsers.filter((user: any) => {
                   const balance = user.balance || 0;
-                  return balance !== 0;
+                  return balance !== 0 && user.userId !== SALES_REPORT_WEBSITE_ROW_KEY;
                 });
                 setPercentagePayroll(filteredUsers);
               }
@@ -3555,7 +3636,7 @@ export default function PayrollPage() {
             // Фільтруємо користувачів з нульовим балансом
             const filteredUsers = updatedUsers.filter((user: any) => {
               const balance = user.balance || 0;
-              return balance !== 0;
+              return balance !== 0 && user.userId !== SALES_REPORT_WEBSITE_ROW_KEY;
             });
             setPercentagePayroll(filteredUsers);
           }

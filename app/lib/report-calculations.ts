@@ -1,5 +1,6 @@
 import Sale from '../api/models/Sale';
 import User from '../api/models/User';
+import { sumExtraAndPercentPartsFromItems } from '../../lib/sales-calculations';
 
 interface ReportData {
   userId: string;
@@ -63,6 +64,8 @@ export async function calculateUserReportData(
     let percent2Amount = 0;
     let zapobitok = 0;
 
+    let percentPartsFromWebsiteSplitSales = 0;
+
     // Обробляємо продажі (ТОЧНО як у звітах)
     allSales.forEach((sale: any) => {
       // Нормалізуємо responsibleUserId (ТОЧНО як у звітах)
@@ -81,6 +84,20 @@ export async function calculateUserReportData(
 
       // Перевіряємо, чи цей продаж належить користувачеві
       if (responsibleId.trim() !== normalizedUserId) {
+        return;
+      }
+
+      const lineItems =
+        sale.saleItems?.length > 0
+          ? sale.saleItems
+          : sale.manualItems?.length > 0
+            ? sale.manualItems
+            : [];
+
+      if (sale.websiteSalesSplit) {
+        const { extraSum, percentSum } = sumExtraAndPercentPartsFromItems(lineItems as any);
+        extra += extraSum;
+        percentPartsFromWebsiteSplitSales += percentSum;
         return;
       }
 
@@ -144,7 +161,7 @@ export async function calculateUserReportData(
 
     // Розраховуємо total та zapobitok (ТОЧНО як у звітах)
     total = sum1 + sum2;
-    zapobitok = percent1Amount + percent2Amount + extra;
+    zapobitok = percent1Amount + percent2Amount + extra + percentPartsFromWebsiteSplitSales;
 
     // Якщо немає замовлень, повертаємо null
     if (ordersCount === 0) {

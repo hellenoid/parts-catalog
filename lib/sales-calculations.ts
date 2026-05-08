@@ -137,3 +137,41 @@ export function createEmptySalesData(): SalesData {
     zarobitok: 0,
   };
 }
+
+/** Ключ агрегації «Сайт» у звіті по продажах (розподіл сайт / відповідальний) */
+export const SALES_REPORT_WEBSITE_ROW_KEY = '__website__';
+
+/**
+ * Накопичує для рядка «Сайт»: Сума #1, #2, % #1, % #2 (без Екстра та Заробітку).
+ * Після виклику встановіть total = sum1 + sum2, extra = 0, zarobitok = 0.
+ */
+export function accumulateWebsiteSplitRowFromItems(
+  items: SaleItem[] | undefined | null,
+  data: SalesData
+): void {
+  if (!items || !Array.isArray(items)) return;
+  items.forEach((item) => {
+    data.sum1 += calculateSum1(item);
+    data.sum2 += calculateSum2(item);
+    data.percent1Amount += calculatePercent1Amount(item);
+    data.percent2Amount += calculatePercent2Amount(item);
+  });
+}
+
+/**
+ * Екстра та сума відсотків (#%1 + #%2) по рядках товару — для розподілу «Сайт» / відповідальний.
+ */
+export function sumExtraAndPercentPartsFromItems(
+  items: SaleItem[] | undefined | null
+): { extraSum: number; percentSum: number } {
+  let extraSum = 0;
+  let percentSum = 0;
+  if (!items || !Array.isArray(items)) {
+    return { extraSum: 0, percentSum: 0 };
+  }
+  items.forEach((item) => {
+    extraSum += calculateExtra(item);
+    percentSum += calculatePercent1Amount(item) + calculatePercent2Amount(item);
+  });
+  return { extraSum, percentSum };
+}

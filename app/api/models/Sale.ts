@@ -32,6 +32,8 @@ export interface ISale extends Document {
     pricePercent?: number;
   }>;
   deliveryMethod?: string; // Спосіб доставки
+  /** Розподіл у звіті: суми #1/#2/% — на «Сайт», Екстра та Заробіток — на відповідального */
+  websiteSalesSplit?: boolean;
   responsibleUserId?: string; // ID відповідального користувача
   customerName?: string;
   customerPhone?: string;
@@ -116,6 +118,10 @@ const saleSchema: Schema = new Schema({
     type: String,
     trim: true,
     enum: ['nova-poshta', 'self-pickup']
+  },
+  websiteSalesSplit: {
+    type: Boolean,
+    default: false
   },
   responsibleUserId: {
     type: String,

@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Sale } from '../../models/Sale';
 import { User } from '../../models/User';
-import { processSaleItems, createEmptySalesData, SalesData } from '../../../../lib/sales-calculations';
+import {
+  processSaleItems,
+  createEmptySalesData,
+  SalesData,
+  SALES_REPORT_WEBSITE_ROW_KEY,
+  accumulateWebsiteSplitRowFromItems,
+  sumExtraAndPercentPartsFromItems,
+} from '../../../../lib/sales-calculations';
 import { verifyToken } from '../../lib/auth';
 import { connectToDatabase } from '../../../lib/mongodb';
 import mongoose from 'mongoose';
@@ -9,7 +16,8 @@ import mongoose from 'mongoose';
 interface ReportData extends SalesData {
   userId: string;
   userName: string;
-} // Заробіток = % #1 + % #2 + Екстра
+  websiteSplitPercentSum: number;
+} // Заробіток = % #1 + % #2 + Екстра (+ відсотки з «Сайт» поза колонками %)
 
 export async function GET(request: NextRequest) {
   try {
@@ -66,14 +74,8 @@ export async function GET(request: NextRequest) {
       groupedByUser.set(user._id.toString(), {
         userId: user._id.toString(),
         userName: user.name,
-        ordersCount: 0,
-        sum1: 0,
-        sum2: 0,
-        extra: 0,
-        total: 0,
-        percent1Amount: 0,
-        percent2Amount: 0,
-        zarobitok: 0,
+        ...createEmptySalesData(),
+        websiteSplitPercentSum: 0,
       });
     });
 
@@ -83,16 +85,17 @@ export async function GET(request: NextRequest) {
       groupedByUser.set(noResponsibleKey, {
         userId: noResponsibleKey,
         userName: 'Не обрано',
-        ordersCount: 0,
-        sum1: 0,
-        sum2: 0,
-        extra: 0,
-        total: 0,
-        percent1Amount: 0,
-        percent2Amount: 0,
-        zarobitok: 0,
+        ...createEmptySalesData(),
+        websiteSplitPercentSum: 0,
       });
     }
+
+    groupedByUser.set(SALES_REPORT_WEBSITE_ROW_KEY, {
+      userId: SALES_REPORT_WEBSITE_ROW_KEY,
+      userName: 'Сайт',
+      ...createEmptySalesData(),
+      websiteSplitPercentSum: 0,
+    });
 
     // Спочатку збираємо всі унікальні responsibleUserId, яких немає в активних користувачах
     const missingUserIds = new Set<string>();
@@ -196,12 +199,40 @@ export async function GET(request: NextRequest) {
           userId: responsibleId,
           userName,
           ...createEmptySalesData(),
+          websiteSplitPercentSum: 0,
         };
         groupedByUser.set(responsibleId, newUserData);
         userData = newUserData;
       }
 
       const data = groupedByUser.get(responsibleId)!;
+      const lineItems =
+        sale.saleItems?.length > 0
+          ? sale.saleItems
+          : sale.manualItems?.length > 0
+            ? sale.manualItems
+            : [];
+
+      if (sale.websiteSalesSplit) {
+        const siteData = groupedByUser.get(SALES_REPORT_WEBSITE_ROW_KEY)!;
+        siteData.ordersCount += 1;
+        accumulateWebsiteSplitRowFromItems(lineItems as any, siteData);
+        siteData.total = siteData.sum1 + siteData.sum2;
+        siteData.extra = 0;
+        siteData.zarobitok = 0;
+
+        const { extraSum, percentSum } = sumExtraAndPercentPartsFromItems(lineItems as any);
+        data.extra += extraSum;
+        data.websiteSplitPercentSum += percentSum;
+        data.total = data.sum1 + data.sum2;
+        data.zarobitok =
+          data.percent1Amount +
+          data.percent2Amount +
+          data.extra +
+          data.websiteSplitPercentSum;
+        return;
+      }
+
       data.ordersCount += 1;
 
       // Обробляємо saleItems з використанням утиліт (така ж логіка як у SalesReportModal)
@@ -217,18 +248,20 @@ export async function GET(request: NextRequest) {
       // Всього = Сума #1 + Сума #2 (без Екстра)
       data.total = data.sum1 + data.sum2;
       
-      // Заробіток = % #1 + % #2 + Екстра
-      data.zarobitok = data.percent1Amount + data.percent2Amount + data.extra;
+      // Заробіток = % #1 + % #2 + Екстра (+ частка «Сайт»)
+      data.zarobitok =
+        data.percent1Amount + data.percent2Amount + data.extra + data.websiteSplitPercentSum;
     });
 
     // Фільтруємо тільки тих, хто має замовлення
     const result = Array.from(groupedByUser.values())
       .filter((data) => data.ordersCount > 0)
       .sort((a, b) => {
-        // "Не обрано" завжди останнє
+        const siteKey = SALES_REPORT_WEBSITE_ROW_KEY;
+        if (a.userId === siteKey && b.userId !== siteKey) return -1;
+        if (b.userId === siteKey && a.userId !== siteKey) return 1;
         if (a.userId === noResponsibleKey) return 1;
         if (b.userId === noResponsibleKey) return -1;
-        // Інші сортуємо за алфавітом
         return a.userName.localeCompare(b.userName, 'uk');
       });
 
