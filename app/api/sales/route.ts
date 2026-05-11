@@ -240,7 +240,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Недостатньо прав доступу для створення продажів' }, { status: 403 });
     }
 
-    const body = await request.json();
+    let body;
+    try {
+      body = await request.json();
+      console.log('POST request body received:', body);
+    } catch (parseError) {
+      console.error('Failed to parse request body:', parseError);
+      return NextResponse.json(
+        { error: 'Невалідний JSON в тілі запиту' },
+        { status: 400 }
+      );
+    }
+    
     const {
       carId,
       partIds,
@@ -466,6 +477,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(finalSale, { status: 201 });
   } catch (error: any) {
     console.error('Помилка при створенні продажу:', error);
+    console.error('Error stack:', error.stack);
+    console.error('Request body received:', {
+      carId: body.carId,
+      invoiceIds: body.invoiceIds,
+      saleItems: body.saleItems?.length || 0,
+      amount: body.amount,
+      currency: body.currency,
+      status: body.status
+    });
     return NextResponse.json(
       { error: 'Помилка при створенні продажу: ' + (error.message || 'Невідома помилка') },
       { status: 500 }

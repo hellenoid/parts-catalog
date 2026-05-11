@@ -3594,6 +3594,9 @@ export default function SalesPage() {
         usdRate: usdRate !== null && usdRate !== undefined ? Number(usdRate) : null
       };
       
+      console.log('handleSave: Sending request to:', url);
+      console.log('handleSave: Request body:', requestBody);
+      
       const response = await fetch(url, {
         method,
         headers: {
@@ -3618,7 +3621,7 @@ export default function SalesPage() {
           addSaleOptimistically(saleWithInvoiceData);
         }
         
-        // Оновлюємо editingSale з новими даними (включаючи saleNumber)
+        // Оновлюємо editingSale з новими даними (включно з saleNumber)
         setEditingSale(savedSale);
         
         // Синхронізуємо saleItems з оновленими даними сервера
@@ -3777,8 +3780,17 @@ export default function SalesPage() {
         
         // Не закриваємо діалог - залишаємо відкритим для редагування
       } else {
-        const error = await response.json();
-        showNotification(error.error || 'Помилка при збереженні', 'error');
+        let errorData;
+        try {
+          errorData = await response.json();
+          console.error('Save error response:', errorData);
+          console.error('Response status:', response.status, response.statusText);
+        } catch (parseError) {
+          console.error('Failed to parse error response:', parseError);
+          console.error('Response text:', await response.text());
+          errorData = {};
+        }
+        showNotification(errorData.error || 'Помилка при збереженні', 'error');
         revertOptimisticUpdate();
         setJustSaved(false); // Скидаємо прапорець при помилці
       }

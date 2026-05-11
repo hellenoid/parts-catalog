@@ -82,7 +82,17 @@ export async function PUT(
       return NextResponse.json({ error: 'Недостатньо прав доступу для редагування продажів' }, { status: 403 });
     }
 
-    const body = await request.json();
+    let body;
+    try {
+      body = await request.json();
+      console.log('PUT request body received for sale ID:', id, body);
+    } catch (parseError) {
+      console.error('Failed to parse request body:', parseError);
+      return NextResponse.json(
+        { error: 'Невалідний JSON в тілі запиту' },
+        { status: 400 }
+      );
+    }
     
     const {
       carId,
@@ -322,6 +332,8 @@ export async function PUT(
     return NextResponse.json(updatedSaleObject);
   } catch (error: any) {
     console.error('Помилка при оновленні продажу:', error);
+    console.error('Error stack:', error.stack);
+    console.error('Request body received:', body);
     return NextResponse.json(
       { error: 'Помилка при оновленні продажу: ' + (error.message || 'Невідома помилка') },
       { status: 500 }
