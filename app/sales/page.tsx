@@ -2461,8 +2461,7 @@ export default function SalesPage() {
   const addSaleOptimistically = (newSale: Sale) => {
     setSales(prevSales => [newSale, ...prevSales]);
     setTotalSalesCount(prev => prev + 1);
-    // Оновлюємо loadedPages щоб уникнути проблем з віртуалізацією
-    setLoadedPages(new Set());
+    // Не очищуємо loadedPages, оскільки додавання на початку не повинно вплинути на існуючі сторінки
   };
 
   const updateSaleOptimistically = (updatedSale: Sale) => {
@@ -2484,30 +2483,64 @@ export default function SalesPage() {
           (updatedSale.customerPhone && updatedSale.customerPhone.includes(searchTerm))
         )
       );
+
+      // Логування для діагностики
+      console.log('🔄 UpdateSaleOptimistically:', {
+        saleId: updatedSale._id,
+        saleNumber: updatedSale.saleNumber,
+        responsibleUserId: updatedSale.responsibleUserId,
+        matchesFilters,
+        existingSale: !!existingSale,
+        currentResponsibleFilter,
+        currentSalesCount: prevSales.length,
+        totalSalesCount
+      });
       
       if (!matchesFilters) {
         // Якщо запис не відповідає фільтрам, видаляємо його і оновлюємо загальну кількість
         if (existingSale) {
           const filteredSales = prevSales.filter(sale => !sale || sale._id !== updatedSale._id);
           setTotalSalesCount(prev => Math.max(0, prev - 1));
-          // Оновлюємо loadedPages щоб уникнути проблем з віртуалізацією
-          setLoadedPages(new Set());
+          
+          // Знаходимо індекс видаленого запису для оновлення відповідних сторінок
+          const deletedIndex = prevSales.findIndex(sale => sale && sale._id === updatedSale._id);
+          if (deletedIndex !== -1) {
+            console.log('🗑️ Deleting sale from filtered list:', {
+              saleId: updatedSale._id,
+              deletedIndex,
+              oldCount: prevSales.length,
+              newCount: filteredSales.length
+            });
+            
+            // Видаляємо тільки сторінки, що містять цей індекс
+            setLoadedPages(prev => {
+              const newPages = new Set(prev);
+              const pageSize = SALES_PAGE_SIZE;
+              const affectedPage = Math.floor(deletedIndex / pageSize);
+              console.log('📄 Removing page from cache:', { affectedPage, deletedIndex, pageSize });
+              newPages.delete(affectedPage);
+              return newPages;
+            });
+          }
+          
           return filteredSales;
         }
         // Якщо запису і так не було в списку, просто повертаємо поточний список
+        console.log('ℹ️ Sale not in current list, no action needed');
         return prevSales;
       } else {
         // Якщо запис відповідає фільтрам
         if (existingSale) {
           // Оновлюємо існуючий запис
+          console.log('✏️ Updating existing sale in filtered list');
           return prevSales.map(sale => 
             sale && sale._id === updatedSale._id ? updatedSale : sale
           );
         } else {
           // Додаємо новий запис, якщо його не було в списку (він почав відповідати фільтрам)
+          console.log('➕ Adding sale to filtered list (now matches filters)');
           setTotalSalesCount(prev => prev + 1);
-          // Оновлюємо loadedPages щоб уникнути проблем з віртуалізацією
-          setLoadedPages(new Set());
+          // Не очищуємо loadedPages, оскільки додавання на початку не повинно вплинути на існуючі сторінки
           return [updatedSale, ...prevSales];
         }
       }
@@ -2515,10 +2548,21 @@ export default function SalesPage() {
   };
 
   const deleteSaleOptimistically = (saleId: string) => {
-    setSales(prevSales => prevSales.filter(sale => !sale || sale._id !== saleId));
+    setSales(prevSales => {
+      const deletedIndex = prevSales.findIndex(sale => sale && sale._id === saleId);
+      if (deletedIndex !== -1) {
+        // Видаляємо тільки сторінки, що містять цей індекс
+        setLoadedPages(prev => {
+          const newPages = new Set(prev);
+          const pageSize = SALES_PAGE_SIZE;
+          const affectedPage = Math.floor(deletedIndex / pageSize);
+          newPages.delete(affectedPage);
+          return newPages;
+        });
+      }
+      return prevSales.filter(sale => !sale || sale._id !== saleId);
+    });
     setTotalSalesCount(prev => Math.max(0, prev - 1));
-    // Оновлюємо loadedPages щоб уникнути проблем з віртуалізацією
-    setLoadedPages(new Set());
   };
 
   const loadInvoiceDataForSale = async (sale: Sale): Promise<Sale> => {
@@ -5100,10 +5144,30 @@ export default function SalesPage() {
     return true;
   });
   
+  console.log('📊 FilteredSales updated:', {
+    totalSales: sales.length,
+    filteredCount: filtered.length,
+    statusFilter,
+    responsibleFilter,
+    searchTerm,
+    dateFromFilter,
+    dateToFilter
+  });
+
   return filtered;
   }, [sales, statusFilter, paymentMethodFilter, deliveryMethodFilter, responsibleFilter, dateFromFilter, dateToFilter, searchTerm, partsCache]);
 
   const canEdit = userPermissions?.sales || userPermissions?.salesEdit;
+
+  // Відстеження змін у filteredSales для діагностики
+  useEffect(() => {
+    console.log('🔍 FilteredSales changed:', {
+      filteredCount: filteredSales.length,
+      totalCount: totalSalesCount,
+      loadedPages: Array.from(loadedPages),
+      loading: loading
+    });
+  }, [filteredSales.length, totalSalesCount, loadedPages, loading]);
 
   // Функція для формування контенту tooltip з товарами
   const renderItemsTooltip = (sale: Sale) => {
