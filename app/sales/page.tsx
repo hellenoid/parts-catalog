@@ -2461,8 +2461,7 @@ export default function SalesPage() {
   const addSaleOptimistically = (newSale: Sale) => {
     setSales(prevSales => [newSale, ...prevSales]);
     setTotalSalesCount(prev => prev + 1);
-    // Оновлюємо loadedPages щоб уникнути проблем з віртуалізацією
-    setLoadedPages(new Set());
+    // Не оновлюємо loadedPages, щоб уникнути перезавантаження
   };
 
   const updateSaleOptimistically = (updatedSale: Sale) => {
@@ -2491,59 +2490,35 @@ export default function SalesPage() {
       const oldMatchesFilters = existingSale ? checkIfMatchesFilters(existingSale) : false;
       const newMatchesFilters = checkIfMatchesFilters(updatedSale);
       
-      // Логування для діагностики
-      console.log('🔄 UpdateSaleOptimistically:', {
-        saleId: updatedSale._id,
-        saleNumber: updatedSale.saleNumber,
-        saleDate: updatedSale.saleDate,
-        oldMatchesFilters,
-        newMatchesFilters,
-        existingSale: !!existingSale,
-        activeFilters: {
-          statusFilter,
-          responsibleFilter,
-          dateFromFilter,
-          dateToFilter,
-          paymentMethodFilter,
-          deliveryMethodFilter,
-          searchTerm
-        }
-      });
-      
+            
       if (!existingSale) {
         // Якщо запису не було в списку, але він почав відповідати фільтрам - додаємо
         if (newMatchesFilters) {
-          console.log('➕ Adding new sale to filtered list');
           setTotalSalesCount(prev => prev + 1);
-          setLoadedPages(new Set());
+          // Не оновлюємо loadedPages, щоб уникнути перезавантаження
           return [updatedSale, ...prevSales];
         }
-        console.log('⏭️ Sale not in list and doesnt match filters');
         return prevSales;
       }
       
       if (oldMatchesFilters && !newMatchesFilters) {
         // Запис відповідав фільтрам, але перестав - видаляємо
-        console.log('❌ Sale stopped matching filters - removing');
         const filteredSales = prevSales.filter(sale => !sale || sale._id !== updatedSale._id);
         setTotalSalesCount(prev => Math.max(0, prev - 1));
-        setLoadedPages(new Set());
+        // Не оновлюємо loadedPages, щоб уникнути перезавантаження
         return filteredSales;
       } else if (!oldMatchesFilters && newMatchesFilters) {
         // Запис не відповідав фільтрам, але почав відповідати - додаємо
-        console.log('✅ Sale started matching filters - adding');
         setTotalSalesCount(prev => prev + 1);
-        setLoadedPages(new Set());
+        // Не оновлюємо loadedPages, щоб уникнути перезавантаження
         return [updatedSale, ...prevSales.filter(sale => !sale || sale._id !== updatedSale._id)];
       } else if (oldMatchesFilters && newMatchesFilters) {
         // Запис відповідав фільтрам і продовжує відповідати - оновлюємо
-        console.log('🔄 Sale still matches filters - updating');
         return prevSales.map(sale => 
           sale && sale._id === updatedSale._id ? updatedSale : sale
         );
       } else {
         // Запис не відповідав фільтрам і не відповідає - просто видаляємо зі списку
-        console.log('⏭️ Sale doesnt match filters before or after - removing from list');
         return prevSales.filter(sale => !sale || sale._id !== updatedSale._id);
       }
     });
@@ -2552,8 +2527,7 @@ export default function SalesPage() {
   const deleteSaleOptimistically = (saleId: string) => {
     setSales(prevSales => prevSales.filter(sale => !sale || sale._id !== saleId));
     setTotalSalesCount(prev => Math.max(0, prev - 1));
-    // Оновлюємо loadedPages щоб уникнути проблем з віртуалізацією
-    setLoadedPages(new Set());
+    // Не оновлюємо loadedPages, щоб уникнути перезавантаження
   };
 
   const loadInvoiceDataForSale = async (sale: Sale): Promise<Sale> => {
