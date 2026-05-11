@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
         // Формуємо об'єкт з курсами для зручної роботи
         const rateMap: any = {};
         rates.forEach(rate => {
-          rateMap[rate.currency] = rate.sellRate; // Для всіх валют використовуємо курс продажу
+          rateMap[rate.currency] = rate.buyRate; // Для всіх валют використовуємо курс купівлі
         });
         
         return NextResponse.json({

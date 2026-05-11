@@ -337,7 +337,7 @@ export default function PayrollPage() {
       
       if (response.ok) {
         const data = await response.json();
-        // API повертає об'єкт з rates, де rates.USD містить курс купівлі
+        // API повертає об'єкт з rates, де rates.USD містить курс купівлі USD
         return data.rates?.USD || null;
       }
       
