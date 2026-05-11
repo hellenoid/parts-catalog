@@ -2461,19 +2461,64 @@ export default function SalesPage() {
   const addSaleOptimistically = (newSale: Sale) => {
     setSales(prevSales => [newSale, ...prevSales]);
     setTotalSalesCount(prev => prev + 1);
+    // Оновлюємо loadedPages щоб уникнути проблем з віртуалізацією
+    setLoadedPages(new Set());
   };
 
   const updateSaleOptimistically = (updatedSale: Sale) => {
-    setSales(prevSales => 
-      prevSales.map(sale => 
-        sale && sale._id === updatedSale._id ? updatedSale : sale
-      )
-    );
+    setSales(prevSales => {
+      // Перевіряємо, чи існує запис у поточному списку
+      const existingSale = prevSales.find(sale => sale && sale._id === updatedSale._id);
+      
+      // Перевіряємо, чи відповідає оновлений запис поточним фільтрам
+      const matchesFilters = (
+        (statusFilter === 'all' || updatedSale.status === statusFilter) &&
+        (responsibleFilter === 'all' || updatedSale.responsibleUserId === responsibleFilter) &&
+        (!dateFromFilter || new Date(updatedSale.saleDate) >= new Date(dateFromFilter)) &&
+        (!dateToFilter || new Date(updatedSale.saleDate) <= new Date(dateToFilter)) &&
+        (paymentMethodFilter === 'all' || updatedSale.paymentMethod === paymentMethodFilter) &&
+        (deliveryMethodFilter === 'all' || updatedSale.deliveryMethod === deliveryMethodFilter) &&
+        (!searchTerm || 
+          (updatedSale.saleNumber && updatedSale.saleNumber.toLowerCase().includes(searchTerm.toLowerCase())) ||
+          (updatedSale.customerName && updatedSale.customerName.toLowerCase().includes(searchTerm.toLowerCase())) ||
+          (updatedSale.customerPhone && updatedSale.customerPhone.includes(searchTerm))
+        )
+      );
+      
+      if (!matchesFilters) {
+        // Якщо запис не відповідає фільтрам, видаляємо його і оновлюємо загальну кількість
+        if (existingSale) {
+          const filteredSales = prevSales.filter(sale => !sale || sale._id !== updatedSale._id);
+          setTotalSalesCount(prev => Math.max(0, prev - 1));
+          // Оновлюємо loadedPages щоб уникнути проблем з віртуалізацією
+          setLoadedPages(new Set());
+          return filteredSales;
+        }
+        // Якщо запису і так не було в списку, просто повертаємо поточний список
+        return prevSales;
+      } else {
+        // Якщо запис відповідає фільтрам
+        if (existingSale) {
+          // Оновлюємо існуючий запис
+          return prevSales.map(sale => 
+            sale && sale._id === updatedSale._id ? updatedSale : sale
+          );
+        } else {
+          // Додаємо новий запис, якщо його не було в списку (він почав відповідати фільтрам)
+          setTotalSalesCount(prev => prev + 1);
+          // Оновлюємо loadedPages щоб уникнути проблем з віртуалізацією
+          setLoadedPages(new Set());
+          return [updatedSale, ...prevSales];
+        }
+      }
+    });
   };
 
   const deleteSaleOptimistically = (saleId: string) => {
     setSales(prevSales => prevSales.filter(sale => !sale || sale._id !== saleId));
     setTotalSalesCount(prev => Math.max(0, prev - 1));
+    // Оновлюємо loadedPages щоб уникнути проблем з віртуалізацією
+    setLoadedPages(new Set());
   };
 
   const loadInvoiceDataForSale = async (sale: Sale): Promise<Sale> => {
