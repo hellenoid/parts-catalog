@@ -2490,26 +2490,7 @@ export default function SalesPage() {
       const oldMatchesFilters = existingSale ? checkIfMatchesFilters(existingSale) : false;
       const newMatchesFilters = checkIfMatchesFilters(updatedSale);
       
-      // Детальне логування для діагностики
-      console.log('🔄 UpdateSaleOptimistically:', {
-        saleNumber: updatedSale.saleNumber,
-        saleId: updatedSale._id,
-        oldResponsible: existingSale?.responsibleUserId,
-        newResponsible: updatedSale.responsibleUserId,
-        oldMatchesFilters,
-        newMatchesFilters,
-        responsibleFilter,
-        prevSalesCount: prevSales.length,
-        existingSale: !!existingSale
-      });
-      
-      // Логуємо всі поточні записи в таблиці
-      console.log('📋 Current sales in table:', prevSales.map(s => ({
-        saleNumber: s.saleNumber,
-        responsible: s.responsibleUserId,
-        matchesFilter: s ? checkIfMatchesFilters(s) : false
-      })));
-      
+            
             
       if (!existingSale) {
         // Якщо запису не було в списку, але він почав відповідати фільтрам - додаємо
@@ -2523,81 +2504,27 @@ export default function SalesPage() {
       
       if (oldMatchesFilters && !newMatchesFilters) {
         // Запис відповідав фільтрам, але перестав - видаляємо
-        console.log('❌ Removing sale - stopped matching filters');
         const filteredSales = prevSales.filter(sale => !sale || sale._id !== updatedSale._id);
-        console.log('📊 After removal:', {
-          beforeCount: prevSales.length,
-          afterCount: filteredSales.length,
-          removedSaleId: updatedSale._id
-        });
         setTotalSalesCount(prev => Math.max(0, prev - 1));
         // Не оновлюємо loadedPages, щоб уникнути перезавантаження
         return filteredSales;
       } else if (!oldMatchesFilters && newMatchesFilters) {
         // Запис не відповідав фільтрам, але почав відповідати - додаємо
-        console.log('✅ Adding sale - started matching filters');
         const newSales = [updatedSale, ...prevSales.filter(sale => !sale || sale._id !== updatedSale._id)];
-        console.log('📊 After adding:', {
-          beforeCount: prevSales.length,
-          afterCount: newSales.length,
-          addedSaleId: updatedSale._id
-        });
         setTotalSalesCount(prev => prev + 1);
         // Не оновлюємо loadedPages, щоб уникнути перезавантаження
         return newSales;
       } else if (oldMatchesFilters && newMatchesFilters) {
         // Запис відповідав фільтрам і продовжує відповідати - оновлювати
-        console.log('🔄 Updating sale - still matches filters');
         const updatedSales = prevSales.map(sale => 
           sale && sale._id === updatedSale._id ? updatedSale : sale
         );
-        console.log('📊 After update:', {
-          beforeCount: prevSales.length,
-          afterCount: updatedSales.length,
-          updatedSaleId: updatedSale._id
-        });
         return updatedSales;
       } else {
         // Запис не відповідав фільтрам і не відповідає - просто видаляємо зі списку
-        console.log('⏭️ Filtering out sale - never matched filters');
         const filteredSales = prevSales.filter(sale => !sale || sale._id !== updatedSale._id);
-        console.log('📊 After filtering:', {
-          beforeCount: prevSales.length,
-          afterCount: filteredSales.length,
-          filteredSaleId: updatedSale._id
-        });
         return filteredSales;
       }
-      
-      // Фінальне логування результату
-      const finalResult = (() => {
-        if (!existingSale) {
-          if (newMatchesFilters) {
-            return [updatedSale, ...prevSales];
-          }
-          return prevSales;
-        }
-        
-        if (oldMatchesFilters && !newMatchesFilters) {
-          return prevSales.filter(sale => !sale || sale._id !== updatedSale._id);
-        } else if (!oldMatchesFilters && newMatchesFilters) {
-          return [updatedSale, ...prevSales.filter(sale => !sale || sale._id !== updatedSale._id)];
-        } else if (oldMatchesFilters && newMatchesFilters) {
-          return prevSales.map(sale => sale && sale._id === updatedSale._id ? updatedSale : sale);
-        } else {
-          return prevSales.filter(sale => !sale || sale._id !== updatedSale._id);
-        }
-      })();
-      
-      console.log('🎯 Final result:', {
-        finalCount: finalResult.length,
-        finalSales: finalResult.map(s => ({
-          saleNumber: s.saleNumber,
-          responsible: s.responsibleUserId
-        }))
-      });
-      
-      return finalResult;
     });
   };
 
