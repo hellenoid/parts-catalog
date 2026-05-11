@@ -8940,15 +8940,20 @@ export default function SalesPage() {
               }
               
               if (totalPaymentAmount > maxAmount + 0.10) { // +0.10 для уникнення помилок округлення
-                // Якщо є готівка і це ручне введення, пропонуємо підтвердження
+                // Пропонуємо підтвердження для всіх типів оплат при перевищенні суми
                 const hasCashPayment = paymentTypes.includes('cash');
+                const hasTransferPayment = paymentTypes.includes('transfer');
                 const isManualEntry = hasCashPayment && (cashAmountUAH > 0 || cashAmountUSD > 0);
                 
-                if (isManualEntry) {
+                // Дозволяємо підтвердження для готівки (ручне введення) та грошового переказу
+                const canConfirm = isManualEntry || hasTransferPayment;
+                
+                if (canConfirm) {
+                  const paymentTypeText = hasTransferPayment ? 'грошового переказу' : 'ручного введення готівки';
                   setConfirmDialog({
                     open: true,
                     title: 'Перевищення суми угоди',
-                    message: `Введена сума оплати (${totalPaymentAmount.toFixed(2)} грн) перевищує загальну суму угоди (${maxAmount.toFixed(2)} грн). Це може бути пов\'язано з ручним введенням готівки.\n\nПродовжити внесення оплати?`,
+                    message: `Введена сума оплати (${totalPaymentAmount.toFixed(2)} грн) перевищує загальну суму угоди (${maxAmount.toFixed(2)} грн). Це може бути пов\'язано з ${paymentTypeText}.\n\nПродовжити внесення оплати?`,
                     onConfirm: () => {
                       setConfirmDialog(prev => ({ ...prev, open: false }));
                       // Продовжуємо обробку оплати
@@ -9064,7 +9069,10 @@ export default function SalesPage() {
               if (pendingDateChange) {
                 setFormData({ ...formData, saleDate: pendingDateChange });
                 setPreviousSaleDate(pendingDateChange);
-                await fetchUsdRateByDate(pendingDateChange, true);
+                const rate = await fetchUsdRateByDate(pendingDateChange, true);
+                console.log(`📈 Setting USD rate to: ${rate} for date: ${pendingDateChange}`);
+                setUsdRate(rate); // Встановлюємо отриманий курс
+                setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
               }
               setDateChangeDialogOpen(false);
               setPendingDateChange(null);
