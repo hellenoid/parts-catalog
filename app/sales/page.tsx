@@ -6757,22 +6757,22 @@ export default function SalesPage() {
                     // Для самовивізу або коли спосіб доставки не обрано - сума розраховується автоматично за курсом
                     // Для Нової Пошти - використовуємо declaredValue
                     
-                    // Розраховуємо загальну суму в USD (всі компоненти)
-                    const totalSumInUSD = sum1 + sum2 + totalExtra + sumExtraPlus;
+                    // Розраховуємо загальну суму в USD (без Екстра, що відповідає declaredValue)
+                    const totalSumInUSD = sum1 + sum2 + sumExtraPlus;
                     
                     // Прямий розрахунок згідно з вимогами:
                     // Сума #1 = sum $ ціні #1 * Курс
                     // Сума #2 = sum $ ціні #2 * Курс  
                     // Екстра = sum $ Екстра * Курс
-                    // Всього = Сума #1 + Сума #2 + Екстра + Екстра+
+                    // Всього = Сума #1 + Сума #2 + Екстра+ (без Екстра, що відповідає declaredValue)
                     const rateToUse = usdRate || 1; // Використовуємо поточний курс
                     const orderValue1 = Math.round(sum1 * rateToUse);
                     const orderValue2 = Math.round(sum2 * rateToUse);
                     const orderValueExtra = Math.round(totalExtra * rateToUse);
                     const orderValueExtraPlus = Math.round(sumExtraPlus * rateToUse);
                     
-                    // Всього = Сума #1 + Сума #2 + Екстра + Екстра+
-                    const orderValueTotalRounded = orderValue1 + orderValue2 + orderValueExtra + orderValueExtraPlus;
+                    // Всього = Сума #1 + Сума #2 + Екстра+ (без Екстра, що відповідає declaredValue)
+                    const orderValueTotalRounded = orderValue1 + orderValue2 + orderValueExtraPlus;
                       
                       return (
                         <Box sx={{ mt: 1.5 }}>

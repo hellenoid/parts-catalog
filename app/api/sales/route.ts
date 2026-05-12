@@ -478,14 +478,6 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error('Помилка при створенні продажу:', error);
     console.error('Error stack:', error.stack);
-    console.error('Request body received:', {
-      carId: body.carId,
-      invoiceIds: body.invoiceIds,
-      saleItems: body.saleItems?.length || 0,
-      amount: body.amount,
-      currency: body.currency,
-      status: body.status
-    });
     return NextResponse.json(
       { error: 'Помилка при створенні продажу: ' + (error.message || 'Невідома помилка') },
       { status: 500 }

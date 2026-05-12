@@ -333,7 +333,7 @@ export async function PUT(
   } catch (error: any) {
     console.error('Помилка при оновленні продажу:', error);
     console.error('Error stack:', error.stack);
-    console.error('Request body received:', body);
+    console.error('Request body parsing failed or body unavailable in catch block');
     return NextResponse.json(
       { error: 'Помилка при оновленні продажу: ' + (error.message || 'Невідома помилка') },
       { status: 500 }
