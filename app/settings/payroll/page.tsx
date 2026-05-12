@@ -1466,10 +1466,13 @@ export default function PayrollPage() {
   // Не завантажуємо курси автоматично - вони мають бути збережені в БД при створенні виплати
   // Користувач може ввести курс вручну через діалог, якщо він не встановлений
 
-  const fetchPayroll = async () => {
-    console.log('💼 fetchPayroll викликана:', { selectedYear, selectedMonth });
+  const fetchPayroll = async (options?: { silent?: boolean }) => {
+    const silent = options?.silent === true;
+    console.log('💼 fetchPayroll викликана:', { selectedYear, selectedMonth, silent });
     try {
-      setLoading(true);
+      if (!silent) {
+        setLoading(true);
+      }
       const response = await fetch(`/api/payroll?year=${selectedYear}&month=${selectedMonth}`, {
         credentials: 'include',
       });
@@ -1602,7 +1605,9 @@ export default function PayrollPage() {
       console.error('Помилка завантаження зарплатної відомості:', error);
       showNotification('Помилка завантаження даних', 'error');
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   };
 
@@ -2933,6 +2938,11 @@ export default function PayrollPage() {
         if (response.ok) {
           const data = await response.json();
           
+          // Збільшуємо лічильник при успішному додаванні
+          if (!isEditing) {
+            addedCount++;
+          }
+          
           console.log('🔍 API Response data:', {
             isEditing,
             isPercentageUser,
@@ -2940,7 +2950,8 @@ export default function PayrollPage() {
             paymentId: data.payment?._id,
             paymentData: data.payment,
             hasPayroll: !!data.payroll,
-            normalizedUserId
+            normalizedUserId,
+            addedCount
           });
           
           // Якщо це нова виплата і сервер повернув реальний ID, оновлюємо дані
@@ -3020,6 +3031,10 @@ export default function PayrollPage() {
                 };
               });
             }
+          } else if (!isEditing && !isPercentageUser) {
+            // Як у режимі «Відсоток»: не додаємо фейкові temp_* id — видалення таких записів не викликало API,
+            // тому виплата лишалась у БД і знову з’являлась після оновлення сторінки.
+            await fetchPayroll({ silent: true });
           }
           
           if (isEditing) {
@@ -3247,16 +3262,14 @@ export default function PayrollPage() {
       onConfirm: async () => {
         try {
           setConfirmDialog(prev => ({ ...prev, loading: true }));
-          const response = await fetch(`/api/payroll/payment?year=${selectedYear}&month=${selectedMonth}&userId=${userId}&paymentId=${paymentId}`, {
-            method: 'DELETE',
-            credentials: 'include',
-          });
-
-          if (response.ok) {
-            const data = await response.json();
-            setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
+          
+          // Перевіряємо, чи це тимчасовий ID
+          const isTempId = paymentId.startsWith('temp_');
+          
+          if (isTempId) {
+            // Для тимчасових ID - видаляємо тільки локально без API виклику
+            console.log('🗑️ Deleting temp payment locally:', paymentId);
             
-            // Оновлюємо локальний стан миттєво
             setPayroll(prev => {
               if (!prev) return prev;
               return {
@@ -3271,27 +3284,15 @@ export default function PayrollPage() {
                   }
                   
                   if (userUserId === userId) {
-                    const updatedPayments = user.payments.filter(p => {
-                      const paymentIdStr = typeof p._id === 'object' && p._id !== null && '_id' in p._id
-                        ? (p._id as any)._id.toString()
-                        : String(p._id || '');
-                      return paymentIdStr !== paymentId;
-                    });
-                    const deletedPayment = user.payments.find(p => {
-                      const paymentIdStr = typeof p._id === 'object' && p._id !== null && '_id' in p._id
-                        ? (p._id as any)._id.toString()
-                        : String(p._id || '');
-                      return paymentIdStr === paymentId;
-                    });
+                    const deletedPayment = user.payments.find(p => String(p._id || '') === paymentId);
                     const deletedAmount = deletedPayment?.amount || 0;
-                    const newReceivedAmount = user.receivedAmount - deletedAmount;
-                    const newBalance = user.balance + deletedAmount;
+                    const updatedPayments = user.payments.filter(p => String(p._id || '') !== paymentId);
                     
                     return {
                       ...user,
                       payments: updatedPayments,
-                      receivedAmount: newReceivedAmount,
-                      balance: newBalance
+                      receivedAmount: user.receivedAmount - deletedAmount,
+                      balance: user.balance + deletedAmount
                     };
                   }
                   return user;
@@ -3299,15 +3300,72 @@ export default function PayrollPage() {
               };
             });
             
-            // Оновлюємо дані з сервера, якщо вони повернуті
-            if (data.payroll) {
-              setPayroll(data.payroll);
-            }
+            setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
             showNotification('Запис про отримання коштів видалено', 'success');
           } else {
-            const error = await response.json();
-            setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
-            showNotification(error.error || 'Помилка видалення', 'error');
+            // Для реальних ID - викликаємо API
+            const response = await fetch(`/api/payroll/payment?year=${selectedYear}&month=${selectedMonth}&userId=${userId}&paymentId=${paymentId}`, {
+              method: 'DELETE',
+              credentials: 'include',
+            });
+
+            if (response.ok) {
+              const data = await response.json();
+              setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
+              
+              // Оновлюємо локальний стан миттєво
+              setPayroll(prev => {
+                if (!prev) return prev;
+                return {
+                  ...prev,
+                  users: prev.users.map(user => {
+                    // Нормалізуємо userId для порівняння
+                    let userUserId: string;
+                    if (typeof user.userId === 'object' && user.userId !== null && '_id' in user.userId) {
+                      userUserId = (user.userId as any)._id.toString();
+                    } else {
+                      userUserId = String(user.userId || '');
+                    }
+                    
+                    if (userUserId === userId) {
+                      const updatedPayments = user.payments.filter(p => {
+                        const paymentIdStr = typeof p._id === 'object' && p._id !== null && '_id' in p._id
+                          ? (p._id as any)._id.toString()
+                          : String(p._id || '');
+                        return paymentIdStr !== paymentId;
+                      });
+                      const deletedPayment = user.payments.find(p => {
+                        const paymentIdStr = typeof p._id === 'object' && p._id !== null && '_id' in p._id
+                          ? (p._id as any)._id.toString()
+                          : String(p._id || '');
+                        return paymentIdStr === paymentId;
+                      });
+                      const deletedAmount = deletedPayment?.amount || 0;
+                      const newReceivedAmount = user.receivedAmount - deletedAmount;
+                      const newBalance = user.balance + deletedAmount;
+                      
+                      return {
+                        ...user,
+                        payments: updatedPayments,
+                        receivedAmount: newReceivedAmount,
+                        balance: newBalance
+                      };
+                    }
+                    return user;
+                  })
+                };
+              });
+              
+              // Оновлюємо дані з сервера, якщо вони повернуті
+              if (data.payroll) {
+                setPayroll(data.payroll);
+              }
+              showNotification('Запис про отримання коштів видалено', 'success');
+            } else {
+              const error = await response.json();
+              setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
+              showNotification(error.error || 'Помилка видалення', 'error');
+            }
           }
         } catch (error) {
           setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
