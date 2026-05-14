@@ -29,10 +29,12 @@ export async function generateCSV(
 
   // Отримуємо конфігурацію
   const config = await db.collection('exportConfigs').findOne({ _id: new ObjectId(configId) as any });
-  
+
   if (!config) {
     throw new Error('Configuration not found');
   }
+
+  // Логування конфігурації для діагностики
 
   // Отримуємо всі запчастини з бази запчастин
   let parts = await db.collection('parts').find({}).toArray();
@@ -159,6 +161,13 @@ export async function generateCSV(
   });
 
   const translations = await db.collection('translations').find({}).toArray();
+
+  // Отримуємо довідники для перевірки груп та підгруп
+  // В базі: groups - це Підгрупи, categories - це Групи
+  const subgroups = await db.collection('groups').find({}).toArray(); // Підгрупи
+  const groups = await db.collection('categories').find({}).toArray(); // Групи
+  const groupNames = groups.map((g: any) => g.nameUA);
+  const subgroupNames = subgroups.map((g: any) => g.nameUA);
   const translationsMap = new Map();
   translations.forEach(translation => {
     if (translation.ua) {
@@ -399,60 +408,68 @@ export async function generateCSV(
         // Тому oe_subgroup має брати дані з oeData.group
         const oeSubgroupValue = oeData?.group || '';
         if (oeSubgroupValue) {
-          if (parts.indexOf(partData) === 0) {
-            console.log('DEBUG: oe_subgroup using OE group (subgroup):', oeSubgroupValue);
-          }
           return oeSubgroupValue;
         }
         // Fallback на основну базу даних
         const mainCategoryValue = partData.subgroup || partData.category || '';
         if (mainCategoryValue) {
-          if (parts.indexOf(partData) === 0) {
-            console.log('DEBUG: oe_subgroup using main data:', mainCategoryValue);
-          }
           return mainCategoryValue;
         }
         // Останній fallback на OE category (хоч це і група)
         const oeCategoryValue = oeData?.category || '';
-        if (parts.indexOf(partData) === 0) {
-          console.log('DEBUG: oe_subgroup using OE category (group) as last fallback:', oeCategoryValue);
-        }
         return oeCategoryValue;
       }
-      
+
       // Спеціальна обробка для oe_group
       if (col === 'oe_group') {
         // В OE базі поля переплутані: category містить дані групи, group містить дані підгрупи
         // Тому oe_group має брати дані з oeData.category
         const oeGroupValue = oeData?.category || '';
         if (oeGroupValue) {
-          if (parts.indexOf(partData) === 0) {
-            console.log('DEBUG: oe_group using OE category (group):', oeGroupValue);
-          }
           return oeGroupValue;
         }
         // Fallback на основну базу даних
         const mainGroupValue = partData.group || '';
         if (mainGroupValue) {
-          if (parts.indexOf(partData) === 0) {
-            console.log('DEBUG: oe_group using main data:', mainGroupValue);
-          }
           return mainGroupValue;
         }
         // Останній fallback на OE group (хоч це і підгрупа)
         const oeSubgroupValue = oeData?.group || '';
-        if (parts.indexOf(partData) === 0) {
-          console.log('DEBUG: oe_group using OE group (subgroup) as last fallback:', oeSubgroupValue);
-        }
         return oeSubgroupValue;
       }
       
       const oeValue = oeData?.[actualCol];
       if (oeValue !== undefined && oeValue !== null) {
-        // Логування для діагностики OE полів
-        if (parts.indexOf(partData) === 0 && (actualCol === 'group' || actualCol === 'category')) {
-          console.log(`DEBUG: OE ${actualCol}:`, oeValue);
+        // Спеціальна обробка для групи та категорії - виправляємо своп для відповідності новій структурі
+        if (actualCol === 'group') {
+          // oe_group має показувати Групу
+          // Спочатку пробуємо oeData.group, потім oeData.category для сумісності
+          const oeGroupValue = oeData?.group || oeData?.category;
+          if (oeGroupValue) {
+            return oeGroupValue;
+          }
+          return oeValue; // Інакше повертаємо group як є
         }
+        if (actualCol === 'category') {
+          // oe_category має показувати Підгрупу (але в базі це поле subgroup)
+          // Спочатку пробуємо oeData.subgroup, потім oeData.category для сумісності
+          const oeSubgroupValue = oeData?.subgroup || oeData?.category;
+          if (oeSubgroupValue) {
+            return oeSubgroupValue;
+          }
+          return oeValue; // Інакше повертаємо category як є
+        }
+
+        if (actualCol === 'subgroup') {
+          // oe_subgroup має показувати Підгрупу
+          // Спочатку пробуємо oeData.subgroup, потім oeData.category для сумісності
+          const oeSubgroupValue = oeData?.subgroup || oeData?.category;
+          if (oeSubgroupValue) {
+            return oeSubgroupValue;
+          }
+          return oeValue; // Інакше повертаємо subgroup як є
+        }
+
         if (actualCol === 'crossNumbers') {
           if (Array.isArray(oeValue)) {
             return oeValue.length > 0 ? oeValue.join(', ') : '';
@@ -493,6 +510,18 @@ export async function generateCSV(
     
     if (oeData && oeData[col]) {
       const value = oeData[col];
+
+      // Спеціальна обробка для subgroup
+      if (col === 'subgroup') {
+        // subgroup має показувати Підгрупу
+        // Спочатку пробуємо oeData.subgroup, потім oeData.category для сумісності
+        const oeSubgroupValue = oeData?.subgroup || oeData?.category;
+        if (oeSubgroupValue) {
+          return oeSubgroupValue;
+        }
+        return value; // Інакше повертаємо subgroup як є
+      }
+
       if (Array.isArray(value)) {
         return value.join('; ');
       }
@@ -509,31 +538,22 @@ export async function generateCSV(
     
     // Спеціальна обробка для полів category, subgroup та group
     if (col === 'category') {
-      // Повертаємо дані з поля subgroup (нове поле), якщо є, інакше з category (старе поле)
-      const categoryValue = partData.subgroup || partData.category || '';
-      return categoryValue;
+      // category має показувати Підгрупу (але в базі це поле subgroup)
+      // Спочатку пробуємо partData.subgroup, потім partData.category для сумісності
+      const catalogValue = partData.subgroup || partData.category || '';
+      return catalogValue;
     }
-    
+
     if (col === 'subgroup') {
       // Повертаємо дані з поля subgroup, якщо є, інакше з category
       const subgroupValue = partData.subgroup || partData.category || '';
-      // Логування для діагностики
-      if (parts.indexOf(partData) === 0) {
-        console.log('DEBUG: First item data:', {
-          group: partData.group,
-          subgroup: partData.subgroup,
-          category: partData.category,
-          groupValue: partData.group || '',
-          subgroupValue: subgroupValue
-        });
-      }
       return subgroupValue;
     }
-    
+
     if (col === 'group') {
-      // Повертаємо дані з поля group (Група)
-      const groupValue = partData.group || '';
-      return groupValue;
+      // group має показувати Групу
+      const catalogValue = partData.group || '';
+      return catalogValue;
     }
     
     return partData[col];
@@ -749,8 +769,31 @@ export async function generateCSV(
       
       row.push(value);
     }
-    
-    csvRows.push(row);
+
+    // Перевіряємо, чи потрібно виключити рядок на основі значення в маппінгу
+    let shouldExcludeRow = false;
+    for (let i = 0; i < config.columnMappings.length; i++) {
+      const mapping = config.columnMappings[i];
+      if (mapping.excludeRowIfValue && mapping.excludeRowValue !== undefined) {
+        // Отримуємо значення цього маппінгу (воно вже є в змінній row[i])
+        const mappingValue = row[i];
+        const excludeValue = mapping.excludeRowValue;
+
+        // Перевіряємо, чи значення дорівнює excludeRowValue (як рядок або як число)
+        const stringMatch = String(mappingValue) === String(excludeValue);
+        const numericMatch = !isNaN(Number(mappingValue)) && !isNaN(Number(excludeValue)) && Number(mappingValue) === Number(excludeValue);
+
+        if (stringMatch || numericMatch) {
+          shouldExcludeRow = true;
+          break;
+        }
+      }
+    }
+
+    // Додаємо рядок тільки якщо він не виключений
+    if (!shouldExcludeRow) {
+      csvRows.push(row);
+    }
   }
 
   const csvContent = csvRows

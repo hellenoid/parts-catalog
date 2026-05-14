@@ -1674,8 +1674,8 @@ const PartReferencesPage = () => {
           part.alternativeNameUA || '',
           part.nameRU || '',
           part.alternativeNameRU || '',
-          part.category || '',
           part.group || '',
+          part.category || '',
           part.brand || '',
           part.brandModel || '',
           part.year || '',
@@ -1797,7 +1797,7 @@ const PartReferencesPage = () => {
         
         const headers = lines[0];
         
-        // Валідація заголовків - очікується 20 колонок
+        // Валідація заголовків - очікується 19 колонок
         const expectedHeaders = [
           'Номер на запчастині',
           'Крос-номери',
@@ -1805,8 +1805,8 @@ const PartReferencesPage = () => {
           'Альтернативна назва UA',
           'Назва RU',
           'Альтернативна назва RU',
-          'Підгрупа',
           'Група',
+          'Підгрупа',
           'Бренд',
           'Марка та модель',
           'Рік',
@@ -1819,13 +1819,13 @@ const PartReferencesPage = () => {
           'Додаткова інформація UA',
           'Додаткова інформація RU'
         ];
-        
+
         // Перевіряємо кількість колонок
-        if (headers.length !== 20) {
-          throw new Error(`Невірний формат файлу. Очікується 20 колонок, знайдено: ${headers.length}`);
+        if (headers.length !== 19) {
+          throw new Error(`Невірний формат файлу. Очікується 19 колонок, знайдено: ${headers.length}`);
         }
         
-        // Перевіряємо всі 20 колонок
+        // Перевіряємо всі 19 колонок
         for (let i = 0; i < expectedHeaders.length; i++) {
           if (headers[i] !== expectedHeaders[i]) {
             throw new Error(`Невірний формат файлу. Очікується колонка "${expectedHeaders[i]}", знайдено: "${headers[i]}"`);
@@ -1848,8 +1848,8 @@ const PartReferencesPage = () => {
             const values = lines[i];
             
             // Перевіряємо, чи рядок має правильну кількість колонок
-            if (values.length !== 20) {
-              console.warn(`Row ${i} has ${values.length} columns instead of 20. Skipping...`);
+            if (values.length !== 19) {
+              console.warn(`Row ${i} has ${values.length} columns instead of 19. Skipping...`);
               continue;
             }
             
@@ -1861,22 +1861,22 @@ const PartReferencesPage = () => {
                 partNumber: getValue(0),           // Номер на запчастині
                 crossNumbers: getValue(1) ? getValue(1).split(';').map(n => n.trim()).filter(n => n) : [], // Крос-номери
                 nameUA: getValue(2),               // Назва UA
-                alternativeNameUA: getValue(4),    // Альтернативна назва UA
-                nameRU: getValue(5),               // Назва RU
-                alternativeNameRU: getValue(6),    // Альтернативна назва RU
+                alternativeNameUA: getValue(3),    // Альтернативна назва UA
+                nameRU: getValue(4),               // Назва RU
+                alternativeNameRU: getValue(5),    // Альтернативна назва RU
+                group: getValue(6),                // Група
                 category: getValue(7),             // Підгрупа
-                group: getValue(8),                // Група
-                brand: getValue(9),                // Бренд
-                brandModel: getValue(10),          // Марка та модель
-                year: getValue(11),                // Рік
-                siteSection: getValue(12),         // Розділи сайту
-                engineCode: getValue(13),          // Код двигуна
-                transmissionCode: getValue(14),   // Код коробки передач
-                mountingSide: getValue(15),       // Сторона встановлення
-                descriptionHTMLUA: getValue(16),   // Опис HTML UA
-                descriptionHTMLRU: getValue(17),   // Опис HTML RU
-                additionalInfoUA: getValue(18),    // Додаткова інформація UA
-                additionalInfoRU: getValue(19)     // Додаткова інформація RU
+                brand: getValue(8),                // Бренд
+                brandModel: getValue(9),           // Марка та модель
+                year: getValue(10),                // Рік
+                siteSection: getValue(11),         // Розділи сайту
+                engineCode: getValue(12),          // Код двигуна
+                transmissionCode: getValue(13),   // Код коробки передач
+                mountingSide: getValue(14),       // Сторона встановлення
+                descriptionHTMLUA: getValue(15),   // Опис HTML UA
+                descriptionHTMLRU: getValue(16),   // Опис HTML RU
+                additionalInfoUA: getValue(17),    // Додаткова інформація UA
+                additionalInfoRU: getValue(18)     // Додаткова інформація RU
               });
             }
           }
@@ -3810,24 +3810,6 @@ const PartReferencesPage = () => {
                     </Box>
                   </Grid>
 
-                  {/* Підгрупа */}
-                  <Grid item xs={12} md={6}>
-                    <Box sx={{ 
-                      p: 2, 
-                      borderRadius: 2, 
-                      bgcolor: 'grey.50',
-                      border: '1px solid',
-                      borderColor: 'grey.200'
-                    }}>
-                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
-                        Підгрупа
-                      </Typography>
-                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
-                        {viewPart.group}
-                      </Typography>
-                    </Box>
-                  </Grid>
-
                   {/* Група */}
                   <Grid item xs={12} md={6}>
                     <Box sx={{ 
@@ -3839,6 +3821,24 @@ const PartReferencesPage = () => {
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Група
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.group}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Підгрупа */}
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'grey.200'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Підгрупа
                       </Typography>
                       <Typography variant="body1" sx={{ fontWeight: 500 }}>
                         {viewPart.category}

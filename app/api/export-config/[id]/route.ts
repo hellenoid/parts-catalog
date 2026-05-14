@@ -36,7 +36,7 @@ export async function PUT(
   try {
     const config = await req.json();
     const { _id, id, ...updateData } = config;
-    
+
     const db = await connectToDatabase();
     const result = await db.collection('exportConfigs').updateOne(
       { _id: new ObjectId(params.id) as any },

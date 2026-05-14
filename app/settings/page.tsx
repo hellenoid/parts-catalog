@@ -43,18 +43,20 @@ const ToolsPage = () => {
     }
   };
   
-  // Встановлюємо заголовок сторінки
+  // Встановлюємо заголовок сторінки та ініціалізуємо дату на клієнті
   useEffect(() => {
     document.title = 'Налаштування - Каталог AT';
+    setCurrentDate(new Date().toLocaleDateString('uk-UA'));
   }, []);
   
   const [userPermissions, setUserPermissions] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [versionInfo, setVersionInfo] = useState<any>(null);
   const [activeTab, setActiveTab] = useState(0);
+  const [currentDate, setCurrentDate] = useState<string>('');
   const router = useRouter();
   const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true });
 
   useEffect(() => {
     const fetchVersionInfo = async () => {
@@ -467,9 +469,9 @@ const ToolsPage = () => {
                   Останнє оновлення
                 </Typography>
                 <Typography variant="body1">
-                  {versionInfo?.buildTime 
+                  {versionInfo?.buildTime
                     ? new Date(versionInfo.buildTime).toLocaleDateString('uk-UA')
-                    : new Date().toLocaleDateString('uk-UA')
+                    : currentDate
                   }
                 </Typography>
               </Grid>

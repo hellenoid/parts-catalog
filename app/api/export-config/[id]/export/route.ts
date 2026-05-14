@@ -31,10 +31,12 @@ export async function GET(
     
     // Отримуємо конфігурацію
     const config = await db.collection('exportConfigs').findOne({ _id: new ObjectId(id) });
-    
+
     if (!config) {
       return NextResponse.json({ error: 'Configuration not found' }, { status: 404 });
     }
+
+    // Логування конфігурації для діагностики
 
     // Отримуємо всі запчастини з бази запчастин
     // Спочатку пробуємо колекцію parts, потім partreferences
@@ -519,25 +521,31 @@ export async function GET(
           // Спеціальна обробка для групи та категорії - виправляємо своп для відповідності новій структурі
           if (actualCol === 'group') {
             // oe_group має показувати Групу
-            const oeCategoryValue = oeData?.category;
-            if (oeCategoryValue && oeValue !== oeCategoryValue) {
-              // Якщо oeValue не є групою, але oeCategoryValue є групою, свопаємо
-              if (!groupNames.includes(oeValue) && groupNames.includes(oeCategoryValue)) {
-                return oeCategoryValue; // Повертаємо category як Групу
-              }
+            // Спочатку пробуємо oeData.group, потім oeData.category для сумісності
+            const oeGroupValue = oeData?.group || oeData?.category;
+            if (oeGroupValue) {
+              return oeGroupValue;
             }
             return oeValue; // Інакше повертаємо group як є
           }
           if (actualCol === 'category') {
-            // oe_subgroup має показувати Підгрупу
-            const oeGroupValue = oeData?.group;
-            if (oeGroupValue && oeValue !== oeGroupValue) {
-              // Якщо oeValue не є підгрупою, але oeGroupValue є підгрупою, свопаємо
-              if (!subgroupNames.includes(oeValue) && subgroupNames.includes(oeGroupValue)) {
-                return oeGroupValue; // Повертаємо group як Підгрупу
-              }
+            // oe_category має показувати Підгрупу (але в базі це поле subgroup)
+            // Спочатку пробуємо oeData.subgroup, потім oeData.category для сумісності
+            const oeSubgroupValue = oeData?.subgroup || oeData?.category;
+            if (oeSubgroupValue) {
+              return oeSubgroupValue;
             }
             return oeValue; // Інакше повертаємо category як є
+          }
+
+          if (actualCol === 'subgroup') {
+            // oe_subgroup має показувати Підгрупу
+            // Спочатку пробуємо oeData.subgroup, потім oeData.category для сумісності
+            const oeSubgroupValue = oeData?.subgroup || oeData?.category;
+            if (oeSubgroupValue) {
+              return oeSubgroupValue;
+            }
+            return oeValue; // Інакше повертаємо subgroup як є
           }
           
           // Спеціальна обробка для крос-номерів - використовуємо ", " (кома з пробілом)
@@ -589,13 +597,65 @@ export async function GET(
       // Для звичайних полів: спочатку пробуємо OE дані
       if (oeData && oeData[col]) {
         const value = oeData[col];
+
+        // Спеціальна обробка для групи та категорії - виправляємо своп для відповідності новій структурі
+        if (col === 'group') {
+          // group має показувати Групу
+          // Спочатку пробуємо oeData.group, потім oeData.category для сумісності
+          const oeGroupValue = oeData?.group || oeData?.category;
+          if (oeGroupValue) {
+            return oeGroupValue;
+          }
+          return value; // Інакше повертаємо group як є
+        }
+        if (col === 'category') {
+          // category має показувати Підгрупу (але в базі це поле subgroup)
+          // Спочатку пробуємо oeData.subgroup, потім oeData.category для сумісності
+          const oeSubgroupValue = oeData?.subgroup || oeData?.category;
+          if (oeSubgroupValue) {
+            return oeSubgroupValue;
+          }
+          return value; // Інакше повертаємо category як є
+        }
+
+        if (col === 'subgroup') {
+          // subgroup має показувати Підгрупу
+          // Спочатку пробуємо oeData.subgroup, потім oeData.category для сумісності
+          const oeSubgroupValue = oeData?.subgroup || oeData?.category;
+          if (oeSubgroupValue) {
+            return oeSubgroupValue;
+          }
+          return value; // Інакше повертаємо subgroup як є
+        }
+
         // Обробка масивів
         if (Array.isArray(value)) {
           return value.join('; ');
         }
         return value;
       }
-      
+
+      // Спеціальна обробка для group та category з каталогу (без OE)
+      if (col === 'group') {
+        // group має показувати Групу
+        const catalogValue = partData[col];
+        return catalogValue || '';
+      }
+
+      if (col === 'category') {
+        // category має показувати Підгрупу (але в базі це поле subgroup)
+        // Спочатку пробуємо partData.subgroup, потім partData.category для сумісності
+        const catalogValue = partData.subgroup || partData.category || '';
+        return catalogValue;
+      }
+
+      if (col === 'subgroup') {
+        // subgroup має показувати Підгрупу
+        // Спочатку пробуємо partData.subgroup, потім partData.category для сумісності
+        const catalogValue = partData.subgroup || partData.category || '';
+        return catalogValue;
+      }
+
       // Спеціальна обробка для price - не може бути порожнім, має бути 0
       if (col === 'price') {
         const priceValue = partData[col];
@@ -869,8 +929,31 @@ export async function GET(
         
         row.push(value);
       }
-      
-      csvRows.push(row);
+
+      // Перевіряємо, чи потрібно виключити рядок на основі значення в маппінгу
+      let shouldExcludeRow = false;
+      for (let i = 0; i < config.columnMappings.length; i++) {
+        const mapping = config.columnMappings[i];
+        if (mapping.excludeRowIfValue && mapping.excludeRowValue !== undefined) {
+          // Отримуємо значення цього маппінгу (воно вже є в змінній row[i])
+          const mappingValue = row[i];
+          const excludeValue = mapping.excludeRowValue;
+
+          // Перевіряємо, чи значення дорівнює excludeRowValue (як рядок або як число)
+          const stringMatch = String(mappingValue) === String(excludeValue);
+          const numericMatch = !isNaN(Number(mappingValue)) && !isNaN(Number(excludeValue)) && Number(mappingValue) === Number(excludeValue);
+
+          if (stringMatch || numericMatch) {
+            shouldExcludeRow = true;
+            break;
+          }
+        }
+      }
+
+      // Додаємо рядок тільки якщо він не виключений
+      if (!shouldExcludeRow) {
+        csvRows.push(row);
+      }
     }
 
     // Конвертуємо в CSV - всі комірки обгортаємо в лапки для коректного відображення в Excel

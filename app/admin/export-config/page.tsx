@@ -66,6 +66,8 @@ interface ColumnMapping {
   _inputValue?: string; // Тимчасове значення для поля замін
   transform?: string; // JS функція для трансформації (опціонально)
   description?: string;
+  excludeRowIfValue?: boolean; // Чи виключати рядок, якщо значення цього маппінгу дорівнює excludeRowValue
+  excludeRowValue?: string; // Значення для виключення (за замовчуванням "0")
 }
 
 interface ExportConfig {
@@ -515,7 +517,9 @@ export default function ExportConfigPage() {
         mergeStrategy: m.mergeStrategy || 'concat-space',
         orPriority: m.orPriority || '',
         staticValue: m.staticValue || '',
-        description: m.description || ''
+        description: m.description || '',
+        excludeRowIfValue: m.excludeRowIfValue || false,
+        excludeRowValue: m.excludeRowValue || '0'
       }));
       return normalized;
     };
@@ -542,7 +546,9 @@ export default function ExportConfigPage() {
         orPriority: m.orPriority || '',
         staticValue: m.staticValue || '',
         valueReplacements: m.valueReplacements || undefined,
-        description: m.description || ''
+        description: m.description || '',
+        excludeRowIfValue: m.excludeRowIfValue || false,
+        excludeRowValue: m.excludeRowValue || '0'
       }))
     };
     
@@ -565,7 +571,9 @@ export default function ExportConfigPage() {
         orPriority: m.orPriority || '',
         staticValue: m.staticValue || '',
         valueReplacements: m.valueReplacements || undefined,
-        description: m.description || ''
+        description: m.description || '',
+        excludeRowIfValue: m.excludeRowIfValue || false,
+        excludeRowValue: m.excludeRowValue || '0'
       }))
     };
     
@@ -960,11 +968,35 @@ export default function ExportConfigPage() {
                 values.push(String(crossNumbers));
               }
             }
+          } else if (col === 'oe_group') {
+            // oe_group має показувати Групу
+            const oeGroupValue = sampleData.oe_group || sampleData.oe_category;
+            if (oeGroupValue !== undefined && oeGroupValue !== null) {
+              values.push(String(oeGroupValue));
+            }
+          } else if (col === 'oe_category' || col === 'oe_subgroup') {
+            // oe_category/oe_subgroup має показувати Підгрупу
+            const oeSubgroupValue = sampleData.oe_subgroup || sampleData.oe_category;
+            if (oeSubgroupValue !== undefined && oeSubgroupValue !== null) {
+              values.push(String(oeSubgroupValue));
+            }
           } else if (col.startsWith('oe_')) {
             // Обробка інших OE полів
             const oeValue = sampleData[col as keyof typeof sampleData];
             if (oeValue !== undefined && oeValue !== null) {
               values.push(String(oeValue));
+            }
+          } else if (col === 'group') {
+            // group має показувати Групу
+            const groupValue = sampleData.group;
+            if (groupValue !== undefined && groupValue !== null) {
+              values.push(String(groupValue));
+            }
+          } else if (col === 'category' || col === 'subgroup') {
+            // category/subgroup має показувати Підгрупу (але в базі це поле subgroup)
+            const subgroupValue = sampleData.subgroup || sampleData.category;
+            if (subgroupValue !== undefined && subgroupValue !== null) {
+              values.push(String(subgroupValue));
             }
           } else if (sampleData.hasOwnProperty(col)) {
             const value = sampleData[col as keyof typeof sampleData];
@@ -2008,6 +2040,31 @@ export default function ExportConfigPage() {
                           size="small"
                           placeholder="Наприклад: В наявності"
                           helperText="Це значення буде однаковим для всіх рядків у CSV"
+                        />
+                      </Grid>
+                    )}
+                    <Grid item xs={12}>
+                      <FormControlLabel
+                        control={
+                          <Checkbox
+                            checked={mapping.excludeRowIfValue || false}
+                            onChange={(e) => updateColumnMapping(index, { ...mapping, excludeRowIfValue: e.target.checked })}
+                            size="small"
+                          />
+                        }
+                        label="Виключати рядок, якщо значення дорівнює"
+                      />
+                    </Grid>
+                    {mapping.excludeRowIfValue && (
+                      <Grid item xs={12}>
+                        <TextField
+                          fullWidth
+                          label="Значення для виключення"
+                          value={mapping.excludeRowValue || '0'}
+                          onChange={(e) => updateColumnMapping(index, { ...mapping, excludeRowValue: e.target.value })}
+                          size="small"
+                          placeholder="Наприклад: 0"
+                          helperText="Рядок буде виключено, якщо значення в цьому стовпці дорівнює вказаному значенню"
                         />
                       </Grid>
                     )}
