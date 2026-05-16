@@ -198,38 +198,19 @@ const PartReferencesPage = () => {
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   
   // Стан для ширини стовпців
-  const [columnWidths, setColumnWidths] = useState<{[key: string]: number}>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('part-references-column-widths');
-      return saved ? JSON.parse(saved) : {
-        partNumber: 100,
-        crossNumbers: 200,
-        nameUA: 200,
-        nameRU: 200,
-        category: 80,
-        group: 80,
-        brand: 80,
-        carModel: 80,
-        year: 80,
-        siteSection: 80,
-        mountingSide: 80,
-        actions: 30
-      };
-    }
-    return {
-      partNumber: 100,
-      crossNumbers: 200,
-      nameUA: 200,
-      nameRU: 200,
-      category: 80,
-      group: 80,
-      brand: 80,
-      carModel: 80,
-      year: 80,
-      siteSection: 80,
-      mountingSide: 80,
-      actions: 30
-    };
+  const [columnWidths, setColumnWidths] = useState<{[key: string]: number}>({
+    partNumber: 100,
+    crossNumbers: 200,
+    nameUA: 200,
+    nameRU: 200,
+    category: 80,
+    group: 80,
+    brand: 80,
+    carModel: 80,
+    year: 80,
+    siteSection: 80,
+    mountingSide: 80,
+    actions: 30
   });
   
   // Функція для зміни ширини стовпців
@@ -492,6 +473,20 @@ const PartReferencesPage = () => {
     const existingCars = parseCompatibleCarsFromHTML(part.descriptionHTMLUA || '');
     setCompatibleCars(existingCars);
     
+    // Обробляємо siteSection - додаємо "Всі запчастини/{group}" якщо потрібно
+    let siteSectionValue = part.siteSection || '';
+    let descriptionHTMLUAValue = part.descriptionHTMLUA || '';
+    
+    if (part.group) {
+      const allPartsSection = `Всі запчастини/${part.group}`;
+      // Додаємо на початку, якщо ще не існує
+      if (!siteSectionValue.includes(allPartsSection)) {
+        siteSectionValue = siteSectionValue ? `${allPartsSection}; ${siteSectionValue}` : allPartsSection;
+        // Оновлюємо HTML опис
+        descriptionHTMLUAValue = updateHTMLDescription('siteSection', siteSectionValue, 'UA');
+      }
+    }
+    
     setFormData({
       partNumber: part.partNumber || '',
       crossNumbers: part.crossNumbers || [],
@@ -502,12 +497,12 @@ const PartReferencesPage = () => {
       alternativeNameRU: part.alternativeNameRU || '',
       category: part.category || '',
       group: part.group || '',
-      descriptionHTMLUA: part.descriptionHTMLUA || '',
+      descriptionHTMLUA: descriptionHTMLUAValue,
       descriptionHTMLRU: part.descriptionHTMLRU || '',
       brandModel: part.brandModel || '',
       year: part.year || '',
       brand: part.brand || '',
-      siteSection: part.siteSection || '',
+      siteSection: siteSectionValue,
       brandSection: part.brandSection || '',
       mountingSide: part.mountingSide || '',
       engineCode: part.engineCode || '',
@@ -1124,11 +1119,26 @@ const PartReferencesPage = () => {
       const brandModelString = formData.brandModel;
       const yearString = formData.year;
       
-      // Автоматично заповнюємо siteSection якщо воно порожнє
+      // Обробляємо siteSection - гарантуємо наявність "Всі запчастини/{group}"
       let siteSectionValue = formData.siteSection;
       if (!siteSectionValue && brandModelString) {
         // Якщо siteSection порожнє, використовуємо brandModel
         siteSectionValue = brandModelString;
+      }
+      
+      // Додаємо розділ "Всі запчастини/{group}" на початку
+      if (formData.group) {
+        const allPartsSection = `Всі запчастини/${formData.group}`;
+        // Додаємо на початку, якщо ще не існує
+        if (!siteSectionValue.includes(allPartsSection)) {
+          siteSectionValue = siteSectionValue ? `${allPartsSection}; ${siteSectionValue}` : allPartsSection;
+        }
+      }
+      
+      // Оновлюємо HTML опис, якщо siteSection змінився
+      let descriptionHTMLUAValue = formData.descriptionHTMLUA;
+      if (siteSectionValue !== formData.siteSection) {
+        descriptionHTMLUAValue = updateHTMLDescription('siteSection', siteSectionValue, 'UA');
       }
       
       const dataToSave = {
@@ -1137,6 +1147,7 @@ const PartReferencesPage = () => {
         brandModel: brandModelString,
         year: yearString,
         siteSection: siteSectionValue,
+        descriptionHTMLUA: descriptionHTMLUAValue,
         compatibleCars: compatibleCars.length > 0 
           ? compatibleCars.map(car => {
               const parts = [car.year, car.make, car.model];
@@ -1328,7 +1339,17 @@ const PartReferencesPage = () => {
     const updatedYearDescription = updateHTMLDescription('year', yearValue, 'UA');
     
     // Оновлюємо "Розділи сайту"
-    const siteSectionValue = detected.siteSections.join('; ');
+    let siteSectionValue = detected.siteSections.join('; ');
+    
+    // Додаємо розділ "Всі запчастини/{group}" на початку
+    if (formData.group) {
+      const allPartsSection = `Всі запчастини/${formData.group}`;
+      // Додаємо на початку, якщо ще не існує
+      if (!siteSectionValue.includes(allPartsSection)) {
+        siteSectionValue = siteSectionValue ? `${allPartsSection}; ${siteSectionValue}` : allPartsSection;
+      }
+    }
+    
     const updatedSiteSectionDescription = updateHTMLDescription('siteSection', siteSectionValue, 'UA');
     
     setFormData(prev => ({
@@ -1338,7 +1359,7 @@ const PartReferencesPage = () => {
       siteSection: siteSectionValue,
       descriptionHTMLUA: updatedBrandModelDescription || updatedYearDescription || updatedSiteSectionDescription || prev.descriptionHTMLUA
     }));
-  }, [compatibleCars, detectSiteSections]);
+  }, [compatibleCars, detectSiteSections, formData.group]);
 
   // Функція для перекладу типів двигунів
   const translateEngineType = (engineType: string, language: 'UA' | 'RU') => {
@@ -2883,7 +2904,7 @@ const PartReferencesPage = () => {
               <Grid item xs={12} md={6}>
                 <TextField
                   fullWidth
-                  label="Підгрупа"
+                  label="Група"
                   value={formData.group}
                   disabled
                   helperText="Заповнюється автоматично з довідника"
@@ -2892,7 +2913,7 @@ const PartReferencesPage = () => {
               <Grid item xs={12} md={6}>
                 <TextField
                   fullWidth
-                  label="Група"
+                  label="Підгрупа"
                   value={formData.category}
                   disabled
                   helperText="Заповнюється автоматично з довідника"
