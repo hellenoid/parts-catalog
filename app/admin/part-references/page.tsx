@@ -876,7 +876,7 @@ const PartReferencesPage = () => {
   const fetchBrandModels = async () => {
     try {
       // Використовуємо правильний API для отримання всіх марок та моделей
-      const response = await fetch('/api/brand-models?limit=1000');
+      const response = await fetch('/api/brand-models');
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
@@ -895,7 +895,7 @@ const PartReferencesPage = () => {
   const fetchYears = async () => {
     try {
       // Використовуємо правильний API для отримання всіх років
-      const response = await fetch('/api/years?limit=1000');
+      const response = await fetch('/api/years');
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
@@ -931,7 +931,7 @@ const PartReferencesPage = () => {
   // Завантаження груп
   const fetchGroups = async () => {
     try {
-      const response = await fetch('/api/groups?limit=1000');
+      const response = await fetch('/api/groups');
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
@@ -948,7 +948,7 @@ const PartReferencesPage = () => {
   // Завантаження підгруп
   const fetchSubgroups = async () => {
     try {
-      const response = await fetch('/api/subgroups?limit=1000');
+      const response = await fetch('/api/subgroups');
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }

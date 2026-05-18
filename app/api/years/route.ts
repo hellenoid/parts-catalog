@@ -8,7 +8,8 @@ export async function GET(request: NextRequest) {
     
     const { searchParams } = new URL(request.url);
     const page = parseInt(searchParams.get('page') || '0');
-    const limit = parseInt(searchParams.get('limit') || '1000');
+    const limitParam = searchParams.get('limit');
+    const limit = limitParam ? parseInt(limitParam) : null; // null означає без ліміту
     const search = searchParams.get('search') || '';
     
     // Побудова фільтрів
@@ -23,17 +24,22 @@ export async function GET(request: NextRequest) {
       ];
     }
     
-    const years = await Year.find(filters)
-      .sort({ sequenceNumber: 1, name: 1 })
-      .skip(page * limit)
-      .limit(limit);
-    
+    // Отримуємо дані з пагінацією тільки якщо вказано limit
+    let query = Year.find(filters)
+      .sort({ sequenceNumber: 1, name: 1 });
+
+    if (limit !== null) {
+      query = query.skip(page * limit).limit(limit);
+    }
+
+    const years = await query;
+
     const totalCount = await Year.countDocuments(filters);
-    
+
     return NextResponse.json({
       years,
       totalCount,
-      hasMore: (page + 1) * limit < totalCount
+      hasMore: limit !== null ? (page + 1) * limit < totalCount : false
     });
     
   } catch (error) {

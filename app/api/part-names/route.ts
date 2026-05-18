@@ -10,11 +10,12 @@ export async function GET(request: NextRequest) {
     
     const { searchParams } = new URL(request.url);
     const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '1000'); // Великий розмір сторінки
+    const limitParam = searchParams.get('limit');
+    const limit = limitParam ? parseInt(limitParam) : null; // null означає без ліміту
     const search = searchParams.get('search') || '';
     const category = searchParams.get('category') || '';
     const group = searchParams.get('group') || '';
-    
+
     console.log('Part names API: Search params:', { page, limit, search, category, group });
     
     // Побудова фільтрів
@@ -40,7 +41,7 @@ export async function GET(request: NextRequest) {
     console.log('Part names API: Filters:', filters);
     
     // Завантажуємо дані з пагінацією, але тільки необхідні поля для оптимізації
-    const names = await PartNameDirectory.find(filters, {
+    let query = PartNameDirectory.find(filters, {
       nameUA: 1,
       alternativeNameUA: 1,
       nameRU: 1,
@@ -51,9 +52,14 @@ export async function GET(request: NextRequest) {
       createdAt: 1,
       updatedAt: 1
     })
-      .sort({ nameUA: 1 })
-      .skip((page - 1) * limit)
-      .limit(limit);
+      .sort({ nameUA: 1 });
+
+    // Додаємо пагінацію тільки якщо вказано limit
+    if (limit !== null) {
+      query = query.skip((page - 1) * limit).limit(limit);
+    }
+
+    const names = await query;
     
     console.log('Part names API: Found names:', names.length);
     
@@ -64,9 +70,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       names,
       totalCount,
-      hasMore: page * limit < totalCount,
+      hasMore: limit !== null ? page * limit < totalCount : false,
       currentPage: page,
-      totalPages: Math.ceil(totalCount / limit)
+      totalPages: limit !== null ? Math.ceil(totalCount / limit) : 1
     }, {
       headers: {
         'Content-Type': 'application/json; charset=utf-8'

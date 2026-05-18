@@ -10,8 +10,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const search = searchParams.get('search') || '';
     const category = searchParams.get('category') || '';
     const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '1000');
-    const skip = (page - 1) * limit;
+    const limitParam = searchParams.get('limit');
+    const limit = limitParam ? parseInt(limitParam) : null; // null означає без ліміту
     
     // Побудова фільтрів
     const filters: any = {};
@@ -30,19 +30,23 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     
     // Отримуємо загальну кількість записів
     const totalCount = await Subgroup.countDocuments(filters);
-    
-    // Отримуємо дані з пагінацією
-    const subgroups = await Subgroup.find(filters)
-      .sort({ sequenceNumber: 1, nameUA: 1 })
-      .skip(skip)
-      .limit(limit);
-    
+
+    // Отримуємо дані з пагінацією тільки якщо вказано limit
+    let query = Subgroup.find(filters)
+      .sort({ sequenceNumber: 1, nameUA: 1 });
+
+    if (limit !== null) {
+      query = query.skip((page - 1) * limit).limit(limit);
+    }
+
+    const subgroups = await query;
+
     return NextResponse.json({
       subgroups,
       totalCount,
       page,
       limit,
-      hasMore: page * limit < totalCount
+      hasMore: limit !== null ? page * limit < totalCount : false
     });
     
   } catch (error) {
