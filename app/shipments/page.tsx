@@ -480,7 +480,10 @@ export default function ShipmentsPage() {
   }, [isAuthenticated, userPermissions]);
 
   useEffect(() => {
-    // Скидаємо сторінку при зміні фільтрів
+    // Скидаємо сторінку при зміні фільтрів, але не під час синхронізації
+    if (isSyncingRef.current) {
+      return;
+    }
     setPage(0);
     setShipments([]); // Очищаємо дані одразу
     setHasMore(true);
@@ -999,10 +1002,11 @@ export default function ShipmentsPage() {
             
             // Зберігаємо поточну позицію прокрутки
             const scrollPosition = window.scrollY;
-            const currentPage = page;
             
-            // Скидаємо на першу сторінку для оновлення даних
-            setPage(0);
+            // Встановлюємо прапорець синхронізації, щоб запобігти подвійному завантаженню через useEffect
+            isSyncingRef.current = true;
+            
+            // Очищаємо дані для оновлення без зміни сторінки
             setShipments([]);
             setHasMore(true);
             setHasLoadedOnce(false);
@@ -1018,12 +1022,13 @@ export default function ShipmentsPage() {
                   loadSenders().catch(() => {})
                 ]);
                 
-                // Відновлюємо позицію прокрутки тільки якщо ми на першій сторінці
-                if (currentPage === 0) {
-                  requestAnimationFrame(() => {
-                    window.scrollTo(0, scrollPosition);
-                  });
-                }
+                // Відновлюємо позицію прокрутки
+                requestAnimationFrame(() => {
+                  window.scrollTo(0, scrollPosition);
+                });
+                
+                // Знімаємо прапорець синхронізації після успішного завантаження
+                isSyncingRef.current = false;
               } catch (error) {
                 // Якщо перший виклик не вдався, пробуємо ще раз
                 await new Promise(resolve => setTimeout(resolve, 500));
@@ -1032,6 +1037,7 @@ export default function ShipmentsPage() {
                   loadStats().catch(() => {}),
                   loadSenders().catch(() => {})
                 ]);
+                isSyncingRef.current = false;
               }
             }, 100);
           } catch (updateError: any) {
@@ -1039,13 +1045,15 @@ export default function ShipmentsPage() {
             // Але показуємо користувачу, що дані можуть бути неактуальні
             // Спробуємо завантажити дані ще раз через невелику затримку
             try {
+              isSyncingRef.current = true;
               await new Promise(resolve => setTimeout(resolve, 1000));
-              setPage(0);
               setShipments([]);
               setHasMore(true);
               setHasLoadedOnce(false);
               await loadShipments();
+              isSyncingRef.current = false;
             } catch (retryError) {
+              isSyncingRef.current = false;
               // Якщо і повторна спроба не вдалася, просто логуємо
             }
           }
@@ -2429,12 +2437,14 @@ export default function ShipmentsPage() {
             );
             // Оновлюємо дані після синхронізації
             try {
-              setPage(0);
+              isSyncingRef.current = true;
               setShipments([]);
               setHasMore(true);
               await loadShipments();
               await loadStats();
+              isSyncingRef.current = false;
             } catch (updateError) {
+              isSyncingRef.current = false;
               // Помилка оновлення даних не критична
               if (process.env.NODE_ENV === 'development') {
                 console.log('Помилка оновлення даних після синхронізації:', updateError);
@@ -3203,12 +3213,13 @@ export default function ShipmentsPage() {
                         // Невелика затримка, щоб БД встигла оновитися після всіх синхронізацій
                         await new Promise(resolve => setTimeout(resolve, 500));
                         
-                        // Зберігаємо поточну позицію прокрутки та сторінку
+                        // Зберігаємо поточну позицію прокрутки
                         const scrollPosition = window.scrollY;
-                        const currentPage = page;
                         
-                        // Скидаємо на першу сторінку для оновлення даних
-                        setPage(0);
+                        // Встановлюємо прапорець синхронізації, щоб запобігти подвійному завантаженню через useEffect
+                        isSyncingRef.current = true;
+                        
+                        // Очищаємо дані для оновлення без зміни сторінки
                         setShipments([]);
                         setHasMore(true);
                         setHasLoadedOnce(false);
@@ -3218,21 +3229,19 @@ export default function ShipmentsPage() {
                         // Використовуємо setTimeout, щоб дати React час оновити стан перед завантаженням
                         setTimeout(async () => {
                           try {
-                            // Скидаємо прапорець синхронізації ПЕРЕД завантаженням даних
-                            isSyncingRef.current = false;
-                            
                             await loadShipments();
                             await Promise.all([
                               loadStats().catch(() => {}),
                               loadSenders().catch(() => {})
                             ]);
                             
-                            // Відновлюємо позицію прокрутки тільки якщо ми на першій сторінці
-                            if (currentPage === 0) {
-                              requestAnimationFrame(() => {
-                                window.scrollTo(0, scrollPosition);
-                              });
-                            }
+                            // Відновлюємо позицію прокрутки
+                            requestAnimationFrame(() => {
+                              window.scrollTo(0, scrollPosition);
+                            });
+                            
+                            // Знімаємо прапорець синхронізації після успішного завантаження
+                            isSyncingRef.current = false;
                           } catch (error) {
                             // Якщо перший виклик не вдався, пробуємо ще раз
                             if (process.env.NODE_ENV === 'development') {
@@ -3244,6 +3253,7 @@ export default function ShipmentsPage() {
                               loadStats().catch(() => {}),
                               loadSenders().catch(() => {})
                             ]);
+                            isSyncingRef.current = false;
                           }
                         }, 100);
                       } catch (updateError: any) {
@@ -3256,13 +3266,15 @@ export default function ShipmentsPage() {
                         }
                         // Спробуємо завантажити дані ще раз через невелику затримку
                         try {
+                          isSyncingRef.current = true;
                           await new Promise(resolve => setTimeout(resolve, 1000));
-                          setPage(0);
                           setShipments([]);
                           setHasMore(true);
                           setHasLoadedOnce(false);
                           await loadShipments();
+                          isSyncingRef.current = false;
                         } catch (retryError) {
+                          isSyncingRef.current = false;
                           // Якщо і повторна спроба не вдалася, просто логуємо
                           if (process.env.NODE_ENV === 'development') {
                             console.log('Помилка повторного завантаження даних:', retryError);
