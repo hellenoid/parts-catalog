@@ -3370,24 +3370,32 @@ export default function SalesPage() {
           setEditingSale(savedSale);
           
           // Синхронізуємо saleItems з оновленими даними сервера
+          // Зберігаємо існуючі ID для товарів, щоб локальні зміни працювали коректно
           if (savedSale.saleItems && savedSale.saleItems.length > 0) {
-            const updatedSaleItems = savedSale.saleItems.map((saleItem: any) => ({
-              id: saleItem.partId || `manual-${savedSale._id || 'sale'}-${generateStableId('item')}`,
-              partId: saleItem.partId || undefined,
-              itemNumber: saleItem.itemNumber || '',
-              name: saleItem.name || '',
-              brandModel: saleItem.brandModel || '',
-              quantity: saleItem.quantity || 1,
-              price: saleItem.price || 0,
-              price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
-              price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
-              priceExtra: saleItem.priceExtra ?? 0,
-              priceExtraPlus: saleItem.priceExtraPlus ?? 0,
-              pricePercent: saleItem.pricePercent ?? 7,
-              available: saleItem.partId ? undefined : 1,
-              returnedQuantity: saleItem.returnedQuantity || 0,
-              isExtraManuallySet: false
-            }));
+            const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
+            
+            const updatedSaleItems = savedSale.saleItems.map((saleItem: any) => {
+              const key = saleItem.partId || saleItem.itemNumber;
+              const existingId = existingItemsMap.get(key);
+              
+              return {
+                id: existingId || saleItem.partId || `manual-${savedSale._id || 'sale'}-${generateStableId('item')}`,
+                partId: saleItem.partId || undefined,
+                itemNumber: saleItem.itemNumber || '',
+                name: saleItem.name || '',
+                brandModel: saleItem.brandModel || '',
+                quantity: saleItem.quantity || 1,
+                price: saleItem.price || 0,
+                price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
+                price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
+                priceExtra: saleItem.priceExtra ?? 0,
+                priceExtraPlus: saleItem.priceExtraPlus ?? 0,
+                pricePercent: saleItem.pricePercent ?? 7,
+                available: saleItem.partId ? undefined : 1,
+                returnedQuantity: saleItem.returnedQuantity || 0,
+                isExtraManuallySet: false
+              };
+            });
             setSaleItems(updatedSaleItems);
           }
         } else {
@@ -3430,35 +3438,48 @@ export default function SalesPage() {
         }
         
         // Оновлюємо initialFormData після збереження, щоб hasChanges став false
+        // Використовуємо дані з сервера (savedSale) для коректного порівняння
+        const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
+        
         const updatedInitialFormData = {
           formData: {
-            saleDate: formData.saleDate,
-            customerName: formData.customerName || '',
-            customerPhone: formData.customerPhone || '',
-            customerEmail: formData.customerEmail || '',
-            notes: formData.notes || ''
+            saleDate: savedSale.saleDate || formData.saleDate,
+            customerName: savedSale.customerName || formData.customerName || '',
+            customerPhone: savedSale.customerPhone || formData.customerPhone || '',
+            customerEmail: savedSale.customerEmail || formData.customerEmail || '',
+            notes: savedSale.notes || formData.notes || ''
           },
-          deliveryMethod: deliveryMethod,
-          responsibleUserId: responsibleUserId,
-          websiteSalesSplit,
-          saleItems: (saleItems || []).map(item => ({
-            id: item.id,
-            partId: item.partId,
-            itemNumber: item.itemNumber,
-            name: item.name,
-            brandModel: item.brandModel || '',
-            quantity: item.quantity,
-            price: item.price,
-            price1: item.price1 ?? item.price ?? 0,
-            price2: item.price2 ?? 0,
-            priceExtra: item.priceExtra ?? 0,
-            priceExtraPlus: item.priceExtraPlus ?? 0,
-            pricePercent: item.pricePercent ?? 7,
-            returnedQuantity: item.returnedQuantity || 0
-          })),
-          invoiceIds: (selectedInvoiceData || []).map(inv => inv._id),
-          declaredValue: declaredValue,
-          usdRate: usdRate
+          deliveryMethod: savedSale.deliveryMethod || deliveryMethod,
+          responsibleUserId: savedSale.responsibleUserId || responsibleUserId,
+          websiteSalesSplit: savedSale.websiteSalesSplit !== undefined ? savedSale.websiteSalesSplit : websiteSalesSplit,
+          saleItems: (savedSale.saleItems || []).map((saleItem: any) => {
+            const key = saleItem.partId || saleItem.itemNumber;
+            const existingId = existingItemsMap.get(key);
+            
+            return {
+              id: existingId || saleItem.partId || `manual-${savedSale._id || 'sale'}-${generateStableId('item')}`,
+              partId: saleItem.partId || undefined,
+              itemNumber: saleItem.itemNumber || '',
+              name: saleItem.name || '',
+              brandModel: saleItem.brandModel || '',
+              quantity: saleItem.quantity || 1,
+              price: saleItem.price || 0,
+              price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
+              price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
+              priceExtra: saleItem.priceExtra ?? 0,
+              priceExtraPlus: saleItem.priceExtraPlus ?? 0,
+              pricePercent: saleItem.pricePercent ?? 7,
+              returnedQuantity: saleItem.returnedQuantity || 0
+            };
+          }),
+          invoiceIds: (savedSale.invoiceIds || []).map((id: any) => {
+            if (id && typeof id === 'object' && id.toString) {
+              return id.toString();
+            }
+            return String(id);
+          }),
+          declaredValue: savedSale.declaredValue !== undefined && savedSale.declaredValue !== null ? savedSale.declaredValue : declaredValue,
+          usdRate: savedSale.usdRate !== undefined && savedSale.usdRate !== null ? savedSale.usdRate : usdRate
         };
         setInitialFormData(updatedInitialFormData);
         setHasChanges(false);
@@ -3625,24 +3646,32 @@ export default function SalesPage() {
         setEditingSale(savedSale);
         
         // Синхронізуємо saleItems з оновленими даними сервера
+        // Зберігаємо існуючі ID для товарів, щоб локальні зміни працювали коректно
         if (savedSale.saleItems && savedSale.saleItems.length > 0) {
-          const updatedSaleItems = savedSale.saleItems.map((saleItem: any) => ({
-            id: saleItem.partId || `manual-${savedSale._id || 'sale'}-${generateStableId('item')}`,
-            partId: saleItem.partId || undefined,
-            itemNumber: saleItem.itemNumber || '',
-            name: saleItem.name || '',
-            brandModel: saleItem.brandModel || '',
-            quantity: saleItem.quantity || 1,
-            price: saleItem.price || 0,
-            price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
-            price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
-            priceExtra: saleItem.priceExtra ?? 0,
-            priceExtraPlus: saleItem.priceExtraPlus ?? 0,
-            pricePercent: saleItem.pricePercent ?? 7,
-            available: saleItem.partId ? undefined : 1,
-            returnedQuantity: saleItem.returnedQuantity || 0,
-            isExtraManuallySet: false
-          }));
+          const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
+          
+          const updatedSaleItems = savedSale.saleItems.map((saleItem: any) => {
+            const key = saleItem.partId || saleItem.itemNumber;
+            const existingId = existingItemsMap.get(key);
+            
+            return {
+              id: existingId || saleItem.partId || `manual-${savedSale._id || 'sale'}-${generateStableId('item')}`,
+              partId: saleItem.partId || undefined,
+              itemNumber: saleItem.itemNumber || '',
+              name: saleItem.name || '',
+              brandModel: saleItem.brandModel || '',
+              quantity: saleItem.quantity || 1,
+              price: saleItem.price || 0,
+              price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
+              price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
+              priceExtra: saleItem.priceExtra ?? 0,
+              priceExtraPlus: saleItem.priceExtraPlus ?? 0,
+              pricePercent: saleItem.pricePercent ?? 7,
+              available: saleItem.partId ? undefined : 1,
+              returnedQuantity: saleItem.returnedQuantity || 0,
+              isExtraManuallySet: false
+            };
+          });
           setSaleItems(updatedSaleItems);
         }
         
@@ -3731,44 +3760,50 @@ export default function SalesPage() {
         }
         
         // Оновлюємо початкові дані після збереження
-        // Нормалізуємо invoiceIds до рядків для коректного порівняння
-        const normalizedInvoiceIds = invoiceIds.map((id: any) => {
-          if (id && typeof id === 'object' && id.toString) {
-            return id.toString();
-          }
-          return String(id);
-        });
+        // Використовуємо дані з сервера (savedSale) для коректного порівняння
+        // Використовуємо ті ж самі ID товарів, що і в saleItems, для коректного порівняння
+        const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
         
         const updatedInitialFormData = {
           formData: {
-            saleDate: formData.saleDate,
-            customerName: formData.customerName || '',
-            customerPhone: formData.customerPhone || '',
-            customerEmail: formData.customerEmail || '',
-            notes: formData.notes || ''
+            saleDate: savedSale.saleDate || formData.saleDate,
+            customerName: savedSale.customerName || formData.customerName || '',
+            customerPhone: savedSale.customerPhone || formData.customerPhone || '',
+            customerEmail: savedSale.customerEmail || formData.customerEmail || '',
+            notes: savedSale.notes || formData.notes || ''
           },
-          deliveryMethod: deliveryMethod,
-          responsibleUserId: responsibleUserId,
-          websiteSalesSplit,
-          saleItems: (saleItems || []).map(item => ({
-            id: item.id,
-            partId: item.partId,
-            itemNumber: item.itemNumber,
-            name: item.name,
-            brandModel: item.brandModel || '',
-            quantity: item.quantity,
-            price: item.price,
-            price1: item.price1 ?? item.price ?? 0,
-            price2: item.price2 ?? 0,
-            priceExtra: item.priceExtra ?? 0,
-            priceExtraPlus: item.priceExtraPlus ?? 0,
-            pricePercent: item.pricePercent ?? 7,
-            returnedQuantity: item.returnedQuantity || 0
-          })),
-          invoiceIds: normalizedInvoiceIds,
-          declaredValue: declaredValue,
-          usdRate: usdRate,
-          paymentInfo: paymentInfo ? JSON.parse(JSON.stringify(paymentInfo)) : null
+          deliveryMethod: savedSale.deliveryMethod || deliveryMethod,
+          responsibleUserId: savedSale.responsibleUserId || responsibleUserId,
+          websiteSalesSplit: savedSale.websiteSalesSplit !== undefined ? savedSale.websiteSalesSplit : websiteSalesSplit,
+          saleItems: (savedSale.saleItems || []).map((saleItem: any) => {
+            const key = saleItem.partId || saleItem.itemNumber;
+            const existingId = existingItemsMap.get(key);
+            
+            return {
+              id: existingId || saleItem.partId || `manual-${savedSale._id || 'sale'}-${generateStableId('item')}`,
+              partId: saleItem.partId || undefined,
+              itemNumber: saleItem.itemNumber || '',
+              name: saleItem.name || '',
+              brandModel: saleItem.brandModel || '',
+              quantity: saleItem.quantity || 1,
+              price: saleItem.price || 0,
+              price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
+              price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
+              priceExtra: saleItem.priceExtra ?? 0,
+              priceExtraPlus: saleItem.priceExtraPlus ?? 0,
+              pricePercent: saleItem.pricePercent ?? 7,
+              returnedQuantity: saleItem.returnedQuantity || 0
+            };
+          }),
+          invoiceIds: (savedSale.invoiceIds || []).map((id: any) => {
+            if (id && typeof id === 'object' && id.toString) {
+              return id.toString();
+            }
+            return String(id);
+          }),
+          declaredValue: savedSale.declaredValue !== undefined && savedSale.declaredValue !== null ? savedSale.declaredValue : declaredValue,
+          usdRate: savedSale.usdRate !== undefined && savedSale.usdRate !== null ? savedSale.usdRate : usdRate,
+          paymentInfo: savedSale.paymentInfo ? JSON.parse(JSON.stringify(savedSale.paymentInfo)) : (paymentInfo ? JSON.parse(JSON.stringify(paymentInfo)) : null)
         };
         setInitialFormData(updatedInitialFormData);
         setHasChanges(false);
@@ -3951,30 +3986,73 @@ export default function SalesPage() {
         const saleWithInvoiceData = await loadInvoiceDataForSale(updatedSale);
         updateSaleOptimistically(saleWithInvoiceData);
         setEditingSale(updatedSale);
+        
+        // Синхронізуємо saleItems з оновленими даними сервера
+        // Зберігаємо існуючі ID для товарів, щоб локальні зміни працювали коректно
+        if (updatedSale.saleItems && updatedSale.saleItems.length > 0) {
+          const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
+          
+          const updatedSaleItems = updatedSale.saleItems.map((saleItem: any) => {
+            const key = saleItem.partId || saleItem.itemNumber;
+            const existingId = existingItemsMap.get(key);
+            
+            return {
+              id: existingId || saleItem.partId || `manual-${updatedSale._id || 'sale'}-${generateStableId('item')}`,
+              partId: saleItem.partId || undefined,
+              itemNumber: saleItem.itemNumber || '',
+              name: saleItem.name || '',
+              brandModel: saleItem.brandModel || '',
+              quantity: saleItem.quantity || 1,
+              price: saleItem.price || 0,
+              price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
+              price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
+              priceExtra: saleItem.priceExtra ?? 0,
+              priceExtraPlus: saleItem.priceExtraPlus ?? 0,
+              pricePercent: saleItem.pricePercent ?? 7,
+              available: saleItem.partId ? undefined : 1,
+              returnedQuantity: saleItem.returnedQuantity || 0,
+              isExtraManuallySet: false
+            };
+          });
+          setSaleItems(updatedSaleItems);
+        }
         // Оновлюємо початкові дані після повернення в роботу
         // Використовуємо setTimeout, щоб дати час useEffect завершитися та правильно встановити initialFormData
+        // Використовуємо дані з сервера (updatedSale) для коректного порівняння
         setTimeout(() => {
-          const invoiceIds = (selectedInvoiceData || []).map(inv => inv._id);
+          const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
+          
           setInitialFormData({
-            formData: { ...formData },
-            deliveryMethod: deliveryMethod,
-            responsibleUserId: responsibleUserId,
-            websiteSalesSplit,
-            saleItems: (saleItems || []).map(item => ({
-              id: item.id,
-              partId: item.partId || undefined,
-              itemNumber: item.itemNumber || '',
-              name: item.name || '',
-              brandModel: item.brandModel || '',
-              quantity: item.quantity || 1,
-              price: item.price || 0,
-              price1: item.price1 ?? item.price ?? 0,
-              price2: item.price2 ?? 0,
-              priceExtra: item.priceExtra ?? 0,
-              priceExtraPlus: item.priceExtraPlus ?? 0,
-              pricePercent: item.pricePercent ?? 7,
-              returnedQuantity: item.returnedQuantity || 0
-            })),
+            formData: {
+              saleDate: updatedSale.saleDate || formData.saleDate,
+              customerName: updatedSale.customerName || formData.customerName || '',
+              customerPhone: updatedSale.customerPhone || formData.customerPhone || '',
+              customerEmail: updatedSale.customerEmail || formData.customerEmail || '',
+              notes: updatedSale.notes || formData.notes || ''
+            },
+            deliveryMethod: updatedSale.deliveryMethod || deliveryMethod,
+            responsibleUserId: updatedSale.responsibleUserId || responsibleUserId,
+            websiteSalesSplit: updatedSale.websiteSalesSplit !== undefined ? updatedSale.websiteSalesSplit : websiteSalesSplit,
+            saleItems: (updatedSale.saleItems || []).map((saleItem: any) => {
+              const key = saleItem.partId || saleItem.itemNumber;
+              const existingId = existingItemsMap.get(key);
+              
+              return {
+                id: existingId || saleItem.partId || `manual-${updatedSale._id || 'sale'}-${generateStableId('item')}`,
+                partId: saleItem.partId || undefined,
+                itemNumber: saleItem.itemNumber || '',
+                name: saleItem.name || '',
+                brandModel: saleItem.brandModel || '',
+                quantity: saleItem.quantity || 1,
+                price: saleItem.price || 0,
+                price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
+                price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
+                priceExtra: saleItem.priceExtra ?? 0,
+                priceExtraPlus: saleItem.priceExtraPlus ?? 0,
+                pricePercent: saleItem.pricePercent ?? 7,
+                returnedQuantity: saleItem.returnedQuantity || 0
+              };
+            }),
             selectedInvoiceData: (selectedInvoiceData || []).map(inv => ({
               documentNumber: inv.documentNumber,
               _id: inv._id,
@@ -3986,10 +4064,15 @@ export default function SalesPage() {
               announcedPrice: inv.announcedPrice,
               afterpaymentOnGoodsCost: inv.afterpaymentOnGoodsCost
             })),
-            invoiceIds: invoiceIds || [],
-            declaredValue: declaredValue ?? null,
-            usdRate: usdRate ?? null,
-            paymentInfo: paymentInfo ? JSON.parse(JSON.stringify(paymentInfo)) : null
+            invoiceIds: (updatedSale.invoiceIds || []).map((id: any) => {
+              if (id && typeof id === 'object' && id.toString) {
+                return id.toString();
+              }
+              return String(id);
+            }),
+            declaredValue: updatedSale.declaredValue !== undefined && updatedSale.declaredValue !== null ? updatedSale.declaredValue : declaredValue,
+            usdRate: updatedSale.usdRate !== undefined && updatedSale.usdRate !== null ? updatedSale.usdRate : usdRate,
+            paymentInfo: updatedSale.paymentInfo ? JSON.parse(JSON.stringify(updatedSale.paymentInfo)) : (paymentInfo ? JSON.parse(JSON.stringify(paymentInfo)) : null)
           });
           setHasChanges(false);
         }, 100);
@@ -4104,29 +4187,73 @@ export default function SalesPage() {
         const saleWithInvoiceData = await loadInvoiceDataForSale(updatedSale);
         updateSaleOptimistically(saleWithInvoiceData);
         setEditingSale(updatedSale);
+        
+        // Синхронізуємо saleItems з оновленими даними сервера
+        // Зберігаємо існуючі ID для товарів, щоб локальні зміни працювали коректно
+        if (updatedSale.saleItems && updatedSale.saleItems.length > 0) {
+          const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
+          
+          const updatedSaleItems = updatedSale.saleItems.map((saleItem: any) => {
+            const key = saleItem.partId || saleItem.itemNumber;
+            const existingId = existingItemsMap.get(key);
+            
+            return {
+              id: existingId || saleItem.partId || `manual-${updatedSale._id || 'sale'}-${generateStableId('item')}`,
+              partId: saleItem.partId || undefined,
+              itemNumber: saleItem.itemNumber || '',
+              name: saleItem.name || '',
+              brandModel: saleItem.brandModel || '',
+              quantity: saleItem.quantity || 1,
+              price: saleItem.price || 0,
+              price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
+              price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
+              priceExtra: saleItem.priceExtra ?? 0,
+              priceExtraPlus: saleItem.priceExtraPlus ?? 0,
+              pricePercent: saleItem.pricePercent ?? 7,
+              available: saleItem.partId ? undefined : 1,
+              returnedQuantity: saleItem.returnedQuantity || 0,
+              isExtraManuallySet: false
+            };
+          });
+          setSaleItems(updatedSaleItems);
+        }
         // Оновлюємо початкові дані після видачі
         // Використовуємо setTimeout, щоб дати час useEffect завершитися та правильно встановити initialFormData
+        // Використовуємо дані з сервера (updatedSale) для коректного порівняння
         setTimeout(() => {
+          const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
+          
           setInitialFormData({
-            formData: { ...formData },
-            deliveryMethod: deliveryMethod,
-            responsibleUserId: responsibleUserId,
-            websiteSalesSplit,
-            saleItems: (saleItems || []).map(item => ({
-              id: item.id,
-              partId: item.partId || undefined,
-              itemNumber: item.itemNumber || '',
-              name: item.name || '',
-              brandModel: item.brandModel || '',
-              quantity: item.quantity || 1,
-              price: item.price || 0,
-              price1: item.price1 ?? item.price ?? 0,
-              price2: item.price2 ?? 0,
-              priceExtra: item.priceExtra ?? 0,
-              priceExtraPlus: item.priceExtraPlus ?? 0,
-              pricePercent: item.pricePercent ?? 7,
-              returnedQuantity: item.returnedQuantity || 0
-            })),
+            formData: {
+              saleDate: updatedSale.saleDate || formData.saleDate,
+              customerName: updatedSale.customerName || formData.customerName || '',
+              customerPhone: updatedSale.customerPhone || formData.customerPhone || '',
+              customerEmail: updatedSale.customerEmail || formData.customerEmail || '',
+              notes: updatedSale.notes || formData.notes || ''
+            },
+            deliveryMethod: updatedSale.deliveryMethod || deliveryMethod,
+            responsibleUserId: updatedSale.responsibleUserId || responsibleUserId,
+            websiteSalesSplit: updatedSale.websiteSalesSplit !== undefined ? updatedSale.websiteSalesSplit : websiteSalesSplit,
+            saleItems: (updatedSale.saleItems || []).map((saleItem: any) => {
+              const key = saleItem.partId || saleItem.itemNumber;
+              const existingId = existingItemsMap.get(key);
+              
+              return {
+                id: existingId || saleItem.partId || `manual-${updatedSale._id || 'sale'}-${generateStableId('item')}`,
+                partId: saleItem.partId || undefined,
+                itemNumber: saleItem.itemNumber || '',
+                name: saleItem.name || '',
+                brandModel: saleItem.brandModel || '',
+                quantity: saleItem.quantity || 1,
+                price: saleItem.price || 0,
+                price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
+                price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
+                priceExtra: saleItem.priceExtra ?? 0,
+                priceExtraPlus: saleItem.priceExtraPlus ?? 0,
+                pricePercent: saleItem.pricePercent ?? 7,
+                returnedQuantity: saleItem.returnedQuantity || 0
+              };
+            }),
             selectedInvoiceData: (selectedInvoiceData || []).map(inv => ({
               documentNumber: inv.documentNumber,
               _id: inv._id,
@@ -4138,10 +4265,15 @@ export default function SalesPage() {
               announcedPrice: inv.announcedPrice,
               afterpaymentOnGoodsCost: inv.afterpaymentOnGoodsCost
             })),
-            invoiceIds: invoiceIds || [],
-            declaredValue: declaredValue ?? null,
-            usdRate: usdRate ?? null,
-            paymentInfo: paymentInfo ? JSON.parse(JSON.stringify(paymentInfo)) : null
+            invoiceIds: (updatedSale.invoiceIds || []).map((id: any) => {
+              if (id && typeof id === 'object' && id.toString) {
+                return id.toString();
+              }
+              return String(id);
+            }),
+            declaredValue: updatedSale.declaredValue !== undefined && updatedSale.declaredValue !== null ? updatedSale.declaredValue : declaredValue,
+            usdRate: updatedSale.usdRate !== undefined && updatedSale.usdRate !== null ? updatedSale.usdRate : usdRate,
+            paymentInfo: updatedSale.paymentInfo ? JSON.parse(JSON.stringify(updatedSale.paymentInfo)) : (paymentInfo ? JSON.parse(JSON.stringify(paymentInfo)) : null)
           });
           setHasChanges(false);
         }, 100);
