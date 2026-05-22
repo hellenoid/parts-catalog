@@ -35,8 +35,6 @@ export async function GET() {
 
     const years = Array.from(allYears).sort((a, b) => b - a);
 
-    console.log('Available years:', years);
-
     return NextResponse.json({
       success: true,
       years: years

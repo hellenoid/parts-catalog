@@ -45,7 +45,8 @@ import {
   useTheme
 } from '@mui/material';
 import {
-  LocalShipping as ShippingIcon,
+  CallMade as ShippingIcon,
+  CallReceived as CallReceivedIcon,
   Add as AddIcon,
   Refresh as RefreshIcon,
   CheckCircle as CheckCircleIcon,
@@ -259,6 +260,10 @@ export default function ShipmentsPage() {
   const [newShipmentsStatuses, setNewShipmentsStatuses] = useState<Map<string, { status: string; statusCode: number; recipientDateTime?: string }>>(new Map());
   // Ref для відстеження синхронізації, щоб уникнути подвійного завантаження через useEffect
   const isSyncingRef = useRef(false);
+  // Стан для вибору типу відправок: 'outgoing' - вихідні, 'incoming' - вхідні
+  const [shipmentType, setShipmentType] = useState<'outgoing' | 'incoming'>('outgoing');
+  // Стан для відображення повідомлення про необхідність вибрати відправника для вхідних відправок
+  const [showIncomingMessage, setShowIncomingMessage] = useState(false);
   
   // Діалоги
   const [senderDialogOpen, setSenderDialogOpen] = useState(false);
@@ -359,6 +364,8 @@ export default function ShipmentsPage() {
           if (filters.recipientAddressFilter) setRecipientAddressFilter(filters.recipientAddressFilter);
           if (filters.dateFromFilter) setDateFromFilter(filters.dateFromFilter);
           if (filters.dateToFilter) setDateToFilter(filters.dateToFilter);
+          if (filters.showArchive !== undefined) setShowArchive(filters.showArchive);
+          if (filters.shipmentType) setShipmentType(filters.shipmentType);
         } catch (error) {
           console.error('Помилка завантаження фільтрів з localStorage:', error);
         }
@@ -377,11 +384,13 @@ export default function ShipmentsPage() {
         recipientPhoneFilter,
         recipientAddressFilter,
         dateFromFilter,
-        dateToFilter
+        dateToFilter,
+        showArchive,
+        shipmentType
       };
       localStorage.setItem('shipmentsFilters', JSON.stringify(filters));
     }
-  }, [selectedSender, statusFilter, searchTerm, recipientNameFilter, recipientPhoneFilter, recipientAddressFilter, dateFromFilter, dateToFilter]);
+  }, [selectedSender, statusFilter, searchTerm, recipientNameFilter, recipientPhoneFilter, recipientAddressFilter, dateFromFilter, dateToFilter, showArchive, shipmentType]);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -479,29 +488,44 @@ export default function ShipmentsPage() {
     }
   }, [isAuthenticated, userPermissions]);
 
+  // Скидання сторінки та завантаження при зміні фільтрів
   useEffect(() => {
-    // Скидаємо сторінку при зміні фільтрів, але не під час синхронізації
     if (isSyncingRef.current) {
       return;
     }
-    setPage(0);
-    setShipments([]); // Очищаємо дані одразу
-    setHasMore(true);
-    setHasLoadedOnce(false); // Скидаємо прапорець, щоб показувати завантаження замість "не знайдено"
-    setLoading(true); // Встановлюємо loading одразу при зміні фільтрів
-  }, [selectedSender, statusFilter, searchTerm, recipientNameFilter, recipientPhoneFilter, recipientAddressFilter, dateFromFilter, dateToFilter, showArchive]);
+    if (!isAuthenticated || !userPermissions) {
+      return;
+    }
 
-  // Завантаження відправлень та статистики при зміні фільтрів або сторінки
+    // Скидаємо selectedSender при перемиканні на Вхідні
+    if (shipmentType === 'incoming' && selectedSender) {
+      setSelectedSender('');
+      return; // Повертаємося, оскільки setSelectedSender викличе повторний рендер
+    }
+
+    setPage(0);
+    setShipments([]);
+    setHasMore(true);
+    setHasLoadedOnce(false);
+    setLoading(true);
+
+    // Викликаємо loadShipments після скидання сторінки
+    loadShipments();
+  }, [selectedSender, statusFilter, searchTerm, recipientNameFilter, recipientPhoneFilter, recipientAddressFilter, dateFromFilter, dateToFilter, showArchive, shipmentType, isAuthenticated, userPermissions]);
+
+  // Завантаження при зміні сторінки (для infinite scroll)
   useEffect(() => {
-    // Не завантажуємо дані, якщо це оновлення через синхронізацію
     if (isSyncingRef.current) {
       return;
     }
-    if (isAuthenticated && userPermissions) {
-      loadShipments();
-      loadStats();
+    if (!isAuthenticated || !userPermissions) {
+      return;
     }
-  }, [selectedSender, statusFilter, page, searchTerm, recipientNameFilter, recipientPhoneFilter, recipientAddressFilter, dateFromFilter, dateToFilter, showArchive, isAuthenticated, userPermissions]);
+    // Завантажуємо тільки якщо сторінка > 0 (інакше завантажиться двічі)
+    if (page > 0) {
+      loadShipments();
+    }
+  }, [page, isAuthenticated, userPermissions]);
 
   // Додатковий useEffect для початкового завантаження даних
   useEffect(() => {
@@ -732,8 +756,20 @@ export default function ShipmentsPage() {
         sortOrder: 'desc'
       });
       
-      if (selectedSender) {
-        params.append('senderId', selectedSender);
+      // Для вхідних/вихідних відправок передаємо відповідні флаги
+      // При showArchive=true не передаємо ці флаги, щоб завантажувати всі архівні відправки
+      if (!showArchive) {
+        if (shipmentType === 'outgoing') {
+          params.append('outgoingShipments', 'true');
+          if (selectedSender) {
+            params.append('senderId', selectedSender);
+          }
+        } else if (shipmentType === 'incoming') {
+          params.append('incomingShipments', 'true');
+          if (selectedSender) {
+            params.append('senderId', selectedSender);
+          }
+        }
       }
       
       // Якщо вибрано "У дорозі" (спеціальне значення для всіх "Відправлення прямує...", "Відправлення у..." та "Дата доставки перенесена"), передаємо regex-патерн
@@ -784,10 +820,13 @@ export default function ShipmentsPage() {
       }
       if (response.ok) {
         const data = await response.json();
-        const allLoadedShipments = data.shipments || [];
+        let allLoadedShipments = data.shipments || [];
         
         // Фільтрація відправлень, які є lastCreatedOnTheBasisNumber, тепер виконується на бекенді
         // Тому тут просто обробляємо отримані дані
+
+        // Для вхідних відправок фільтрація виконується через API за номерами телефонів всіх відправників
+        // Тому тут просто обробляємо отримані дані без додаткової фільтрації
         
         // Застосовуємо фільтрацію за датою на фронтенді, якщо вона встановлена
         let newShipments = allLoadedShipments;
@@ -805,8 +844,19 @@ export default function ShipmentsPage() {
           const existingIds = new Set(newShipments.map((s: Shipment) => s._id));
           const cachedToAdd = unarchivedShipmentsCache.filter((s: Shipment) => {
             // Перевіряємо, чи відправка відповідає поточним фільтрам
+            let matchesSenderFilter = true;
+            if (selectedSender) {
+              if (shipmentType === 'outgoing') {
+                matchesSenderFilter = s.senderId === selectedSender;
+              } else if (shipmentType === 'incoming') {
+                // Для вхідних відправок фільтрація виконується через API
+                // Тут просто пропускаємо кешовані відправки, оскільки вони вже відфільтровані API
+                matchesSenderFilter = true;
+              }
+            }
+            
             const matchesFilters = 
-              (!selectedSender || s.senderId === selectedSender) &&
+              matchesSenderFilter &&
               (!statusFilter || 
                 (statusFilter === 'in_transit' 
                   ? /^(Відправлення прямує|Відправлення у|Дата доставки перенесена)/.test(s.status || '')
@@ -1236,15 +1286,22 @@ export default function ShipmentsPage() {
               const fallbackShipment = fallbackData.shipments?.[0];
               
               if (fallbackShipment) {
+                const newShipmentId = fallbackShipment._id;
                 setShipments(prev => prev.map(s => {
                   if (s._id === shipmentId || s.documentNumber === documentNumber) {
-                    return { ...fallbackShipment, _id: shipmentId };
+                    return fallbackShipment;
                   }
                   return s;
                 }));
                 
+                // Оновлюємо selectedShipment, якщо він відкритий і це та сама відправка
                 if (selectedShipment && (selectedShipment._id === shipmentId || selectedShipment.documentNumber === documentNumber)) {
-                  setSelectedShipment({ ...fallbackShipment, _id: shipmentId });
+                  setSelectedShipment(fallbackShipment);
+                }
+                
+                // Якщо ID змінився, оновлюємо посилання в замовленнях
+                if (newShipmentId !== shipmentId) {
+                  // Тут можна додати логіку для оновлення посилань в замовленнях
                 }
               } else {
                 showNotification('Відправку синхронізовано, але не вдалося завантажити оновлені дані', 'warning');
@@ -2491,7 +2548,7 @@ export default function ShipmentsPage() {
       // Використовуємо documentNumbers з форми (які можуть бути оновлені через додавання/видалення)
       // Якщо список порожній, але є текст у полі вводу, парсимо його
       let documentNumbers = senderForm.documentNumbers || [];
-      
+
       // Якщо список порожній, але є текст у полі вводу, парсимо його
       if (documentNumbers.length === 0 && documentNumbersInput.trim()) {
         documentNumbers = documentNumbersInput
@@ -2499,28 +2556,41 @@ export default function ShipmentsPage() {
           .map(n => n.trim())
           .filter(n => n.length > 0);
       }
-      
-      // Перевіряємо дублікати перед збереженням
-      const duplicateCheck = await checkForDuplicates(documentNumbers, editingSender?._id);
-      
-      if (duplicateCheck.hasDuplicates) {
-        showNotification(
-          `⚠️ Знайдено дублікати номерів накладних:\n${duplicateCheck.duplicates.map((d: any) => 
-            `• ${d.number} - вже існує у відправника "${d.existingSender}" з коректними даними`
-          ).join('\n')}\n\nБудь ласка, видаліть ці номери з поточного списку.`,
-          'error',
-          15000
-        );
-        return;
-      }
-      
-      // Визначаємо нові номери (які додані під час редагування)
-      let newNumbers: string[] = [];
+
+      // Перевіряємо, чи змінився список номерів накладних
+      let documentNumbersChanged = false;
       if (editingSender) {
         const oldNumbers = editingSender.documentNumbers || [];
-        newNumbers = documentNumbers.filter(num => !oldNumbers.includes(num));
+        // Порівнюємо масиви як рядки для простого порівняння
+        documentNumbersChanged = JSON.stringify(oldNumbers.sort()) !== JSON.stringify(documentNumbers.sort());
       } else {
-        // Якщо це новий відправник, всі номери вважаються новими
+        // Для нового відправника вважаємо, що номери змінилися
+        documentNumbersChanged = documentNumbers.length > 0;
+      }
+
+      // Перевіряємо дублікати тільки при зміні номерів накладних
+      if (documentNumbersChanged) {
+        const duplicateCheck = await checkForDuplicates(documentNumbers, editingSender?._id);
+
+        if (duplicateCheck.hasDuplicates) {
+          showNotification(
+            `⚠️ Знайдено дублікати номерів накладних:\n${duplicateCheck.duplicates.map((d: any) =>
+              `• ${d.number} - вже існує у відправника "${d.existingSender}" з коректними даними`
+            ).join('\n')}\n\nБудь ласка, видаліть ці номери з поточного списку.`,
+            'error',
+            15000
+          );
+          return;
+        }
+      }
+
+      // Визначаємо нові номери (які додані під час редагування)
+      let newNumbers: string[] = [];
+      if (documentNumbersChanged && editingSender) {
+        const oldNumbers = editingSender.documentNumbers || [];
+        newNumbers = documentNumbers.filter(num => !oldNumbers.includes(num));
+      } else if (!editingSender && documentNumbersChanged) {
+        // Якщо це новий відправник і номери змінилися, всі номери вважаються новими
         newNumbers = documentNumbers;
       }
       
@@ -2544,12 +2614,12 @@ export default function ShipmentsPage() {
       if (response.ok) {
         const updatedSender = await response.json();
         setSenderDialogOpen(false);
-        
+
         // Оновлюємо локальний стан відправників
         setSenders(prevSenders => {
           if (editingSender) {
-            return prevSenders.map(s => 
-              s._id === editingSender._id 
+            return prevSenders.map(s =>
+              s._id === editingSender._id
                 ? { ...s, ...updatedSender }
                 : s
             );
@@ -2896,13 +2966,19 @@ export default function ShipmentsPage() {
   // Функція для визначення кольору підсвічування блоку
   const getCardHighlightColor = (shipment: Shipment): string | undefined => {
     const statusLower = shipment.status?.toLowerCase() || '';
-    
+
+    // Перевіряємо, чи це платне зберігання (storagePrice > 0)
+    // Підсвічуємо платне зберігання за аналогією з відмовою від отримання
+    if (shipment.storagePrice !== undefined && shipment.storagePrice !== null && shipment.storagePrice > 0) {
+      return 'storage'; // Червоний для платного зберігання
+    }
+
     // Перевіряємо, чи це повернення (наявність lastCreatedOnTheBasisNumber означає створення повернення)
     // ПРІОРИТЕТ: повернення перевіряється першим, щоб нова відправка завжди підсвічувалась зеленим
     if (shipment.lastCreatedOnTheBasisNumber) {
       return 'return'; // Світло-зелений для повернень
     }
-    
+
     // Перевіряємо, чи це відмова від отримання
     // Підсвічуємо відмови незалежно від архівного статусу
     if (statusLower.includes('відмова від отримання') || statusLower.includes('відмова')) {
@@ -3138,7 +3214,29 @@ export default function ShipmentsPage() {
         }}
       >
         <Container maxWidth="xl" sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-        <Box sx={{ display: 'flex', gap: 1 }}>
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+          {/* Вкладки для вибору типу відправок */}
+          <Tooltip title="Вихідні відправки">
+            <IconButton
+              onClick={() => {
+                setShipmentType('outgoing');
+              }}
+              color={shipmentType === 'outgoing' ? 'primary' : 'default'}
+            >
+              <ShippingIcon />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Вхідні відправки">
+            <IconButton
+              onClick={() => {
+                setShipmentType('incoming');
+              }}
+              color={shipmentType === 'incoming' ? 'primary' : 'default'}
+            >
+              <CallReceivedIcon />
+            </IconButton>
+          </Tooltip>
+
           {(selectedSender || statusFilter || searchTerm || recipientNameFilter || recipientPhoneFilter || recipientAddressFilter || dateFromFilter || dateToFilter) && (
             <Tooltip title="Очистити фільтри">
               <IconButton
@@ -3166,7 +3264,8 @@ export default function ShipmentsPage() {
             </Tooltip>
           )}
         </Box>
-        <Box sx={{ display: 'flex', gap: 1 }}>
+
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
           <Tooltip title="Звіт по відправках">
             <IconButton
               onClick={() => {
@@ -3301,14 +3400,6 @@ export default function ShipmentsPage() {
           <Tooltip title={showArchive ? "Показати активні відправки" : "Показати архів"}>
             <IconButton
               onClick={() => {
-                // Очищаємо дані одразу перед зміною режиму
-                setShipments([]);
-                setPage(0);
-                setHasMore(true);
-                setHasLoadedOnce(false);
-                setLoading(true);
-                // Не очищаємо кеш при перемиканні з архіву на активні,
-                // щоб розархівовані відправки з'явилися в активних
                 // Змінюємо showArchive - useEffect автоматично завантажить дані
                 setShowArchive(!showArchive);
               }}
@@ -3342,7 +3433,7 @@ export default function ShipmentsPage() {
         </Box>
         </Container>
       </Box>
-      
+
       <Container maxWidth="xl" sx={{ py: 4, mt: 10 }}>
       {/* Випадаюче меню фільтрів */}
       <Menu
@@ -3799,7 +3890,9 @@ export default function ShipmentsPage() {
             </Box>
           ) : !loading && shipments.length === 0 ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
-              <Typography color="text.secondary">Відправлень не знайдено</Typography>
+              <Typography color="text.secondary">
+                {showIncomingMessage ? 'Для перегляду вхідних відправок виберіть відправника' : 'Відправлень не знайдено'}
+              </Typography>
             </Box>
           ) : (
             <>
@@ -3861,14 +3954,16 @@ export default function ShipmentsPage() {
                             flexDirection: 'column',
                             transition: 'transform 0.2s, box-shadow 0.2s',
                             border: getCardHighlightColor(shipment) ? `2px solid` : 'none',
-                            borderColor: getCardHighlightColor(shipment) === 'error' ? 'error.main' : 
-                                        getCardHighlightColor(shipment) === 'warning' ? '#fdd835' : 
-                                        getCardHighlightColor(shipment) === 'return' ? '#81c784' : 
-                                        getCardHighlightColor(shipment) === 'refusal' ? '#ff9800' : 'transparent',
-                            bgcolor: getCardHighlightColor(shipment) === 'error' ? '#e07979' : 
-                                     getCardHighlightColor(shipment) === 'warning' ? '#fffde7' : 
-                                     getCardHighlightColor(shipment) === 'return' ? '#f1f8e9' : 
-                                     getCardHighlightColor(shipment) === 'refusal' ? '#fff3e0' : 'background.paper',
+                            borderColor: getCardHighlightColor(shipment) === 'error' ? 'error.main' :
+                                        getCardHighlightColor(shipment) === 'warning' ? '#fdd835' :
+                                        getCardHighlightColor(shipment) === 'return' ? '#81c784' :
+                                        getCardHighlightColor(shipment) === 'refusal' ? '#ff9800' :
+                                        getCardHighlightColor(shipment) === 'storage' ? '#d32f2f' : 'transparent',
+                            bgcolor: getCardHighlightColor(shipment) === 'error' ? '#e07979' :
+                                     getCardHighlightColor(shipment) === 'warning' ? '#fffde7' :
+                                     getCardHighlightColor(shipment) === 'return' ? '#f1f8e9' :
+                                     getCardHighlightColor(shipment) === 'refusal' ? '#fff3e0' :
+                                     getCardHighlightColor(shipment) === 'storage' ? '#ffcdd2' : 'background.paper',
                             '&:hover': {
                               transform: 'translateY(-4px)',
                               boxShadow: 4
@@ -4287,7 +4382,7 @@ export default function ShipmentsPage() {
         PaperProps={{
           sx: {
             width: { xs: '95vw', sm: '700px' },
-            maxWidth: { xs: '95vw', sm: '90vw' },
+            maxWidth: { xs: '95vw', sm: '800px' },
             borderRadius: 2,
             boxShadow: '0 8px 32px rgba(0, 0, 0, 0.12)',
             mx: { xs: 2, sm: 'auto' }
@@ -4645,7 +4740,7 @@ export default function ShipmentsPage() {
       </Dialog>
 
       {/* Діалог додавання/редагування відправника */}
-      <Dialog open={senderDialogOpen} onClose={() => setSenderDialogOpen(false)} maxWidth="sm" fullWidth>
+      <Dialog open={senderDialogOpen} onClose={() => setSenderDialogOpen(false)} maxWidth="sm">
         <DialogTitle>
           {editingSender ? 'Редагувати відправника' : 'Додати відправника'}
         </DialogTitle>
@@ -4814,9 +4909,8 @@ export default function ShipmentsPage() {
           setAddDocumentNumbersDialogOpen(false);
           setAddDocumentNumbersText('');
           setCurrentAddSenderId(null);
-        }} 
-        maxWidth="sm" 
-        fullWidth
+        }}
+        maxWidth="sm"
       >
         <DialogTitle>
           Додати ЕН номери
@@ -4943,9 +5037,8 @@ export default function ShipmentsPage() {
             return;
           }
           handleCloseReturnDialog();
-        }} 
-        maxWidth="md" 
-        fullWidth
+        }}
+        maxWidth="md"
       >
         <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           Створення заявки на повернення
@@ -5248,25 +5341,37 @@ export default function ShipmentsPage() {
       <Dialog
         open={orderItemsDialogOpen}
         onClose={() => {}}
-        maxWidth={false}
-        fullWidth
+        maxWidth="lg"
         PaperProps={{
           sx: {
             borderRadius: 2,
-            width: '95%',
-            maxWidth: '95%',
             m: 1
           }
         }}
       >
-        <DialogTitle sx={{ 
+        <DialogTitle sx={{
           pb: 1,
           borderBottom: '1px solid',
-          borderColor: 'divider'
+          borderColor: 'divider',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center'
         }}>
           <Typography variant="h6" component="div">
             Замовлення {selectedOrderNumber}
           </Typography>
+          <IconButton
+            size="small"
+            onClick={() => setOrderItemsDialogOpen(false)}
+            sx={{
+              bgcolor: 'grey.100',
+              '&:hover': {
+                bgcolor: 'grey.200'
+              }
+            }}
+          >
+            <CloseIcon />
+          </IconButton>
         </DialogTitle>
         <DialogContent sx={{ p: isMobile ? 2 : 3 }}>
           {loadingOrderItems ? (
@@ -5484,16 +5589,6 @@ export default function ShipmentsPage() {
             </Box>
           )}
         </DialogContent>
-        <DialogActions sx={{ px: 3, py: 2, borderTop: '1px solid', borderColor: 'divider' }}>
-          <Button 
-            onClick={() => setOrderItemsDialogOpen(false)}
-            variant="contained"
-            fullWidth={isMobile}
-            size="large"
-          >
-            Закрити
-          </Button>
-        </DialogActions>
       </Dialog>
         
       {/* Діалог звіту */}
@@ -5507,7 +5602,6 @@ export default function ShipmentsPage() {
           }
         }}
         maxWidth="lg"
-        fullWidth
         PaperProps={{
           sx: {
             m: 2, // Невеликий відступ від країв екрану
@@ -6005,7 +6099,6 @@ export default function ShipmentsPage() {
         open={shipmentDetailsDialog.open}
         onClose={() => setShipmentDetailsDialog({ open: false, senderName: '', shipments: [] })}
         maxWidth="md"
-        fullWidth
       >
         <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ fontSize: '1.25rem', fontWeight: 600 }}>

@@ -5,6 +5,10 @@ import Shipment from '@/app/api/models/Shipment';
 import Sale from '@/app/api/models/Sale';
 import User from '@/app/api/models/User';
 
+// Кеш для номерів телефонів відправників
+let senderPhonesCache: { phones: string[], timestamp: number } | null = null;
+const SENDER_PHONES_CACHE_DURATION = 1 * 60 * 1000; // 1 хвилина
+
 // GET - отримати відправлення з фільтрами
 export async function GET(request: NextRequest) {
   try {
@@ -139,10 +143,54 @@ export async function GET(request: NextRequest) {
     if (recipientFullName) {
       filter.recipientFullName = { $regex: recipientFullName, $options: 'i' };
     }
-    
+
     const recipientPhone = searchParams.get('recipientPhone');
-    if (recipientPhone) {
-      // Remove all non-digit characters for better matching
+    const recipientPhoneExact = searchParams.get('recipientPhoneExact'); // Для точного співпадіння (вхідні відправки)
+    const incomingShipments = searchParams.get('incomingShipments') === 'true'; // Флаг для фільтрації вхідних відправок
+    const outgoingShipments = searchParams.get('outgoingShipments') === 'true'; // Флаг для фільтрації вихідних відправок
+
+    // Отримуємо всі номери телефонів відправників для фільтрації з використанням кешу
+    let senderPhones: string[] = [];
+    const now = Date.now();
+
+    if (senderPhonesCache && (now - senderPhonesCache.timestamp) < SENDER_PHONES_CACHE_DURATION) {
+      // Використовуємо кеш
+      senderPhones = senderPhonesCache.phones;
+    } else {
+      // Оновлюємо кеш
+      const { default: Sender } = await import('../models/Sender');
+      const senders = await Sender.find({ phoneNumber: { $exists: true, $ne: '' } }).select('phoneNumber').lean();
+
+      if (senders.length > 0) {
+        senderPhones = senders
+          .map((s: any) => s.phoneNumber ? s.phoneNumber.replace(/\D/g, '') : '')
+          .filter((phone: string) => phone.length >= 10);
+      }
+
+      senderPhonesCache = {
+        phones: senderPhones,
+        timestamp: now
+      };
+    }
+
+    if (incomingShipments) {
+      // Для вхідних відправок: шукаємо відправки, де PhoneRecipient співпадає з номером телефону будь-якого відправника в базі даних
+      if (senderPhones.length > 0) {
+        filter.recipientPhone = { $in: senderPhones };
+      }
+    } else if (outgoingShipments) {
+      // Для вихідних відправок: виключаємо відправки, де PhoneRecipient співпадає з номерами телефонів відправників
+      if (senderPhones.length > 0) {
+        filter.recipientPhone = { $nin: senderPhones };
+      }
+    } else if (recipientPhoneExact) {
+      // Точне співпадіння для звичайного пошуку
+      const phoneDigits = recipientPhoneExact.replace(/\D/g, '');
+      if (phoneDigits) {
+        filter.recipientPhone = phoneDigits;
+      }
+    } else if (recipientPhone) {
+      // Часткове співпадіння для пошуку
       const phoneDigits = recipientPhone.replace(/\D/g, '');
       if (phoneDigits) {
         filter.recipientPhone = { $regex: phoneDigits, $options: 'i' };

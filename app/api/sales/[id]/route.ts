@@ -85,7 +85,6 @@ export async function PUT(
     let body;
     try {
       body = await request.json();
-      console.log('PUT request body received for sale ID:', id, body);
     } catch (parseError) {
       console.error('Failed to parse request body:', parseError);
       return NextResponse.json(

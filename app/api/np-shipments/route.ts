@@ -186,15 +186,6 @@ async function processShipments(allShipments: any[], sender: any) {
               { documentRef: finalDocRef },
               { documentNumber: docNumber }
             ]
-          },
-          {
-            $or: [
-              { isArchived: { $ne: true } }, // Активні відправлення
-              { 
-                isArchived: true, 
-                manuallyUnarchivedAt: { $exists: true } // Розархівовані вручну
-              }
-            ]
           }
         ]
       });
@@ -259,10 +250,19 @@ async function processShipments(allShipments: any[], sender: any) {
             });
             
             if (validDuplicates.length > 0) {
-              // Видаляємо поточний некоректний запис
-              await Shipment.deleteOne({ _id: existingShipment._id });
+              // Оновлюємо поточний некоректний запис даними з коректного дубліката
+              const validDuplicate = validDuplicates[0];
+              existingShipment.recipientFullName = validDuplicate.recipientFullName;
+              existingShipment.recipientFullNameEW = validDuplicate.recipientFullNameEW;
+              existingShipment.recipientPhone = validDuplicate.recipientPhone;
+              existingShipment.cityRecipient = validDuplicate.cityRecipient;
+              existingShipment.recipientAddress = validDuplicate.recipientAddress;
+              existingShipment.warehouseRecipient = validDuplicate.warehouseRecipient;
+              existingShipment.warehouseRecipientNumber = validDuplicate.warehouseRecipientNumber;
+              existingShipment.announcedPrice = validDuplicate.announcedPrice;
               
-              // Пропускаємо подальше оновлення цього запису
+              await existingShipment.save();
+              updatedShipments.push(existingShipment);
               continue;
             }
           }
@@ -332,16 +332,12 @@ async function processShipments(allShipments: any[], sender: any) {
             }
           }
           
-          const docForAssign =
-            forceUpdateArchivedLinkedToOrder
-              ? (() => {
-                  const d = { ...shipmentDoc };
-                  delete d.isArchived;
-                  return d;
-                })()
-              : shipmentDoc;
+          // При оновленні архівованої відправки, пов'язаної з замовленням, зберігаємо архівний статус
+          // Це запобігає дублюванню відправок
+          const docForAssign = shipmentDoc;
+          const wasArchived = existingShipment.isArchived;
           Object.assign(existingShipment, docForAssign);
-          
+
           // Якщо відправка має статус "Відмова від отримання", відновлюємо оригінальні дані отримувача
           if (isRefusalStatus) {
             existingShipment.recipientFullName = originalRecipientData.recipientFullName;
@@ -398,7 +394,6 @@ async function processShipments(allShipments: any[], sender: any) {
           // Автоматичне архівування для певних статусів
           // Використовуємо точне співпадіння статусу (тільки "Відправлення отримано" або "Відмова від отримання")
           const status = (existingShipment.status || '').trim().toLowerCase();
-          const wasArchived = existingShipment.isArchived;
           if (status === 'відправлення отримано' && existingShipment.recipientDateTime) {
             // Автоматично архівуємо "Відправлення отримано" через 7 днів після дати отримання
             const recipientDate = new Date(existingShipment.recipientDateTime);
@@ -530,7 +525,7 @@ async function processShipments(allShipments: any[], sender: any) {
         }
         
         // Створюємо нове відправлення
-        // Спочатку перевіряємо, чи існують дублікати в інших відправників
+        // Спочатку перевіряємо, чи існують дублікати в інших відправниках
         const duplicateShipments = await Shipment.find({
           documentNumber: docNumber,
           senderId: { $ne: sender._id } // Шукаємо в інших відправниках
@@ -593,14 +588,55 @@ async function processShipments(allShipments: any[], sender: any) {
         }
         
         // Якщо нова відправка має бути архівована, перевіряємо унікальність
-        // Видаляємо всі активні відправки з таким самим номером для цього ж відправника
-        // ВАЖЛИВО: Перевіряємо senderId, щоб не видаляти відправлення інших відправників
+        // Архівуємо всі активні відправки з таким самим номером для цього ж відправника
+        // ВАЖЛИВО: Перевіряємо senderId, щоб не архівувати відправлення інших відправників
+        // ВАЖЛИВО: Не архівуємо відправки, які пов'язані з замовленнями
         if (newShipment.isArchived) {
-          await Shipment.deleteMany({
-            senderId: sender._id, // Видаляємо тільки відправлення цього відправника
+          // Знаходимо всі активні відправки з таким самим номером
+          const activeShipmentsToArchive = await Shipment.find({
+            senderId: sender._id,
             documentNumber: docNumber,
             isArchived: { $ne: true }
+          }).select('_id').lean();
+
+          // Перевіряємо, чи якісь з них пов'язані з замовленнями
+          const shipmentIds = activeShipmentsToArchive.map((s: any) => s._id);
+          const linkedToOrder = await Sale.exists({
+            invoiceIds: { $in: shipmentIds }
           });
+
+          // Якщо жодна не пов'язана з замовленням, архівуємо всі
+          if (!linkedToOrder) {
+            await Shipment.updateMany({
+              senderId: sender._id,
+              documentNumber: docNumber,
+              isArchived: { $ne: true }
+            }, {
+              isArchived: true
+            });
+          } else {
+            // Якщо є пов'язані з замовленням, архівуємо тільки ті, що не пов'язані
+            const linkedShipments = await Sale.find({
+              invoiceIds: { $in: shipmentIds }
+            }).select('invoiceIds').lean();
+
+            const linkedIds = new Set();
+            linkedShipments.forEach((sale: any) => {
+              if (sale.invoiceIds) {
+                sale.invoiceIds.forEach((id: any) => linkedIds.add(id.toString()));
+              }
+            });
+
+            const idsToArchive = shipmentIds.filter((id: any) => !linkedIds.has(id.toString()));
+
+            if (idsToArchive.length > 0) {
+              await Shipment.updateMany({
+                _id: { $in: idsToArchive }
+              }, {
+                isArchived: true
+              });
+            }
+          }
         }
         
         await newShipment.save();
@@ -613,8 +649,8 @@ async function processShipments(allShipments: any[], sender: any) {
         }).select('senderId senderName recipientFullName recipientPhone announcedPrice').lean();
         
         // Якщо дані коректні, перевіряємо, чи не потрібно видалити некоректні дублікати
-        if (isDataValid && duplicateShipments.length > 0) {
-          const invalidDuplicates = duplicateShipments.filter((dup: any) => {
+        if (isDataValid && duplicateShipmentsAfterCreation.length > 0) {
+          const invalidDuplicates = duplicateShipmentsAfterCreation.filter((dup: any) => {
             const dupDataValid = dup.recipientFullName && dup.recipientFullName.trim() !== '' &&
                                  dup.recipientPhone && dup.recipientPhone.trim() !== '' &&
                                  (dup.announcedPrice || 0) > 0;
@@ -636,7 +672,23 @@ async function processShipments(allShipments: any[], sender: any) {
       });
     }
   }
-  
+
+  // Автоматично оновлюємо номер телефону відправника з даних відправок
+  // Шукаємо першу відправку з senderPhone і оновлюємо номер телефону відправника
+  if (allShipments.length > 0) {
+    const shipmentWithSenderPhone = allShipments.find((s: any) => s.senderPhone && s.senderPhone.trim() !== '');
+    if (shipmentWithSenderPhone && shipmentWithSenderPhone.senderPhone) {
+      const normalizedPhone = shipmentWithSenderPhone.senderPhone.replace(/\D/g, '');
+      if (normalizedPhone && normalizedPhone.length >= 10) {
+        // Оновлюємо номер телефону відправника, якщо він відрізняється
+        const currentPhone = sender.phoneNumber ? sender.phoneNumber.replace(/\D/g, '') : '';
+        if (currentPhone !== normalizedPhone) {
+          sender.phoneNumber = normalizedPhone;
+        }
+      }
+    }
+  }
+
   // Оновлюємо час останньої синхронізації
   sender.lastSyncAt = new Date();
   await sender.save();
@@ -794,7 +846,7 @@ export async function POST(request: NextRequest) {
             };
             
             if (globalIndex % 10 === 0) {
-              // Removed console.log...`);
+              // Removed console.log
             }
             
             const trackingRes = await fetch('https://api.novaposhta.ua/v2.0/json/', {
@@ -881,11 +933,7 @@ export async function POST(request: NextRequest) {
               }
             } else {
               if (globalIndex % 10 === 0) {
-                console.log(`TrackingDocument не повернув дані для номера ${docNumber}:`, {
-                  success: trackingData.success,
-                  errors: trackingData.errors,
-                  dataLength: trackingData.data?.length || 0
-                });
+                // Development logging removed
               }
             }
           } catch (err: any) {
@@ -929,10 +977,6 @@ export async function POST(request: NextRequest) {
         }
       };
       
-      console.log('Запит з номерами документів:', {
-        documentNumbers: documentNumbers,
-        joined: documentNumbers.join(',')
-      });
     } else if (documentRefs && Array.isArray(documentRefs) && documentRefs.length > 0) {
       // Запит за конкретними Ref документами
       body = {
@@ -960,14 +1004,7 @@ export async function POST(request: NextRequest) {
         }
       };
     }
-    
-    console.log('Запит до Nova Poshta API:', {
-      modelName: body.modelName,
-      calledMethod: body.calledMethod,
-      methodProperties: body.methodProperties,
-      apiKeyLength: sender.apiKey?.length || 0
-    });
-    
+
     const res = await fetch('https://api.novaposhta.ua/v2.0/json/', {
       method: 'POST',
       headers: { 
@@ -1573,7 +1610,7 @@ export async function POST(request: NextRequest) {
           }
           await existingShipment.save();
           updatedShipments.push(existingShipment);
-          // Removed console.log, dateCreated: ${existingShipment.dateCreated}`);
+          // Removed console.log
         } else {
           // Перевіряємо, чи не існує архівоване відправлення з таким номером
           // Якщо існує, пропускаємо його (не оновлюємо архівні відправки)
@@ -1586,7 +1623,7 @@ export async function POST(request: NextRequest) {
           });
           
           if (archivedShipment) {
-            // Removed console.log (не оновлюємо архівні)`);
+            // Removed console.log
             continue; // Пропускаємо архівовані відправки
           }
           
@@ -1626,7 +1663,23 @@ export async function POST(request: NextRequest) {
         // Продовжуємо обробку інших відправлень
       }
     }
-    
+
+    // Автоматично оновлюємо номер телефону відправника з даних відправок
+    // Шукаємо першу відправку з senderPhone і оновлюємо номер телефону відправника
+    if (allShipments.length > 0) {
+      const shipmentWithSenderPhone = allShipments.find((s: any) => s.senderPhone && s.senderPhone.trim() !== '');
+      if (shipmentWithSenderPhone && shipmentWithSenderPhone.senderPhone) {
+        const normalizedPhone = shipmentWithSenderPhone.senderPhone.replace(/\D/g, '');
+        if (normalizedPhone && normalizedPhone.length >= 10) {
+          // Оновлюємо номер телефону відправника, якщо він відрізняється
+          const currentPhone = sender.phoneNumber ? sender.phoneNumber.replace(/\D/g, '') : '';
+          if (currentPhone !== normalizedPhone) {
+            sender.phoneNumber = normalizedPhone;
+          }
+        }
+      }
+    }
+
     // Оновлюємо час останньої синхронізації тільки якщо це повна синхронізація всіх ЕН відправника
     if (isFullSync) {
       sender.lastSyncAt = new Date();
