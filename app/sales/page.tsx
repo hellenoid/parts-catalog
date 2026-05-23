@@ -756,31 +756,21 @@ export default function SalesPage() {
   // Функція для отримання курсу USD за дату
   const fetchUsdRateByDate = async (date: string, forceUpdate: boolean = false): Promise<number | null> => {
     try {
-      console.log(`🔍 Fetching USD rate for date: ${date}, forceUpdate: ${forceUpdate}`);
       const response = await fetch(`/api/currency-rates/by-date?date=${date}&forceUpdate=${forceUpdate}`, {
         credentials: 'include',
       });
       
       if (response.ok) {
         const data = await response.json();
-        console.log(`📊 API response for ${date}:`, data);
         if (data.rates && Object.keys(data.rates).length > 0) {
           const rate = data.rates.USD; // Використовуємо нову структуру даних
-          console.log(`💰 USD rate found for ${date}: ${rate}`);
           if (rate && rate > 0) {
             // Округлюємо до 2 знаків після коми (соті)
             const roundedRate = Math.round(rate * 100) / 100;
-            console.log(`✅ Rounded rate for ${date}: ${roundedRate}`);
             return roundedRate;
           }
-        } else {
-          console.log(`⚠️ No rates found for ${date}`);
         }
-      } else {
-        console.error(`❌ API error for ${date}:`, response.status, response.statusText);
       }
-      
-      console.log(`🔄 Returning null for ${date} - no rate found`);
       return null; // Повертаємо null замість 0, коли курс відсутній
     } catch (error) {
       console.error('❌ Помилка завантаження курсу USD:', error);
@@ -792,10 +782,8 @@ export default function SalesPage() {
   const loadUsdRateForDate = useCallback(async (date: string) => {
     if (!date) return;
     
-    console.log(`🚀 Loading USD rate for new order date: ${date}`);
     try {
       const rate = await fetchUsdRateByDate(date, true); // forceUpdate=true для нового замовлення
-      console.log(`📈 Setting USD rate to: ${rate} for date: ${date}`);
       setUsdRate(rate); // Встановлюємо rate (може бути null або число)
       setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
       // Не показуємо попередження - курс не є обов'язковим для створення замовлення
@@ -1049,8 +1037,6 @@ export default function SalesPage() {
     // Завантажуємо курс тільки для НОВОГО замовлення або якщо курс встановлено вручну
     // Для існуючого замовлення курс повинен залишатись збереженим
     if (formData.saleDate && !editingSale) {
-      console.log(`📅 Date changed to: ${formData.saleDate}, loading rate for NEW order...`);
-      console.log(`📝 Editing sale: ${!!editingSale}, Manual rate: ${isUsdRateManual}`);
       loadUsdRateForDate(formData.saleDate);
     }
   }, [formData.saleDate, editingSale, isUsdRateManual, loadUsdRateForDate]);
@@ -3168,6 +3154,7 @@ export default function SalesPage() {
         websiteSalesSplit: false
       });
       setHasChanges(false);
+      setJustSaved(false); // Скидаємо justSaved при створенні нового замовлення
       setDeliveryMethod('');
       setResponsibleUserId('');
       setWebsiteSalesSplit(false);
@@ -3214,6 +3201,7 @@ export default function SalesPage() {
     setSelectedInvoices(new Set());
     setInitialFormData(null);
     setHasChanges(false);
+    setJustSaved(false); // Скидаємо justSaved при закритті діалогу
     setConfirmDialogOpen(false);
     setIsPaid(false);
     setPaymentInfo(null);
@@ -3374,12 +3362,17 @@ export default function SalesPage() {
           if (savedSale.saleItems && savedSale.saleItems.length > 0) {
             const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
             
-            const updatedSaleItems = savedSale.saleItems.map((saleItem: any) => {
+            const updatedSaleItems = savedSale.saleItems.map((saleItem: any, index: number) => {
               const key = saleItem.partId || saleItem.itemNumber;
               const existingId = existingItemsMap.get(key);
               
+              // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
+              const manualId = saleItem.partId 
+                ? undefined 
+                : `manual-${savedSale._id || 'sale'}-${index}`;
+              
               return {
-                id: existingId || saleItem.partId || `manual-${savedSale._id || 'sale'}-${generateStableId('item')}`,
+                id: existingId || saleItem.partId || manualId,
                 partId: saleItem.partId || undefined,
                 itemNumber: saleItem.itemNumber || '',
                 name: saleItem.name || '',
@@ -3452,12 +3445,17 @@ export default function SalesPage() {
           deliveryMethod: savedSale.deliveryMethod || deliveryMethod,
           responsibleUserId: savedSale.responsibleUserId || responsibleUserId,
           websiteSalesSplit: savedSale.websiteSalesSplit !== undefined ? savedSale.websiteSalesSplit : websiteSalesSplit,
-          saleItems: (savedSale.saleItems || []).map((saleItem: any) => {
+          saleItems: (savedSale.saleItems || []).map((saleItem: any, index: number) => {
             const key = saleItem.partId || saleItem.itemNumber;
             const existingId = existingItemsMap.get(key);
             
+            // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
+            const manualId = saleItem.partId 
+              ? undefined 
+              : `manual-${savedSale._id || 'sale'}-${index}`;
+            
             return {
-              id: existingId || saleItem.partId || `manual-${savedSale._id || 'sale'}-${generateStableId('item')}`,
+              id: existingId || saleItem.partId || manualId,
               partId: saleItem.partId || undefined,
               itemNumber: saleItem.itemNumber || '',
               name: saleItem.name || '',
@@ -3615,8 +3613,6 @@ export default function SalesPage() {
         usdRate: usdRate !== null && usdRate !== undefined ? Number(usdRate) : null
       };
       
-      console.log('handleSave: Sending request to:', url);
-      console.log('handleSave: Request body:', requestBody);
       
       const response = await fetch(url, {
         method,
@@ -3650,12 +3646,17 @@ export default function SalesPage() {
         if (savedSale.saleItems && savedSale.saleItems.length > 0) {
           const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
           
-          const updatedSaleItems = savedSale.saleItems.map((saleItem: any) => {
+          const updatedSaleItems = savedSale.saleItems.map((saleItem: any, index: number) => {
             const key = saleItem.partId || saleItem.itemNumber;
             const existingId = existingItemsMap.get(key);
             
+            // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
+            const manualId = saleItem.partId 
+              ? undefined 
+              : `manual-${savedSale._id || 'sale'}-${index}`;
+            
             return {
-              id: existingId || saleItem.partId || `manual-${savedSale._id || 'sale'}-${generateStableId('item')}`,
+              id: existingId || saleItem.partId || manualId,
               partId: saleItem.partId || undefined,
               itemNumber: saleItem.itemNumber || '',
               name: saleItem.name || '',
@@ -3775,12 +3776,17 @@ export default function SalesPage() {
           deliveryMethod: savedSale.deliveryMethod || deliveryMethod,
           responsibleUserId: savedSale.responsibleUserId || responsibleUserId,
           websiteSalesSplit: savedSale.websiteSalesSplit !== undefined ? savedSale.websiteSalesSplit : websiteSalesSplit,
-          saleItems: (savedSale.saleItems || []).map((saleItem: any) => {
+          saleItems: (savedSale.saleItems || []).map((saleItem: any, index: number) => {
             const key = saleItem.partId || saleItem.itemNumber;
             const existingId = existingItemsMap.get(key);
             
+            // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
+            const manualId = saleItem.partId 
+              ? undefined 
+              : `manual-${savedSale._id || 'sale'}-${index}`;
+            
             return {
-              id: existingId || saleItem.partId || `manual-${savedSale._id || 'sale'}-${generateStableId('item')}`,
+              id: existingId || saleItem.partId || manualId,
               partId: saleItem.partId || undefined,
               itemNumber: saleItem.itemNumber || '',
               name: saleItem.name || '',
@@ -3808,10 +3814,9 @@ export default function SalesPage() {
         setInitialFormData(updatedInitialFormData);
         setHasChanges(false);
         
-        // Скидаємо прапорець блокування змін після короткої затримки
-        setTimeout(() => {
-          setJustSaved(false);
-        }, 100);
+        // Не скидаємо justSaved, оскільки initialFormData вже встановлено коректно
+        // justSaved залишиться true до наступного завантаження замовлення або зміни editingSale
+        // Це гарантує, що useEffect для відстеження змін не виконає порівняння з застарілим initialFormData
         
         // Не закриваємо діалог - залишаємо відкритим для редагування
       } else {
@@ -3992,12 +3997,17 @@ export default function SalesPage() {
         if (updatedSale.saleItems && updatedSale.saleItems.length > 0) {
           const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
           
-          const updatedSaleItems = updatedSale.saleItems.map((saleItem: any) => {
+          const updatedSaleItems = updatedSale.saleItems.map((saleItem: any, index: number) => {
             const key = saleItem.partId || saleItem.itemNumber;
             const existingId = existingItemsMap.get(key);
             
+            // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
+            const manualId = saleItem.partId 
+              ? undefined 
+              : `manual-${updatedSale._id || 'sale'}-${index}`;
+            
             return {
-              id: existingId || saleItem.partId || `manual-${updatedSale._id || 'sale'}-${generateStableId('item')}`,
+              id: existingId || saleItem.partId || manualId,
               partId: saleItem.partId || undefined,
               itemNumber: saleItem.itemNumber || '',
               name: saleItem.name || '',
@@ -4033,12 +4043,17 @@ export default function SalesPage() {
             deliveryMethod: updatedSale.deliveryMethod || deliveryMethod,
             responsibleUserId: updatedSale.responsibleUserId || responsibleUserId,
             websiteSalesSplit: updatedSale.websiteSalesSplit !== undefined ? updatedSale.websiteSalesSplit : websiteSalesSplit,
-            saleItems: (updatedSale.saleItems || []).map((saleItem: any) => {
+            saleItems: (updatedSale.saleItems || []).map((saleItem: any, index: number) => {
               const key = saleItem.partId || saleItem.itemNumber;
               const existingId = existingItemsMap.get(key);
               
+              // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
+              const manualId = saleItem.partId 
+                ? undefined 
+                : `manual-${updatedSale._id || 'sale'}-${index}`;
+              
               return {
-                id: existingId || saleItem.partId || `manual-${updatedSale._id || 'sale'}-${generateStableId('item')}`,
+                id: existingId || saleItem.partId || manualId,
                 partId: saleItem.partId || undefined,
                 itemNumber: saleItem.itemNumber || '',
                 name: saleItem.name || '',
@@ -4193,12 +4208,17 @@ export default function SalesPage() {
         if (updatedSale.saleItems && updatedSale.saleItems.length > 0) {
           const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
           
-          const updatedSaleItems = updatedSale.saleItems.map((saleItem: any) => {
+          const updatedSaleItems = updatedSale.saleItems.map((saleItem: any, index: number) => {
             const key = saleItem.partId || saleItem.itemNumber;
             const existingId = existingItemsMap.get(key);
             
+            // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
+            const manualId = saleItem.partId 
+              ? undefined 
+              : `manual-${updatedSale._id || 'sale'}-${index}`;
+            
             return {
-              id: existingId || saleItem.partId || `manual-${updatedSale._id || 'sale'}-${generateStableId('item')}`,
+              id: existingId || saleItem.partId || manualId,
               partId: saleItem.partId || undefined,
               itemNumber: saleItem.itemNumber || '',
               name: saleItem.name || '',
@@ -4234,12 +4254,17 @@ export default function SalesPage() {
             deliveryMethod: updatedSale.deliveryMethod || deliveryMethod,
             responsibleUserId: updatedSale.responsibleUserId || responsibleUserId,
             websiteSalesSplit: updatedSale.websiteSalesSplit !== undefined ? updatedSale.websiteSalesSplit : websiteSalesSplit,
-            saleItems: (updatedSale.saleItems || []).map((saleItem: any) => {
+            saleItems: (updatedSale.saleItems || []).map((saleItem: any, index: number) => {
               const key = saleItem.partId || saleItem.itemNumber;
               const existingId = existingItemsMap.get(key);
               
+              // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
+              const manualId = saleItem.partId 
+                ? undefined 
+                : `manual-${updatedSale._id || 'sale'}-${index}`;
+              
               return {
-                id: existingId || saleItem.partId || `manual-${updatedSale._id || 'sale'}-${generateStableId('item')}`,
+                id: existingId || saleItem.partId || manualId,
                 partId: saleItem.partId || undefined,
                 itemNumber: saleItem.itemNumber || '',
                 name: saleItem.name || '',
@@ -4622,6 +4647,9 @@ export default function SalesPage() {
   // Використовуємо setTimeout, щоб дати час автоматичним розрахункам завершитися
   useEffect(() => {
     if (editingSale && isLoadingOrder === false && !initialFormData) {
+      // Скидаємо justSaved при завантаженні нового замовлення
+      setJustSaved(false);
+      
       // Встановлюємо initialFormData після невеликої затримки, щоб автоматичні розрахунки встигли завершитися
       const timeoutId = setTimeout(() => {
         const initialFormDataValue = {
@@ -4667,7 +4695,7 @@ export default function SalesPage() {
       
       return () => clearTimeout(timeoutId);
     }
-  }, [editingSale, isLoadingOrder, formData, deliveryMethod, responsibleUserId, websiteSalesSplit, saleItems, selectedInvoiceData, declaredValue, usdRate, paymentInfo, initialFormData, justSaved]);
+  }, [editingSale, isLoadingOrder]);
 
   // Відстеження змін для показу кнопки "Зберегти"
   useEffect(() => {
@@ -6466,11 +6494,9 @@ export default function SalesPage() {
                           <IconButton
                             size="small"
                             onClick={async () => {
-                              console.log(`🔄 Resetting rate for date: ${formData.saleDate}`);
                               if (formData.saleDate) {
                                 // Завантажуємо курс з БД на дату замовлення
                                 const rate = await fetchUsdRateByDate(formData.saleDate, false);
-                                console.log(`📊 Reset rate loaded: ${rate}`);
                                 setUsdRate(rate);
                                 setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
                                 resetCourseByDateNextRef.current = false; // Скидаємо референс
@@ -7987,8 +8013,12 @@ export default function SalesPage() {
                   })
                   .map((item: { partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number }, index) => {
                     const itemPrice = item.price || 0;
+                    // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
+                    const manualId = item.partId 
+                      ? undefined 
+                      : `manual-${editingSale?._id || 'new'}-${index}`;
                     return {
-                    id: `${generateStableId('map-item')}-${index}`,
+                    id: item.partId || manualId || `${generateStableId('map-item')}-${index}`,
                     partId: item.partId,
                     itemNumber: item.itemNumber,
                     name: item.name,
@@ -9272,7 +9302,6 @@ export default function SalesPage() {
                 setFormData({ ...formData, saleDate: pendingDateChange });
                 setPreviousSaleDate(pendingDateChange);
                 const rate = await fetchUsdRateByDate(pendingDateChange, true);
-                console.log(`📈 Setting USD rate to: ${rate} for date: ${pendingDateChange}`);
                 setUsdRate(rate); // Встановлюємо отриманий курс
                 setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
               }

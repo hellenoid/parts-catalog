@@ -123,7 +123,14 @@ export async function GET(request: NextRequest) {
     }
     
     if (senderId) {
-      filter.senderId = senderId;
+      // Спробуємо конвертувати в ObjectId, якщо це валідний ID
+      try {
+        const objectId = new ObjectId(senderId);
+        filter.senderId = objectId;
+      } catch (e) {
+        // Якщо не валідний ObjectId, використовуємо як рядок
+        filter.senderId = senderId;
+      }
     }
     
     if (isActual !== null && isActual !== undefined) {
@@ -173,18 +180,9 @@ export async function GET(request: NextRequest) {
       };
     }
 
-    if (incomingShipments) {
-      // Для вхідних відправок: шукаємо відправки, де PhoneRecipient співпадає з номером телефону будь-якого відправника в базі даних
-      if (senderPhones.length > 0) {
-        filter.recipientPhone = { $in: senderPhones };
-      }
-    } else if (outgoingShipments) {
-      // Для вихідних відправок: виключаємо відправки, де PhoneRecipient співпадає з номерами телефонів відправників
-      if (senderPhones.length > 0) {
-        filter.recipientPhone = { $nin: senderPhones };
-      }
-    } else if (recipientPhoneExact) {
-      // Точне співпадіння для звичайного пошуку
+    // Спочатку обробляємо явний фільтр за номером телефону (має пріоритет)
+    if (recipientPhoneExact) {
+      // Точне співпадіння для пошуку
       const phoneDigits = recipientPhoneExact.replace(/\D/g, '');
       if (phoneDigits) {
         filter.recipientPhone = phoneDigits;
@@ -194,6 +192,16 @@ export async function GET(request: NextRequest) {
       const phoneDigits = recipientPhone.replace(/\D/g, '');
       if (phoneDigits) {
         filter.recipientPhone = { $regex: phoneDigits, $options: 'i' };
+      }
+    } else if (incomingShipments) {
+      // Для вхідних відправок: шукаємо відправки, де PhoneRecipient співпадає з номером телефону будь-якого відправника в базі даних
+      if (senderPhones.length > 0) {
+        filter.recipientPhone = { $in: senderPhones };
+      }
+    } else if (outgoingShipments) {
+      // Для вихідних відправок: виключаємо відправки, де PhoneRecipient співпадає з номерами телефонів відправників
+      if (senderPhones.length > 0) {
+        filter.recipientPhone = { $nin: senderPhones };
       }
     }
     

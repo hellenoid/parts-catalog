@@ -757,19 +757,17 @@ export default function ShipmentsPage() {
       });
       
       // Для вхідних/вихідних відправок передаємо відповідні флаги
-      // При showArchive=true не передаємо ці флаги, щоб завантажувати всі архівні відправки
       if (!showArchive) {
         if (shipmentType === 'outgoing') {
           params.append('outgoingShipments', 'true');
-          if (selectedSender) {
-            params.append('senderId', selectedSender);
-          }
         } else if (shipmentType === 'incoming') {
           params.append('incomingShipments', 'true');
-          if (selectedSender) {
-            params.append('senderId', selectedSender);
-          }
         }
+      }
+
+      // Фільтр за відправником працює і в архіві, і в активних відправках
+      if (selectedSender) {
+        params.append('senderId', selectedSender);
       }
       
       // Якщо вибрано "У дорозі" (спеціальне значення для всіх "Відправлення прямує...", "Відправлення у..." та "Дата доставки перенесена"), передаємо regex-патерн
@@ -811,8 +809,8 @@ export default function ShipmentsPage() {
       if (showArchive) {
         params.append('includeArchived', 'true');
       }
-        
-        const response = await fetch(`/api/shipments?${params}`);
+
+      const response = await fetch(`/api/shipments?${params}`);
       if (response.status === 401) {
         // Токен застарів або невалідний, перенаправляємо на сторінку входу
         router.push('/login');
@@ -2825,6 +2823,26 @@ export default function ShipmentsPage() {
     }
   };
 
+  // Функція для визначення, чи відправка наближається до дати платного зберігання, співпадає з нею або перетинає її
+  const isNearOrPastPaidStorageDate = (datePayedKeeping?: string): boolean => {
+    if (!datePayedKeeping) return false;
+    
+    try {
+      const storageDate = new Date(datePayedKeeping);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      storageDate.setHours(0, 0, 0, 0);
+      
+      const diffTime = storageDate.getTime() - today.getTime();
+      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      
+      // Повертаємо true, якщо до дати залишилось 3 дні або менше, або якщо дата вже минула
+      return diffDays <= 3;
+    } catch (error) {
+      return false;
+    }
+  };
+
   // Функція для визначення, чи відправлення отримане
   const isShipmentReceived = (shipment: Shipment): boolean => {
     const statusLower = shipment.status?.toLowerCase() || '';
@@ -4158,6 +4176,26 @@ export default function ShipmentsPage() {
                               </span>
                             </Typography>
 
+                            {/* Вартість доставки */}
+                            {shipment.documentCost !== undefined && shipment.documentCost !== null && shipment.documentCost > 0 && (
+                              <Typography variant="body2" sx={{ mb: 1 }}>
+                                <strong>Вартість доставки:</strong>{' '}
+                                <span 
+                                  style={{ color: 'inherit' }}
+                                  data-original-value={shipment.documentCost}
+                                  onCopy={(e) => {
+                                    const originalValue = e.currentTarget.getAttribute('data-original-value');
+                                    if (originalValue) {
+                                      e.clipboardData.setData('text/plain', `${originalValue} грн`);
+                                      e.preventDefault();
+                                    }
+                                  }}
+                                >
+                                  {formatNumber(shipment.documentCost)} грн
+                                </span>
+                              </Typography>
+                            )}
+
                             {/* Дата створення */}
                             <Typography variant="body2" sx={{ mb: 1 }}>
                               <strong>Дата створення:</strong>{' '}
@@ -4274,8 +4312,9 @@ export default function ShipmentsPage() {
                               ) : (
                                 // Не в архіві - показуємо звичайні кнопки
                                 <>
-                                  {/* Кнопка повернення для статусу "Відмова від отримання" */}
-                                  {shipment.status && shipment.status.toLowerCase().includes('відмова від отримання') && 
+                                  {/* Кнопка повернення для статусу "Відмова від отримання" або наближення до дати платного зберігання */}
+                                  {((shipment.status && shipment.status.toLowerCase().includes('відмова від отримання')) ||
+                                    isNearOrPastPaidStorageDate(shipment.datePayedKeeping)) && 
                                    !shipment.lastCreatedOnTheBasisNumber && 
                                    (userPermissions?.shipmentsEdit || userPermissions?.shipments) && 
                                    // Приховуємо іконку, якщо відправник і отримувач збігаються
@@ -6027,7 +6066,6 @@ export default function ShipmentsPage() {
                                       }
                                     } else {
                                       // Якщо дату не знайдено, завантажуємо за весь період
-                                      console.log(`Дату не знайдено для відправника ${senderName} з кількістю ${data.shipments}, завантажуємо за весь період`);
                                       loadShipmentDetails(senderName, '');
                                     }
                                   }} 
