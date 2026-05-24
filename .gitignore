@@ -54,10 +54,6 @@ temp-backup/
 public/exports/
 public/uploads/
 
-# PWA Service Worker (generated during build)
-public/sw.js
-public/workbox-*.js
-
 # HTTPS certificates (локальні сертифікати)
 certs/
 *.pem

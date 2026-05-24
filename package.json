@@ -1,12 +1,12 @@
 {
   "name": "catalog",
-  "version": "2.12.007",
+  "version": "2.12.008",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
     "dev:https": "node server.js",
     "setup-https": "node scripts/setup-https.js",
-    "build": "echo \"DATABASE_URL is: %DATABASE_URL%\" && set NODE_OPTIONS=--max-old-space-size=8192 && prisma generate && npx next build",
+    "build": "echo \"DATABASE_URL is: %DATABASE_URL%\" && set NODE_OPTIONS=--max-old-space-size=8192 && prisma generate && npx next build --webpack",
     "start": "npx next start",
     "lint": "npx next lint",
     "update-text": "node scripts/updateText.js",

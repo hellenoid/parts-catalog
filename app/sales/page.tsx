@@ -752,6 +752,15 @@ export default function SalesPage() {
   // Допоміжні функції та refs
   const resetCourseByDateNextRef = useRef(true);
   const prepaymentValueBeforeBlurRef = useRef<number>(0);
+  const isMountedRef = useRef(true);
+
+  // Встановлюємо isMountedRef при монтуванні та демонтажі компонента
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   
   // Функція для отримання курсу USD за дату
   const fetchUsdRateByDate = async (date: string, forceUpdate: boolean = false): Promise<number | null> => {
@@ -781,19 +790,23 @@ export default function SalesPage() {
   // Функція для завантаження курсу USD для нового замовлення
   const loadUsdRateForDate = useCallback(async (date: string) => {
     if (!date) return;
-    
+
     try {
       const rate = await fetchUsdRateByDate(date, true); // forceUpdate=true для нового замовлення
-      setUsdRate(rate); // Встановлюємо rate (може бути null або число)
-      setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
+      if (isMountedRef.current) {
+        setUsdRate(rate); // Встановлюємо rate (може бути null або число)
+        setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
+      }
       // Не показуємо попередження - курс не є обов'язковим для створення замовлення
     } catch (error) {
       console.error('Помилка завантаження курсу USD для нового замовлення:', error);
-      setUsdRate(null);
-      setIsUsdRateManual(false);
+      if (isMountedRef.current) {
+        setUsdRate(null);
+        setIsUsdRateManual(false);
+      }
       // Не показуємо помилку - користувач зможе встановити курс пізніше
     }
-  }, [fetchUsdRateByDate]);
+  }, [fetchUsdRateByDate, isMountedRef]);
 
   // Перевірка автентифікації та прав доступу
   useEffect(() => {
@@ -925,7 +938,9 @@ export default function SalesPage() {
         data.pagination?.total ??
         (typeof data.count === 'number' ? data.count : salesData.length);
 
-      setTotalSalesCount(total);
+      if (isMountedRef.current) {
+        setTotalSalesCount(total);
+      }
 
       // Крок 1.5: Завантажуємо всі продажі з накладними для invoiceToSaleMap
       const invoiceMapResponse = await fetch('/api/sales?hasInvoices=true', {
@@ -948,21 +963,29 @@ export default function SalesPage() {
             });
           }
         });
-        setUsedInvoiceIds(usedIds);
-        setInvoiceToSaleMap(invoiceMap);
+        if (isMountedRef.current) {
+          setUsedInvoiceIds(usedIds);
+          setInvoiceToSaleMap(invoiceMap);
+        }
       }
 
       const salesWithInvoiceData = await loadInvoiceDataForSales(salesData);
-      
-      setSales(salesWithInvoiceData);
-      setLoadedPages(new Set([0]));
+
+      if (isMountedRef.current) {
+        setSales(salesWithInvoiceData);
+        setLoadedPages(new Set([0]));
+      }
     } catch (error) {
       console.error('Error loading sales:', error);
-      showNotification('Помилка при завантаженні продажів', 'error');
+      if (isMountedRef.current) {
+        showNotification('Помилка при завантаженні продажів', 'error');
+      }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
-  }, [statusFilter, responsibleFilter, dateFromFilter, dateToFilter, paymentMethodFilter, deliveryMethodFilter, searchTerm, showNotification, loadInvoiceDataForSales]);
+  }, [statusFilter, responsibleFilter, dateFromFilter, dateToFilter, paymentMethodFilter, deliveryMethodFilter, searchTerm, showNotification, loadInvoiceDataForSales, isMountedRef]);
 
   // Початкове завантаження продажів
   useEffect(() => {
@@ -1043,7 +1066,7 @@ export default function SalesPage() {
   useEffect(() => {
     const fetchTooltipRate = async () => {
       if (!formData.saleDate) return;
-      
+
       try {
         const dateStr = formData.saleDate;
         const response = await fetch(
@@ -1056,16 +1079,24 @@ export default function SalesPage() {
           if (data.rates && data.rates.length > 0) {
             // Використовуємо курс продажу (sellRate)
             const rate = data.rates[0].sellRate;
-            setTooltipUsdRate(rate);
+            if (isMountedRef.current) {
+              setTooltipUsdRate(rate);
+            }
           } else {
-            setTooltipUsdRate(null);
+            if (isMountedRef.current) {
+              setTooltipUsdRate(null);
+            }
           }
         } else {
-          setTooltipUsdRate(null);
+          if (isMountedRef.current) {
+            setTooltipUsdRate(null);
+          }
         }
       } catch (error) {
         console.error('Помилка завантаження курсу USD для підказки:', error);
-        setTooltipUsdRate(null);
+        if (isMountedRef.current) {
+          setTooltipUsdRate(null);
+        }
       }
     };
 
@@ -6488,9 +6519,11 @@ export default function SalesPage() {
                               if (formData.saleDate) {
                                 // Завантажуємо курс з БД на дату замовлення
                                 const rate = await fetchUsdRateByDate(formData.saleDate, false);
-                                setUsdRate(rate);
-                                setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
-                                resetCourseByDateNextRef.current = false; // Скидаємо референс
+                                if (isMountedRef.current) {
+                                  setUsdRate(rate);
+                                  setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
+                                  resetCourseByDateNextRef.current = false; // Скидаємо референс
+                                }
                                 
                                 // Перераховуємо Екстра якщо є сума угоди
                                 if (declaredValue && declaredValue > 0 && rate && rate > 0) {
@@ -9293,8 +9326,10 @@ export default function SalesPage() {
                 setFormData({ ...formData, saleDate: pendingDateChange });
                 setPreviousSaleDate(pendingDateChange);
                 const rate = await fetchUsdRateByDate(pendingDateChange, true);
-                setUsdRate(rate); // Встановлюємо отриманий курс
-                setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
+                if (isMountedRef.current) {
+                  setUsdRate(rate); // Встановлюємо отриманий курс
+                  setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
+                }
               }
               setDateChangeDialogOpen(false);
               setPendingDateChange(null);
