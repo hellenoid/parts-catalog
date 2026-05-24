@@ -773,7 +773,7 @@ export default function SalesPage() {
       }
       return null; // Повертаємо null замість 0, коли курс відсутній
     } catch (error) {
-      console.error('❌ Помилка завантаження курсу USD:', error);
+      console.error('Помилка завантаження курсу USD:', error);
       return null;
     }
   };
@@ -788,7 +788,7 @@ export default function SalesPage() {
       setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
       // Не показуємо попередження - курс не є обов'язковим для створення замовлення
     } catch (error) {
-      console.error('❌ Помилка завантаження курсу USD для нового замовлення:', error);
+      console.error('Помилка завантаження курсу USD для нового замовлення:', error);
       setUsdRate(null);
       setIsUsdRateManual(false);
       // Не показуємо помилку - користувач зможе встановити курс пізніше
@@ -864,11 +864,9 @@ export default function SalesPage() {
                 ...sale,
                 invoiceData: shipmentsData.shipments || []
               };
-            } else {
-              console.error(`Помилка shipments API для продажу ${sale.saleNumber}:`, response.status);
             }
           } catch (error) {
-            console.error('Error loading invoice data for sale:', sale._id, error);
+            // Помилка завантаження invoice data - пропускаємо
           }
         }
         
@@ -1886,8 +1884,7 @@ export default function SalesPage() {
                       }
                     }
                   } catch (error) {
-                    console.error('Помилка при перевірці архіву для номера накладної:', error);
-                    // Не скидаємо foundInvoiceInOtherSale, якщо вже встановлено
+                    // Помилка перевірки архіву - пропускаємо
                   }
                 }, 100);
               } else {
@@ -1961,8 +1958,7 @@ export default function SalesPage() {
                   }
                 }
               } catch (error) {
-                console.error('Помилка при перевірці архівних відправлень:', error);
-                // Не скидаємо foundInvoiceInOtherSale, якщо вже встановлено
+                // Помилка перевірки архівних відправлень - пропускаємо
               }
             }, 100);
           } else {
@@ -1970,12 +1966,10 @@ export default function SalesPage() {
           }
           
         } else {
-          console.error('Failed to load first shipments page:', firstPageResponse.status);
           setAllShipments([]);
           setShipments([]);
         }
       } catch (error) {
-        console.error('Network error loading shipments:', error);
         setAllShipments([]);
         setShipments([]);
       }
@@ -2212,7 +2206,6 @@ export default function SalesPage() {
             
             // Перевіряємо чи salesData є масивом
             if (!Array.isArray(salesData)) {
-              console.error('Expected array but got:', typeof salesData, salesData);
               setUsedInvoiceIds(new Set());
               return;
             }
@@ -2248,7 +2241,6 @@ export default function SalesPage() {
             setUsedInvoiceIds(usedIds);
             setInvoiceToSaleMap(invoiceMap);
           } else {
-            console.error('Failed to load sales:', response.status);
             setUsedInvoiceIds(new Set());
           }
         } catch (error) {
@@ -2541,7 +2533,7 @@ export default function SalesPage() {
           };
         }
       } catch (error) {
-        console.error('Error loading invoice data for sale:', sale._id, error);
+        // Помилка завантаження invoice data - пропускаємо
       }
     }
     return {
@@ -2729,7 +2721,7 @@ export default function SalesPage() {
               itemsToLoad.push(item);
             }
           } catch (error) {
-            console.error(`Помилка завантаження запчастини ${partId}:`, error);
+            // Помилка завантаження запчастини - пропускаємо
           }
         }
       }
@@ -2860,7 +2852,6 @@ export default function SalesPage() {
               
               return null;
             } catch (error) {
-              console.error(`Помилка завантаження накладної ${invoiceId}:`, error);
               return null;
             }
           });
@@ -2914,7 +2905,7 @@ export default function SalesPage() {
           // НЕ встановлюємо оголошену вартість з накладної, якщо вона вже збережена в замовленні
           // Використовуємо тільки збережене значення з fullSale.declaredValue
         } catch (error) {
-          console.error('Помилка завантаження накладних:', error);
+          // Помилка завантаження накладних - пропускаємо
           // У випадку помилки не очищаємо вже вибрані накладні,
           // щоб не втратити зв'язок invoiceIds із замовленням
         }
@@ -3026,7 +3017,7 @@ export default function SalesPage() {
             updateSaleOptimistically(updatedSale);
           }
         } catch (error) {
-          console.error('Помилка автоматичного оновлення статусу:', error);
+          // Помилка автоматичного оновлення статусу - пропускаємо
         }
       }
       
