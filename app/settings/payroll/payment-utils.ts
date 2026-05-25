@@ -26,6 +26,7 @@ interface PaymentData {
   currency: string;
   originalCurrency?: 'USD' | 'UAH';
   exchangeRate?: number;
+  comment?: string;
 }
 
 interface AddPaymentOptions {
@@ -114,7 +115,8 @@ export const addPayments = async (options: AddPaymentOptions): Promise<AddPaymen
         paymentDate: payment.paymentDate,
         currency: finalCurrency,
         ...(originalCurrencyToSend && { originalCurrency: originalCurrencyToSend }),
-        ...(exchangeRateToSend && { exchangeRate: exchangeRateToSend })
+        ...(exchangeRateToSend && { exchangeRate: exchangeRateToSend }),
+        ...(payment.comment && { comment: payment.comment })
       };
 
       const response = await fetch(endpoint, {
@@ -142,6 +144,7 @@ export const addPayments = async (options: AddPaymentOptions): Promise<AddPaymen
         currency: finalCurrency,
         ...(originalCurrencyToSend && { originalCurrency: originalCurrencyToSend }),
         ...(exchangeRateToSend && { exchangeRate: exchangeRateToSend }),
+        ...(payment.comment && { comment: payment.comment }),
         period: { year, month }
       };
 

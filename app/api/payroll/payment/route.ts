@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { year, month, userId, amount, paymentDate, currency, originalCurrency, exchangeRate } = body;
+    const { year, month, userId, amount, paymentDate, currency, originalCurrency, exchangeRate, comment } = body;
 
     if (!userId || !amount || !paymentDate) {
       return NextResponse.json({ 
@@ -483,13 +483,13 @@ export async function POST(request: NextRequest) {
         amount: roundedUahAmount,
         paymentDate: paymentDateObj,
         currency: 'UAH',
-        period: { 
-          year: paymentYear, 
+        period: {
+          year: paymentYear,
           month: paymentMonth
         },
         createdAt: new Date()
       };
-      
+
       // Зберігаємо оригінальну валюту та курс обміну, якщо вони передані (для ручної конвертації)
       if (originalCurrency && uahAmountToDeduct === paymentAmount) {
         // Якщо вся виплата в грн, зберігаємо оригінальну валюту
@@ -498,6 +498,9 @@ export async function POST(request: NextRequest) {
       if (exchangeRate && uahAmountToDeduct === paymentAmount) {
         // Якщо вся виплата в грн, зберігаємо курс обміну
         uahPaymentRecord.exchangeRate = parseFloat(exchangeRate);
+      }
+      if (comment) {
+        uahPaymentRecord.comment = comment;
       }
       
       userPayroll.payments.push(uahPaymentRecord);
@@ -572,7 +575,11 @@ export async function POST(request: NextRequest) {
           originalCurrency: originalCurrency || 'не вказано'
         });
       }
-      
+
+      if (comment) {
+        usdPaymentRecord.comment = comment;
+      }
+
       userPayroll.payments.push(usdPaymentRecord);
       
       // Для USD виплат не додаємо до receivedAmount (який в грн)
@@ -618,6 +625,10 @@ export async function POST(request: NextRequest) {
           relatedUahPayment: uahAmountConverted, // Сума в грн, яка була конвертована в USD
           exchangeRate: usdBuyRate // Курс, за яким було конвертовано (з API на дату виплати)
         };
+        
+        if (comment) {
+          usdPaymentRecord.comment = comment;
+        }
         
         userPayroll.payments.push(usdPaymentRecord);
         
@@ -674,7 +685,10 @@ export async function POST(request: NextRequest) {
       if (exchangeRate) {
         paymentRecord.exchangeRate = parseFloat(exchangeRate);
       }
-      
+      if (comment) {
+        paymentRecord.comment = comment;
+      }
+
       userPayroll.payments.push(paymentRecord);
       userPayroll.receivedAmount = (userPayroll.receivedAmount || 0) + roundedAmount;
       
@@ -1124,7 +1138,7 @@ export async function PUT(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { year, month, userId, paymentId, amount, paymentDate, currency, originalCurrency, exchangeRate } = body;
+    const { year, month, userId, paymentId, amount, paymentDate, currency, originalCurrency, exchangeRate, comment } = body;
 
     if (!year || !month || !userId || !paymentId || !amount || !paymentDate) {
       return NextResponse.json({ 
@@ -1231,6 +1245,8 @@ export async function PUT(request: NextRequest) {
     else if ((oldPayment as any).originalCurrency != null) updatedPayment.originalCurrency = (oldPayment as any).originalCurrency;
     if (exchangeRate != null) updatedPayment.exchangeRate = parseFloat(exchangeRate);
     else if (oldExchangeRate != null) updatedPayment.exchangeRate = oldExchangeRate;
+    if (comment != null) updatedPayment.comment = comment;
+    else if ((oldPayment as any).comment != null) updatedPayment.comment = (oldPayment as any).comment;
     if ((oldPayment as any).isAutoDeducted != null) updatedPayment.isAutoDeducted = (oldPayment as any).isAutoDeducted;
     if ((oldPayment as any).relatedUahPayment != null) updatedPayment.relatedUahPayment = (oldPayment as any).relatedUahPayment;
 

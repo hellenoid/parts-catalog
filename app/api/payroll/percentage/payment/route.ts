@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { year, month, userId, amount, paymentDate, currency, originalCurrency, exchangeRate } = body;
+    const { year, month, userId, amount, paymentDate, currency, originalCurrency, exchangeRate, comment } = body;
 
     if (!userId || !amount || !paymentDate) {
       return NextResponse.json({ 
@@ -202,8 +202,8 @@ export async function POST(request: NextRequest) {
         amount: usdAmountToDeduct,
         paymentDate: paymentDateObj,
         currency: 'USD',
-        period: { 
-          year: paymentYear, 
+        period: {
+          year: paymentYear,
           month: paymentMonth
         },
         createdAt: new Date(),
@@ -211,6 +211,9 @@ export async function POST(request: NextRequest) {
         relatedUahPayment: paymentAmount, // Сума в грн, за яку було списано
         exchangeRate: usdBuyRate // Зберігаємо курс, за яким було списано
       };
+      if (comment) {
+        usdPaymentRecord.comment = comment;
+      }
       userPayroll.payments.push(usdPaymentRecord);
     }
 
@@ -245,6 +248,10 @@ export async function POST(request: NextRequest) {
         amount: paymentAmount,
         originalCurrency: originalCurrency || 'не вказано'
       });
+    }
+
+    if (comment) {
+      paymentRecord.comment = comment;
     }
 
     userPayroll.payments.push(paymentRecord);
@@ -488,7 +495,7 @@ export async function PUT(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { year, month, userId, paymentId, amount, paymentDate, currency, originalCurrency, exchangeRate } = body;
+    const { year, month, userId, paymentId, amount, paymentDate, currency, originalCurrency, exchangeRate, comment } = body;
 
     if (!year || !month || !userId || !paymentId || !amount || !paymentDate) {
       return NextResponse.json({ 
@@ -566,12 +573,12 @@ export async function PUT(request: NextRequest) {
     
     userPayroll.receivedAmount = Math.max(0, (userPayroll.receivedAmount || 0) - amountToSubtract);
 
-    // Оновлюємо запис виплати
+    // Оновлюємо запис виплати — збираємо простий об'єкт без spread Mongoose-документа (уникаємо "Maximum call stack size exceeded")
     const finalCurrency = currency || 'USD';
     const paymentAmount = parseFloat(amount);
 
-    userPayroll.payments[paymentIndex] = {
-      ...oldPayment,
+    const updatedPayment: Record<string, unknown> = {
+      _id: oldPayment._id,
       amount: paymentAmount,
       paymentDate: paymentDateObj,
       currency: finalCurrency,
@@ -579,16 +586,19 @@ export async function PUT(request: NextRequest) {
         year: paymentYear, 
         month: paymentMonth
       },
+      createdAt: (oldPayment as any).createdAt ?? new Date(),
       updatedAt: new Date()
     };
+    if (originalCurrency != null) updatedPayment.originalCurrency = originalCurrency;
+    else if ((oldPayment as any).originalCurrency != null) updatedPayment.originalCurrency = (oldPayment as any).originalCurrency;
+    if (exchangeRate != null) updatedPayment.exchangeRate = parseFloat(exchangeRate);
+    else if ((oldPayment as any).exchangeRate != null) updatedPayment.exchangeRate = (oldPayment as any).exchangeRate;
+    if (comment !== undefined) updatedPayment.comment = comment;
+    else if ((oldPayment as any).comment != null) updatedPayment.comment = (oldPayment as any).comment;
+    if ((oldPayment as any).isAutoDeducted != null) updatedPayment.isAutoDeducted = (oldPayment as any).isAutoDeducted;
+    if ((oldPayment as any).relatedUahPayment != null) updatedPayment.relatedUahPayment = (oldPayment as any).relatedUahPayment;
 
-    // Додаємо originalCurrency та exchangeRate, якщо вони передані
-    if (originalCurrency) {
-      userPayroll.payments[paymentIndex].originalCurrency = originalCurrency;
-    }
-    if (exchangeRate) {
-      userPayroll.payments[paymentIndex].exchangeRate = parseFloat(exchangeRate);
-    }
+    userPayroll.payments[paymentIndex] = updatedPayment as any;
 
     // Додаємо нову суму до receivedAmount
     // Для працівників з відсотком всі виплати в USD додаються до receivedAmount

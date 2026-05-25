@@ -42,6 +42,11 @@ const paymentRecordSchema = new mongoose.Schema({
     type: String,
     enum: ['UAH', 'USD'],
     required: false
+  },
+  // Коментар до виплати
+  comment: {
+    type: String,
+    required: false
   }
 }, { _id: true, strict: false }); // strict: false дозволяє зберігати додаткові поля
 

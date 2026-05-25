@@ -5,6 +5,7 @@ export interface PaymentRecord {
   currency: string;
   originalCurrency?: 'USD' | 'UAH';
   exchangeRate?: number;
+  comment?: string;
   period: {
     year: number;
     month: number;
@@ -25,6 +26,7 @@ export interface MultiplePayment {
   date: string;
   currency: 'USD' | 'UAH';
   convertToUAH?: boolean;
+  comment?: string;
 }
 
 export interface PayrollData {

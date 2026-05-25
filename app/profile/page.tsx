@@ -1943,18 +1943,26 @@ export default function ProfilePage() {
                                   
                                   return (
                                     <Box key={index} sx={{ p: 1, bgcolor: 'grey.50', borderRadius: 1 }}>
-                                      {/* Дата в окремому рядку для мобільних */}
-                                      <Box sx={{ mb: 1 }}>
-                                        <Typography variant="body2">
-                                          {formatDate(payment.paymentDate, {
-                                            year: 'numeric',
-                                            month: 'long',
-                                            day: 'numeric'
-                                          })}
-                                        </Typography>
-                                      </Box>
-                                      {/* Сума в окремому рядку */}
-                                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                                      {/* Дата, коментар і сума в одному рядку */}
+                                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                                        {/* Дата і коментар зліва */}
+                                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                                          <Typography variant="body2">
+                                            {formatDate(payment.paymentDate, {
+                                              year: 'numeric',
+                                              month: 'long',
+                                              day: 'numeric'
+                                            })}
+                                          </Typography>
+                                          {/* Коментар до виплати під датою */}
+                                          {payment.comment && (
+                                            <Typography variant="body2" sx={{ color: 'text.secondary', fontStyle: 'italic' }}>
+                                              {payment.comment}
+                                            </Typography>
+                                          )}
+                                        </Box>
+                                        {/* Сума справа */}
+                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                                         {/* Якщо виплата в USD і не конвертована - показуємо в доларах з еквівалентом у гривнях */}
                                         {paymentCurrency === 'USD' && !isConvertedUSD ? (
                                           <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
@@ -1999,6 +2007,7 @@ export default function ProfilePage() {
                                             )}
                                           </>
                                         )}
+                                      </Box>
                                       </Box>
                                     </Box>
                                   );
@@ -2157,18 +2166,26 @@ export default function ProfilePage() {
                                   .sort((a: any, b: any) => new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime())
                                   .map((payment: any, index: number) => (
                                     <Box key={index} sx={{ p: 1, bgcolor: 'grey.50', borderRadius: 1 }}>
-                                      {/* Дата в окремому рядку для мобільних */}
-                                      <Box sx={{ mb: 1 }}>
-                                        <Typography variant="body2">
-                                          {formatDate(payment.paymentDate, {
-                                            year: 'numeric',
-                                            month: 'long',
-                                            day: 'numeric'
-                                          })}
-                                        </Typography>
-                                      </Box>
-                                      {/* Сума в окремому рядку */}
-                                      <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                                      {/* Дата, коментар і сума в одному рядку */}
+                                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                                        {/* Дата і коментар зліва */}
+                                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                                          <Typography variant="body2">
+                                            {formatDate(payment.paymentDate, {
+                                              year: 'numeric',
+                                              month: 'long',
+                                              day: 'numeric'
+                                            })}
+                                          </Typography>
+                                          {/* Коментар до виплати під датою */}
+                                          {payment.comment && (
+                                            <Typography variant="body2" sx={{ color: 'text.secondary', fontStyle: 'italic' }}>
+                                              {payment.comment}
+                                            </Typography>
+                                          )}
+                                        </Box>
+                                        {/* Сума справа */}
+                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                                         <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
                                           $ {payment.amount?.toLocaleString('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                           {(() => {
@@ -2192,6 +2209,7 @@ export default function ProfilePage() {
                                             }
                                             })()}
                                         </Typography>
+                                      </Box>
                                       </Box>
                                     </Box>
                                   )

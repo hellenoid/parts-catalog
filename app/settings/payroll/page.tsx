@@ -88,6 +88,7 @@ interface PaymentRecord {
   currency?: 'UAH' | 'USD';
   originalCurrency?: 'UAH' | 'USD';
   exchangeRate?: number;
+  comment?: string;
   period: {
     year: number;
     month: number;
@@ -245,9 +246,9 @@ export default function PayrollPage() {
     isPercentageUser?: boolean;
   } | null>(null);
     const [exchangeRateInput, setExchangeRateInput] = useState<string>('');
-  const [multiplePayments, setMultiplePayments] = useState<Array<{amount: string, date: string, currency: 'UAH' | 'USD', convertToUAH?: boolean}>>(() => {
+  const [multiplePayments, setMultiplePayments] = useState<Array<{amount: string, date: string, currency: 'UAH' | 'USD', convertToUAH?: boolean, comment?: string}>>(() => {
     if (typeof window !== 'undefined') {
-      return [{amount: '', date: new Date().toISOString().split('T')[0], currency: 'UAH', convertToUAH: false}];
+      return [{amount: '', date: new Date().toISOString().split('T')[0], currency: 'UAH', convertToUAH: false, comment: ''}];
     }
     return [{amount: '', date: '2024-01-01', currency: 'UAH', convertToUAH: false}]; // Фіксоване значення для SSR
   });
@@ -2912,7 +2913,8 @@ export default function PayrollPage() {
             paymentDate: payment.date,
             currency: finalCurrency,
             originalCurrency: editingPayment.originalCurrency,
-            exchangeRate: editingPayment.exchangeRate || exchangeRateToSend
+            exchangeRate: editingPayment.exchangeRate || exchangeRateToSend,
+            comment: payment.comment
           };
         } else {
           // Додавання нового платежу
@@ -2924,7 +2926,8 @@ export default function PayrollPage() {
             paymentDate: payment.date,
             currency: finalCurrency,
             originalCurrency: originalCurrencyToSend,
-            exchangeRate: exchangeRateToSend
+            exchangeRate: exchangeRateToSend,
+            comment: payment.comment
           };
         }
         
@@ -2975,6 +2978,7 @@ export default function PayrollPage() {
                       currency: finalCurrency,
                       originalCurrency: originalCurrencyToSend,
                       exchangeRate: exchangeRateToSend,
+                      comment: payment.comment,
                       period: {
                         year: selectedYear,
                         month: selectedMonth
@@ -3009,6 +3013,7 @@ export default function PayrollPage() {
                         currency: finalCurrency,
                         originalCurrency: originalCurrencyToSend,
                         exchangeRate: exchangeRateToSend,
+                        comment: payment.comment,
                         period: {
                           year: selectedYear,
                           month: selectedMonth
@@ -3078,7 +3083,7 @@ export default function PayrollPage() {
       setPaymentDialogOpen(false);
       setPaymentUser(null);
       setEditingPayment(null);
-      setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'UAH', convertToUAH: false}]);
+      setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'UAH', convertToUAH: false, comment: ''}]);
     } catch (error) {
       showNotification('Помилка додавання записів', 'error');
     } finally {
@@ -3408,7 +3413,8 @@ export default function PayrollPage() {
         amount: editingAmount,
         date: new Date(payment.paymentDate).toISOString().split('T')[0],
         currency: editingCurrency,
-        convertToUAH: payment.originalCurrency === 'USD' && payment.currency === 'USD'
+        convertToUAH: payment.originalCurrency === 'USD' && payment.currency === 'USD',
+        comment: payment.comment || ''
       };
       
       setMultiplePayments([singlePayment]);
@@ -3462,7 +3468,8 @@ export default function PayrollPage() {
         amount: editingAmount,
         date: new Date(payment.paymentDate).toISOString().split('T')[0],
         currency: editingCurrency,
-        convertToUAH: payment.originalCurrency === 'USD' && payment.currency === 'USD'
+        convertToUAH: payment.originalCurrency === 'USD' && payment.currency === 'USD',
+        comment: payment.comment || ''
       };
       
       setMultiplePayments([singlePayment]);
@@ -4390,14 +4397,14 @@ export default function PayrollPage() {
                                     }
                                     
                                     return (
-                                      <Chip
-                                        key={paymentId}
-                                        label={labelText}
-                                        size="small"
-                                        onDelete={() => {
-                                          handleDeletePercentagePayment(userIdKey, paymentId);
-                                        }}
-                                          deleteIcon={
+                                      <Tooltip key={paymentId} title={payment.comment || ''} arrow>
+                                        <Chip
+                                          label={labelText}
+                                          size="small"
+                                          onDelete={() => {
+                                            handleDeletePercentagePayment(userIdKey, paymentId);
+                                          }}
+                                            deleteIcon={
                                             <Box sx={{ display: 'flex', alignItems: 'center' }}>
                                               <Box
                                                 sx={{
@@ -4455,6 +4462,7 @@ export default function PayrollPage() {
                                             mb: 0.5
                                           }}
                                         />
+                                      </Tooltip>
                                     );
                                   })}
                                 </Box>
@@ -4513,7 +4521,7 @@ export default function PayrollPage() {
                             onClick={() => {
                               setPaymentUser(pUser as any);
                               setPaymentCurrency('USD');
-                              setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'USD', convertToUAH: false}]);
+                              setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'USD', convertToUAH: false, comment: ''}]);
                               setPaymentDialogOpen(true);
                             }}
                             color="primary"
@@ -4678,7 +4686,7 @@ export default function PayrollPage() {
                                 onClick={() => {
                                   setPaymentUser(pUser as any);
                                   setPaymentCurrency('USD');
-                                  setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'USD', convertToUAH: false}]);
+                                  setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'USD', convertToUAH: false, comment: ''}]);
                                   setPaymentDialogOpen(true);
                                 }}
                                 color="primary"
@@ -4748,14 +4756,14 @@ export default function PayrollPage() {
                                   }
                                   
                                   return (
-                                    <Chip
-                                      key={paymentId}
-                                      label={labelText}
-                                      size="small"
-                                      onDelete={() => {
-                                        handleDeletePercentagePayment(userIdKey, paymentId);
-                                      }}
-                                      deleteIcon={
+                                    <Tooltip key={paymentId} title={payment.comment || ''} arrow>
+                                      <Chip
+                                        label={labelText}
+                                        size="small"
+                                        onDelete={() => {
+                                          handleDeletePercentagePayment(userIdKey, paymentId);
+                                        }}
+                                        deleteIcon={
                                         <Box sx={{ display: 'flex', alignItems: 'center' }}>
                                           <Box
                                             sx={{
@@ -4810,6 +4818,7 @@ export default function PayrollPage() {
                                       }
                                       sx={{ mr: 1, mb: 0.5 }}
                                     />
+                                    </Tooltip>
                                   );
                                 })}
                               </TableCell>
@@ -5063,7 +5072,7 @@ export default function PayrollPage() {
                               // Визначаємо валюту за замовчуванням
                               const defaultCurrency = (user.salaryCurrency === 'USD' || (user.salaryUSD && user.salaryUSD > 0)) ? 'USD' : 'UAH';
                               setPaymentCurrency(defaultCurrency);
-                              setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: defaultCurrency, convertToUAH: false}]);
+                              setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: defaultCurrency, convertToUAH: false, comment: ''}]);
                               setPaymentDialogOpen(true);
                             }}
                             color="primary"
@@ -5323,14 +5332,14 @@ export default function PayrollPage() {
                                       }
                                       
                                       return (
-                                        <Chip
-                                          key={paymentId}
-                                          label={`${formattedAmount} - ${formatDate(payment.paymentDate)}`}
-                                          size="small"
-                                          onDelete={() => {
-                                            handleDeletePayment(userIdValue, paymentId);
-                                          }}
-                                          deleteIcon={
+                                        <Tooltip key={paymentId} title={payment.comment || ''} arrow>
+                                          <Chip
+                                            label={`${formattedAmount} - ${formatDate(payment.paymentDate)}`}
+                                            size="small"
+                                            onDelete={() => {
+                                              handleDeletePayment(userIdValue, paymentId);
+                                            }}
+                                            deleteIcon={
                                             <Box sx={{ display: 'flex', alignItems: 'center' }}>
                                               <Box
                                                 sx={{
@@ -5384,7 +5393,8 @@ export default function PayrollPage() {
                                             </Box>
                                           }
                                         />
-                                      );
+                                      </Tooltip>
+                                    );
                                     })}
                                   </Box>
                                 </Box>
@@ -5713,9 +5723,9 @@ export default function PayrollPage() {
                               : String(payment._id || '');
                             
                             return (
-                              <Chip
-                                key={paymentId}
-                                  label={(() => {
+                              <Tooltip key={paymentId} title={payment.comment || ''} arrow>
+                                <Chip
+                                    label={(() => {
                                     const paymentAny = payment as any;
                                     const paymentCurrency = paymentAny.currency || 'UAH';
                                     const isUSD = paymentCurrency === 'USD';
@@ -5828,6 +5838,7 @@ export default function PayrollPage() {
                                     mb: 0.5
                                   }}
                                 />
+                              </Tooltip>
                             );
                           })}
                         </TableCell>
@@ -6998,7 +7009,7 @@ export default function PayrollPage() {
                 setPaymentDialogOpen(false);
                 setPaymentUser(null);
                 setEditingPayment(null);
-                setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'UAH', convertToUAH: false}]);
+                setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'UAH', convertToUAH: false, comment: ''}]);
               }}
               size="small"
               sx={{ ml: 2 }}
@@ -7233,13 +7244,24 @@ export default function PayrollPage() {
                         </Box>
                       </Box>
                     )}
+                    <TextField
+                      label="Коментар"
+                      value={payment.comment || ''}
+                      onChange={(e) => {
+                        const newPayments = [...multiplePayments];
+                        newPayments[index].comment = e.target.value;
+                        setMultiplePayments(newPayments);
+                      }}
+                      fullWidth
+                      sx={{ mt: 1 }}
+                    />
                   </Box>
                 ))}
                 <Button
                   startIcon={<AddIcon />}
                   onClick={() => {
                     const defaultCurrency = (paymentUser.salaryCurrency === 'USD' || (paymentUser.salaryUSD && paymentUser.salaryUSD > 0)) ? 'USD' : 'UAH';
-                    setMultiplePayments([...multiplePayments, {amount: '', date: new Date().toISOString().split('T')[0], currency: defaultCurrency, convertToUAH: false}]);
+                    setMultiplePayments([...multiplePayments, {amount: '', date: new Date().toISOString().split('T')[0], currency: defaultCurrency, convertToUAH: false, comment: ''}]);
                   }}
                   sx={{ mt: 1 }}
                 >
