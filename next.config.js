@@ -9,7 +9,7 @@ const withPWA = require('next-pwa')({
 const nextConfig = {
   reactStrictMode: true,
   // Turbopack конфігурація для Next.js 16
-  turbopack: {},
+  // turbopack: {},  // Тимчасово вимкнено для стабільності HMR
   // Налаштування для боротьби з проблемами пам'яті
   serverExternalPackages: [],
   experimental: {

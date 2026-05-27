@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import {
   Box,
@@ -78,7 +77,6 @@ export default function ProfilePage() {
     document.title = 'Профіль - Каталог AT';
   }, []);
   
-  const router = useRouter();
   const theme = useTheme();
   const [isClient, setIsClient] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
