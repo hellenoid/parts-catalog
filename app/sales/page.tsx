@@ -193,6 +193,19 @@ const findMatchingInitialSaleItem = (item: { id: string; partId?: string; itemNu
   return initialSaleItems.find((init: any) => init.id === item.id);
 };
 
+const normalizeIdForCompare = (id: unknown): string => {
+  if (id == null || id === '') return '';
+  if (typeof id === 'object' && id !== null && 'toString' in id) {
+    return String((id as { toString(): string }).toString());
+  }
+  return String(id);
+};
+
+const paymentInfoSnapshotsEqual = (
+  a: PaymentInfoSnapshot | null,
+  b: PaymentInfoSnapshot | null
+): boolean => JSON.stringify(a) === JSON.stringify(b);
+
 // Компонент для редагування тексту
 function EditableText({ value, onChange, sx, disabled = false, placeholder = '' }: { value: string; onChange: (value: string) => void; sx?: any; disabled?: boolean; placeholder?: string }) {
   const [isEditing, setIsEditing] = useState(false);
@@ -848,6 +861,13 @@ export default function SalesPage() {
       isMountedRef.current = false;
     };
   }, []);
+
+  // Позначає зміни від дій користувача (не скидається помилковим порівнянням у useEffect)
+  const markOrderDirty = useCallback(() => {
+    if (!isLoadingOrder && !justSaved) {
+      setHasChanges(true);
+    }
+  }, [isLoadingOrder, justSaved]);
   
   // Функція для отримання курсу USD за дату
   const fetchUsdRateByDate = async (date: string, forceUpdate: boolean = false): Promise<number | null> => {
@@ -3050,7 +3070,7 @@ export default function SalesPage() {
       
             
       setDeliveryMethod(finalDeliveryMethod);
-      setResponsibleUserId(loadedResponsibleUserId);
+      setResponsibleUserId(normalizeIdForCompare(loadedResponsibleUserId));
       setWebsiteSalesSplit(!!fullSale.websiteSalesSplit);
       
       // Додаткова перевірка: якщо накладні завантажені, переконаємося, що вони відображаються
@@ -3080,7 +3100,7 @@ export default function SalesPage() {
           notes: fullSale.notes || ''
         },
         deliveryMethod: fullSale.deliveryMethod || '',
-        responsibleUserId: fullSale.responsibleUserId || '',
+        responsibleUserId: normalizeIdForCompare(fullSale.responsibleUserId),
         websiteSalesSplit: fullSale.websiteSalesSplit ?? false,
         saleItems: mapSaleItemsToSnapshot(fullSale.saleItems, fullSale._id),
         invoiceIds: (fullSale.invoiceIds || []).map((id: any) => {
@@ -3186,7 +3206,7 @@ export default function SalesPage() {
               notes: sale.notes || ''
             },
             deliveryMethod: sale.deliveryMethod || '',
-            responsibleUserId: sale.responsibleUserId || '',
+            responsibleUserId: normalizeIdForCompare(sale.responsibleUserId),
             websiteSalesSplit: sale.websiteSalesSplit ?? false,
             saleItems: mapSaleItemsToSnapshot(sale.saleItems, sale._id),
             invoiceIds: (sale.invoiceIds || []).map((id: any) => {
@@ -3254,7 +3274,7 @@ export default function SalesPage() {
             notes: sale.notes || ''
           },
           deliveryMethod: sale.deliveryMethod || '',
-          responsibleUserId: sale.responsibleUserId || '',
+          responsibleUserId: normalizeIdForCompare(sale.responsibleUserId),
           websiteSalesSplit: sale.websiteSalesSplit ?? false,
           saleItems: mapSaleItemsToSnapshot(sale.saleItems, sale._id),
           invoiceIds: (sale.invoiceIds || []).map((id: any) => {
@@ -4956,11 +4976,11 @@ export default function SalesPage() {
         formData.customerEmail !== '' || // Є email
         deliveryMethod !== '' || // Є спосіб доставки
         responsibleUserId !== '' || // Є відповідальний
-        websiteSalesSplit // Прапорець «Сайт»
+        websiteSalesSplit || // Прапорець «Сайт»
+        normalizePaymentInfoSnapshot(paymentInfo) !== null // Внесена оплата
       );
-      // Оновлюємо тільки якщо значення реально змінилось
-      if (hasChanges !== hasAnyData) {
-        setHasChanges(hasAnyData);
+      if (hasAnyData) {
+        setHasChanges(true);
       }
       return;
     }
@@ -5073,11 +5093,11 @@ export default function SalesPage() {
     // Порівнюємо paymentInfo (нормалізований формат, як у стані форми)
     const initialPaymentInfo = normalizePaymentInfoSnapshot(initialFormData.paymentInfo);
     const currentPaymentInfo = normalizePaymentInfoSnapshot(paymentInfo);
-    const paymentInfoChanged = JSON.stringify(initialPaymentInfo) !== JSON.stringify(currentPaymentInfo);
+    const paymentInfoChanged = !paymentInfoSnapshotsEqual(initialPaymentInfo, currentPaymentInfo);
 
     const hasOtherChanges =
-      initialFormData.deliveryMethod !== currentData.deliveryMethod ||
-      initialFormData.responsibleUserId !== currentData.responsibleUserId ||
+      (initialFormData.deliveryMethod || '') !== (currentData.deliveryMethod || '') ||
+      normalizeIdForCompare(initialFormData.responsibleUserId) !== normalizeIdForCompare(currentData.responsibleUserId) ||
       (initialFormData.websiteSalesSplit ?? false) !== currentData.websiteSalesSplit ||
       saleItemsChanged ||
       invoiceIdsChanged ||
@@ -5086,9 +5106,9 @@ export default function SalesPage() {
 
     const hasChangesValue = hasFormDataChanges || hasOtherChanges;
     
-    // Оновлюємо тільки якщо значення реально змінилось
-    if (hasChanges !== hasChangesValue) {
-      setHasChanges(hasChangesValue);
+    // Лише вмикаємо прапорець; вимикається явно після збереження / завантаження / закриття
+    if (hasChangesValue) {
+      setHasChanges(true);
     }
   }, [formData, deliveryMethod, responsibleUserId, websiteSalesSplit, saleItems, selectedInvoiceData, editingSale, initialFormData, declaredValue, usdRate, paymentInfo, isLoadingOrder, justSaved, loadingShipments, isAutoCalculating]);
 
@@ -7317,6 +7337,7 @@ export default function SalesPage() {
                     setIsPaid(false);
                     setPaymentInfo(null);
                     setFormData(prev => ({ ...prev, paymentMethod: '' }));
+                    markOrderDirty();
                     showNotification('Оплату повернено', 'success');
                   } else {
                     // Внесення оплати
@@ -7372,7 +7393,10 @@ export default function SalesPage() {
                     <Select
                       value={responsibleUserId}
                       label="Відповідальний"
-                      onChange={(e) => setResponsibleUserId(e.target.value)}
+                      onChange={(e) => {
+                        setResponsibleUserId(e.target.value);
+                        markOrderDirty();
+                      }}
                     >
                       <MenuItem value="">- Не вибраний -</MenuItem>
                       {[...users].sort((a, b) => {
@@ -7396,7 +7420,10 @@ export default function SalesPage() {
                   <Select
                     value={deliveryMethod}
                     label="Спосіб доставки"
-                    onChange={(e) => setDeliveryMethod(e.target.value)}
+                    onChange={(e) => {
+                      setDeliveryMethod(e.target.value);
+                      markOrderDirty();
+                    }}
                   >
                     <MenuItem value="">- Не вибрано -</MenuItem>
                     <MenuItem value="nova-poshta">Нова Пошта</MenuItem>
@@ -7407,7 +7434,10 @@ export default function SalesPage() {
                   control={
                     <Checkbox
                       checked={websiteSalesSplit}
-                      onChange={(e) => setWebsiteSalesSplit(e.target.checked)}
+                      onChange={(e) => {
+                        setWebsiteSalesSplit(e.target.checked);
+                        markOrderDirty();
+                      }}
                       size="small"
                     />
                   }
@@ -9316,6 +9346,7 @@ export default function SalesPage() {
                 
                 setPaymentInfo(savedPaymentInfo);
                 setIsPaid(true);
+                markOrderDirty();
                 
                 // Формуємо повідомлення про оплату
                 const paymentMessages: string[] = [];
