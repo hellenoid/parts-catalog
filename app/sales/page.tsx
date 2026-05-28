@@ -181,6 +181,38 @@ const mapSaleItemsToSnapshot = (items: any[] | undefined, saleId?: string) =>
     returnedQuantity: saleItem.returnedQuantity || 0
   }));
 
+/** Знімок позицій зі стану форми (ті самі id, що в saleItems) */
+const saleItemsStateToSnapshot = (items: Array<{
+  id: string;
+  partId?: string;
+  itemNumber?: string;
+  name?: string;
+  brandModel?: string;
+  quantity?: number;
+  price?: number;
+  price1?: number;
+  price2?: number;
+  priceExtra?: number;
+  priceExtraPlus?: number;
+  pricePercent?: number;
+  returnedQuantity?: number;
+}>) =>
+  (items || []).map(item => ({
+    id: item.id,
+    partId: item.partId || undefined,
+    itemNumber: item.itemNumber || '',
+    name: item.name || '',
+    brandModel: item.brandModel || '',
+    quantity: item.quantity || 1,
+    price: item.price || 0,
+    price1: item.price1 ?? item.price ?? 0,
+    price2: item.price2 ?? 0,
+    priceExtra: item.priceExtra ?? 0,
+    priceExtraPlus: item.priceExtraPlus ?? 0,
+    pricePercent: item.pricePercent ?? 7,
+    returnedQuantity: item.returnedQuantity || 0
+  }));
+
 const findMatchingInitialSaleItem = (item: { id: string; partId?: string; itemNumber?: string }, initialSaleItems: any[]) => {
   if (item.partId) {
     const byPartId = initialSaleItems.find((init: any) => init.partId === item.partId);
@@ -853,6 +885,7 @@ export default function SalesPage() {
   const resetCourseByDateNextRef = useRef(true);
   const prepaymentValueBeforeBlurRef = useRef<number>(0);
   const isMountedRef = useRef(true);
+  const userEditedSinceBaselineRef = useRef(false);
 
   // Встановлюємо isMountedRef при монтуванні та демонтажі компонента
   useEffect(() => {
@@ -862,12 +895,17 @@ export default function SalesPage() {
     };
   }, []);
 
-  // Позначає зміни від дій користувача (не скидається помилковим порівнянням у useEffect)
+  const resetOrderBaseline = useCallback(() => {
+    userEditedSinceBaselineRef.current = false;
+    setHasChanges(false);
+  }, []);
+
+  // Позначає зміни від дій користувача (не блокується прапорцем justSaved після збереження)
   const markOrderDirty = useCallback(() => {
-    if (!isLoadingOrder && !justSaved) {
-      setHasChanges(true);
-    }
-  }, [isLoadingOrder, justSaved]);
+    if (isLoadingOrder) return;
+    userEditedSinceBaselineRef.current = true;
+    setHasChanges(true);
+  }, [isLoadingOrder]);
   
   // Функція для отримання курсу USD за дату
   const fetchUsdRateByDate = async (date: string, forceUpdate: boolean = false): Promise<number | null> => {
@@ -3114,7 +3152,7 @@ export default function SalesPage() {
         paymentInfo: normalizePaymentInfoSnapshot(fullSale.paymentInfo)
       };
       setInitialFormData(initialFormDataValue);
-      setHasChanges(false);
+      resetOrderBaseline();
       
       // Встановлюємо declaredValue та usdRate з fullSale, якщо вони є
       // Встановлюємо прапорці, щоб вони не перераховувались автоматично після завантаження
@@ -3220,7 +3258,7 @@ export default function SalesPage() {
             paymentInfo: normalizePaymentInfoSnapshot(sale.paymentInfo)
           };
           setInitialFormData(initialFormDataValue);
-          setHasChanges(false);
+          resetOrderBaseline();
           
           setEditingSale(sale);
           setWebsiteSalesSplit(!!sale.websiteSalesSplit);
@@ -3288,7 +3326,7 @@ export default function SalesPage() {
           paymentInfo: normalizePaymentInfoSnapshot(sale.paymentInfo)
         };
         setInitialFormData(initialFormDataValue);
-        setHasChanges(false);
+        resetOrderBaseline();
         
         setEditingSale(sale);
         setWebsiteSalesSplit(!!sale.websiteSalesSplit);
@@ -3368,7 +3406,7 @@ export default function SalesPage() {
         paymentInfo: null,
         websiteSalesSplit: false
       });
-      setHasChanges(false);
+      resetOrderBaseline();
       setJustSaved(false); // Скидаємо justSaved при створенні нового замовлення
       setDeliveryMethod('');
       setResponsibleUserId('');
@@ -3415,7 +3453,7 @@ export default function SalesPage() {
     setSelectedInvoiceData([]);
     setSelectedInvoices(new Set());
     setInitialFormData(null);
-    setHasChanges(false);
+    resetOrderBaseline();
     setJustSaved(false); // Скидаємо justSaved при закритті діалогу
     setConfirmDialogOpen(false);
     setIsPaid(false);
@@ -3707,7 +3745,7 @@ export default function SalesPage() {
           paymentInfo: savedPaymentInfoSnapshot
         };
         setInitialFormData(updatedInitialFormData);
-        setHasChanges(false);
+        resetOrderBaseline();
         
         // Закриваємо діалог підтвердження та основний діалог після збереження
         setConfirmDialogOpen(false);
@@ -3854,9 +3892,6 @@ export default function SalesPage() {
         const savedSale = await response.json();
         showNotification(editingSale ? 'Продаж оновлено' : 'Продаж створено', 'success');
         
-        // Блокуємо детектування змін на час оновлення даних
-        setJustSaved(true);
-        
         // Optimistic update - immediately update the local state
         const saleWithInvoiceData = await loadInvoiceDataForSale(savedSale);
         if (editingSale) {
@@ -3868,16 +3903,15 @@ export default function SalesPage() {
         // Оновлюємо editingSale з новими даними (включно з saleNumber)
         setEditingSale(savedSale);
         
-        // Синхронізуємо saleItems з оновленими даними сервера
-        // Зберігаємо існуючі ID для товарів, щоб локальні зміни працювали коректно
+        // Синхронізуємо saleItems з оновленими даними сервера (зберігаємо стабільні id)
+        let syncedSaleItems = saleItems;
         if (savedSale.saleItems && savedSale.saleItems.length > 0) {
           const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
           
-          const updatedSaleItems = savedSale.saleItems.map((saleItem: any, index: number) => {
+          syncedSaleItems = savedSale.saleItems.map((saleItem: any, index: number) => {
             const key = saleItem.partId || saleItem.itemNumber;
             const existingId = existingItemsMap.get(key);
             
-            // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
             const manualId = saleItem.partId 
               ? undefined 
               : `manual-${savedSale._id || 'sale'}-${index}`;
@@ -3900,7 +3934,7 @@ export default function SalesPage() {
               isExtraManuallySet: false
             };
           });
-          setSaleItems(updatedSaleItems);
+          setSaleItems(syncedSaleItems);
         }
         
         // Оновлюємо список використаних накладних після збереження
@@ -3988,12 +4022,13 @@ export default function SalesPage() {
           }
         }
         
-        // Оновлюємо початкові дані після збереження
-        // Використовуємо дані з сервера (savedSale) для коректного порівняння
-        // Використовуємо ті ж самі ID товарів, що і в saleItems, для коректного порівняння
-        const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
-        
         const savedPaymentInfoSnapshot = normalizePaymentInfoSnapshot(savedSale.paymentInfo ?? paymentInfo);
+        const syncedPaymentInfo = savedSale.paymentInfo
+          ? savedPaymentInfoSnapshot
+          : paymentInfo
+            ? normalizePaymentInfoSnapshot(paymentInfo)
+            : null;
+
         const updatedInitialFormData = {
           formData: {
             saleDate: normalizeSaleDateForCompare(savedSale.saleDate || formData.saleDate),
@@ -4003,33 +4038,9 @@ export default function SalesPage() {
             notes: savedSale.notes || formData.notes || ''
           },
           deliveryMethod: savedSale.deliveryMethod || deliveryMethod,
-          responsibleUserId: savedSale.responsibleUserId || responsibleUserId,
+          responsibleUserId: normalizeIdForCompare(savedSale.responsibleUserId || responsibleUserId),
           websiteSalesSplit: savedSale.websiteSalesSplit !== undefined ? savedSale.websiteSalesSplit : websiteSalesSplit,
-          saleItems: (savedSale.saleItems || []).map((saleItem: any, index: number) => {
-            const key = saleItem.partId || saleItem.itemNumber;
-            const existingId = existingItemsMap.get(key);
-            
-            // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
-            const manualId = saleItem.partId 
-              ? undefined 
-              : `manual-${savedSale._id || 'sale'}-${index}`;
-            
-            return {
-              id: existingId || saleItem.partId || manualId,
-              partId: saleItem.partId || undefined,
-              itemNumber: saleItem.itemNumber || '',
-              name: saleItem.name || '',
-              brandModel: saleItem.brandModel || '',
-              quantity: saleItem.quantity || 1,
-              price: saleItem.price || 0,
-              price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
-              price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
-              priceExtra: saleItem.priceExtra ?? 0,
-              priceExtraPlus: saleItem.priceExtraPlus ?? 0,
-              pricePercent: saleItem.pricePercent ?? 7,
-              returnedQuantity: saleItem.returnedQuantity || 0
-            };
-          }),
+          saleItems: saleItemsStateToSnapshot(syncedSaleItems),
           invoiceIds: (savedSale.invoiceIds || []).map((id: any) => {
             if (id && typeof id === 'object' && id.toString) {
               return id.toString();
@@ -4038,11 +4049,10 @@ export default function SalesPage() {
           }),
           declaredValue: savedSale.declaredValue !== undefined && savedSale.declaredValue !== null ? savedSale.declaredValue : null,
           usdRate: savedSale.usdRate !== undefined && savedSale.usdRate !== null ? savedSale.usdRate : null,
-          paymentInfo: savedPaymentInfoSnapshot
+          paymentInfo: syncedPaymentInfo
         };
         setInitialFormData(updatedInitialFormData);
-        setHasChanges(false);
-        requestAnimationFrame(() => setJustSaved(false));
+        resetOrderBaseline();
         
         // Не закриваємо діалог - залишаємо відкритим для редагування
       } else {
@@ -4356,7 +4366,7 @@ export default function SalesPage() {
             usdRate: updatedSale.usdRate !== undefined && updatedSale.usdRate !== null ? updatedSale.usdRate : null,
             paymentInfo: updatedSale.paymentInfo ? JSON.parse(JSON.stringify(updatedSale.paymentInfo)) : null
           });
-          setHasChanges(false);
+          resetOrderBaseline();
           setJustSaved(false);
         }, 100);
       } else {
@@ -4609,7 +4619,7 @@ export default function SalesPage() {
             usdRate: updatedSale.usdRate !== undefined && updatedSale.usdRate !== null ? updatedSale.usdRate : null,
             paymentInfo: updatedSale.paymentInfo ? JSON.parse(JSON.stringify(updatedSale.paymentInfo)) : null
           });
-          setHasChanges(false);
+          resetOrderBaseline();
           setJustSaved(false);
         }, 100);
       } else {
@@ -5106,8 +5116,10 @@ export default function SalesPage() {
 
     const hasChangesValue = hasFormDataChanges || hasOtherChanges;
     
-    // Лише вмикаємо прапорець; вимикається явно після збереження / завантаження / закриття
     if (hasChangesValue) {
+      userEditedSinceBaselineRef.current = true;
+      setHasChanges(true);
+    } else if (userEditedSinceBaselineRef.current) {
       setHasChanges(true);
     }
   }, [formData, deliveryMethod, responsibleUserId, websiteSalesSplit, saleItems, selectedInvoiceData, editingSale, initialFormData, declaredValue, usdRate, paymentInfo, isLoadingOrder, justSaved, loadingShipments, isAutoCalculating]);
@@ -7177,22 +7189,22 @@ export default function SalesPage() {
                     // Для самовивізу або коли спосіб доставки не обрано - сума розраховується автоматично за курсом
                     // Для Нової Пошти - використовуємо declaredValue
                     
-                    // Розраховуємо загальну суму в USD (без Екстра, що відповідає declaredValue)
-                    const totalSumInUSD = sum1 + sum2 + sumExtraPlus;
+                    // Розраховуємо загальну суму в USD (з Екстра, що відповідає declaredValue)
+                    const totalSumInUSD = sum1 + sum2 + totalExtra + sumExtraPlus;
                     
                     // Прямий розрахунок згідно з вимогами:
                     // Сума #1 = sum $ ціні #1 * Курс
                     // Сума #2 = sum $ ціні #2 * Курс  
                     // Екстра = sum $ Екстра * Курс
-                    // Всього = Сума #1 + Сума #2 + Екстра+ (без Екстра, що відповідає declaredValue)
+                    // Всього = Сума #1 + Сума #2 + Екстра + Екстра+ (відповідає declaredValue)
                     const rateToUse = usdRate || 1; // Використовуємо поточний курс
                     const orderValue1 = Math.round(sum1 * rateToUse);
                     const orderValue2 = Math.round(sum2 * rateToUse);
                     const orderValueExtra = Math.round(totalExtra * rateToUse);
                     const orderValueExtraPlus = Math.round(sumExtraPlus * rateToUse);
                     
-                    // Всього = Сума #1 + Сума #2 + Екстра+ (без Екстра, що відповідає declaredValue)
-                    const orderValueTotalRounded = orderValue1 + orderValue2 + orderValueExtraPlus;
+                    // Всього = Сума #1 + Сума #2 + Екстра + Екстра+ (відповідає declaredValue)
+                    const orderValueTotalRounded = orderValue1 + orderValue2 + orderValueExtra + orderValueExtraPlus;
                       
                       return (
                         <Box sx={{ mt: 1.5 }}>
