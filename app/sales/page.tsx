@@ -8839,7 +8839,8 @@ export default function SalesPage() {
                                     afterpaymentOnGoodsCost: (shipment as any).afterpaymentOnGoodsCost,
                                     cityRecipient: (shipment as any).cityRecipient,
                                     warehouseRecipientNumber: (shipment as any).warehouseRecipientNumber,
-                                    recipientDateTime: (shipment as any).recipientDateTime ? (typeof (shipment as any).recipientDateTime === 'string' ? (shipment as any).recipientDateTime : new Date((shipment as any).recipientDateTime).toISOString()) : undefined
+                                    recipientDateTime: (shipment as any).recipientDateTime ? (typeof (shipment as any).recipientDateTime === 'string' ? (shipment as any).recipientDateTime : new Date((shipment as any).recipientDateTime).toISOString()) : undefined,
+                                    senderName: (shipment as any).senderName
                                   }]);
                                 }
                               }}
