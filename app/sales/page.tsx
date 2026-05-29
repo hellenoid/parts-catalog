@@ -578,6 +578,7 @@ interface Sale {
     dateCreated?: string;
     createdAt?: string;
     status?: string; // Статус відправки
+    senderName?: string;
   }>;
   saleItems?: Array<{ // Всі товари в замовленні (включаючи з каталогу) з цінами
     partId?: string; // ID запчастини з каталогу (якщо є)
@@ -804,6 +805,7 @@ export default function SalesPage() {
     cityRecipient?: string;
     warehouseRecipientNumber?: string;
     recipientDateTime?: string;
+    senderName?: string;
   }>>([]);
   // Тимчасовий стан для вибраних відправок у діалозі (до натискання ОК)
   const [tempSelectedInvoices, setTempSelectedInvoices] = useState<Set<string>>(new Set());
@@ -820,6 +822,7 @@ export default function SalesPage() {
     cityRecipient?: string;
     warehouseRecipientNumber?: string;
     recipientDateTime?: string;
+    senderName?: string;
   }>>([]);
   const [usedInvoiceIds, setUsedInvoiceIds] = useState<Set<string>>(new Set()); // ID накладних, які вже додані до інших угод
   const [invoiceToSaleMap, setInvoiceToSaleMap] = useState<Map<string, { saleNumber?: string; saleId: string }>>(new Map()); // Мапа invoiceId -> sale info
@@ -2206,9 +2209,9 @@ export default function SalesPage() {
 
   // Додавання накладної до угоди
   const handleAddInvoice = (
-    invoiceId: string, 
-    documentNumber: string, 
-    recipientFullName?: string, 
+    invoiceId: string,
+    documentNumber: string,
+    recipientFullName?: string,
     recipientPhone?: string,
     dateCreated?: string,
     createdAt?: string,
@@ -2217,7 +2220,8 @@ export default function SalesPage() {
     afterpaymentOnGoodsCost?: number,
     cityRecipient?: string,
     warehouseRecipientNumber?: string,
-    recipientDateTime?: string
+    recipientDateTime?: string,
+    senderName?: string
   ) => {
     // Перевіряємо, чи накладна вже додана
     const exists = selectedInvoiceData.find(item => item._id === invoiceId);
@@ -2225,8 +2229,8 @@ export default function SalesPage() {
     if (!exists) {
       // Якщо це перша накладна - додаємо без перевірки
       if (selectedInvoiceData.length === 0) {
-        setSelectedInvoiceData([{ 
-          _id: invoiceId, 
+        setSelectedInvoiceData([{
+          _id: invoiceId,
           documentNumber,
           recipientFullName,
           recipientPhone,
@@ -2237,7 +2241,8 @@ export default function SalesPage() {
           afterpaymentOnGoodsCost,
           cityRecipient,
           warehouseRecipientNumber,
-          recipientDateTime
+          recipientDateTime,
+          senderName
         }]);
         setSelectedInvoices(new Set([invoiceId]));
         
@@ -2312,8 +2317,8 @@ export default function SalesPage() {
         
         // Якщо все збігається - додаємо накладну
         setSelectedInvoiceData(prev => {
-          const newData = [...prev, { 
-          _id: invoiceId, 
+          const newData = [...prev, {
+          _id: invoiceId,
           documentNumber,
           recipientFullName,
           recipientPhone,
@@ -2324,7 +2329,8 @@ export default function SalesPage() {
           afterpaymentOnGoodsCost,
           cityRecipient,
           warehouseRecipientNumber,
-          recipientDateTime
+          recipientDateTime,
+          senderName
           }];
           
           // Перераховуємо загальну оголошену вартість з усіх накладних
@@ -2978,6 +2984,7 @@ export default function SalesPage() {
         cityRecipient?: string;
         warehouseRecipientNumber?: string;
         recipientDateTime?: string;
+        senderName?: string;
       }> = [];
       
       if (fullSale.invoiceIds && fullSale.invoiceIds.length > 0) {
@@ -3051,7 +3058,8 @@ export default function SalesPage() {
             afterpaymentOnGoodsCost: shipment.afterpaymentOnGoodsCost,
             cityRecipient: shipment.cityRecipient,
             warehouseRecipientNumber: shipment.warehouseRecipientNumber,
-            recipientDateTime: shipment.recipientDateTime ? (typeof shipment.recipientDateTime === 'string' ? shipment.recipientDateTime : new Date(shipment.recipientDateTime).toISOString()) : undefined
+            recipientDateTime: shipment.recipientDateTime ? (typeof shipment.recipientDateTime === 'string' ? shipment.recipientDateTime : new Date(shipment.recipientDateTime).toISOString()) : undefined,
+            senderName: shipment.senderName
           }));
           
           // Якщо накладні не знайдені, але invoiceIds є, створюємо мінімальні об'єкти для відображення
@@ -3063,7 +3071,7 @@ export default function SalesPage() {
             
             // Додаємо мінімальні об'єкти для відображення
             missingIds.forEach((id: string) => {
-              loadedInvoiceData.push({
+              (loadedInvoiceData as any).push({
                 _id: id,
                 documentNumber: `ID: ${id.substring(0, 8)}...`,
                 recipientFullName: undefined,
@@ -3075,7 +3083,8 @@ export default function SalesPage() {
                 afterpaymentOnGoodsCost: undefined,
                 cityRecipient: undefined,
                 warehouseRecipientNumber: undefined,
-                recipientDateTime: undefined
+                recipientDateTime: undefined,
+                senderName: undefined
               });
             });
           }
@@ -7492,16 +7501,40 @@ export default function SalesPage() {
                           }}
                         >
                           <Box sx={{ flex: 1, minWidth: 0 }}>
-                            <Typography 
-                              variant="body2" 
-                              sx={{ 
-                                fontWeight: 600, 
-                                mb: 0.5,
-                                fontSize: '0.95rem'
-                              }}
-                            >
-                              {formatDocumentNumber(invoice.documentNumber)}
-                            </Typography>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                              <Typography
+                                variant="body2"
+                                sx={{
+                                  fontWeight: 600,
+                                  mb: 0.5,
+                                  fontSize: '0.95rem',
+                                  cursor: 'pointer',
+                                  '&:hover': {
+                                    color: 'primary.main'
+                                  }
+                                }}
+                                onClick={() => {
+                                  navigator.clipboard.writeText(invoice.documentNumber);
+                                  showNotification('Номер накладної скопійовано', 'success');
+                                }}
+                                title="Клікніть, щоб скопіювати номер"
+                              >
+                                {formatDocumentNumber(invoice.documentNumber)}
+                              </Typography>
+                              {invoice.senderName && (
+                                <Chip 
+                                  label={invoice.senderName}
+                                  size="small"
+                                  variant="outlined"
+                                  sx={{ 
+                                    height: 20,
+                                    fontSize: '0.7rem',
+                                    fontWeight: 500,
+                                    mb: 0.5
+                                  }}
+                                />
+                              )}
+                            </Box>
                             {invoice.recipientFullName && (
                               <Typography 
                                 variant="body2" 
@@ -8522,7 +8555,8 @@ export default function SalesPage() {
                         invoice.afterpaymentOnGoodsCost,
                         invoice.cityRecipient,
                         invoice.warehouseRecipientNumber,
-                        invoice.recipientDateTime
+                        invoice.recipientDateTime,
+                        invoice.senderName
                       );
                     });
                     // Очищаємо тимчасовий стан та закриваємо діалог
