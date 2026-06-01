@@ -10891,7 +10891,7 @@ function AddItemToSaleDialog({
                     freeSolo
                     options={partNames}
                     loading={loadingPartNames}
-                    value={item.name}
+                    value={item.name || null}
                     inputValue={nameSearchQueries[index] || ''}
                     onInputChange={(_, newValue, reason) => {
                       setNameSearchQueries({ ...nameSearchQueries, [index]: newValue });
@@ -10914,7 +10914,17 @@ function AddItemToSaleDialog({
                         size="small"
                       />
                     )}
-          />
+                    noOptionsText="Немає варіантів"
+                    filterOptions={(options, params) => {
+                      const filtered = options.filter((option) => {
+                        const searchLower = params.inputValue.toLowerCase();
+                        const optionLower = option.toLowerCase();
+                        return optionLower.includes(searchLower);
+                      });
+                      return filtered;
+                    }}
+                    forcePopupIcon
+                  />
                 </Grid>
                 <Grid item xs={1.25}>
               <TextField

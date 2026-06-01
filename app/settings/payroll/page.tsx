@@ -686,28 +686,8 @@ export default function PayrollPage() {
     console.log('✅ Всі кеші очищено');
   }, []);
 
-  // Функція для перевірки свіжості даних (очищує кеш якщо дані застарілі)
-  const checkAndClearStaleCache = useCallback(() => {
-    const now = new Date();
-    const currentHour = now.getHours();
-    const currentMinute = now.getMinutes();
-    
-    // Очищуємо кеш кожну годину для забезпечення свіжості даних
-    if (currentMinute === 0) {
-      console.log('⏰ Щогодинне очищення кешу для свіжості даних');
-      clearAllCaches();
-      return true;
-    }
-    
-    // Очищуємо кеш при зміні дня (опівночі)
-    if (currentHour === 0 && currentMinute === 0) {
-      console.log('🌅 Опівнічне очищення кешу - новий день');
-      clearAllCaches();
-      return true;
-    }
-    
-    return false;
-  }, [clearAllCaches]);
+  // ВИДАЛЕНО: Функція checkAndClearStaleCache - більше не потрібна
+  // Автоматичні оновлення видалені через проблеми з відображенням виплат
 
   // Додаємо кнопку для ручного очищення кешу в UI
   const [showCacheControls, setShowCacheControls] = useState(false);
@@ -729,59 +709,9 @@ export default function PayrollPage() {
     showNotification('Всі дані примусово оновлено', 'success');
   };
 
-  // Додаємо автоматичне очищення кешу при фокусі вікна
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (!document.hidden) {
-        console.log('🔄 Вікно стало активним - перевірка свіжості даних');
-        const cacheCleared = checkAndClearStaleCache();
-        if (cacheCleared) {
-          // Примусове оновлення даних якщо кеш було очищено
-          fetchEarnings(true);
-          fetchPayroll();
-        }
-      }
-    };
-
-    const handleFocus = () => {
-      console.log('🎯 Вікно отримало фокус - перевірка свіжості даних');
-      // Очищуємо кеш кожні 30 хвилин активної роботи
-      const lastClearTime = localStorage.getItem('payroll_lastCacheClear');
-      const now = new Date().getTime();
-      
-      if (!lastClearTime || (now - parseInt(lastClearTime)) > 30 * 60 * 1000) {
-        console.log('⏰ 30 хвилин пройшло - очищення кешу');
-        clearAllCaches();
-        localStorage.setItem('payroll_lastCacheClear', now.toString());
-        fetchEarnings(true);
-        fetchPayroll();
-      }
-    };
-
-    // Додаємо обробники подій
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('focus', handleFocus);
-
-    // Очищення обробників при розмонтуванні
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('focus', handleFocus);
-    };
-  }, [checkAndClearStaleCache, clearAllCaches]);
-
-  // Додаємо періодичну перевірку свіжості даних
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const cacheCleared = checkAndClearStaleCache();
-      if (cacheCleared) {
-        console.log('🔄 Періодичне оновлення даних після очищення кешу');
-        fetchEarnings(true);
-        fetchPayroll();
-      }
-    }, 60000); // Перевіряємо кожну хвилину
-
-    return () => clearInterval(interval);
-  }, [checkAndClearStaleCache]);
+  // ВИДАЛЕНО: Автоматичне очищення кешу при фокусі вікна та періодична перевірка
+  // Це викликало проблеми з відображенням виплат - вони зникали після автоматичного оновлення
+  // Користувач може вручну оновити дані через кнопку, якщо це потрібно
 
   useEffect(() => {
     if (userPermissions?.tools) {
@@ -1626,12 +1556,8 @@ export default function PayrollPage() {
       return;
     }
     
-    // Автоматична перевірка свіжості кешу
-    const cacheCleared = checkAndClearStaleCache();
-    if (cacheCleared) {
-      console.log('🔄 Кеш було очищено, примусове оновлення даних');
-      forceRefresh = true;
-    }
+    // ВИДАЛЕНО: Автоматична перевірка свіжості кешу
+    // Це викликало проблеми з відображенням виплат
     
     // Перевіряємо, чи дані вже завантажені для цього періоду
     // Але якщо forceRefresh = true, завантажуємо дані

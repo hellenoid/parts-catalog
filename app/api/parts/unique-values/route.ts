@@ -9,6 +9,38 @@ function escapeRegExp(string: string) {
   return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// Функція для транслітерації латинських літер в кирилицю
+function transliterateToCyrillic(text: string): string {
+  const transliterationMap: Record<string, string> = {
+    'a': 'а', 'b': 'б', 'v': 'в', 'g': 'г', 'd': 'д', 'e': 'е', 'ye': 'є', 'zh': 'ж', 'z': 'з',
+    'y': 'и', 'i': 'і', 'yi': 'ї', 'k': 'к', 'l': 'л', 'm': 'м', 'n': 'н', 'o': 'о', 'p': 'п',
+    'r': 'р', 's': 'с', 't': 'т', 'u': 'у', 'f': 'ф', 'kh': 'х', 'ts': 'ц', 'ch': 'ч', 'sh': 'ш',
+    'shch': 'щ', 'yu': 'ю', 'ya': 'я',
+    'A': 'А', 'B': 'Б', 'V': 'В', 'G': 'Г', 'D': 'Д', 'E': 'Е', 'Ye': 'Є', 'Zh': 'Ж', 'Z': 'З',
+    'Y': 'И', 'I': 'І', 'Yi': 'Ї', 'K': 'К', 'L': 'Л', 'M': 'М', 'N': 'Н', 'O': 'О', 'P': 'П',
+    'R': 'Р', 'S': 'С', 'T': 'Т', 'U': 'У', 'F': 'Ф', 'Kh': 'Х', 'Ts': 'Ц', 'Ch': 'Ч', 'Sh': 'Ш',
+    'Shch': 'Щ', 'Yu': 'Ю', 'Ya': 'Я'
+  };
+
+  let result = text;
+  // Спочатку замінюємо складні комбінації (kh, ts, ch, sh, shch, ye, zh, yi, yu, ya)
+  const complexKeys = Object.keys(transliterationMap).filter(k => k.length > 1).sort((a, b) => b.length - a.length);
+  for (const key of complexKeys) {
+    result = result.replace(new RegExp(key, 'gi'), (match) => {
+      const isUpper = match[0] === match[0].toUpperCase();
+      const replacement = transliterationMap[key];
+      return isUpper ? replacement.charAt(0).toUpperCase() + replacement.slice(1) : replacement;
+    });
+  }
+  // Потім замінюємо окремі літери
+  const singleKeys = Object.keys(transliterationMap).filter(k => k.length === 1);
+  for (const key of singleKeys) {
+    result = result.replace(new RegExp(key, 'g'), transliterationMap[key]);
+  }
+  
+  return result;
+}
+
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -178,8 +210,30 @@ export async function GET(request: Request) {
             return valueLower === searchLower;
           }
           
-          // Для довших значень використовуємо часткове співпадіння
-          return valueLower.includes(searchLower);
+          // Розбиваємо пошуковий запит на слова для нечіткого пошуку
+          const searchWords = searchLower.split(/\s+/).filter(word => word.length > 0);
+          
+          // Перевіряємо, чи всі слова з запиту присутні в назві
+          const allWordsPresent = searchWords.every(word => valueLower.includes(word));
+          
+          // Якщо всі слова присутні - це збіг
+          if (allWordsPresent) {
+            return true;
+          }
+          
+          // Якщо не всі слова присутні, пробуємо транслітерацію
+          const searchTransliterated = transliterateToCyrillic(searchLower);
+          if (searchTransliterated !== searchLower) {
+            const searchWordsTransliterated = searchTransliterated.split(/\s+/).filter(word => word.length > 0);
+            const allWordsPresentTransliterated = searchWordsTransliterated.every(word => valueLower.includes(word));
+            
+            if (allWordsPresentTransliterated) {
+              return true;
+            }
+          }
+          
+          // Якщо не всі слова присутні, перевіряємо часткове співпадіння (для сумісності)
+          return valueLower.includes(searchLower) || valueLower.includes(searchTransliterated);
         }
         return true;
       })
@@ -196,7 +250,29 @@ export async function GET(request: Request) {
           if (aExact && !bExact) return -1;
           if (!aExact && bExact) return 1;
           
-          // Якщо обидва не точні збіги, сортуємо за довжиною
+          // Розбиваємо пошуковий запит на слова
+          const searchWords = searchLower.split(/\s+/).filter(word => word.length > 0);
+          const searchTransliterated = transliterateToCyrillic(searchLower);
+          const searchWordsTransliterated = searchTransliterated.split(/\s+/).filter(word => word.length > 0);
+          
+          // Підраховуємо кількість співпадінь слів для кожного результату
+          const aMatches = searchWords.filter(word => aLower.includes(word)).length;
+          const bMatches = searchWords.filter(word => bLower.includes(word)).length;
+          
+          // Підраховуємо співпадіння з транслітерацією
+          const aMatchesTransliterated = searchWordsTransliterated.filter(word => aLower.includes(word)).length;
+          const bMatchesTransliterated = searchWordsTransliterated.filter(word => bLower.includes(word)).length;
+          
+          // Беремо максимум з звичайних та транслітерованих співпадінь
+          const aTotalMatches = Math.max(aMatches, aMatchesTransliterated);
+          const bTotalMatches = Math.max(bMatches, bMatchesTransliterated);
+          
+          // Більше співпадінь слів = вище в списку
+          if (aTotalMatches !== bTotalMatches) {
+            return bTotalMatches - aTotalMatches;
+          }
+          
+          // Якщо однакова кількість співпадінь, сортуємо за довжиною
           if (aLower.includes(searchLower) && bLower.includes(searchLower)) {
             return a.length - b.length;
           }
