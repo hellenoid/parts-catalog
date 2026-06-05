@@ -4175,7 +4175,7 @@ ${expensesList}
               <Button
                 variant="contained"
                 onClick={generateReport}
-                fullWidth={{ xs: true, sm: false }}
+                sx={{ width: { xs: '100%', sm: 'auto' } }}
               >
                 Сформувати звіт
               </Button>
