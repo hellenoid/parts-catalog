@@ -13,24 +13,38 @@ const UpdateNotification = () => {
 
   useEffect(() => {
     if (!mounted) return;
-    
-    const handleSWUpdate = (event: Event) => {
-      const registration = (event as CustomEvent).detail;
-      if (registration && registration.waiting) {
-        setUpdateAvailable(true);
+
+    // Перевіряємо версію при завантаженні сторінки
+    const checkVersion = async () => {
+      try {
+        const response = await fetch('/build-version.json');
+        if (response.ok) {
+          const data = await response.json();
+          const storedBuildId = localStorage.getItem('app-build-id');
+
+          // Якщо збережений buildId відрізняється від поточного - показуємо повідомлення
+          if (storedBuildId && storedBuildId !== data.buildId) {
+            console.log('🔄 New version detected:', {
+              old: storedBuildId,
+              new: data.buildId,
+              version: data.version
+            });
+            setUpdateAvailable(true);
+          }
+
+          // Зберігаємо поточний buildId
+          localStorage.setItem('app-build-id', data.buildId);
+        }
+      } catch (error) {
+        console.error('Error checking build version:', error);
       }
     };
 
-    window.addEventListener('swUpdated', handleSWUpdate);
-
-    return () => {
-      window.removeEventListener('swUpdated', handleSWUpdate);
-    };
+    checkVersion();
   }, [mounted]);
 
   const handleReload = () => {
-    // The new service worker is waiting, so we need to reload the page
-    // to let it take control.
+    // Перезавантажуємо сторінку для отримання нової версії
     window.location.reload();
   };
 
