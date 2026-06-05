@@ -37,6 +37,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import CloseIcon from '@mui/icons-material/Close';
 import SaveIcon from '@mui/icons-material/Save';
+import AssessmentIcon from '@mui/icons-material/Assessment';
 import { formatDate } from '../lib/date-utils';
 import { useNotificationContext } from '../contexts/NotificationContext';
 
@@ -68,6 +69,15 @@ interface User {
   email: string;
 }
 
+interface ReportData {
+  userId: string;
+  userName: string;
+  totalRewardUSD: number;
+  totalRewardUAH: number;
+  totalCars: number;
+  auctions: Auction[];
+}
+
 export default function AuctionsPage() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
@@ -76,6 +86,10 @@ export default function AuctionsPage() {
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingAuction, setEditingAuction] = useState<Auction | null>(null);
+  const [reportDialogOpen, setReportDialogOpen] = useState(false);
+  const [reportStartDate, setReportStartDate] = useState('');
+  const [reportEndDate, setReportEndDate] = useState('');
+  const [reportData, setReportData] = useState<ReportData[]>([]);
   const { showNotification } = useNotificationContext();
 
   const [formData, setFormData] = useState({
@@ -309,6 +323,73 @@ export default function AuctionsPage() {
     return `Оплата ${auction.carMake} ${auction.carModel} ${auction.engineVolume || ''} ${auction.carYear} ${auction.carVin}, контейнер ${auction.containerNumber || ''}`;
   };
 
+  const generateReport = () => {
+    if (!reportStartDate || !reportEndDate) {
+      showNotification('Будь ласка, оберіть початкову та кінцеву дату', 'warning');
+      return;
+    }
+
+    const start = new Date(reportStartDate);
+    const end = new Date(reportEndDate);
+    end.setHours(23, 59, 59, 999);
+
+    // Фільтруємо аукціони за періодом
+    const filteredAuctions = auctions.filter(auction => {
+      if (!auction.winDate) return false;
+      const winDate = new Date(auction.winDate);
+      return winDate >= start && winDate <= end;
+    });
+
+    // Групуємо за відповідальними
+    const groupedByUser = new Map<string, ReportData>();
+
+    filteredAuctions.forEach(auction => {
+      const getUserId = (userId: any): string => {
+        if (typeof userId === 'string') return userId;
+        if (userId && typeof userId === 'object' && userId._id) return userId._id.toString();
+        return 'unknown';
+      };
+
+      const userId = getUserId(auction.userId);
+      const userName = auction.userName || 'Не вказано';
+
+      if (!groupedByUser.has(userId)) {
+        groupedByUser.set(userId, {
+          userId,
+          userName,
+          totalRewardUSD: 0,
+          totalRewardUAH: 0,
+          totalCars: 0,
+          auctions: []
+        });
+      }
+
+      const userData = groupedByUser.get(userId)!;
+      userData.totalCars += 1;
+      userData.auctions.push(auction);
+
+      if (auction.rewardCurrency === 'USD') {
+        userData.totalRewardUSD += auction.rewardAmount;
+      } else if (auction.rewardCurrency === 'UAH') {
+        userData.totalRewardUAH += auction.rewardAmount;
+      }
+    });
+
+    setReportData(Array.from(groupedByUser.values()));
+  };
+
+  const handleOpenReportDialog = () => {
+    // Встановлюємо поточний місяць за замовчуванням
+    const now = new Date();
+    const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+    const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+
+    setReportStartDate(firstDay.toISOString().split('T')[0]);
+    setReportEndDate(lastDay.toISOString().split('T')[0]);
+    setReportData([]);
+    setReportDialogOpen(true);
+  };
+
   if (loading) {
     return (
       <Box sx={{ p: 3 }}>
@@ -323,17 +404,26 @@ export default function AuctionsPage() {
         <Typography variant="h4" component="h1">
           Аукціони (виграні машини)
         </Typography>
-        <Button
-          variant="contained"
-          startIcon={<AddIcon />}
-          onClick={() => {
-            setEditingAuction(null);
-            resetForm();
-            setDialogOpen(true);
-          }}
-        >
-          Додати аукціон
-        </Button>
+        <Box sx={{ display: 'flex', gap: 2 }}>
+          <Button
+            variant="outlined"
+            startIcon={<AssessmentIcon />}
+            onClick={handleOpenReportDialog}
+          >
+            Звіт
+          </Button>
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => {
+              setEditingAuction(null);
+              resetForm();
+              setDialogOpen(true);
+            }}
+          >
+            Додати аукціон
+          </Button>
+        </Box>
       </Box>
 
       <Paper sx={{ width: '100%', overflow: 'hidden' }}>
@@ -732,6 +822,108 @@ export default function AuctionsPage() {
                 Зберегти
               </Button>
             </Box>
+          </Box>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={reportDialogOpen}
+        onClose={() => setReportDialogOpen(false)}
+        maxWidth="lg"
+        fullWidth
+      >
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          Звіт по виграним авто
+          <IconButton
+            onClick={() => setReportDialogOpen(false)}
+            sx={{ ml: 2 }}
+          >
+            <CloseIcon />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3, pt: 2 }}>
+            <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-end' }}>
+              <TextField
+                label="Дата початку"
+                type="date"
+                value={reportStartDate}
+                onChange={(e) => setReportStartDate(e.target.value)}
+                InputLabelProps={{ shrink: true }}
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                label="Дата кінця"
+                type="date"
+                value={reportEndDate}
+                onChange={(e) => setReportEndDate(e.target.value)}
+                InputLabelProps={{ shrink: true }}
+                sx={{ flex: 1 }}
+              />
+              <Button
+                variant="contained"
+                onClick={generateReport}
+              >
+                Сформувати звіт
+              </Button>
+            </Box>
+
+            {reportData.length > 0 && (
+              <TableContainer component={Paper}>
+                <Table>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Відповідальний</TableCell>
+                      <TableCell align="right">Кількість авто</TableCell>
+                      <TableCell align="right">Винагорода USD</TableCell>
+                      <TableCell align="right">Винагорода UAH</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {reportData.map((data) => (
+                      <TableRow key={data.userId}>
+                        <TableCell sx={{ fontWeight: 'bold' }}>
+                          {data.userName}
+                        </TableCell>
+                        <TableCell align="right">
+                          {data.totalCars}
+                        </TableCell>
+                        <TableCell align="right">
+                          {data.totalRewardUSD > 0 ? `$${data.totalRewardUSD.toLocaleString('uk-UA')}` : '-'}
+                        </TableCell>
+                        <TableCell align="right">
+                          {data.totalRewardUAH > 0 ? `${data.totalRewardUAH.toLocaleString('uk-UA')} UAH` : '-'}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    <TableRow sx={{ backgroundColor: 'grey.100' }}>
+                      <TableCell sx={{ fontWeight: 'bold' }}>
+                        Всього
+                      </TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 'bold' }}>
+                        {reportData.reduce((sum, data) => sum + data.totalCars, 0)}
+                      </TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 'bold' }}>
+                        {reportData.reduce((sum, data) => sum + data.totalRewardUSD, 0) > 0
+                          ? `$${reportData.reduce((sum, data) => sum + data.totalRewardUSD, 0).toLocaleString('uk-UA')}`
+                          : '-'}
+                      </TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 'bold' }}>
+                        {reportData.reduce((sum, data) => sum + data.totalRewardUAH, 0) > 0
+                          ? `${reportData.reduce((sum, data) => sum + data.totalRewardUAH, 0).toLocaleString('uk-UA')} UAH`
+                          : '-'}
+                      </TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+
+            {reportData.length === 0 && reportStartDate && reportEndDate && (
+              <Alert severity="info">
+                Нажаль, за обраний період не знайдено виграних авто
+              </Alert>
+            )}
           </Box>
         </DialogContent>
       </Dialog>

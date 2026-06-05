@@ -48,6 +48,14 @@ const statusOptions: StatusOption[] = [
   { value: 'in_transit', label: 'В дорозі' },
   { value: 'sold', label: 'Продані' }
 ];
+
+interface ReportData {
+  userId: string;
+  userName: string;
+  totalRewardUSD: number;
+  totalCars: number;
+  cars: any[];
+}
 import {
   Box,
   Container,
@@ -81,6 +89,13 @@ import {
   CircularProgress,
   Autocomplete,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Paper,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import ClearIcon from '@mui/icons-material/Clear';
@@ -744,6 +759,12 @@ export default function RestoredPage() {
   const [exchangeRates, setExchangeRates] = useState({ EUR: 1.05, UAH: 0.025, USD: 1 });
   const [exchangeRateInput, setExchangeRateInput] = useState({ EUR: '1,05', UAH: '40,00', USD: '' });
   const [users, setUsers] = useState<any[]>([]);
+  const [reportDialogOpen, setReportDialogOpen] = useState(false);
+  const [reportStartDate, setReportStartDate] = useState('');
+  const [reportEndDate, setReportEndDate] = useState('');
+  const [reportData, setReportData] = useState<ReportData[]>([]);
+  const [carsDialogOpen, setCarsDialogOpen] = useState(false);
+  const [selectedReportUser, setSelectedReportUser] = useState<ReportData | null>(null);
 
   // Стани для автодоповнення
   const [carBrands, setCarBrands] = useState<string[]>([]);
@@ -1294,7 +1315,71 @@ export default function RestoredPage() {
   useEffect(() => {
     localStorage.setItem('restoredUniversalSearch', universalSearch || '');
   }, [universalSearch]);
-  
+
+  const generateReport = () => {
+    if (!reportStartDate || !reportEndDate) {
+      showNotification('Будь ласка, оберіть початкову та кінцеву дату', 'warning');
+      return;
+    }
+
+    const start = new Date(reportStartDate);
+    const end = new Date(reportEndDate);
+    end.setHours(23, 59, 59, 999);
+
+    // Фільтруємо автомобілі за періодом створення
+    const filteredCars = cars.filter(car => {
+      if (!car.createdAt) return false;
+      const createdDate = new Date(car.createdAt);
+      return createdDate >= start && createdDate <= end;
+    });
+
+    // Групуємо за відповідальними
+    const groupedByUser = new Map<string, ReportData>();
+
+    filteredCars.forEach(car => {
+      const userId = car.responsible || 'unknown';
+      const user = users.find(u => u._id === userId);
+      const userName = user?.name || car.responsible || 'Не вказано';
+
+      if (!groupedByUser.has(userId)) {
+        groupedByUser.set(userId, {
+          userId,
+          userName,
+          totalRewardUSD: 0,
+          totalCars: 0,
+          cars: []
+        });
+      }
+
+      const userData = groupedByUser.get(userId)!;
+      userData.totalCars += 1;
+      userData.cars.push(car);
+
+      if (car.rewardAmount) {
+        userData.totalRewardUSD += car.rewardAmount;
+      }
+    });
+
+    setReportData(Array.from(groupedByUser.values()));
+  };
+
+  const handleOpenReportDialog = () => {
+    // Встановлюємо поточний місяць за замовчуванням
+    const now = new Date();
+    const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+    const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+
+    setReportStartDate(firstDay.toISOString().split('T')[0]);
+    setReportEndDate(lastDay.toISOString().split('T')[0]);
+    setReportData([]);
+    setReportDialogOpen(true);
+  };
+
+  const handleShowCars = (userData: ReportData) => {
+    setSelectedReportUser(userData);
+    setCarsDialogOpen(true);
+  };
+
   const handleAddCar = () => {
     setCarForm({
       brand: '',
@@ -2634,6 +2719,7 @@ export default function RestoredPage() {
       (window as any).exportToXLSX = exportToXLSX;
       (window as any).handleImportClick = handleImportClick;
       (window as any).handleAddCar = handleAddCar;
+      (window as any).handleOpenReportDialog = handleOpenReportDialog;
     }
   }, []);
   
@@ -3171,7 +3257,7 @@ ${expensesList}
               <FormControl fullWidth>
                 <InputLabel>Відповідальний</InputLabel>
                 <Select
-                  value={carForm.responsible}
+                  value={users.some(u => u._id === carForm.responsible) ? carForm.responsible : ''}
                   onChange={(e) => {
                     setCarForm({ ...carForm, responsible: e.target.value });
                     handleFormChange();
@@ -4040,7 +4126,179 @@ ${expensesList}
           </Button>
         </DialogActions>
       </Dialog>
-      
+
+      {/* Діалог звіту */}
+      <Dialog
+        open={reportDialogOpen}
+        onClose={() => setReportDialogOpen(false)}
+        maxWidth="lg"
+        fullWidth
+      >
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          Звіт по відновленим авто
+          <IconButton
+            onClick={() => setReportDialogOpen(false)}
+            sx={{ ml: 2 }}
+          >
+            <CloseIcon />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3, pt: 2 }}>
+            <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-end' }}>
+              <TextField
+                label="Дата початку"
+                type="date"
+                value={reportStartDate}
+                onChange={(e) => setReportStartDate(e.target.value)}
+                InputLabelProps={{ shrink: true }}
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                label="Дата кінця"
+                type="date"
+                value={reportEndDate}
+                onChange={(e) => setReportEndDate(e.target.value)}
+                InputLabelProps={{ shrink: true }}
+                sx={{ flex: 1 }}
+              />
+              <Button
+                variant="contained"
+                onClick={generateReport}
+              >
+                Сформувати звіт
+              </Button>
+            </Box>
+
+            {reportData.length > 0 && (
+              <TableContainer component={Paper}>
+                <Table>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Відповідальний</TableCell>
+                      <TableCell align="right">Кількість авто</TableCell>
+                      <TableCell align="right">Винагорода USD</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {reportData.map((data) => (
+                      <TableRow key={data.userId}>
+                        <TableCell sx={{ fontWeight: 'bold' }}>
+                          {data.userName}
+                        </TableCell>
+                        <TableCell
+                          align="right"
+                          sx={{
+                            cursor: 'pointer',
+                            color: 'primary.main',
+                            fontWeight: 'bold',
+                            '&:hover': {
+                              textDecoration: 'underline',
+                              backgroundColor: 'action.hover'
+                            }
+                          }}
+                          onClick={() => handleShowCars(data)}
+                        >
+                          {data.totalCars}
+                        </TableCell>
+                        <TableCell align="right">
+                          {data.totalRewardUSD > 0 ? `$${data.totalRewardUSD.toLocaleString('uk-UA')}` : '-'}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    <TableRow sx={{ backgroundColor: 'grey.100' }}>
+                      <TableCell sx={{ fontWeight: 'bold' }}>
+                        Всього
+                      </TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 'bold' }}>
+                        {reportData.reduce((sum, data) => sum + data.totalCars, 0)}
+                      </TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 'bold' }}>
+                        {reportData.reduce((sum, data) => sum + data.totalRewardUSD, 0) > 0
+                          ? `$${reportData.reduce((sum, data) => sum + data.totalRewardUSD, 0).toLocaleString('uk-UA')}`
+                          : '-'}
+                      </TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+
+            {reportData.length === 0 && reportStartDate && reportEndDate && (
+              <Alert severity="info">
+                На жаль, за обраний період не знайдено відновлених авто
+              </Alert>
+            )}
+          </Box>
+        </DialogContent>
+      </Dialog>
+
+      {/* Діалог зі списком автомобілів відповідального */}
+      <Dialog
+        open={carsDialogOpen}
+        onClose={() => setCarsDialogOpen(false)}
+        maxWidth="lg"
+        fullWidth
+      >
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          Автомобілі: {selectedReportUser?.userName}
+          <IconButton
+            onClick={() => setCarsDialogOpen(false)}
+            sx={{ ml: 2 }}
+          >
+            <CloseIcon />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent>
+          {selectedReportUser && (
+            <Box sx={{ pt: 2 }}>
+              <TableContainer component={Paper}>
+                <Table>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Номер</TableCell>
+                      <TableCell>Марка/Модель</TableCell>
+                      <TableCell>Рік</TableCell>
+                      <TableCell>Статус</TableCell>
+                      <TableCell align="right">Винагорода</TableCell>
+                      <TableCell>Дата створення</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {selectedReportUser.cars
+                      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+                      .map((car) => (
+                        <TableRow key={car._id}>
+                          <TableCell sx={{ fontWeight: 'bold' }}>
+                            {car.restoredNumber || '-'}
+                          </TableCell>
+                          <TableCell>
+                            {car.brand} {car.model}
+                          </TableCell>
+                          <TableCell>
+                            {car.year || '-'}
+                          </TableCell>
+                          <TableCell>
+                            {car.status === 'available' ? 'Доступне' :
+                             car.status === 'sold' ? 'Продане' :
+                             car.status === 'in_transit' ? 'В дорозі' : car.status}
+                          </TableCell>
+                          <TableCell align="right">
+                            {car.rewardAmount ? `$${car.rewardAmount.toLocaleString('uk-UA')}` : '-'}
+                          </TableCell>
+                          <TableCell>
+                            {car.createdAt ? formatDate(car.createdAt) : '-'}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </Box>
+          )}
+        </DialogContent>
+      </Dialog>
+
       <ScrollToTop />
     </CarListContainer>
   );

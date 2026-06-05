@@ -162,7 +162,7 @@ const getSaleItemLocalId = (
   saleItem: { partId?: string },
   index: number,
   saleId?: string
-): string => saleItem.partId || `manual-${saleId || 'sale'}-${index}`;
+): string => `sale-item-${saleId || 'sale'}-${index}`;
 
 const mapSaleItemsToSnapshot = (items: any[] | undefined, saleId?: string) =>
   (items || []).map((saleItem: any, index: number) => ({
@@ -2866,7 +2866,8 @@ export default function SalesPage() {
         });
       } else if (fullSale.partIds && fullSale.partIds.length > 0) {
         // Старі замовлення без saleItems - спробуємо завантажити дані з каталогу для старих замовлень
-        for (const partId of fullSale.partIds) {
+        for (let index = 0; index < fullSale.partIds.length; index++) {
+          const partId = fullSale.partIds[index];
           try {
             const partResponse = await fetch(`/api/parts/${partId}`, {
               credentials: 'include',
@@ -2890,7 +2891,7 @@ export default function SalesPage() {
                 returnedQuantity?: number;
                 isExtraManuallySet?: boolean;
               } = {
-                id: partId,
+                id: `sale-item-${fullSale._id || 'sale'}-${index}`,
                 partId: partId,
                 itemNumber: part.itemNumber || '',
                 name: part.name || '',
@@ -3622,10 +3623,10 @@ export default function SalesPage() {
           // Синхронізуємо saleItems з оновленими даними сервера
           // Зберігаємо існуючі ID для товарів, щоб локальні зміни працювали коректно
           if (savedSale.saleItems && savedSale.saleItems.length > 0) {
-            const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
+            const existingItemsMap = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.id]));
             
             const updatedSaleItems = savedSale.saleItems.map((saleItem: any, index: number) => {
-              const key = saleItem.partId || saleItem.itemNumber;
+              const key = `${saleItem.partId || saleItem.itemNumber}-${index}`;
               const existingId = existingItemsMap.get(key);
               
               // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
@@ -3634,7 +3635,7 @@ export default function SalesPage() {
                 : `manual-${savedSale._id || 'sale'}-${index}`;
               
               return {
-                id: existingId || saleItem.partId || manualId,
+                id: existingId || `sale-item-${Date.now()}-${index}`,
                 partId: saleItem.partId || undefined,
                 itemNumber: saleItem.itemNumber || '',
                 name: saleItem.name || '',
@@ -3915,10 +3916,10 @@ export default function SalesPage() {
         // Синхронізуємо saleItems з оновленими даними сервера (зберігаємо стабільні id)
         let syncedSaleItems = saleItems;
         if (savedSale.saleItems && savedSale.saleItems.length > 0) {
-          const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
+          const existingItemsMap = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.id]));
           
           syncedSaleItems = savedSale.saleItems.map((saleItem: any, index: number) => {
-            const key = saleItem.partId || saleItem.itemNumber;
+            const key = `${saleItem.partId || saleItem.itemNumber}-${index}`;
             const existingId = existingItemsMap.get(key);
             
             const manualId = saleItem.partId 
@@ -3926,7 +3927,7 @@ export default function SalesPage() {
               : `manual-${savedSale._id || 'sale'}-${index}`;
             
             return {
-              id: existingId || saleItem.partId || manualId,
+              id: existingId || `sale-item-${Date.now()}-${index}`,
               partId: saleItem.partId || undefined,
               itemNumber: saleItem.itemNumber || '',
               name: saleItem.name || '',
@@ -4240,10 +4241,10 @@ export default function SalesPage() {
         // Синхронізуємо saleItems з оновленими даними сервера
         // Зберігаємо існуючі ID для товарів, щоб локальні зміни працювали коректно
         if (updatedSale.saleItems && updatedSale.saleItems.length > 0) {
-          const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
+          const existingItemsMap = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.id]));
           
           const updatedSaleItems = updatedSale.saleItems.map((saleItem: any, index: number) => {
-            const key = saleItem.partId || saleItem.itemNumber;
+            const key = `${saleItem.partId || saleItem.itemNumber}-${index}`;
             const existingId = existingItemsMap.get(key);
             
             // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
@@ -4252,7 +4253,7 @@ export default function SalesPage() {
               : `manual-${updatedSale._id || 'sale'}-${index}`;
             
             return {
-              id: existingId || saleItem.partId || manualId,
+              id: existingId || `sale-item-${Date.now()}-${index}`,
               partId: saleItem.partId || undefined,
               itemNumber: saleItem.itemNumber || '',
               name: saleItem.name || '',
@@ -4493,10 +4494,10 @@ export default function SalesPage() {
         // Синхронізуємо saleItems з оновленими даними сервера
         // Зберігаємо існуючі ID для товарів, щоб локальні зміни працювали коректно
         if (updatedSale.saleItems && updatedSale.saleItems.length > 0) {
-          const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
+          const existingItemsMap = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.id]));
           
           const updatedSaleItems = updatedSale.saleItems.map((saleItem: any, index: number) => {
-            const key = saleItem.partId || saleItem.itemNumber;
+            const key = `${saleItem.partId || saleItem.itemNumber}-${index}`;
             const existingId = existingItemsMap.get(key);
             
             // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
@@ -4505,7 +4506,7 @@ export default function SalesPage() {
               : `manual-${updatedSale._id || 'sale'}-${index}`;
             
             return {
-              id: existingId || saleItem.partId || manualId,
+              id: existingId || `sale-item-${Date.now()}-${index}`,
               partId: saleItem.partId || undefined,
               itemNumber: saleItem.itemNumber || '',
               name: saleItem.name || '',
@@ -8330,12 +8331,11 @@ export default function SalesPage() {
                   })
                   .map((item: { partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number }, index) => {
                     const itemPrice = item.price || 0;
-                    // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
-                    const manualId = item.partId 
-                      ? undefined 
-                      : `manual-${editingSale?._id || 'new'}-${index}`;
+                    // Генеруємо унікальний ID для кожного рядка товару, незалежно від partId
+                    // partId зберігається окремо для зв'язку з каталогом
+                    const uniqueId = `${generateStableId('sale-item')}-${Date.now()}-${index}`;
                     return {
-                    id: item.partId || manualId || `${generateStableId('map-item')}-${index}`,
+                    id: uniqueId,
                     partId: item.partId,
                     itemNumber: item.itemNumber,
                     name: item.name,
@@ -8541,24 +8541,97 @@ export default function SalesPage() {
                   variant="contained"
                   fullWidth
                   onClick={() => {
-                    // Додаємо всі вибрані відправки до замовлення
-                    tempSelectedInvoiceData.forEach(invoice => {
-                      handleAddInvoice(
-                        invoice._id,
-                        invoice.documentNumber,
-                        invoice.recipientFullName,
-                        invoice.recipientPhone,
-                        invoice.dateCreated,
-                        invoice.createdAt,
-                        invoice.status,
-                        invoice.announcedPrice,
-                        invoice.afterpaymentOnGoodsCost,
-                        invoice.cityRecipient,
-                        invoice.warehouseRecipientNumber,
-                        invoice.recipientDateTime,
-                        invoice.senderName
-                      );
-                    });
+                    // Перевіряємо, чи вже є додані накладні
+                    const isFirstInvoice = selectedInvoiceData.length === 0;
+                    
+                    if (isFirstInvoice) {
+                      // Якщо це перша накладна - додаємо всі вибрані без перевірки
+                      setSelectedInvoiceData(tempSelectedInvoiceData);
+                      setSelectedInvoices(new Set(tempSelectedInvoiceData.map(inv => inv._id)));
+                      
+                      // Встановлюємо оголошену вартість з першої накладної, якщо вона є
+                      const firstInvoice = tempSelectedInvoiceData[0];
+                      if (firstInvoice && firstInvoice.announcedPrice !== undefined && firstInvoice.announcedPrice !== null && firstInvoice.announcedPrice > 0) {
+                        const roundedValue = Math.round(firstInvoice.announcedPrice);
+                        setDeclaredValue(roundedValue);
+                        setIsDeclaredValueManual(true);
+                        
+                        // Якщо спосіб доставки не встановлений, встановлюємо 'nova-poshta'
+                        if (!deliveryMethod || deliveryMethod === '') {
+                          setDeliveryMethod('nova-poshta');
+                        }
+                        
+                        // Розраховуємо курс, якщо є сума угоди
+                        const sum1 = saleItems.reduce((sum, item) => {
+                          const price1 = item.price1 ?? item.price ?? 0;
+                          const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                          return sum + (price1 * Math.max(0, effectiveQuantity));
+                        }, 0);
+                        const sum2 = saleItems.reduce((sum, item) => {
+                          const price2 = item.price2 ?? 0;
+                          const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                          return sum + (price2 * Math.max(0, effectiveQuantity));
+                        }, 0);
+                        const totalSum = sum1 + sum2;
+                        
+                        if (totalSum > 0) {
+                          const calculatedRate = roundedValue / totalSum;
+                          const roundedRate = Math.round(calculatedRate * 100) / 100;
+                          setUsdRate(roundedRate);
+                          setIsUsdRateManual(false);
+                        }
+                      }
+                    } else {
+                      // Якщо вже є накладні - перевіряємо телефон та дату для всіх нових накладних
+                      const firstInvoice = selectedInvoiceData[0];
+                      const firstPhone = firstInvoice.recipientPhone?.replace(/\D/g, '') || '';
+                      const firstDate = firstInvoice.dateCreated || firstInvoice.createdAt || '';
+                      const normalizeDate = (dateStr: string) => {
+                        if (!dateStr) return '';
+                        const date = new Date(dateStr);
+                        return date.toISOString().split('T')[0];
+                      };
+                      const firstDateNormalized = normalizeDate(firstDate);
+                      
+                      // Перевіряємо всі нові накладні
+                      for (const invoice of tempSelectedInvoiceData) {
+                        const newPhone = invoice.recipientPhone?.replace(/\D/g, '') || '';
+                        const newDate = invoice.dateCreated || invoice.createdAt || '';
+                        const newDateNormalized = normalizeDate(newDate);
+                        
+                        if (firstPhone && newPhone && firstPhone !== newPhone) {
+                          showNotification('Накладні повинні мати однаковий номер телефону', 'error');
+                          return;
+                        }
+                        
+                        if (firstDateNormalized && newDateNormalized && firstDateNormalized !== newDateNormalized) {
+                          showNotification('Накладні повинні мати однакову дату відправки', 'error');
+                          return;
+                        }
+                      }
+                      
+                      // Якщо всі перевірки пройшли - додаємо всі накладні
+                      setSelectedInvoiceData(prev => [...prev, ...tempSelectedInvoiceData]);
+                      setSelectedInvoices(prev => new Set([...prev, ...tempSelectedInvoiceData.map(inv => inv._id)]));
+                      
+                      // Перераховуємо загальну оголошену вартість
+                      const totalAnnouncedPrice = [...selectedInvoiceData, ...tempSelectedInvoiceData].reduce((sum: number, invoice: any) => {
+                        return sum + (invoice.announcedPrice || 0);
+                      }, 0);
+                      
+                      if (totalAnnouncedPrice > 0) {
+                        const roundedValue = Math.round(totalAnnouncedPrice);
+                        setDeclaredValue(roundedValue);
+                        setIsDeclaredValueManual(true);
+                        
+                        if (formData.saleDate) {
+                          fetchUsdRateByDate(formData.saleDate);
+                        }
+                      }
+                    }
+                    
+                    showNotification(`Додано ${tempSelectedInvoiceData.length} накладних до угоди`, 'success');
+                    
                     // Очищаємо тимчасовий стан та закриваємо діалог
                     setTempSelectedInvoices(new Set());
                     setTempSelectedInvoiceData([]);

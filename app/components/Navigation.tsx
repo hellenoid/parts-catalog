@@ -43,6 +43,7 @@ import ArrowForwardIosIcon from '@mui/icons-material/ArrowForwardIos';
 import InventoryIcon from '@mui/icons-material/Inventory';
 import CloseIcon from '@mui/icons-material/Close';
 import AttachMoneyIcon from '@mui/icons-material/AttachMoney';
+import AssessmentIcon from '@mui/icons-material/Assessment';
 import { LogoutButton } from './buttons';
 import { useImportContext } from '../contexts/ImportContext';
 import { useNotificationContext } from '../contexts/NotificationContext';
@@ -394,6 +395,14 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
     handleCloseMenu();
   };
 
+  const triggerReport = () => {
+    // Викликатимемо глобальну функцію з restored/page.tsx
+    if (typeof window !== 'undefined' && (window as any).handleOpenReportDialog) {
+      (window as any).handleOpenReportDialog();
+    }
+    handleCloseMenu();
+  };
+
   const drawer = (
     <Box onClick={handleDrawerToggle} sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <Box>
@@ -713,7 +722,7 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
             vertical: 'bottom',
           }}
         >
-          <MenuItem 
+          <MenuItem
             onClick={triggerCreate}
             sx={{
               py: 1.5,
@@ -732,7 +741,26 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
               Створити автомобіль
             </Typography>
           </MenuItem>
-          <MenuItem 
+          <MenuItem
+            onClick={triggerReport}
+            sx={{
+              py: 1.5,
+              borderRadius: 1,
+              '&:hover': {
+                backgroundColor: 'secondary.main',
+                color: 'white',
+                '& .MuiSvgIcon-root': {
+                  color: 'white'
+                }
+              }
+            }}
+          >
+            <AssessmentIcon sx={{ mr: 1.5, fontSize: 22 }} />
+            <Typography variant="body2" fontWeight="medium">
+              Звіт
+            </Typography>
+          </MenuItem>
+          <MenuItem
             onClick={handleOpenSubmenu}
             sx={{
               py: 1.5,
