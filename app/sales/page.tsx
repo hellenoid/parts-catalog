@@ -2169,7 +2169,7 @@ export default function SalesPage() {
   const debouncedLoadShipments = useCallback(
     debounce(() => {
       loadShipments();
-    }, 500),
+    }, 2000),
     [invoiceDateFilter, invoiceNumberFilter, invoicePhoneFilter, invoiceRecipientFilter, includeArchived]
   );
 
@@ -2750,12 +2750,12 @@ export default function SalesPage() {
           setEditingSale(fullSale);
           
           // НЕ викликаємо loadSales() тут, щоб не перезавантажувати таблицю
-          // Замість цього оновлюємо тільки конкретний запис через optimistic update
+          // НЕ викликаємо updateSaleOptimistically при відкритті діалогу, щоб уникнути зникнення рядка при фільтрації
+          // Оптимістичне оновлення викликається тільки при фактичному збереженні змін
           // loadSales(); // Вимкнено, щоб уникнути перезавантаження таблиці
           
-          // Оновлюємо конкретний запис у таблиці через optimistic update
-          const saleWithInvoiceData = await loadInvoiceDataForSale(fullSale);
-          updateSaleOptimistically(saleWithInvoiceData);
+          // Завантажуємо дані накладних для відображення в діалозі (без оновлення таблиці)
+          await loadInvoiceDataForSale(fullSale);
           
           // Завантажуємо paymentInfo з бази даних, якщо воно є
           if (fullSale.paymentInfo) {
