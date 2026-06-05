@@ -96,6 +96,7 @@ import {
   TableHead,
   TableRow,
   Paper,
+  Typography,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import ClearIcon from '@mui/icons-material/Clear';
@@ -1339,7 +1340,9 @@ export default function RestoredPage() {
     filteredCars.forEach(car => {
       const userId = car.responsible || 'unknown';
       const user = users.find(u => u._id === userId);
-      const userName = user?.name || car.responsible || 'Не вказано';
+
+      // Пріоритет: ім'я з users, потім з car.responsibleName (якщо є), потім ID, потім 'Не вказано'
+      const userName = user?.name || car.responsibleName || (car.responsible ? car.responsible : 'Не вказано');
 
       if (!groupedByUser.has(userId)) {
         groupedByUser.set(userId, {
@@ -4131,11 +4134,17 @@ ${expensesList}
       <Dialog
         open={reportDialogOpen}
         onClose={() => setReportDialogOpen(false)}
-        maxWidth="lg"
+        maxWidth="md"
         fullWidth
+        sx={{
+          '& .MuiDialog-paper': {
+            maxWidth: '95vw',
+            maxHeight: '90vh'
+          }
+        }}
       >
-        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          Звіт по відновленим авто
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+          <Typography variant="h6">Звіт по відновленим авто</Typography>
           <IconButton
             onClick={() => setReportDialogOpen(false)}
             sx={{ ml: 2 }}
@@ -4145,7 +4154,7 @@ ${expensesList}
         </DialogTitle>
         <DialogContent>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3, pt: 2 }}>
-            <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-end' }}>
+            <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 2, alignItems: { xs: 'stretch', sm: 'flex-end' } }}>
               <TextField
                 label="Дата початку"
                 type="date"
@@ -4153,6 +4162,7 @@ ${expensesList}
                 onChange={(e) => setReportStartDate(e.target.value)}
                 InputLabelProps={{ shrink: true }}
                 sx={{ flex: 1 }}
+                fullWidth
               />
               <TextField
                 label="Дата кінця"
@@ -4161,29 +4171,31 @@ ${expensesList}
                 onChange={(e) => setReportEndDate(e.target.value)}
                 InputLabelProps={{ shrink: true }}
                 sx={{ flex: 1 }}
+                fullWidth
               />
               <Button
                 variant="contained"
                 onClick={generateReport}
+                fullWidth={{ xs: true, sm: false }}
               >
                 Сформувати звіт
               </Button>
             </Box>
 
             {reportData.length > 0 && (
-              <TableContainer component={Paper}>
-                <Table>
+              <TableContainer component={Paper} sx={{ maxHeight: 400, overflow: 'auto' }}>
+                <Table stickyHeader>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Відповідальний</TableCell>
-                      <TableCell align="right">Кількість авто</TableCell>
-                      <TableCell align="right">Винагорода USD</TableCell>
+                      <TableCell sx={{ minWidth: 120 }}>Відповідальний</TableCell>
+                      <TableCell align="right" sx={{ minWidth: 100 }}>Кількість авто</TableCell>
+                      <TableCell align="right" sx={{ minWidth: 120 }}>Винагорода USD</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
                     {reportData.map((data) => (
-                      <TableRow key={data.userId}>
-                        <TableCell sx={{ fontWeight: 'bold' }}>
+                      <TableRow key={data.userId} hover>
+                        <TableCell sx={{ fontWeight: 'bold', fontSize: { xs: '0.875rem', sm: '1rem' } }}>
                           {data.userName}
                         </TableCell>
                         <TableCell
@@ -4192,6 +4204,7 @@ ${expensesList}
                             cursor: 'pointer',
                             color: 'primary.main',
                             fontWeight: 'bold',
+                            fontSize: { xs: '0.875rem', sm: '1rem' },
                             '&:hover': {
                               textDecoration: 'underline',
                               backgroundColor: 'action.hover'
@@ -4201,19 +4214,19 @@ ${expensesList}
                         >
                           {data.totalCars}
                         </TableCell>
-                        <TableCell align="right">
+                        <TableCell align="right" sx={{ fontSize: { xs: '0.875rem', sm: '1rem' } }}>
                           {data.totalRewardUSD > 0 ? `$${data.totalRewardUSD.toLocaleString('uk-UA')}` : '-'}
                         </TableCell>
                       </TableRow>
                     ))}
                     <TableRow sx={{ backgroundColor: 'grey.100' }}>
-                      <TableCell sx={{ fontWeight: 'bold' }}>
+                      <TableCell sx={{ fontWeight: 'bold', fontSize: { xs: '0.875rem', sm: '1rem' } }}>
                         Всього
                       </TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 'bold' }}>
+                      <TableCell align="right" sx={{ fontWeight: 'bold', fontSize: { xs: '0.875rem', sm: '1rem' } }}>
                         {reportData.reduce((sum, data) => sum + data.totalCars, 0)}
                       </TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 'bold' }}>
+                      <TableCell align="right" sx={{ fontWeight: 'bold', fontSize: { xs: '0.875rem', sm: '1rem' } }}>
                         {reportData.reduce((sum, data) => sum + data.totalRewardUSD, 0) > 0
                           ? `$${reportData.reduce((sum, data) => sum + data.totalRewardUSD, 0).toLocaleString('uk-UA')}`
                           : '-'}
@@ -4239,9 +4252,15 @@ ${expensesList}
         onClose={() => setCarsDialogOpen(false)}
         maxWidth="lg"
         fullWidth
+        sx={{
+          '& .MuiDialog-paper': {
+            maxWidth: '95vw',
+            maxHeight: '90vh'
+          }
+        }}
       >
-        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          Автомобілі: {selectedReportUser?.userName}
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+          <Typography variant="h6">Автомобілі: {selectedReportUser?.userName}</Typography>
           <IconButton
             onClick={() => setCarsDialogOpen(false)}
             sx={{ ml: 2 }}
@@ -4252,41 +4271,41 @@ ${expensesList}
         <DialogContent>
           {selectedReportUser && (
             <Box sx={{ pt: 2 }}>
-              <TableContainer component={Paper}>
-                <Table>
+              <TableContainer component={Paper} sx={{ maxHeight: 400, overflow: 'auto' }}>
+                <Table stickyHeader>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Номер</TableCell>
-                      <TableCell>Марка/Модель</TableCell>
-                      <TableCell>Рік</TableCell>
-                      <TableCell>Статус</TableCell>
-                      <TableCell align="right">Винагорода</TableCell>
-                      <TableCell>Дата створення</TableCell>
+                      <TableCell sx={{ minWidth: 80 }}>Номер</TableCell>
+                      <TableCell sx={{ minWidth: 150 }}>Марка/Модель</TableCell>
+                      <TableCell sx={{ minWidth: 60 }}>Рік</TableCell>
+                      <TableCell sx={{ minWidth: 100 }}>Статус</TableCell>
+                      <TableCell align="right" sx={{ minWidth: 100 }}>Винагорода</TableCell>
+                      <TableCell sx={{ minWidth: 120 }}>Дата створення</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
                     {selectedReportUser.cars
                       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
                       .map((car) => (
-                        <TableRow key={car._id}>
-                          <TableCell sx={{ fontWeight: 'bold' }}>
+                        <TableRow key={car._id} hover>
+                          <TableCell sx={{ fontWeight: 'bold', fontSize: { xs: '0.875rem', sm: '1rem' } }}>
                             {car.restoredNumber || '-'}
                           </TableCell>
-                          <TableCell>
+                          <TableCell sx={{ fontSize: { xs: '0.875rem', sm: '1rem' } }}>
                             {car.brand} {car.model}
                           </TableCell>
-                          <TableCell>
+                          <TableCell sx={{ fontSize: { xs: '0.875rem', sm: '1rem' } }}>
                             {car.year || '-'}
                           </TableCell>
-                          <TableCell>
+                          <TableCell sx={{ fontSize: { xs: '0.875rem', sm: '1rem' } }}>
                             {car.status === 'available' ? 'Доступне' :
                              car.status === 'sold' ? 'Продане' :
                              car.status === 'in_transit' ? 'В дорозі' : car.status}
                           </TableCell>
-                          <TableCell align="right">
+                          <TableCell align="right" sx={{ fontSize: { xs: '0.875rem', sm: '1rem' } }}>
                             {car.rewardAmount ? `$${car.rewardAmount.toLocaleString('uk-UA')}` : '-'}
                           </TableCell>
-                          <TableCell>
+                          <TableCell sx={{ fontSize: { xs: '0.875rem', sm: '1rem' } }}>
                             {car.createdAt ? formatDate(car.createdAt) : '-'}
                           </TableCell>
                         </TableRow>
