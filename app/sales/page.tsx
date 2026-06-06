@@ -320,6 +320,97 @@ function EditableText({ value, onChange, sx, disabled = false, placeholder = '' 
   );
 }
 
+function EditableNumber({ value, onChange, sx, disabled = false, min = 1, max = Infinity }: { value: number; onChange: (value: number) => void; sx?: any; disabled?: boolean; min?: number; max?: number }) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [editValue, setEditValue] = useState(String(value));
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setEditValue(String(value));
+  }, [value]);
+
+  useEffect(() => {
+    if (isEditing && inputRef.current) {
+      inputRef.current.select();
+    }
+  }, [isEditing]);
+
+  const handleClick = () => {
+    if (disabled) return;
+    setIsEditing(true);
+    setEditValue(String(value));
+  };
+
+  const handleBlur = () => {
+    const numValue = parseInt(editValue, 10);
+    if (!isNaN(numValue) && numValue >= min && numValue <= max) {
+      onChange(numValue);
+    } else {
+      setEditValue(String(value));
+    }
+    setIsEditing(false);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      handleBlur();
+    } else if (e.key === 'Escape') {
+      setEditValue(String(value));
+      setIsEditing(false);
+    }
+  };
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newValue = e.target.value;
+    if (/^\d*$/.test(newValue)) {
+      setEditValue(newValue);
+    }
+  };
+
+  const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+    e.target.select();
+  };
+
+  if (isEditing) {
+    return (
+      <TextField
+        inputRef={inputRef}
+        size="small"
+        value={editValue}
+        onChange={handleChange}
+        onBlur={handleBlur}
+        onKeyDown={handleKeyDown}
+        onFocus={handleFocus}
+        autoFocus
+        disabled={disabled}
+        type="number"
+        inputProps={{ min, max }}
+        sx={{ ...sx, '& .MuiInputBase-input': { p: 1, textAlign: 'center' }, width: '60px' }}
+      />
+    );
+  }
+
+  return (
+    <Typography
+      variant="body2"
+      onClick={handleClick}
+      sx={{
+        ...sx,
+        cursor: disabled ? 'default' : 'pointer',
+        p: 1,
+        textAlign: 'center',
+        fontWeight: 600,
+        '&:hover': {
+          bgcolor: disabled ? 'transparent' : 'action.hover',
+          borderRadius: 1
+        }
+      }}
+    >
+      {value}
+    </Typography>
+  );
+}
+
 // Компонент для редагування ціни
 const EditablePrice = React.memo(function EditablePrice({ value, onChange, sx, showPercent = false, roundToInteger = false, disabled = false, itemForTooltip = null, usdRate = null, originalUsdRate = null, priceType = 'total', selectedInvoiceData = null, saleItems = null }: { 
   value: number; 
@@ -3622,12 +3713,16 @@ export default function SalesPage() {
           
           // Синхронізуємо saleItems з оновленими даними сервера
           // Зберігаємо існуючі ID для товарів, щоб локальні зміни працювали коректно
+          // Зберігаємо локальні значення quantity перед синхронізацією
+          const localQuantities = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.quantity]));
+          
           if (savedSale.saleItems && savedSale.saleItems.length > 0) {
             const existingItemsMap = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.id]));
             
             const updatedSaleItems = savedSale.saleItems.map((saleItem: any, index: number) => {
               const key = `${saleItem.partId || saleItem.itemNumber}-${index}`;
               const existingId = existingItemsMap.get(key);
+              const localQuantity = localQuantities.get(key);
               
               // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
               const manualId = saleItem.partId 
@@ -3640,7 +3735,7 @@ export default function SalesPage() {
                 itemNumber: saleItem.itemNumber || '',
                 name: saleItem.name || '',
                 brandModel: saleItem.brandModel || '',
-                quantity: saleItem.quantity || 1,
+                quantity: localQuantity !== undefined ? localQuantity : (saleItem.quantity || 1),
                 price: saleItem.price || 0,
                 price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
                 price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
@@ -3914,6 +4009,9 @@ export default function SalesPage() {
         setEditingSale(savedSale);
         
         // Синхронізуємо saleItems з оновленими даними сервера (зберігаємо стабільні id)
+        // Зберігаємо локальні значення quantity перед синхронізацією
+        const localQuantities = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.quantity]));
+        
         let syncedSaleItems = saleItems;
         if (savedSale.saleItems && savedSale.saleItems.length > 0) {
           const existingItemsMap = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.id]));
@@ -3921,6 +4019,7 @@ export default function SalesPage() {
           syncedSaleItems = savedSale.saleItems.map((saleItem: any, index: number) => {
             const key = `${saleItem.partId || saleItem.itemNumber}-${index}`;
             const existingId = existingItemsMap.get(key);
+            const localQuantity = localQuantities.get(key);
             
             const manualId = saleItem.partId 
               ? undefined 
@@ -3932,7 +4031,7 @@ export default function SalesPage() {
               itemNumber: saleItem.itemNumber || '',
               name: saleItem.name || '',
               brandModel: saleItem.brandModel || '',
-              quantity: saleItem.quantity || 1,
+              quantity: localQuantity !== undefined ? localQuantity : (saleItem.quantity || 1),
               price: saleItem.price || 0,
               price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
               price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
@@ -4240,12 +4339,16 @@ export default function SalesPage() {
         
         // Синхронізуємо saleItems з оновленими даними сервера
         // Зберігаємо існуючі ID для товарів, щоб локальні зміни працювали коректно
+        // Зберігаємо локальні значення quantity перед синхронізацією
+        const localQuantities = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.quantity]));
+        
         if (updatedSale.saleItems && updatedSale.saleItems.length > 0) {
           const existingItemsMap = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.id]));
           
           const updatedSaleItems = updatedSale.saleItems.map((saleItem: any, index: number) => {
             const key = `${saleItem.partId || saleItem.itemNumber}-${index}`;
             const existingId = existingItemsMap.get(key);
+            const localQuantity = localQuantities.get(key);
             
             // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
             const manualId = saleItem.partId 
@@ -4258,7 +4361,7 @@ export default function SalesPage() {
               itemNumber: saleItem.itemNumber || '',
               name: saleItem.name || '',
               brandModel: saleItem.brandModel || '',
-              quantity: saleItem.quantity || 1,
+              quantity: localQuantity !== undefined ? localQuantity : (saleItem.quantity || 1),
               price: saleItem.price || 0,
               price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
               price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
@@ -4493,12 +4596,16 @@ export default function SalesPage() {
         
         // Синхронізуємо saleItems з оновленими даними сервера
         // Зберігаємо існуючі ID для товарів, щоб локальні зміни працювали коректно
+        // Зберігаємо локальні значення quantity перед синхронізацією
+        const localQuantities = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.quantity]));
+        
         if (updatedSale.saleItems && updatedSale.saleItems.length > 0) {
           const existingItemsMap = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.id]));
           
           const updatedSaleItems = updatedSale.saleItems.map((saleItem: any, index: number) => {
             const key = `${saleItem.partId || saleItem.itemNumber}-${index}`;
             const existingId = existingItemsMap.get(key);
+            const localQuantity = localQuantities.get(key);
             
             // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
             const manualId = saleItem.partId 
@@ -4511,7 +4618,7 @@ export default function SalesPage() {
               itemNumber: saleItem.itemNumber || '',
               name: saleItem.name || '',
               brandModel: saleItem.brandModel || '',
-              quantity: saleItem.quantity || 1,
+              quantity: localQuantity !== undefined ? localQuantity : (saleItem.quantity || 1),
               price: saleItem.price || 0,
               price1: saleItem.price1 !== undefined && saleItem.price1 !== null ? saleItem.price1 : (saleItem.price !== undefined && saleItem.price !== null ? saleItem.price : 0),
               price2: saleItem.price2 !== undefined && saleItem.price2 !== null ? saleItem.price2 : 0,
@@ -7855,9 +7962,17 @@ export default function SalesPage() {
                                   >
                                     <RemoveIcon fontSize="small" />
                                   </IconButton>
-                                  <Typography variant="body2" sx={{ minWidth: '30px', textAlign: 'center', fontWeight: 600 }}>
-                                    {item.quantity}
-                                  </Typography>
+                                  <EditableNumber
+                                    value={item.quantity}
+                                    onChange={(newValue) => {
+                                      const maxQuantity = item.available !== undefined ? item.available : Infinity;
+                                      if (newValue >= 1 && newValue <= maxQuantity) {
+                                        updateSaleItem(item.id, { quantity: newValue });
+                                      }
+                                    }}
+                                    min={1}
+                                    max={item.available !== undefined ? item.available : Infinity}
+                                  />
                                   <IconButton 
                                     size="small"
                                     onClick={() => {
@@ -8033,9 +8148,17 @@ export default function SalesPage() {
                           >
                             <RemoveIcon fontSize="small" />
                           </IconButton>
-                          <Typography variant="body2" sx={{ minWidth: '30px', textAlign: 'center' }}>
-                            {item.quantity}
-                          </Typography>
+                          <EditableNumber
+                            value={item.quantity}
+                            onChange={(newValue) => {
+                              const maxQuantity = item.available !== undefined ? item.available : Infinity;
+                              if (newValue >= 1 && newValue <= maxQuantity) {
+                                updateSaleItem(item.id, { quantity: newValue });
+                              }
+                            }}
+                            min={1}
+                            max={item.available !== undefined ? item.available : Infinity}
+                          />
                           <IconButton 
                             size="small"
                             onClick={() => {
