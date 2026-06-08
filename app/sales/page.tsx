@@ -2918,6 +2918,38 @@ export default function SalesPage() {
       // Спочатку перевіряємо, чи є saleItems (нові замовлення з збереженими цінами)
       if (fullSale.saleItems && fullSale.saleItems.length > 0) {
         // Використовуємо збережені товари з цінами
+        // Завантажуємо актуальну наявність для товарів з partId
+        const partIds = fullSale.saleItems
+          .filter((item: any) => item.partId)
+          .map((item: any) => item.partId);
+        
+        const partAvailabilityMap = new Map<string, number>();
+        
+        if (partIds.length > 0) {
+          // Паралельно завантажуємо наявність для всіх товарів
+          const availabilityPromises = partIds.map(async (partId: string) => {
+            try {
+              const partResponse = await fetch(`/api/parts/${partId}`, {
+                credentials: 'include',
+              });
+              if (partResponse.ok) {
+                const part = await partResponse.json();
+                return { partId, available: part.available };
+              }
+            } catch (error) {
+              console.error(`Error loading availability for part ${partId}:`, error);
+            }
+            return { partId, available: undefined };
+          });
+          
+          const availabilityResults = await Promise.all(availabilityPromises);
+          availabilityResults.forEach(({ partId, available }) => {
+            if (available !== undefined) {
+              partAvailabilityMap.set(partId, available);
+            }
+          });
+        }
+        
         fullSale.saleItems.forEach((saleItem: any, index: number) => {
           const item: {
             id: string;
@@ -2948,7 +2980,7 @@ export default function SalesPage() {
             priceExtra: saleItem.priceExtra ?? 0,
             priceExtraPlus: saleItem.priceExtraPlus ?? 0,
             pricePercent: saleItem.pricePercent ?? 7,
-            available: saleItem.partId ? undefined : 1,
+            available: saleItem.partId ? partAvailabilityMap.get(saleItem.partId) : 1,
             returnedQuantity: saleItem.returnedQuantity || 0,
             // При завантаженні не встановлюємо прапорець - він буде встановлений тільки при ручній зміні
             isExtraManuallySet: false
@@ -2979,6 +3011,7 @@ export default function SalesPage() {
                 priceExtra?: number;
                 priceExtraPlus?: number;
                 pricePercent?: number;
+                available?: number;
                 returnedQuantity?: number;
                 isExtraManuallySet?: boolean;
               } = {
@@ -2994,6 +3027,7 @@ export default function SalesPage() {
                 priceExtra: 0,
                 priceExtraPlus: 0,
                 pricePercent: 7,
+                available: part.available,
                 returnedQuantity: 0,
                 isExtraManuallySet: false
               };
@@ -3713,8 +3747,9 @@ export default function SalesPage() {
           
           // Синхронізуємо saleItems з оновленими даними сервера
           // Зберігаємо існуючі ID для товарів, щоб локальні зміни працювали коректно
-          // Зберігаємо локальні значення quantity перед синхронізацією
+          // Зберігаємо локальні значення quantity та available перед синхронізацією
           const localQuantities = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.quantity]));
+          const localAvailable = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.available]));
           
           if (savedSale.saleItems && savedSale.saleItems.length > 0) {
             const existingItemsMap = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.id]));
@@ -3723,6 +3758,7 @@ export default function SalesPage() {
               const key = `${saleItem.partId || saleItem.itemNumber}-${index}`;
               const existingId = existingItemsMap.get(key);
               const localQuantity = localQuantities.get(key);
+              const localAvail = localAvailable.get(key);
               
               // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
               const manualId = saleItem.partId 
@@ -3742,7 +3778,7 @@ export default function SalesPage() {
                 priceExtra: saleItem.priceExtra ?? 0,
                 priceExtraPlus: saleItem.priceExtraPlus ?? 0,
                 pricePercent: saleItem.pricePercent ?? 7,
-                available: saleItem.partId ? undefined : 1,
+                available: localAvail !== undefined ? localAvail : (saleItem.partId ? undefined : 1),
                 returnedQuantity: saleItem.returnedQuantity || 0,
                 isExtraManuallySet: false
               };
@@ -4009,8 +4045,9 @@ export default function SalesPage() {
         setEditingSale(savedSale);
         
         // Синхронізуємо saleItems з оновленими даними сервера (зберігаємо стабільні id)
-        // Зберігаємо локальні значення quantity перед синхронізацією
+        // Зберігаємо локальні значення quantity та available перед синхронізацією
         const localQuantities = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.quantity]));
+        const localAvailable = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.available]));
         
         let syncedSaleItems = saleItems;
         if (savedSale.saleItems && savedSale.saleItems.length > 0) {
@@ -4020,6 +4057,7 @@ export default function SalesPage() {
             const key = `${saleItem.partId || saleItem.itemNumber}-${index}`;
             const existingId = existingItemsMap.get(key);
             const localQuantity = localQuantities.get(key);
+            const localAvail = localAvailable.get(key);
             
             const manualId = saleItem.partId 
               ? undefined 
@@ -4038,7 +4076,7 @@ export default function SalesPage() {
               priceExtra: saleItem.priceExtra ?? 0,
               priceExtraPlus: saleItem.priceExtraPlus ?? 0,
               pricePercent: saleItem.pricePercent ?? 7,
-              available: saleItem.partId ? undefined : 1,
+              available: localAvail !== undefined ? localAvail : (saleItem.partId ? undefined : 1),
               returnedQuantity: saleItem.returnedQuantity || 0,
               isExtraManuallySet: false
             };
@@ -4339,8 +4377,9 @@ export default function SalesPage() {
         
         // Синхронізуємо saleItems з оновленими даними сервера
         // Зберігаємо існуючі ID для товарів, щоб локальні зміни працювали коректно
-        // Зберігаємо локальні значення quantity перед синхронізацією
+        // Зберігаємо локальні значення quantity та available перед синхронізацією
         const localQuantities = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.quantity]));
+        const localAvailable = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.available]));
         
         if (updatedSale.saleItems && updatedSale.saleItems.length > 0) {
           const existingItemsMap = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.id]));
@@ -4349,6 +4388,7 @@ export default function SalesPage() {
             const key = `${saleItem.partId || saleItem.itemNumber}-${index}`;
             const existingId = existingItemsMap.get(key);
             const localQuantity = localQuantities.get(key);
+            const localAvail = localAvailable.get(key);
             
             // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
             const manualId = saleItem.partId 
@@ -4368,7 +4408,7 @@ export default function SalesPage() {
               priceExtra: saleItem.priceExtra ?? 0,
               priceExtraPlus: saleItem.priceExtraPlus ?? 0,
               pricePercent: saleItem.pricePercent ?? 7,
-              available: saleItem.partId ? undefined : 1,
+              available: localAvail !== undefined ? localAvail : (saleItem.partId ? undefined : 1),
               returnedQuantity: saleItem.returnedQuantity || 0,
               isExtraManuallySet: false
             };
@@ -4596,8 +4636,9 @@ export default function SalesPage() {
         
         // Синхронізуємо saleItems з оновленими даними сервера
         // Зберігаємо існуючі ID для товарів, щоб локальні зміни працювали коректно
-        // Зберігаємо локальні значення quantity перед синхронізацією
+        // Зберігаємо локальні значення quantity та available перед синхронізацією
         const localQuantities = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.quantity]));
+        const localAvailable = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.available]));
         
         if (updatedSale.saleItems && updatedSale.saleItems.length > 0) {
           const existingItemsMap = new Map((saleItems || []).map((item, index) => [`${item.partId || item.itemNumber}-${index}`, item.id]));
@@ -4606,6 +4647,7 @@ export default function SalesPage() {
             const key = `${saleItem.partId || saleItem.itemNumber}-${index}`;
             const existingId = existingItemsMap.get(key);
             const localQuantity = localQuantities.get(key);
+            const localAvail = localAvailable.get(key);
             
             // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
             const manualId = saleItem.partId 
@@ -4625,7 +4667,7 @@ export default function SalesPage() {
               priceExtra: saleItem.priceExtra ?? 0,
               priceExtraPlus: saleItem.priceExtraPlus ?? 0,
               pricePercent: saleItem.pricePercent ?? 7,
-              available: saleItem.partId ? undefined : 1,
+              available: localAvail !== undefined ? localAvail : (saleItem.partId ? undefined : 1),
               returnedQuantity: saleItem.returnedQuantity || 0,
               isExtraManuallySet: false
             };
