@@ -2918,38 +2918,6 @@ export default function SalesPage() {
       // Спочатку перевіряємо, чи є saleItems (нові замовлення з збереженими цінами)
       if (fullSale.saleItems && fullSale.saleItems.length > 0) {
         // Використовуємо збережені товари з цінами
-        // Завантажуємо актуальну наявність для товарів з partId
-        const partIds = fullSale.saleItems
-          .filter((item: any) => item.partId)
-          .map((item: any) => item.partId);
-        
-        const partAvailabilityMap = new Map<string, number>();
-        
-        if (partIds.length > 0) {
-          // Паралельно завантажуємо наявність для всіх товарів
-          const availabilityPromises = partIds.map(async (partId: string) => {
-            try {
-              const partResponse = await fetch(`/api/parts/${partId}`, {
-                credentials: 'include',
-              });
-              if (partResponse.ok) {
-                const part = await partResponse.json();
-                return { partId, available: part.available };
-              }
-            } catch (error) {
-              console.error(`Error loading availability for part ${partId}:`, error);
-            }
-            return { partId, available: undefined };
-          });
-          
-          const availabilityResults = await Promise.all(availabilityPromises);
-          availabilityResults.forEach(({ partId, available }) => {
-            if (available !== undefined) {
-              partAvailabilityMap.set(partId, available);
-            }
-          });
-        }
-        
         fullSale.saleItems.forEach((saleItem: any, index: number) => {
           const item: {
             id: string;
@@ -2980,7 +2948,7 @@ export default function SalesPage() {
             priceExtra: saleItem.priceExtra ?? 0,
             priceExtraPlus: saleItem.priceExtraPlus ?? 0,
             pricePercent: saleItem.pricePercent ?? 7,
-            available: saleItem.partId ? partAvailabilityMap.get(saleItem.partId) : 1,
+            available: saleItem.available !== undefined ? saleItem.available : (saleItem.partId ? undefined : 1),
             returnedQuantity: saleItem.returnedQuantity || 0,
             // При завантаженні не встановлюємо прапорець - він буде встановлений тільки при ручній зміні
             isExtraManuallySet: false
