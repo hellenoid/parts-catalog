@@ -1,5 +1,4 @@
 import { Providers } from './providers';
-import UpdateNotification from './components/UpdateNotification';
 import Navigation from './components/Navigation';
 import { headers } from 'next/headers';
 
@@ -23,7 +22,6 @@ export default function RootLayout({
           <Navigation>
             {children}
           </Navigation>
-          <UpdateNotification />
         </Providers>
       </body>
     </html>

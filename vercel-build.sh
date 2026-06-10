@@ -8,10 +8,6 @@ echo "🚀 Початок збірки..."
 echo "📦 Генерація Prisma клієнта..."
 npx prisma generate --schema=./prisma/schema.prisma
 
-# Генеруємо build version файл
-echo "🔢 Генерація build version..."
-node scripts/generate-build-version.js
-
 # Перевіряємо змінні середовища
 echo "🔍 Перевірка змінних середовища..."
 if [ -z "$DATABASE_URL" ]; then

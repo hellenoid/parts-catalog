@@ -1,6 +1,5 @@
 const fs = require('fs');
 const path = require('path');
-const { generateBuildVersion } = require('./generate-build-version');
 
 // Функція для оновлення версії в package.json
 function updateVersion() {
@@ -49,9 +48,6 @@ function updateVersion() {
     updateVersionInLockFile(newVersion);
     
     console.log(`Версія оновлена з ${versionParts.join('.')} на ${newVersion}`);
-    
-    // Генеруємо build-version.json
-    generateBuildVersion();
     
     return newVersion;
   } catch (error) {
@@ -142,9 +138,6 @@ function updateMinorVersion() {
     
     console.log(`Minor версія оновлена з ${versionParts.join('.')} на ${newVersion}`);
     
-    // Генеруємо build-version.json
-    generateBuildVersion();
-    
     return newVersion;
   } catch (error) {
     console.error('Помилка при оновленні minor версії:', error);
@@ -173,9 +166,6 @@ function updateMajorVersion() {
     updateVersionInLockFile(newVersion);
     
     console.log(`Major версія оновлена з ${versionParts.join('.')} на ${newVersion}`);
-    
-    // Генеруємо build-version.json
-    generateBuildVersion();
     
     return newVersion;
   } catch (error) {
