@@ -1539,8 +1539,10 @@ export default function SalesPage() {
     // Якщо перевищує, коригуємо Екстра пропорційно
     const excess = totalInUSD - maxTotalInUSD;
     const totalExtra = items.reduce((sum, item) => {
+      const priceExtra = item.priceExtra ?? 0;
+      const priceExtraPlus = item.priceExtraPlus ?? 0;
       const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
-      return sum + ((item.priceExtra ?? 0) * Math.max(0, effectiveQuantity));
+      return sum + ((priceExtra + priceExtraPlus) * Math.max(0, effectiveQuantity));
     }, 0);
 
     if (totalExtra <= 0) {
@@ -4828,7 +4830,10 @@ export default function SalesPage() {
 
       const sum1USD = effectiveItems.reduce((sum, item) => {
         const price1 = item.price1 ?? item.price ?? 0;
-        return sum + price1 * item.effectiveQuantity;
+        const price2 = item.price2 ?? 0;
+        const priceExtra = item.priceExtra ?? 0;
+        const priceExtraPlus = item.priceExtraPlus ?? 0;
+        return sum + (price1 + price2 + priceExtra + priceExtraPlus) * item.effectiveQuantity;
       }, 0);
 
       const usdRateToUse = usdRate && usdRate > 0 ? usdRate : 0;
@@ -5268,8 +5273,10 @@ export default function SalesPage() {
     return sale.saleItems.reduce((sum, item) => {
       const price1 = item.price1 ?? item.price ?? 0;
       const price2 = item.price2 ?? 0;
+      const priceExtra = item.priceExtra ?? 0;
+      const priceExtraPlus = item.priceExtraPlus ?? 0;
       const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
-      return sum + ((price1 + price2) * Math.max(0, effectiveQuantity));
+      return sum + ((price1 + price2 + priceExtra + priceExtraPlus) * Math.max(0, effectiveQuantity));
     }, 0);
   };
 
@@ -5728,10 +5735,12 @@ export default function SalesPage() {
         </Box>
         {items.map((item, index) => {
           const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
-          // Використовуємо ціну, збережену в замовленні (price1 + price2 - повна ціна)
+          // Використовуємо ціну, збережену в замовленні (price1 + price2 + priceExtra + priceExtraPlus - повна ціна)
           const price1 = (item as any).price1 || item.price || 0;
           const price2 = (item as any).price2 || 0;
-          const totalPrice = (price1 + price2) * Math.max(0, effectiveQuantity);
+          const priceExtra = (item as any).priceExtra || 0;
+          const priceExtraPlus = (item as any).priceExtraPlus || 0;
+          const totalPrice = (price1 + price2 + priceExtra + priceExtraPlus) * Math.max(0, effectiveQuantity);
           return (
             <Box key={`${item.itemNumber || 'unknown'}-${index}`} sx={{ mb: 1, pb: 1, borderBottom: index < items.length - 1 ? '1px solid rgba(255,255,255,0.1)' : 'none' }}>
               <Typography variant="body2" sx={{ fontWeight: 500 }}>
@@ -7144,8 +7153,9 @@ export default function SalesPage() {
                                       }, 0);
                                       const totalExtra = saleItems.reduce((sum, item) => {
                                         const priceExtra = item.priceExtra ?? 0;
+                                        const priceExtraPlus = item.priceExtraPlus ?? 0;
                                         const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
-                                        return sum + (priceExtra * Math.max(0, effectiveQuantity));
+                                        return sum + ((priceExtra + priceExtraPlus) * Math.max(0, effectiveQuantity));
                                       }, 0);
                                       const totalSum = sum1 + sum2 + totalExtra;
                                       
