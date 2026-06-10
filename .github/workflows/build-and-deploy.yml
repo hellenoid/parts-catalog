@@ -103,7 +103,6 @@ jobs:
           
           git add package.json
           git commit -m "Build version ${{ steps.version.outputs.version }}" || exit 0
-          git push origin main || exit 0
         fi
         
     - name: Create tag
@@ -114,39 +113,4 @@ jobs:
           git config --global user.name "GitHub Actions"
           git config --global user.email "actions@github.com"
           git tag -a "v$VERSION" -m "Release version $VERSION"
-          git push origin "v$VERSION" || echo "Tag push failed (may already exist)"
         fi
-        
-    - name: Deploy to production
-      run: |
-        echo "Deploying version ${{ steps.version.outputs.version }} to production"
-        echo "⚠️  Add your deployment commands here"
-        echo "Example: rsync, scp, docker deploy, etc."
-        # Example commands:
-        # rsync -avz --delete build/ user@server:/path/to/app/
-        # docker build -t myapp:${{ steps.version.outputs.version }} .
-        # docker push myapp:${{ steps.version.outputs.version }}
-        
-    - name: Create Release
-      if: github.event.inputs.version_type != 'none' || github.event_name == 'push'
-      uses: softprops/action-gh-release@v2
-      with:
-        tag_name: v${{ steps.version.outputs.version }}
-        name: Release v${{ steps.version.outputs.version }}
-        draft: false
-        prerelease: false
-        body: |
-          ## Changes in v${{ steps.version.outputs.version }}
-          
-          ### Version Type: ${{ github.event.inputs.version_type || 'patch' }}
-          
-          ### Build Information
-          - **Commit**: ${{ github.sha }}
-          - **Branch**: ${{ github.ref_name }}
-          - **Build Date**: ${{ github.event.head_commit.timestamp }}
-          
-          ### Deployment
-          - **Environment**: Production
-          - **Status**: ${{ job.status }}
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
