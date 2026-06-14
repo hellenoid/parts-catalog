@@ -5,18 +5,29 @@ export async function GET() {
   try {
     const db = await connectToDatabase();
     if (!db) {
+      console.error('Database connection failed');
       return NextResponse.json({ error: 'Database connection failed' }, { status: 500 });
     }
+
+    // Перевіряємо, чи існує колекція
+    const collections = await db.listCollections().toArray();
+    const collectionExists = collections.some(c => c.name === 'exportConfigs');
+
+    if (!collectionExists) {
+      console.log('Collection exportConfigs does not exist, returning empty array');
+      return NextResponse.json({ configs: [] });
+    }
+
     const configs = await db.collection('exportConfigs').find({}).sort({ updatedAt: -1 }).toArray();
-    
+
     console.log('Fetched configs:', configs.length);
-    
+
     // Конвертуємо ObjectId в строку для серіалізації
     const serializedConfigs = configs.map(config => ({
       ...config,
       _id: config._id.toString()
     }));
-    
+
     return NextResponse.json({ configs: serializedConfigs });
   } catch (error) {
     console.error('Error fetching export configs:', error);

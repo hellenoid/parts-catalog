@@ -227,11 +227,18 @@ export default function ExportConfigPage() {
   // Загружаємо доступні колонки з Каталогу запчастин
   const loadAvailableColumns = async () => {
     try {
+      console.log('Fetching catalog columns...');
       const response = await fetch('/api/catalog/columns');
+      console.log('Columns response status:', response.status);
+      
       if (response.ok) {
         const data = await response.json();
+        console.log('Columns data received:', data.columns?.length || 0);
         setAvailableColumns(data.columns || []);
         setColumnsWithDescriptions(data.columnsWithDescriptions || []);
+      } else {
+        const errorText = await response.text();
+        console.error('Error loading columns:', errorText);
       }
     } catch (error) {
       console.error('Error loading columns:', error);
@@ -241,15 +248,22 @@ export default function ExportConfigPage() {
   // Загружаємо приклад даних з бази
   const loadSampleData = async (startFrom?: string) => {
     try {
+      console.log('Fetching sample data...');
       // Якщо вказано стартовий номер, додаємо його як query параметр
-      const url = startFrom && startFrom.trim() !== '' 
+      const url = startFrom && startFrom.trim() !== ''
         ? `/api/catalog/sample?startFrom=${encodeURIComponent(startFrom.trim())}`
         : '/api/catalog/sample';
       
       const response = await fetch(url);
+      console.log('Sample data response status:', response.status);
+      
       if (response.ok) {
         const data = await response.json();
+        console.log('Sample data received:', data.sampleData?.length || 0);
         setSampleDataFromDB(data.sampleData);
+      } else {
+        const errorText = await response.text();
+        console.error('Error loading sample data:', errorText);
       }
     } catch (error) {
       console.error('Error loading sample data:', error);
@@ -260,10 +274,18 @@ export default function ExportConfigPage() {
   const loadConfigs = async () => {
     setLoading(true);
     try {
+      console.log('Fetching export configs...');
       const response = await fetch('/api/export-config');
+      console.log('Response status:', response.status);
+      
       if (response.ok) {
         const data = await response.json();
+        console.log('Configs data:', data);
         setConfigs(data.configs || []);
+      } else {
+        const errorText = await response.text();
+        console.error('Error response:', errorText);
+        showNotification(`Помилка завантаження конфігурацій: ${response.status}`, 'error');
       }
     } catch (error) {
       console.error('Error loading configs:', error);
@@ -274,6 +296,7 @@ export default function ExportConfigPage() {
   };
 
   useEffect(() => {
+    console.log('ExportConfigPage mounted, loading data...');
     loadConfigs();
     loadAvailableColumns();
     loadSampleData();
@@ -610,48 +633,6 @@ export default function ExportConfigPage() {
     setShowCloseWarning(false);
   };
 
-  // Допоміжна функція для застосування замін значень
-  const applyValueReplacements = (value: string, replacements?: Record<string, string>) => {
-    if (!replacements || Object.keys(replacements).length === 0) {
-      return value;
-    }
-
-    const originalValue = String(value);
-    const trimmedValue = originalValue.trim();
-    
-    // Спочатку перевіряємо, чи значення порожнє або дорівнює "—"
-    if (!trimmedValue || trimmedValue === '—') {
-      const emptyReplacement = replacements[''];
-      if (emptyReplacement !== undefined) {
-        return emptyReplacement;
-      }
-    }
-    
-    // Перевіряємо точний збіг (спочатку з trim, потім без trim)
-    let replacedValue = replacements[trimmedValue];
-    if (replacedValue !== undefined) {
-      return replacedValue;
-    }
-    
-    // Перевіряємо точний збіг без trim (для збереження форматування)
-    replacedValue = replacements[originalValue];
-    if (replacedValue !== undefined) {
-      return replacedValue;
-    }
-    
-    // Діагностика: логуємо, якщо заміна не знайдена
-    if (process.env.NODE_ENV === 'development') {
-      console.log('🔍 Value replacement check:', {
-        originalValue,
-        trimmedValue,
-        availableKeys: Object.keys(replacements),
-        found: false
-      });
-    }
-    
-    return originalValue;
-  };
-
   // Допоміжна функція для отримання прикладу значення для колонки
   const getExampleValueForColumn = (columnName: string) => {
     // Fallback дані для всіх полів
@@ -904,7 +885,7 @@ export default function ExportConfigPage() {
     const sampleDataArray = sampleDataFromDB.length > 0 ? sampleDataFromDB : [fallbackData];
 
     // Генеруємо заголовки з маппінгів (з номерами)
-    const headersWithMappings = editingConfig.columnMappings
+    const headersWithMappings = (editingConfig?.columnMappings || [])
       .map((m, idx) => ({ mapping: m, index: idx + 1 }))
       .filter(item => item.mapping.targetColumn); // Тільки з назвою цільового стовпця
     
@@ -926,70 +907,61 @@ export default function ExportConfigPage() {
         
         // Якщо обрано статичне значення і воно введено
         if (hasStaticOption && mapping.staticValue && mapping.staticValue.trim() !== '') {
-          const staticValueWithReplacements = applyValueReplacements(mapping.staticValue, mapping.valueReplacements);
-          values.push(staticValueWithReplacements);
+          values.push(mapping.staticValue);
         }
         
         // Додаємо значення з інших колонок
         for (const col of otherColumns) {
-          let valueToAdd: string;
-          
           // Обробка availability_status
           if (col === 'availability_status') {
             const free = sampleData.availability?.free ?? 0;
             const status = free > 0 ? 'В наявності' : 'Немає в наявності';
-            valueToAdd = status;
+            values.push(status);
           } else if (col === 'availability_quantity') {
             // Обробка availability_quantity
             const free = sampleData.availability?.free ?? 0;
-            valueToAdd = String(free);
+            values.push(String(free));
           } else if (col.startsWith('availability.')) {
             // Обробка полів наявності (availability.free, availability.reserved, availability.expected)
             const field = col.replace('availability.', '');
             const value = sampleData.availability?.[field];
             if (value !== undefined && value !== null) {
-              valueToAdd = String(value);
+              values.push(String(value));
             } else {
-              valueToAdd = '0';
+              values.push('0');
             }
           } else if (col === 'crossNumbers' && Array.isArray(sampleData[col])) {
-            valueToAdd = (sampleData[col] as string[]).join(', ');
+            values.push((sampleData[col] as string[]).join(', '));
           } else if (col === 'condition_icon' || col === 'condition_2') {
             // Обробка condition_icon або condition_2
             const oeValue = sampleData[col as keyof typeof sampleData];
             if (oeValue && oeValue !== '') {
-              valueToAdd = String(oeValue);
-            } else {
-              continue; // Пропускаємо порожні значення
+              values.push(String(oeValue));
             }
           } else if (col === 'donorPlus') {
             // Обробка donorPlus
             const oeValue = sampleData[col as keyof typeof sampleData];
             if (oeValue && oeValue !== '') {
-              valueToAdd = String(oeValue);
-            } else {
-              continue; // Пропускаємо порожні значення
+              values.push(String(oeValue));
             }
           } else if (col === 'oe_siteSection') {
             // Спеціальна обробка для oe_siteSection - використовуємо значення з sampleData
             const oeValue = sampleData[col as keyof typeof sampleData];
             if (oeValue && oeValue !== '') {
               // Значення вже правильно сформоване в sampleData (з "; " якщо є збіг в OE)
-              valueToAdd = String(oeValue);
+              values.push(String(oeValue));
             } else {
               // Якщо немає OE даних, показуємо стандартне значення
-              valueToAdd = 'Всі запчастини';
+              values.push('Всі запчастини');
             }
           } else if (col === 'images') {
             // Обробка зображень - масив URL
             const images = sampleData[col as keyof typeof sampleData];
             if (Array.isArray(images) && images.length > 0) {
               // Показуємо тільки перше зображення
-              valueToAdd = images[0];
+              values.push(images[0]);
             } else if (images) {
-              valueToAdd = String(images);
-            } else {
-              continue; // Пропускаємо порожні значення
+              values.push(String(images));
             }
           } else if (col === 'oe_crossNumbers') {
             // Спеціальна обробка для oe_crossNumbers - якщо немає в OE, використовуємо crossNumbers
@@ -997,88 +969,66 @@ export default function ExportConfigPage() {
             if (oeValue !== undefined && oeValue !== null && oeValue !== '') {
               // Якщо це масив, об'єднуємо через кому
               if (Array.isArray(oeValue) && oeValue.length > 0) {
-                valueToAdd = oeValue.join(', ');
+                values.push(oeValue.join(', '));
               } else if (typeof oeValue === 'string' && oeValue.trim() !== '') {
                 // Якщо це рядок
-                valueToAdd = oeValue;
+                values.push(oeValue);
               } else {
                 // Якщо порожній, використовуємо crossNumbers з каталогу
                 const crossNumbers = sampleData.crossNumbers;
                 if (Array.isArray(crossNumbers) && crossNumbers.length > 0) {
-                  valueToAdd = crossNumbers.join(', ');
+                  values.push(crossNumbers.join(', '));
                 } else if (crossNumbers) {
-                  valueToAdd = String(crossNumbers);
-                } else {
-                  continue; // Пропускаємо порожні значення
+                  values.push(String(crossNumbers));
                 }
               }
             } else {
               // Якщо немає в OE, використовуємо crossNumbers з каталогу
               const crossNumbers = sampleData.crossNumbers;
               if (Array.isArray(crossNumbers) && crossNumbers.length > 0) {
-                valueToAdd = crossNumbers.join(', ');
+                values.push(crossNumbers.join(', '));
               } else if (crossNumbers) {
-                valueToAdd = String(crossNumbers);
-              } else {
-                continue; // Пропускаємо порожні значення
+                values.push(String(crossNumbers));
               }
             }
           } else if (col === 'oe_group') {
             // oe_group має показувати Групу
             const oeGroupValue = sampleData.oe_group || sampleData.oe_category;
             if (oeGroupValue !== undefined && oeGroupValue !== null) {
-              valueToAdd = String(oeGroupValue);
-            } else {
-              continue; // Пропускаємо порожні значення
+              values.push(String(oeGroupValue));
             }
           } else if (col === 'oe_category' || col === 'oe_subgroup') {
             // oe_category/oe_subgroup має показувати Підгрупу
             const oeSubgroupValue = sampleData.oe_subgroup || sampleData.oe_category;
             if (oeSubgroupValue !== undefined && oeSubgroupValue !== null) {
-              valueToAdd = String(oeSubgroupValue);
-            } else {
-              continue; // Пропускаємо порожні значення
+              values.push(String(oeSubgroupValue));
             }
           } else if (col.startsWith('oe_')) {
             // Обробка інших OE полів
             const oeValue = sampleData[col as keyof typeof sampleData];
             if (oeValue !== undefined && oeValue !== null) {
-              valueToAdd = String(oeValue);
-            } else {
-              continue; // Пропускаємо порожні значення
+              values.push(String(oeValue));
             }
           } else if (col === 'group') {
             // group має показувати Групу
             const groupValue = sampleData.group;
             if (groupValue !== undefined && groupValue !== null) {
-              valueToAdd = String(groupValue);
-            } else {
-              continue; // Пропускаємо порожні значення
+              values.push(String(groupValue));
             }
           } else if (col === 'category' || col === 'subgroup') {
             // category/subgroup має показувати Підгрупу (але в базі це поле subgroup)
             const subgroupValue = sampleData.subgroup || sampleData.category;
             if (subgroupValue !== undefined && subgroupValue !== null) {
-              valueToAdd = String(subgroupValue);
-            } else {
-              continue; // Пропускаємо порожні значення
+              values.push(String(subgroupValue));
             }
           } else if (sampleData.hasOwnProperty(col)) {
             const value = sampleData[col as keyof typeof sampleData];
             // Додаємо значення, включаючи 0, false та інші "falsy" значення
             if (value !== undefined && value !== null) {
-              valueToAdd = String(value);
-            } else {
-              continue; // Пропускаємо порожні значення
+              // Додаємо всі значення, включаючи порожні рядки для коректної заміни
+              values.push(String(value));
             }
-          } else {
-            continue; // Пропускаємо невідомі колонки
           }
-          
-          // Застосовуємо заміни значень до кожного окремого значення перед об'єднанням
-          valueToAdd = applyValueReplacements(valueToAdd, mapping.valueReplacements);
-          
-          values.push(valueToAdd);
         }
 
         // Застосовуємо стратегію об'єднання
@@ -1090,12 +1040,10 @@ export default function ExportConfigPage() {
             result = values.join('');
             break;
           case 'concat-space':
-            // Фільтруємо порожні значення перед об'єднанням з пробілом
-            result = values.filter(v => v && v.trim() !== '').join(' ');
+            result = values.join(' ');
             break;
           case 'concat-comma':
-            // Фільтруємо порожні значення перед об'єднанням з комою
-            result = values.filter(v => v && v.trim() !== '').join(', ');
+            result = values.join(', ');
             break;
           case 'first':
             result = values[0] || '';
@@ -1121,8 +1069,7 @@ export default function ExportConfigPage() {
             result = foundResult;
             break;
           case 'custom':
-            // Фільтруємо порожні значення перед об'єднанням з кастомним роздільником
-            result = values.filter(v => v && v.trim() !== '').join(mapping.customSeparator || ' ');
+            result = values.join(mapping.customSeparator || ' ');
             break;
           default:
             result = values.join(' ');
@@ -1777,13 +1724,10 @@ export default function ExportConfigPage() {
                           const isStatic = columnName === '_static';
                           
                           // Отримуємо приклад значення через допоміжну функцію
-                          let exampleValue = getExampleValueForColumn(columnName);
-                          
-                          // Застосовуємо заміни значень, якщо вони вказані
-                          exampleValue = applyValueReplacements(exampleValue, mapping.valueReplacements);
+                          const exampleValue = getExampleValueForColumn(columnName);
                           
                           return (
-                            <li key={key} {...otherProps}>
+                            <li key={columnName || key} {...otherProps}>
                               <Box>
                                 <Typography variant="body2" fontWeight="medium">
                                   {typeof option === 'string' ? option : option.description}
@@ -1851,9 +1795,6 @@ export default function ExportConfigPage() {
                                     
                                     // Отримуємо приклад через допоміжну функцію
                                     let exampleValue = getExampleValueForColumn(columnName);
-                                    
-                                    // Застосовуємо заміни значень, якщо вони вказані
-                                    exampleValue = applyValueReplacements(exampleValue, mapping.valueReplacements);
                                     
                                     // Додаткова обробка для чипів: обрізаємо HTML описи до 50 символів
                                     if (columnName === 'oe_descriptionHTMLUA' || columnName === 'oe_descriptionHTMLRU' || 
@@ -1958,13 +1899,10 @@ export default function ExportConfigPage() {
                             const columnName = typeof option === 'string' ? option : option.name;
                             
                             // Отримуємо приклад значення через допоміжну функцію
-                            let exampleValue = getExampleValueForColumn(columnName);
-                            
-                            // Застосовуємо заміни значень, якщо вони вказані
-                            exampleValue = applyValueReplacements(exampleValue, mapping.valueReplacements);
+                            const exampleValue = getExampleValueForColumn(columnName);
                             
                             return (
-                              <li key={key} {...otherProps}>
+                              <li key={columnName || key} {...otherProps}>
                                 <Box>
                                   <Typography variant="body2" fontWeight="medium">
                                     {typeof option === 'string' ? option : option.description}
@@ -2012,9 +1950,6 @@ export default function ExportConfigPage() {
                                       
                                       // Отримуємо приклад через допоміжну функцію
                                       let exampleValue = getExampleValueForColumn(columnName);
-                                      
-                                      // Застосовуємо заміни значень, якщо вони вказані
-                                      exampleValue = applyValueReplacements(exampleValue, mapping.valueReplacements);
                                       
                                       // Додаткова обробка для чипів: обрізаємо HTML описи до 50 символів
                                       if (columnName === 'oe_descriptionHTMLUA' || columnName === 'oe_descriptionHTMLRU' || 
@@ -2081,7 +2016,7 @@ export default function ExportConfigPage() {
                           
                           // Оновлюємо mapping тільки якщо введено правильний формат
                           if (!inputValue.trim()) {
-                            updateColumnMapping(index, { ...mapping, valueReplacements: undefined, _inputValue: undefined });
+                            updateColumnMapping(index, { ...mapping, valueReplacements: undefined });
                             return;
                           }
                           

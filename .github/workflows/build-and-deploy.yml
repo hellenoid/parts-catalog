@@ -50,67 +50,8 @@ jobs:
           npm install
         fi
       
-    - name: Update version
-      if: github.event.inputs.version_type != 'none' || github.event_name == 'push'
-      run: |
-        VERSION_TYPE="${{ github.event.inputs.version_type || 'patch' }}"
-        FORCE_VERSION="${{ github.event.inputs.force_version }}"
-        
-        if [ -n "$FORCE_VERSION" ]; then
-          echo "Setting version to: $FORCE_VERSION"
-          npm version --no-git-tag-version $FORCE_VERSION
-        else
-          case $VERSION_TYPE in
-            "patch")
-              echo "Updating patch version"
-              npm run update-version
-              ;;
-            "minor")
-              echo "Updating minor version"
-              npm run update-minor
-              ;;
-            "major")
-              echo "Updating major version"
-              npm run update-major
-              ;;
-            *)
-              echo "No version update"
-              ;;
-          esac
-        fi
-      
-    - name: Get version info
-      id: version
-      run: |
-        VERSION=$(node -p "require('./package.json').version")
-        echo "version=$VERSION" >> $GITHUB_OUTPUT
-        echo "Current version: $VERSION"
-        
     - name: Build application
       run: |
-        echo "Building version: ${{ steps.version.outputs.version }}"
+        echo "Building application"
         export NODE_OPTIONS="--max-old-space-size=8192"
         npm run build
-        
-    - name: Commit version update
-      if: github.event.inputs.version_type != 'none' || github.event_name == 'push'
-      run: |
-        if git diff --quiet package.json; then
-          echo "No version changes to commit"
-        else
-          git config --global user.name "GitHub Actions"
-          git config --global user.email "actions@github.com"
-          
-          git add package.json
-          git commit -m "Build version ${{ steps.version.outputs.version }}" || exit 0
-        fi
-        
-    - name: Create tag
-      if: github.event.inputs.version_type != 'none' || github.event_name == 'push'
-      run: |
-        VERSION="${{ steps.version.outputs.version }}"
-        if [ -n "$VERSION" ] && ! git rev-parse "v$VERSION" >/dev/null 2>&1; then
-          git config --global user.name "GitHub Actions"
-          git config --global user.email "actions@github.com"
-          git tag -a "v$VERSION" -m "Release version $VERSION"
-        fi

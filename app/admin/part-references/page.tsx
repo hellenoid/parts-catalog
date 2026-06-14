@@ -56,7 +56,9 @@ import {
   AppBar,
   Toolbar,
   LinearProgress,
-  Skeleton
+  Skeleton,
+  Checkbox,
+  Alert
 } from '@mui/material';
 import { ADMIN_PAGE_CONFIG } from '../../lib/admin-page-config';
 import {
@@ -85,7 +87,8 @@ import {
   Image as ImageIcon,
   CloudUpload as CloudUploadIcon,
   ClearAll as ClearAllIcon,
-  Clear as ClearIcon
+  Clear as ClearIcon,
+  CheckBox as CheckboxIcon
 } from '@mui/icons-material';
 
 interface PartReference {
@@ -170,6 +173,10 @@ const PartReferencesPage = () => {
   const [showFilters, setShowFilters] = useState(false);
   const [deleteDialog, setDeleteDialog] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [bulkDeleteDialog, setBulkDeleteDialog] = useState(false);
+  const [selectedPartIds, setSelectedPartIds] = useState<Set<string>>(new Set());
+  const [bulkEditDialog, setBulkEditDialog] = useState(false);
+  const [linkedParts, setLinkedParts] = useState<PartReference[]>([]);
   const [cleanupDialog, setCleanupDialog] = useState(false);
   const [viewDialog, setViewDialog] = useState(false);
   const [viewPart, setViewPart] = useState<PartReference | null>(null);
@@ -199,6 +206,7 @@ const PartReferencesPage = () => {
   
   // Стан для ширини стовпців
   const [columnWidths, setColumnWidths] = useState<{[key: string]: number}>({
+    select: 40,
     partNumber: 100,
     crossNumbers: 200,
     nameUA: 200,
@@ -216,6 +224,7 @@ const PartReferencesPage = () => {
   // Функція для зміни ширини стовпців
   const handleColumnResize = (column: string, newWidth: number) => {
     const maxWidthMap: Record<string, number> = {
+      select: 40,
       partNumber: 100,
       crossNumbers: 200,
       nameUA: 200,
@@ -439,6 +448,9 @@ const PartReferencesPage = () => {
       setTotalCount(data.totalCount || 0);
       setHasLoadedOnce(true);
       
+      // Очищаємо вибрані запчастини при завантаженні нових даних
+      setSelectedPartIds(new Set());
+      
     } catch (error) {
       console.error('Error fetching part references:', error);
       showNotification('Помилка завантаження даних', 'error');
@@ -451,6 +463,7 @@ const PartReferencesPage = () => {
 
   // Визначення колонок для віртуальної таблиці
   const columns = useMemo(() => [
+    { field: 'select', label: '', minWidth: 40 },
     { field: 'partNumber', label: 'Номер на запчастині', minWidth: 80 },
     { field: 'crossNumbers', label: 'Крос-номери', minWidth: 100 },
     { field: 'nameUA', label: 'Назва UA', minWidth: 200 },
@@ -487,10 +500,21 @@ const PartReferencesPage = () => {
       }
     }
     
+    // Нормалізуємо crossNumbers - переконуємося, що це масив
+    let normalizedCrossNumbers: string[] = [];
+    if (part.crossNumbers) {
+      if (Array.isArray(part.crossNumbers)) {
+        normalizedCrossNumbers = part.crossNumbers;
+      } else if (typeof part.crossNumbers === 'string') {
+        // Якщо це рядок, розділяємо по комі
+        normalizedCrossNumbers = part.crossNumbers.split(',').map(n => n.trim()).filter(n => n);
+      }
+    }
+    
     setFormData({
       partNumber: part.partNumber || '',
-      crossNumbers: part.crossNumbers || [],
-      crossNumbersString: (part.crossNumbers || []).join(', '),
+      crossNumbers: normalizedCrossNumbers,
+      crossNumbersString: normalizedCrossNumbers.join(', '),
       nameUA: part.nameUA || '',
       alternativeNameUA: part.alternativeNameUA || '',
       nameRU: part.nameRU || '',
@@ -512,6 +536,11 @@ const PartReferencesPage = () => {
       additionalInfoRU: part?.additionalInfoRU || '',
       images: part?.images || []
     });
+
+    // Знаходимо пов'язані запчастини з повним збігом крос-номерів
+    const linked = findLinkedParts(part);
+    setLinkedParts(linked);
+
     setOpen(true);
   };
 
@@ -521,9 +550,153 @@ const PartReferencesPage = () => {
     setDeleteDialog(true);
   };
 
+  // Функція для вибору/зняття вибору запчастини
+  const handleSelectPart = (id: string) => {
+    setSelectedPartIds(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(id)) {
+        newSet.delete(id);
+      } else {
+        newSet.add(id);
+      }
+      return newSet;
+    });
+  };
+
+  // Функція для вибору всіх запчастин
+  const handleSelectAll = () => {
+    const allIds = partReferences.filter(p => p != null).map(p => p._id);
+    if (selectedPartIds.size === allIds.length) {
+      setSelectedPartIds(new Set());
+    } else {
+      setSelectedPartIds(new Set(allIds));
+    }
+  };
+
+  // Функція для відкриття діалогу видалення обраних запчастин
+  const handleBulkDelete = () => {
+    if (selectedPartIds.size === 0) {
+      showNotification('Оберіть хоча б одну запчастину для видалення', 'warning');
+      return;
+    }
+    setBulkDeleteDialog(true);
+  };
+
+  // Функція для підтвердження видалення обраних запчастин
+  const handleConfirmBulkDelete = async () => {
+    try {
+      const ids = Array.from(selectedPartIds);
+      
+      for (const id of ids) {
+        const response = await fetch(`/api/part-references/${id}`, {
+          method: 'DELETE',
+        });
+        
+        if (!response.ok) {
+          throw new Error(`Failed to delete part with id ${id}`);
+        }
+      }
+      
+      showNotification(`Видалено ${ids.length} запчастин`, 'success');
+      setSelectedPartIds(new Set());
+      setBulkDeleteDialog(false);
+      await fetchPartReferences();
+    } catch (error) {
+      console.error('Помилка видалення запчастин:', error);
+      showNotification('Помилка видалення запчастин', 'error');
+    }
+  };
+
+  // Функція для пошуку запчастин з повним збігом крос-номерів
+  const findLinkedParts = (part: PartReference): PartReference[] => {
+    // Нормалізуємо крос-номери поточної запчастини
+    let currentCrossNumbers: string[] = [];
+    if (part.crossNumbers) {
+      if (Array.isArray(part.crossNumbers)) {
+        currentCrossNumbers = part.crossNumbers.map(n => n.trim()).filter(n => n);
+      } else if (typeof part.crossNumbers === 'string') {
+        currentCrossNumbers = part.crossNumbers.split(',').map(n => n.trim()).filter(n => n);
+      }
+    }
+
+    // Якщо крос-номерів немає, повертаємо тільки поточну запчастину
+    if (currentCrossNumbers.length === 0) {
+      return [part];
+    }
+
+    // Нормалізуємо крос-номери для порівняння
+    const normalizedCurrent = currentCrossNumbers.map(n => normalizePartNumber(n)).sort();
+
+    // Знаходимо всі запчастини з повним збігом крос-номерів
+    const linked = partReferences.filter(p => {
+      if (!p || p._id === part._id) return false;
+
+      let partCrossNumbers: string[] = [];
+      if (p.crossNumbers) {
+        if (Array.isArray(p.crossNumbers)) {
+          partCrossNumbers = p.crossNumbers.map(n => n.trim()).filter(n => n);
+        } else if (typeof p.crossNumbers === 'string') {
+          partCrossNumbers = p.crossNumbers.split(',').map(n => n.trim()).filter(n => n);
+        }
+      }
+
+      if (partCrossNumbers.length === 0) return false;
+
+      const normalizedPart = partCrossNumbers.map(n => normalizePartNumber(n)).sort();
+
+      // Перевіряємо повний збіг
+      if (normalizedCurrent.length !== normalizedPart.length) return false;
+
+      return normalizedCurrent.every((num, i) => num === normalizedPart[i]);
+    });
+
+    return [part, ...linked];
+  };
+
+  // Функція для групового оновлення пов'язаних запчастин
+  const updateLinkedParts = async (dataToSave: any, originalCrossNumbers: string[]): Promise<void> => {
+    if (linkedParts.length <= 1) return; // Якщо тільки одна запчастина, нічого оновлювати
+
+    const newCrossNumbers = dataToSave.crossNumbers || [];
+    const addedNumbers = newCrossNumbers.filter((n: string) => !originalCrossNumbers.includes(n));
+
+    // Оновлюємо всі пов'язані запчастини
+    for (const part of linkedParts) {
+      if (part._id === editingPart?._id) continue; // Пропускаємо поточну запчастину
+
+      const updateData = {
+        ...dataToSave,
+        partNumber: part.partNumber, // Зберігаємо оригінальний номер
+        crossNumbers: newCrossNumbers // Оновлюємо крос-номери для всіх
+      };
+
+      await fetch(`/api/part-references/${part._id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updateData)
+      });
+    }
+
+    // Створюємо нові запчастини для доданих крос-номерів
+    for (const newNumber of addedNumbers) {
+      const copyData = {
+        ...dataToSave,
+        partNumber: newNumber,
+        crossNumbers: newCrossNumbers
+      };
+
+      await fetch('/api/part-references', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(copyData)
+      });
+    }
+  };
+
   const handleOpen = () => {
     resetForm();
     setEditingPart(null);
+    setLinkedParts([]);
     setCompatibleCars([]); // Очищуємо сумісні автомобілі для нової запчастини
     setOpen(true);
   };
@@ -531,6 +704,7 @@ const PartReferencesPage = () => {
   // Функція для очищення пошуку
   const handleClearSearch = () => {
     setSearchTerm('');
+    setSelectedPartIds(new Set());
   };
 
   const handleCopy = async (part: PartReference) => {
@@ -543,6 +717,25 @@ const PartReferencesPage = () => {
         existingPartNumbers.add(normalizePartNumber(p.partNumber));
       });
       
+      // Нормалізуємо crossNumbers - переконуємося, що це масив
+      let crossNumbersArray: string[] = [];
+      if (part.crossNumbers) {
+        if (Array.isArray(part.crossNumbers)) {
+          // Якщо це масив, об'єднуємо всі елементи в один рядок і розділяємо по комі
+          crossNumbersArray = part.crossNumbers.join(', ').split(',').map(n => n.trim()).filter(n => n);
+        } else if (typeof part.crossNumbers === 'string') {
+          // Якщо це рядок, розділяємо по комі
+          crossNumbersArray = part.crossNumbers.split(',').map(n => n.trim()).filter(n => n);
+        }
+      }
+      
+      console.log('📋 Cross numbers processing:', {
+        original: part.crossNumbers,
+        type: typeof part.crossNumbers,
+        isArray: Array.isArray(part.crossNumbers),
+        result: crossNumbersArray
+      });
+      
       // Функція для створення копії з конкретним номером
       const createCopy = async (newPartNumber: string) => {
         // Створюємо глибоку копію об'єкта
@@ -550,7 +743,7 @@ const PartReferencesPage = () => {
         
         // Оновлюємо необхідні поля
         copyData.partNumber = newPartNumber;
-        copyData.isCopy = true; // Флаг, що це копія для обходу перевірки унікальності
+        copyData.isCopy = true; // Флаг, що це копія для обходу перевірки унікальности
         
         // Копіюємо зображення (посилання, а не файли)
         if (part.images && part.images.length > 0) {
@@ -600,10 +793,10 @@ const PartReferencesPage = () => {
       }
 
       // Крос-номери
-      if (part.crossNumbers && part.crossNumbers.length > 0) {
+      if (crossNumbersArray.length > 0) {
         const skippedNumbers = [];
         
-        for (const crossNumber of part.crossNumbers) {
+        for (const crossNumber of crossNumbersArray) {
           const normalizedCrossNumber = normalizePartNumber(crossNumber);
           
           // Перевіряємо чи крос-номер не існує як основний номер
@@ -650,6 +843,16 @@ const PartReferencesPage = () => {
     }
 
     switch (column.field) {
+      case 'select':
+        return (
+          <Checkbox
+            checked={selectedPartIds.has(part._id)}
+            onChange={() => handleSelectPart(part._id)}
+            size="small"
+            sx={{ padding: '4px' }}
+          />
+        );
+
       case 'partNumber':
         return (
           <Tooltip 
@@ -673,9 +876,19 @@ const PartReferencesPage = () => {
         );
 
       case 'crossNumbers':
+        // Нормалізуємо crossNumbers для відображення
+        let crossNumbersDisplay = '-';
+        if (part?.crossNumbers) {
+          if (Array.isArray(part.crossNumbers)) {
+            crossNumbersDisplay = part.crossNumbers.join('; ');
+          } else if (typeof part.crossNumbers === 'string') {
+            crossNumbersDisplay = part.crossNumbers;
+          }
+        }
+        
         return (
           <Tooltip 
-            title={part?.crossNumbers ? part.crossNumbers.join('; ') : '-'}
+            title={crossNumbersDisplay}
             placement="top"
             arrow
             enterDelay={300}
@@ -689,7 +902,7 @@ const PartReferencesPage = () => {
                 display: 'block'
               }}
             >
-              {part?.crossNumbers ? part.crossNumbers.join('; ') : '-'}
+              {crossNumbersDisplay}
             </Typography>
           </Tooltip>
         );
@@ -834,7 +1047,7 @@ const PartReferencesPage = () => {
       default:
         return null;
     }
-  }, [copying, deleting, handleView, handleEdit, handleCopy, handleDelete]);
+  }, [copying, deleting, handleView, handleEdit, handleCopy, handleDelete, selectedPartIds, handleSelectPart]);
 
   // Функція для обробки кліку на рядок
   const handleRowClick = useCallback((part: PartReference) => {
@@ -1048,7 +1261,13 @@ const PartReferencesPage = () => {
         allExistingNumbers.add(normalizePartNumber(p.partNumber));
         // Додаємо всі крос-номери (нормалізовані)
         if (p.crossNumbers) {
-          p.crossNumbers.forEach(cn => {
+          let crossNumbersToCheck: string[] = [];
+          if (Array.isArray(p.crossNumbers)) {
+            crossNumbersToCheck = p.crossNumbers;
+          } else if (typeof p.crossNumbers === 'string') {
+            crossNumbersToCheck = p.crossNumbers.split(',').map(n => n.trim()).filter(n => n);
+          }
+          crossNumbersToCheck.forEach(cn => {
             allExistingNumbers.add(normalizePartNumber(cn));
           });
         }
@@ -1073,7 +1292,13 @@ const PartReferencesPage = () => {
             // Шукаємо в крос-номерах
             for (const p of partReferences) {
               if (p._id !== editingPart?._id && p.crossNumbers) {
-                const foundInCross = p.crossNumbers.find(cn => normalizePartNumber(cn) === normalizedPartNumber);
+                let crossNumbersToSearch: string[] = [];
+                if (Array.isArray(p.crossNumbers)) {
+                  crossNumbersToSearch = p.crossNumbers;
+                } else if (typeof p.crossNumbers === 'string') {
+                  crossNumbersToSearch = p.crossNumbers.split(',').map(n => n.trim()).filter(n => n);
+                }
+                const foundInCross = crossNumbersToSearch.find(cn => normalizePartNumber(cn) === normalizedPartNumber);
                 if (foundInCross) {
                   existingLocation = `в крос-номерах запчастини ${p.partNumber}`;
                   break;
@@ -1169,9 +1394,27 @@ const PartReferencesPage = () => {
       if (response.ok) {
         const responseData = await response.json();
         // API response logging removed
-        showNotification('Дані збережено успішно', 'success');
+
+        // Якщо це редагування і є пов'язані запчастини, оновлюємо їх
+        if (editingPart && linkedParts.length > 1) {
+          const originalCrossNumbers: string[] = [];
+          if (editingPart.crossNumbers) {
+            if (Array.isArray(editingPart.crossNumbers)) {
+              originalCrossNumbers.push(...editingPart.crossNumbers.map(n => n.trim()).filter(n => n));
+            } else if (typeof editingPart.crossNumbers === 'string') {
+              originalCrossNumbers.push(...editingPart.crossNumbers.split(',').map(n => n.trim()).filter(n => n));
+            }
+          }
+
+          await updateLinkedParts(dataToSave, originalCrossNumbers);
+          showNotification(`Дані збережено успішно. Оновлено ${linkedParts.length} запчастин`, 'success');
+        } else {
+          showNotification('Дані збережено успішно', 'success');
+        }
+
         setOpen(false);
         setEditingPart(null);
+        setLinkedParts([]);
         resetForm();
         // Перезавантажуємо дані з урахуванням поточних фільтрів
         fetchPartReferences();
@@ -1688,10 +1931,21 @@ const PartReferencesPage = () => {
       
       const csvRows = [
         ['Номер на запчастині', 'Крос-номери', 'Назва UA', 'Альтернативна назва UA', 'Назва RU', 'Альтернативна назва RU', 'Група', 'Підгрупа', 'Бренд', 'Марка та модель', 'Рік', 'Розділи сайту', 'Код двигуна', 'Код коробки передач', 'Сторона встановлення', 'Опис HTML UA', 'Опис HTML RU', 'Додаткова інформація UA', 'Додаткова інформація RU'],
-        ...allParts.map((part: PartReference) => [
-          part.partNumber || '',
-          part.crossNumbers ? part.crossNumbers.join('; ') : '',
-          part.nameUA || '',
+        ...allParts.map((part: PartReference) => {
+          // Нормалізуємо crossNumbers для експорту
+          let crossNumbersExport = '';
+          if (part.crossNumbers) {
+            if (Array.isArray(part.crossNumbers)) {
+              crossNumbersExport = part.crossNumbers.join('; ');
+            } else if (typeof part.crossNumbers === 'string') {
+              crossNumbersExport = part.crossNumbers;
+            }
+          }
+          
+          return [
+            part.partNumber || '',
+            crossNumbersExport,
+            part.nameUA || '',
           part.alternativeNameUA || '',
           part.nameRU || '',
           part.alternativeNameRU || '',
@@ -1708,7 +1962,8 @@ const PartReferencesPage = () => {
           part.descriptionHTMLRU || '',
           part.additionalInfoUA || '',
           part.additionalInfoRU || ''
-        ])
+        ];
+        })
       ];
       
       const csvContent = csvRows.map(row => row.map((cell: any) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -2291,8 +2546,51 @@ const PartReferencesPage = () => {
           <Box sx={{ 
             display: 'flex', 
             gap: 1,
-            justifyContent: 'flex-end'
+            justifyContent: 'flex-end',
+            alignItems: 'center'
           }}>
+            {/* Кнопка вибору всіх */}
+            <Tooltip title={selectedPartIds.size === partReferences.filter(p => p != null).length ? 'Зняти вибір усіх' : 'Вибрати всі'}>
+              <IconButton
+                sx={{ 
+                  backgroundColor: selectedPartIds.size > 0 ? 'primary.main' : 'grey.300',
+                  color: 'white',
+                  '&:hover': {
+                    backgroundColor: selectedPartIds.size > 0 ? 'primary.dark' : 'grey.400',
+                    transform: 'scale(1.05)'
+                  },
+                  transition: 'all 0.2s ease-in-out',
+                  width: 40,
+                  height: 40
+                }}
+                onClick={handleSelectAll}
+              >
+                <CheckboxIcon />
+              </IconButton>
+            </Tooltip>
+            
+            {/* Кнопка видалення обраних */}
+            {selectedPartIds.size > 0 && (
+              <Tooltip title={`Видалити обрані (${selectedPartIds.size})`}>
+                <IconButton
+                  sx={{ 
+                    backgroundColor: 'error.main',
+                    color: 'white',
+                    '&:hover': {
+                      backgroundColor: 'error.dark',
+                      transform: 'scale(1.05)'
+                    },
+                    transition: 'all 0.2s ease-in-out',
+                    width: 40,
+                    height: 40
+                  }}
+                  onClick={handleBulkDelete}
+                >
+                  <DeleteIcon />
+                </IconButton>
+              </Tooltip>
+            )}
+            
             <IconButton
               sx={{ 
                 backgroundColor: 'error.main',
@@ -2493,6 +2791,21 @@ const PartReferencesPage = () => {
                     zIndex: 1
                   }
                 }}>
+                  <TableCell sx={{ 
+                    width: 40,
+                    minWidth: 40,
+                    maxWidth: 40,
+                    padding: '8px 8px',
+                    position: 'relative'
+                  }}>
+                    <Checkbox
+                      checked={selectedPartIds.size === partReferences.filter(p => p != null).length && partReferences.filter(p => p != null).length > 0}
+                      indeterminate={selectedPartIds.size > 0 && selectedPartIds.size < partReferences.filter(p => p != null).length}
+                      onChange={handleSelectAll}
+                      size="small"
+                      sx={{ padding: '4px' }}
+                    />
+                  </TableCell>
                   <TableCell sx={{ 
                     width: columnWidths.partNumber, 
                     minWidth: 40, 
@@ -2829,11 +3142,24 @@ const PartReferencesPage = () => {
         </Box>
 
         {/* Діалог редагування */}
-        <Dialog open={open} onClose={() => setOpen(false)} maxWidth="lg" fullWidth>
+        <Dialog open={open} onClose={() => { setOpen(false); setLinkedParts([]); }} maxWidth="lg" fullWidth>
           <DialogTitle>
             {editingPart ? 'Редагувати запчастину' : 'Додати запчастину'}
           </DialogTitle>
           <DialogContent>
+            {editingPart && linkedParts.length > 1 && (
+              <Alert severity="info" sx={{ mb: 2 }}>
+                <Typography variant="body2">
+                  Знайдено <strong>{linkedParts.length}</strong> запчастин з повним збігом крос-номерів.
+                  Зміни будуть застосовані до всіх цих запчастин.
+                </Typography>
+                <Box sx={{ mt: 1 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    Пов'язані номери: {linkedParts.map(p => p.partNumber).join(', ')}
+                  </Typography>
+                </Box>
+              </Alert>
+            )}
             <Grid container spacing={2} sx={{ mt: 1 }}>
               <Grid item xs={12} md={6}>
                 <TextField
@@ -3515,6 +3841,24 @@ const PartReferencesPage = () => {
               Скасувати
             </Button>
             <Button onClick={confirmDelete} color="error" startIcon={<DeleteIcon />}>
+              Видалити
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Діалог підтвердження видалення декількох запчастин */}
+        <Dialog open={bulkDeleteDialog} onClose={() => setBulkDeleteDialog(false)}>
+          <DialogTitle>Видалення обраних запчастин</DialogTitle>
+          <DialogContent>
+            <Typography>
+              Ви впевнені, що хочете видалити {selectedPartIds.size} обраних запчастин? Цю дію неможливо скасувати.
+            </Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setBulkDeleteDialog(false)} startIcon={<CancelIcon />}>
+              Скасувати
+            </Button>
+            <Button onClick={handleConfirmBulkDelete} color="error" startIcon={<DeleteIcon />}>
               Видалити
             </Button>
           </DialogActions>

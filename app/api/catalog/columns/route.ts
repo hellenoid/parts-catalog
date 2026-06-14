@@ -80,13 +80,15 @@ export async function GET() {
     
     // Додаємо поля з OE бази запчастин з префіксом "oe_"
     if (sampleOEPart) {
-      const oeColumns = Object.keys(sampleOEPart).filter(key => 
-        !key.startsWith('_') && 
-        key !== 'createdAt' && 
+      const oeColumns = Object.keys(sampleOEPart).filter(key =>
+        !key.startsWith('_') &&
+        key !== 'createdAt' &&
         key !== 'updatedAt'
         // Більше не фільтруємо - додаємо всі поля з префіксом oe_
       );
-      oeColumns.forEach(key => {
+      // Видаляємо дублікати з oeColumns перед додаванням
+      const uniqueOEColumns = [...new Set(oeColumns)];
+      uniqueOEColumns.forEach(key => {
         const oeColumnName = `oe_${key}`;
         if (!allColumns.includes(oeColumnName)) {
           allColumns.push(oeColumnName);
@@ -94,8 +96,11 @@ export async function GET() {
       });
     }
 
+    // Видаляємо дублікати з allColumns перед створенням описів
+    const uniqueColumns = [...new Set(allColumns)];
+
     // Створюємо масив об'єктів з назвою та описом
-    const columnsWithDescriptions = allColumns.map(column => {
+    const columnsWithDescriptions = uniqueColumns.map(column => {
       const isTranslated = column.startsWith('translated_');
       const actualColumn = isTranslated ? column.replace('translated_', '') : column;
       
@@ -192,8 +197,15 @@ export async function GET() {
         description: descriptions[column] || column
       };
     });
-    
-    return NextResponse.json({ columns: allColumns, columnsWithDescriptions });
+
+    // Видаляємо дублікати з columnsWithDescriptions на основі name
+    const uniqueColumnsWithDescriptions = columnsWithDescriptions.filter((value, index, self) =>
+      index === self.findIndex((t) => (
+        t.name === value.name
+      ))
+    );
+
+    return NextResponse.json({ columns: uniqueColumns, columnsWithDescriptions: uniqueColumnsWithDescriptions });
   } catch (error) {
     console.error('Error fetching columns:', error);
     return NextResponse.json({ error: 'Error fetching columns' }, { status: 500 });
