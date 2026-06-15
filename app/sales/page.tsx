@@ -1248,15 +1248,14 @@ export default function SalesPage() {
 
   const [paymentDetailsDialogOpen, setPaymentDetailsDialogOpen] = useState(false);
   const [selectedShipment, setSelectedShipment] = useState<any>(null);
-  // Сума угоди в USD: ціни #1, #2, Екстра та Екстра+
+  // Сума угоди в USD: ціни #1, #2 та Екстра+ (без Екстра)
   const totalAmount = useMemo(() => {
     return saleItems.reduce((sum, item) => {
       const price1 = item.price1 ?? item.price ?? 0;
       const price2 = item.price2 ?? 0;
-      const priceExtra = item.priceExtra ?? 0;
       const priceExtraPlus = item.priceExtraPlus ?? 0;
       const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
-      return sum + (price1 + price2 + priceExtra + priceExtraPlus) * Math.max(0, effectiveQuantity);
+      return sum + (price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity);
     }, 0);
   }, [saleItems]);
   const [previousSaleDate, setPreviousSaleDate] = useState<string>('');
