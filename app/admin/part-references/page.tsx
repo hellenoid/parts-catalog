@@ -505,9 +505,9 @@ const PartReferencesPage = () => {
     if (part.crossNumbers) {
       if (Array.isArray(part.crossNumbers)) {
         normalizedCrossNumbers = part.crossNumbers;
-      } else if (typeof part.crossNumbers === 'string') {
+      } else if (typeof (part.crossNumbers as any) === 'string') {
         // Якщо це рядок, розділяємо по комі
-        normalizedCrossNumbers = part.crossNumbers.split(',').map(n => n.trim()).filter(n => n);
+        normalizedCrossNumbers = (part.crossNumbers as string).split(',').map(n => n.trim()).filter(n => n);
       }
     }
     

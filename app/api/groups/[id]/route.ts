@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import Group from '../../models/Group';
+import PartReference from '../../models/PartReference';
 
 export async function GET(
   request: NextRequest,
@@ -55,6 +56,20 @@ export async function PUT(
       );
     }
     
+    // Отримуємо поточну групу для порівняння назв
+    const currentGroup = await Group.findById(id);
+    
+    if (!currentGroup) {
+      return NextResponse.json(
+        { error: 'Group not found' },
+        { status: 404 }
+      );
+    }
+
+    // Зберігаємо старі назви для каскадного оновлення
+    const oldNameUA = currentGroup.nameUA;
+    const oldNameRU = currentGroup.nameRU;
+    
     // Перевірка чи група вже існує (виключаючи поточну)
     const existingGroup = await Group.findOne({
       $or: [
@@ -82,11 +97,20 @@ export async function PUT(
       { new: true, runValidators: true }
     );
     
-    if (!group) {
-      return NextResponse.json(
-        { error: 'Group not found' },
-        { status: 404 }
+    // Каскадне оновлення назв в part-references, якщо назви змінилися
+    if (group && (oldNameUA !== body.nameUA || oldNameRU !== body.nameRU)) {
+      // Оновлюємо записи де group співпадає з oldNameUA або oldNameRU
+      const updateResult = await PartReference.updateMany(
+        {
+          $or: [
+            { group: oldNameUA },
+            { group: oldNameRU }
+          ]
+        },
+        { $set: { group: body.nameUA } }
       );
+      
+      console.log(`🔄 Оновлено ${updateResult.modifiedCount} записів в part-references при зміні групи з "${oldNameUA}/${oldNameRU}" на "${body.nameUA}/${body.nameRU}"`);
     }
     
     return NextResponse.json(group);
