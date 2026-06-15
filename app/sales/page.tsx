@@ -5279,6 +5279,21 @@ export default function SalesPage() {
     }, 0);
   };
 
+  // Функція для обчислення суми замовлення БЕЗ Екстра (для відображення в таблиці)
+  const calculateAmountWithoutExtra = (sale: Sale): number => {
+    if (!sale.saleItems || sale.saleItems.length === 0) {
+      // Якщо немає saleItems, повертаємо amountInUSD (але це може бути застаріле значення)
+      return sale.amountInUSD || sale.amount || 0;
+    }
+    return sale.saleItems.reduce((sum, item) => {
+      const price1 = item.price1 ?? item.price ?? 0;
+      const price2 = item.price2 ?? 0;
+      const priceExtraPlus = item.priceExtraPlus ?? 0;
+      const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+      return sum + ((price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity));
+    }, 0);
+  };
+
   const getStatusIcon = (status: string, sale?: Sale): React.ReactElement | undefined => {
     // Якщо замовлення видане (completed) але сума 0, показуємо як скасоване
     const effectiveAmount = sale ? calculateEffectiveAmount(sale) : null;
@@ -5539,7 +5554,8 @@ export default function SalesPage() {
     // Фільтр за статусом
     // Замовлення з сумою 0 і статусом "completed" відображаються і як "completed", і як "cancelled"
     if (statusFilter !== 'all') {
-      const isZeroAmountCompleted = sale.status === 'completed' && (sale.amountInUSD === 0 || sale.amount === 0);
+      const amountWithoutExtra = calculateAmountWithoutExtra(sale);
+      const isZeroAmountCompleted = sale.status === 'completed' && (amountWithoutExtra === 0 || sale.amount === 0);
       
       if (statusFilter === 'completed' && isZeroAmountCompleted) {
         // Пропускаємо - показуємо в "completed"
@@ -5636,7 +5652,7 @@ export default function SalesPage() {
         sale._id.toLowerCase().includes(searchLower) ||
         // Сума
         sale.amount.toString().includes(searchValue) ||
-        sale.amountInUSD.toString().includes(searchValue) ||
+        calculateAmountWithoutExtra(sale).toString().includes(searchValue) ||
         // Валюта
         sale.currency?.toLowerCase().includes(searchLower) ||
         // Статус
@@ -5763,7 +5779,7 @@ export default function SalesPage() {
         })}
         <Box sx={{ mt: 1, pt: 1, borderTop: '1px solid rgba(255,255,255,0.2)' }}>
           <Typography variant="body2" sx={{ fontWeight: 600, textAlign: 'right' }}>
-            Всього: ${sale.amountInUSD ? sale.amountInUSD.toFixed(2) : '0.00'}
+            Всього: ${calculateAmountWithoutExtra(sale).toFixed(2)}
           </Typography>
         </Box>
       </Box>
@@ -6261,7 +6277,7 @@ export default function SalesPage() {
                                 Сума:
                               </Typography>
                               <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                                {sale.amount.toFixed(2)} {sale.currency} (${sale.amountInUSD ? sale.amountInUSD.toFixed(2) : '0.00'})
+                                {sale.amount.toFixed(2)} {sale.currency} (${calculateAmountWithoutExtra(sale).toFixed(2)})
                               </Typography>
                             </Box>
                             {sale.paymentMethod && (
@@ -6536,9 +6552,10 @@ export default function SalesPage() {
                             );
                           
                           case 'amountInUSD':
+                            const amountWithoutExtra = calculateAmountWithoutExtra(sale);
                             return (
                               <Box sx={{ width: '100px', py: 1, textAlign: 'center', display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center', transition: 'all 0.2s ease-in-out' }}>
-                                ${sale.amountInUSD ? sale.amountInUSD.toFixed(2) : '0.00'}
+                                ${amountWithoutExtra.toFixed(2)}
                               </Box>
                             );
                           
