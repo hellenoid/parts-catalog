@@ -614,8 +614,8 @@ const PartReferencesPage = () => {
     if (part.crossNumbers) {
       if (Array.isArray(part.crossNumbers)) {
         currentCrossNumbers = part.crossNumbers.map(n => n.trim()).filter(n => n);
-      } else if (typeof part.crossNumbers === 'string') {
-        currentCrossNumbers = part.crossNumbers.split(',').map(n => n.trim()).filter(n => n);
+      } else if (typeof (part.crossNumbers as any) === 'string') {
+        currentCrossNumbers = (part.crossNumbers as string).split(',').map(n => n.trim()).filter(n => n);
       }
     }
 
@@ -635,8 +635,8 @@ const PartReferencesPage = () => {
       if (p.crossNumbers) {
         if (Array.isArray(p.crossNumbers)) {
           partCrossNumbers = p.crossNumbers.map(n => n.trim()).filter(n => n);
-        } else if (typeof p.crossNumbers === 'string') {
-          partCrossNumbers = p.crossNumbers.split(',').map(n => n.trim()).filter(n => n);
+        } else if (typeof (p.crossNumbers as any) === 'string') {
+          partCrossNumbers = (p.crossNumbers as string).split(',').map(n => n.trim()).filter(n => n);
         }
       }
 
@@ -723,9 +723,9 @@ const PartReferencesPage = () => {
         if (Array.isArray(part.crossNumbers)) {
           // Якщо це масив, об'єднуємо всі елементи в один рядок і розділяємо по комі
           crossNumbersArray = part.crossNumbers.join(', ').split(',').map(n => n.trim()).filter(n => n);
-        } else if (typeof part.crossNumbers === 'string') {
+        } else if (typeof (part.crossNumbers as any) === 'string') {
           // Якщо це рядок, розділяємо по комі
-          crossNumbersArray = part.crossNumbers.split(',').map(n => n.trim()).filter(n => n);
+          crossNumbersArray = (part.crossNumbers as string).split(',').map(n => n.trim()).filter(n => n);
         }
       }
       
@@ -1264,8 +1264,8 @@ const PartReferencesPage = () => {
           let crossNumbersToCheck: string[] = [];
           if (Array.isArray(p.crossNumbers)) {
             crossNumbersToCheck = p.crossNumbers;
-          } else if (typeof p.crossNumbers === 'string') {
-            crossNumbersToCheck = p.crossNumbers.split(',').map(n => n.trim()).filter(n => n);
+          } else if (typeof (p.crossNumbers as any) === 'string') {
+            crossNumbersToCheck = (p.crossNumbers as string).split(',').map(n => n.trim()).filter(n => n);
           }
           crossNumbersToCheck.forEach(cn => {
             allExistingNumbers.add(normalizePartNumber(cn));
@@ -1295,8 +1295,8 @@ const PartReferencesPage = () => {
                 let crossNumbersToSearch: string[] = [];
                 if (Array.isArray(p.crossNumbers)) {
                   crossNumbersToSearch = p.crossNumbers;
-                } else if (typeof p.crossNumbers === 'string') {
-                  crossNumbersToSearch = p.crossNumbers.split(',').map(n => n.trim()).filter(n => n);
+                } else if (typeof (p.crossNumbers as any) === 'string') {
+                  crossNumbersToSearch = (p.crossNumbers as string).split(',').map(n => n.trim()).filter(n => n);
                 }
                 const foundInCross = crossNumbersToSearch.find(cn => normalizePartNumber(cn) === normalizedPartNumber);
                 if (foundInCross) {
@@ -1401,8 +1401,8 @@ const PartReferencesPage = () => {
           if (editingPart.crossNumbers) {
             if (Array.isArray(editingPart.crossNumbers)) {
               originalCrossNumbers.push(...editingPart.crossNumbers.map(n => n.trim()).filter(n => n));
-            } else if (typeof editingPart.crossNumbers === 'string') {
-              originalCrossNumbers.push(...editingPart.crossNumbers.split(',').map(n => n.trim()).filter(n => n));
+            } else if (typeof (editingPart.crossNumbers as any) === 'string') {
+              originalCrossNumbers.push(...(editingPart.crossNumbers as string).split(',').map(n => n.trim()).filter(n => n));
             }
           }
 
