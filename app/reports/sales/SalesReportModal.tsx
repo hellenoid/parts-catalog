@@ -168,10 +168,10 @@ export default function SalesReportModal({ open, onClose }: SalesReportModalProp
       let startDate: Date;
       let endDate: Date;
 
-      if (useDateRange && dateFrom && dateTo) {
+      if (useDateRange && dateFrom) {
         startDate = new Date(dateFrom);
         startDate.setHours(0, 0, 0, 0);
-        endDate = new Date(dateTo);
+        endDate = dateTo ? new Date(dateTo) : new Date();
         endDate.setHours(23, 59, 59, 999);
       } else {
         const [year, month] = selectedMonth.split('-').map(Number);
@@ -425,9 +425,11 @@ export default function SalesReportModal({ open, onClose }: SalesReportModalProp
           Звіт по продажах
           {(dateFrom || dateTo || selectedMonth) && (
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              {useDateRange && dateFrom && dateTo ? (
+              {useDateRange && dateFrom ? (
                 <>
-                  {new Date(dateFrom).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short', year: 'numeric' })} - {new Date(dateTo).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short', year: 'numeric' })}
+                  {new Date(dateFrom).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short', year: 'numeric' })}
+                  {dateTo && ` - ${new Date(dateTo).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short', year: 'numeric' })}`}
+                  {!dateTo && ' - сьогодні'}
                 </>
               ) : (
                 new Date(selectedMonth + '-01').toLocaleDateString('uk-UA', { month: 'long', year: 'numeric' })
