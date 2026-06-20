@@ -7366,8 +7366,8 @@ export default function SalesPage() {
                     const orderValueExtraPlus = Math.round(sumExtraPlus * rateToUse);
                     
                     // Всього = Сума #1 + Сума #2 + Екстра + Екстра+ (відповідає declaredValue)
-                    // Округлюємо загальну суму, щоб уникнути накопичення помилок округлення
-                    const orderValueTotalRounded = Math.round(totalSumInUSD * rateToUse);
+                    // Використовуємо суму вже округлених компонентів для консистентності
+                    const orderValueTotalRounded = orderValue1 + orderValue2 + orderValueExtra + orderValueExtraPlus;
                       
                       return (
                         <Box sx={{ mt: 1.5 }}>
