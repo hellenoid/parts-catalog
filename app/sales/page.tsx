@@ -488,7 +488,11 @@ const EditablePrice = React.memo(function EditablePrice({ value, onChange, sx, s
     // Розраховуємо суми в гривнях
     const price1UAH = Math.round(price1 * rateToUse);
     const price2UAH = Math.round(price2 * rateToUse);
-    const totalUAH = Math.round(totalValue * rateToUse);
+    const priceExtraUAH = Math.round(priceExtra * rateToUse);
+    const priceExtraPlusUAH = Math.round(priceExtraPlus * rateToUse);
+    const pricePercentAmountUAH = Math.round(pricePercentAmount * rateToUse);
+    // Повна вартість не враховує % від суми, оскільки це комісія
+    const totalUAH = price1UAH + price2UAH + priceExtraUAH + priceExtraPlusUAH;
     
     // Для контролю оплати використовуємо суму "Грошовий переказ" з усіх відправлень у замовленні
     // і розподіляємо її пропорційно до вартості поточної запчастини
@@ -519,29 +523,62 @@ const EditablePrice = React.memo(function EditablePrice({ value, onChange, sx, s
     
     // Спеціальні підказки для різних типів полів
     if (priceType === 'pricePercent') {
+      let tooltipText = `<span style="color: #19ee59ff; font-weight: bold;">Повна вартість ${totalUAH}грн</span>\n\n`;
+      tooltipText += `Вартість #1 ${price1UAH}грн\n`;
+      tooltipText += `Вартість #2 ${price2UAH}грн\n`;
+      if (priceExtraUAH > 0) {
+        tooltipText += `Екстра ${priceExtraUAH}грн\n`;
+      }
+      if (priceExtraPlusUAH > 0) {
+        tooltipText += `Екстра+ ${priceExtraPlusUAH}грн\n`;
+      }
+      tooltipText += `<span style="color: #eaee19ff; font-weight: bold;">% від суми ${pricePercentAmountUAH}грн</span>\n`;
+      tooltipText += `\nКонтроль оплати ${paymentControlUAH}грн`;
       return {
-        current: 0,
+        current: pricePercentAmountUAH,
         total: totalUAH,
         paymentControl: paymentControlUAH,
-        formatted: `За потреби змініть відсоток`
+        formatted: tooltipText
       };
     }
-    
+
     if (priceType === 'priceExtra') {
+      let tooltipText = `<span style="color: #19ee59ff; font-weight: bold;">Повна вартість ${totalUAH}грн</span>\n\n`;
+      tooltipText += `Вартість #1 ${price1UAH}грн\n`;
+      tooltipText += `Вартість #2 ${price2UAH}грн\n`;
+      tooltipText += `<span style="color: #eaee19ff; font-weight: bold;">Екстра ${priceExtraUAH}грн</span>\n`;
+      if (priceExtraPlusUAH > 0) {
+        tooltipText += `Екстра+ ${priceExtraPlusUAH}грн\n`;
+      }
+      if (pricePercentAmountUAH > 0) {
+        tooltipText += `% від суми ${pricePercentAmountUAH}грн\n`;
+      }
+      tooltipText += `\nКонтроль оплати ${paymentControlUAH}грн`;
       return {
-        current: 0,
+        current: priceExtraUAH,
         total: totalUAH,
         paymentControl: paymentControlUAH,
-        formatted: `Додатково до відсотків`
+        formatted: tooltipText
       };
     }
-    
+
     if (priceType === 'priceExtraPlus') {
+      let tooltipText = `<span style="color: #19ee59ff; font-weight: bold;">Повна вартість ${totalUAH}грн</span>\n\n`;
+      tooltipText += `Вартість #1 ${price1UAH}грн\n`;
+      tooltipText += `Вартість #2 ${price2UAH}грн\n`;
+      if (priceExtraUAH > 0) {
+        tooltipText += `Екстра ${priceExtraUAH}грн\n`;
+      }
+      tooltipText += `<span style="color: #eaee19ff; font-weight: bold;">Екстра+ ${priceExtraPlusUAH}грн</span>\n`;
+      if (pricePercentAmountUAH > 0) {
+        tooltipText += `% від суми ${pricePercentAmountUAH}грн\n`;
+      }
+      tooltipText += `\nКонтроль оплати ${paymentControlUAH}грн`;
       return {
-        current: 0,
+        current: priceExtraPlusUAH,
         total: totalUAH,
         paymentControl: paymentControlUAH,
-        formatted: `Для "дропів"`
+        formatted: tooltipText
       };
     }
     
@@ -560,10 +597,21 @@ const EditablePrice = React.memo(function EditablePrice({ value, onChange, sx, s
       tooltipText += `<span style="color: #eaee19ff; font-weight: bold;">Вартість #2 ${price2UAH}грн</span>\n`;
     }
     
+    // Додаємо додаткові компоненти, якщо вони не нульові
+    if (priceExtraUAH > 0) {
+      tooltipText += `Екстра ${priceExtraUAH}грн\n`;
+    }
+    if (priceExtraPlusUAH > 0) {
+      tooltipText += `Екстра+ ${priceExtraPlusUAH}грн\n`;
+    }
+    if (pricePercentAmountUAH > 0) {
+      tooltipText += `% від суми ${pricePercentAmountUAH}грн\n`;
+    }
+    
     tooltipText += `\nКонтроль оплати ${paymentControlUAH}грн`;
     
     return {
-      current: Math.round((priceType === 'price1' ? price1 : priceType === 'price2' ? price2 : totalValue) * rateToUse),
+      current: priceType === 'price1' ? price1UAH : priceType === 'price2' ? price2UAH : totalUAH,
       total: totalUAH,
       paymentControl: paymentControlUAH,
       formatted: tooltipText
