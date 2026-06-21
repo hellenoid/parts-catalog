@@ -45,41 +45,40 @@ export async function GET(request: NextRequest) {
     
     // Якщо запитується максимальний номер PRT
     if (maxPrtNumber === 'true') {
-      // Отримуємо всі замовлення з saleItems та manualItems
-      const allSales = await Sale.find({}).select('saleItems manualItems').lean();
-      
-      // Збираємо всі номери PRT з усіх замовлень
-      const allPrtNumbers: number[] = [];
-      
-      allSales.forEach((sale: any) => {
-        // Перевіряємо saleItems
-        if (sale.saleItems && Array.isArray(sale.saleItems)) {
-          sale.saleItems.forEach((item: any) => {
-            if (item.itemNumber && /^PRT-\d+$/i.test(item.itemNumber)) {
-              const number = parseInt(item.itemNumber.split('-')[1]);
-              if (!isNaN(number)) {
-                allPrtNumbers.push(number);
+      // Оптимізовано: використовуємо aggregation для пошуку максимального номера без завантаження всіх документів
+      const maxPrtResult = await Sale.aggregate([
+        {
+          $project: {
+            allItems: { $concatArrays: ['$saleItems', '$manualItems'] }
+          }
+        },
+        {
+          $unwind: '$allItems'
+        },
+        {
+          $match: {
+            'allItems.itemNumber': /^PRT-\d+$/i
+          }
+        },
+        {
+          $project: {
+            prtNumber: {
+              $toInt: {
+                $arrayElemAt: [{ $split: ['$allItems.itemNumber', '-'] }, 1]
               }
             }
-          });
+          }
+        },
+        {
+          $sort: { prtNumber: -1 }
+        },
+        {
+          $limit: 1
         }
-        
-        // Перевіряємо manualItems
-        if (sale.manualItems && Array.isArray(sale.manualItems)) {
-          sale.manualItems.forEach((item: any) => {
-            if (item.itemNumber && /^PRT-\d+$/i.test(item.itemNumber)) {
-              const number = parseInt(item.itemNumber.split('-')[1]);
-              if (!isNaN(number)) {
-                allPrtNumbers.push(number);
-              }
-            }
-          });
-        }
-      });
-      
-      // Знаходимо максимальний номер
-      const maxNumber = allPrtNumbers.length > 0 ? Math.max(...allPrtNumbers) : 0;
-      
+      ]);
+
+      const maxNumber = maxPrtResult.length > 0 ? maxPrtResult[0].prtNumber : 0;
+
       return NextResponse.json({ maxPrtNumber: maxNumber });
     }
     
@@ -384,36 +383,38 @@ export async function POST(request: NextRequest) {
     const savedSale = await newSale.save();
     
     // Зменшуємо кількість запчастин у каталозі для товарів з saleItems
+    // Оптимізовано: використовуємо bulkWrite замість циклу з окремими запитами
     if (saleItemsToSave && saleItemsToSave.length > 0) {
+      const bulkOperations: any[] = [];
+      
       for (const item of saleItemsToSave) {
         if (item.quantity && item.quantity > 0) {
-          let part = null;
-          
           // Шукаємо запчастину за partId (якщо є) або за itemNumber
-          if (item.partId) {
-            part = await Part.findById(item.partId);
-          } else if (item.itemNumber) {
-            part = await Part.findOne({ itemNumber: item.itemNumber });
-          }
+          const query: any = item.partId ? { _id: item.partId } : { itemNumber: item.itemNumber };
           
-          // Якщо знайшли запчастину, зменшуємо кількість
-          if (part) {
-            const currentFree = part.availability?.free || 0;
-            const newFree = Math.max(0, currentFree - item.quantity);
-            
-            await Part.findByIdAndUpdate(part._id, {
-              $set: {
-                'availability.free': newFree
+          // Додаємо операцію оновлення до bulk
+          bulkOperations.push({
+            updateOne: {
+              filter: query,
+              update: {
+                $inc: {
+                  'availability.free': -item.quantity
+                }
               }
-            });
-          }
+            }
+          });
         }
+      }
+      
+      // Виконуємо всі оновлення одним запитом
+      if (bulkOperations.length > 0) {
+        await Part.bulkWrite(bulkOperations);
       }
     }
     
     // Конвертуємо в звичайний об'єкт після збереження
     const savedSaleObject = savedSale.toObject ? savedSale.toObject() : savedSale;
-    
+
     // Нормалізуємо invoiceIds до рядків
     if (savedSaleObject.invoiceIds && Array.isArray(savedSaleObject.invoiceIds)) {
       savedSaleObject.invoiceIds = savedSaleObject.invoiceIds.map((id: any) => {
@@ -425,55 +426,11 @@ export async function POST(request: NextRequest) {
         return String(id);
       });
     }
-    
-    // Якщо paymentInfo не збережено через save(), зберігаємо окремо через findByIdAndUpdate
-    if (paymentInfo !== undefined && savedSale._id) {
-      let paymentInfoToUpdate: any = null;
-      if (paymentInfo === null) {
-        paymentInfoToUpdate = null;
-      } else if (paymentInfo && typeof paymentInfo === 'object') {
-        paymentInfoToUpdate = JSON.parse(JSON.stringify(paymentInfo));
-      } else {
-        paymentInfoToUpdate = paymentInfo;
-      }
-      
-      // Зберігаємо paymentInfo окремо
-      await Sale.findByIdAndUpdate(savedSale._id, {
-        $set: { paymentInfo: paymentInfoToUpdate }
-      }, { new: true, runValidators: false });
-    }
-    
-    // Перевіряємо, чи збережено в БД
-    const savedInDb = await Sale.findById(savedSale._id).lean() as any;
-    
-    // Конвертуємо в звичайний об'єкт для правильного повернення
-    const saleObject = savedSaleObject;
 
-    // Використовуємо дані з БД, якщо toObject не повертає paymentInfo
-    // Об'єднуємо дані, щоб гарантувати наявність paymentInfo
-    const finalSale = {
-      ...saleObject,
-      ...savedInDb,
-      // Якщо paymentInfo є в БД, використовуємо його
-      paymentInfo: savedInDb?.paymentInfo !== undefined ? savedInDb.paymentInfo : saleObject.paymentInfo,
-      // Також переконуємося, що saleItems та manualItems є
-      saleItems: savedInDb?.saleItems || saleObject.saleItems || [],
-      manualItems: savedInDb?.manualItems || saleObject.manualItems || []
-    };
-    
-    // Нормалізуємо invoiceIds до рядків для повернення
-    if (finalSale.invoiceIds && Array.isArray(finalSale.invoiceIds)) {
-      finalSale.invoiceIds = finalSale.invoiceIds.map((id: any) => {
-        // Якщо це ObjectId, конвертуємо в рядок
-        if (id && typeof id === 'object' && id.toString) {
-          return id.toString();
-        }
-        // Якщо це вже рядок, повертаємо як є
-        return String(id);
-      });
-    }
+    // Оптимізовано: видалено зайві DB запити (findByIdAndUpdate та findById)
+    // paymentInfo зберігається через save(), тому додаткові запити не потрібні
 
-    return NextResponse.json(finalSale, { status: 201 });
+    return NextResponse.json(savedSaleObject, { status: 201 });
   } catch (error: any) {
     console.error('Помилка при створенні продажу:', error);
     console.error('Error stack:', error.stack);

@@ -171,7 +171,9 @@ export async function connectToDatabase() {
 
   const opts: mongoose.ConnectOptions = {
     bufferCommands: false,
-    maxPoolSize: 10,
+    maxPoolSize: 5, // Зменшено з 10 до 5 для зменшення навантаження
+    minPoolSize: 1, // Додано мінімальний пул для підтримки з'єднання
+    maxIdleTimeMS: 30000, // Закриває неактивні з'єднання через 30 секунд
     serverSelectionTimeoutMS: 30000,
     connectTimeoutMS: 30000,
     socketTimeoutMS: 45000,

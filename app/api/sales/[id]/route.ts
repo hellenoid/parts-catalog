@@ -252,10 +252,11 @@ export async function PUT(
     }
     
     // Оновлюємо кількість запчастин у каталозі при зміні saleItems
+    // Оптимізовано: використовуємо bulkWrite замість циклу з окремими запитами
     if (saleItems !== undefined) {
       const oldSaleItems = existingSale.saleItems || [];
       const newSaleItems = saleItems || [];
-      
+
       // Створюємо мапи для швидкого пошуку
       const oldItemsMap = new Map();
       oldSaleItems.forEach((item: any) => {
@@ -264,7 +265,7 @@ export async function PUT(
           oldItemsMap.set(key, item);
         }
       });
-      
+
       const newItemsMap = new Map();
       newSaleItems.forEach((item: any) => {
         const key = item.partId || item.itemNumber;
@@ -272,43 +273,50 @@ export async function PUT(
           newItemsMap.set(key, item);
         }
       });
-      
+
       // Обробляємо зміни для кожного товару
       const allKeys = new Set([...oldItemsMap.keys(), ...newItemsMap.keys()]);
-      
+      const bulkOperations: any[] = [];
+
       for (const key of allKeys) {
         const oldItem = oldItemsMap.get(key);
         const newItem = newItemsMap.get(key);
-        
-        let part = null;
-        
-        // Знаходимо запчастину
-        if (oldItem?.partId) {
-          part = await Part.findById(oldItem.partId);
-        } else if (newItem?.partId) {
-          part = await Part.findById(newItem.partId);
-        } else if (oldItem?.itemNumber) {
-          part = await Part.findOne({ itemNumber: oldItem.itemNumber });
-        } else if (newItem?.itemNumber) {
-          part = await Part.findOne({ itemNumber: newItem.itemNumber });
-        }
-        
-        if (part) {
-          const currentFree = part.availability?.free || 0;
-          const oldQuantity = oldItem?.quantity || 0;
-          const newQuantity = newItem?.quantity || 0;
-          const quantityDiff = newQuantity - oldQuantity;
-          
-          if (quantityDiff !== 0) {
-            const newFree = Math.max(0, currentFree - quantityDiff);
-            
-            await Part.findByIdAndUpdate(part._id, {
-              $set: {
-                'availability.free': newFree
+
+        const oldQuantity = oldItem?.quantity || 0;
+        const newQuantity = newItem?.quantity || 0;
+        const quantityDiff = newQuantity - oldQuantity;
+
+        if (quantityDiff !== 0) {
+          // Визначаємо query для пошуку запчастини
+          const query: any = oldItem?.partId
+            ? { _id: oldItem.partId }
+            : oldItem?.itemNumber
+            ? { itemNumber: oldItem.itemNumber }
+            : newItem?.partId
+            ? { _id: newItem.partId }
+            : newItem?.itemNumber
+            ? { itemNumber: newItem.itemNumber }
+            : null;
+
+          if (query) {
+            // Додаємо операцію оновлення до bulk
+            bulkOperations.push({
+              updateOne: {
+                filter: query,
+                update: {
+                  $inc: {
+                    'availability.free': -quantityDiff
+                  }
+                }
               }
             });
           }
         }
+      }
+
+      // Виконуємо всі оновлення одним запитом
+      if (bulkOperations.length > 0) {
+        await Part.bulkWrite(bulkOperations);
       }
     }
     

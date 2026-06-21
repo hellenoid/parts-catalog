@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { db } from '../../../lib/db';
+import connect from '../lib/mongodb';
+import Car from '../models/Car';
 
 export async function GET(request: Request) {
   try {
@@ -10,22 +11,23 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Donor number is required' }, { status: 400 });
     }
 
+    await connect();
+
     // Шукаємо донора в колекції cars (автомобілі-донори)
-    const donor = await db.car.findFirst({ 
-      where: {
-        donorNumber: donorNumber,
-        status: 'donor' // Тільки донори
-      }
-    });
+    // Оптимізовано: замінено Prisma на Mongoose для зменшення кількості з'єднань
+    const donor = await Car.findOne({
+      donorNumber: donorNumber,
+      status: 'donor' // Тільки донори
+    }).lean();
 
     if (!donor) {
       return NextResponse.json({ error: 'Donor not found' }, { status: 404 });
     }
 
-    return NextResponse.json({ 
-      success: true, 
+    return NextResponse.json({
+      success: true,
       data: {
-        _id: donor.id,
+        _id: donor._id,
         donorNumber: donor.donorNumber,
         brand: donor.brand,
         modelName: donor.modelName,
