@@ -320,6 +320,30 @@ export async function PUT(
       }
     }
     
+    // Оновлюємо останній номер PRT в SystemConfig
+    if (saleItems !== undefined) {
+      const SystemConfig = (await import('../../models/SystemConfig')).default;
+      const allItems = [...(saleItems || []), ...(updatedSale.manualItems || [])];
+      const prtNumbers = allItems
+        .map(item => item.itemNumber || '')
+        .filter(num => /^PRT-\d+$/i.test(num))
+        .map(num => parseInt(num.split('-')[1]));
+      
+      if (prtNumbers.length > 0) {
+        const maxPrtNumber = Math.max(...prtNumbers);
+        let config = await SystemConfig.findOne();
+        
+        if (!config) {
+          config = new SystemConfig({ lastPrtNumber: maxPrtNumber });
+        } else if (maxPrtNumber > config.lastPrtNumber) {
+          config.lastPrtNumber = maxPrtNumber;
+          config.updatedAt = new Date();
+        }
+        
+        await config.save();
+      }
+    }
+    
     // Конвертуємо в звичайний об'єкт після збереження
     const updatedSaleObject = updatedSale.toObject ? updatedSale.toObject() : updatedSale;
     

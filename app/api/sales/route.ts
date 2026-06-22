@@ -45,41 +45,17 @@ export async function GET(request: NextRequest) {
     
     // Якщо запитується максимальний номер PRT
     if (maxPrtNumber === 'true') {
-      // Оптимізовано: використовуємо aggregation для пошуку максимального номера без завантаження всіх документів
-      const maxPrtResult = await Sale.aggregate([
-        {
-          $project: {
-            allItems: { $concatArrays: ['$saleItems', '$manualItems'] }
-          }
-        },
-        {
-          $unwind: '$allItems'
-        },
-        {
-          $match: {
-            'allItems.itemNumber': /^PRT-\d+$/i
-          }
-        },
-        {
-          $project: {
-            prtNumber: {
-              $toInt: {
-                $arrayElemAt: [{ $split: ['$allItems.itemNumber', '-'] }, 1]
-              }
-            }
-          }
-        },
-        {
-          $sort: { prtNumber: -1 }
-        },
-        {
-          $limit: 1
-        }
-      ]);
-
-      const maxNumber = maxPrtResult.length > 0 ? maxPrtResult[0].prtNumber : 0;
-
-      return NextResponse.json({ maxPrtNumber: maxNumber });
+      // Отримуємо останній збережений номер з SystemConfig
+      const SystemConfig = (await import('@/app/api/models/SystemConfig')).default;
+      let config = await SystemConfig.findOne();
+      
+      if (!config) {
+        // Якщо конфігурації немає, створюємо її
+        config = new SystemConfig({ lastPrtNumber: 0 });
+        await config.save();
+      }
+      
+      return NextResponse.json({ maxPrtNumber: config.lastPrtNumber });
     }
     
     let query: any = {};
@@ -381,6 +357,28 @@ export async function POST(request: NextRequest) {
     });
 
     const savedSale = await newSale.save();
+    
+    // Оновлюємо останній номер PRT в SystemConfig
+    const SystemConfig = (await import('@/app/api/models/SystemConfig')).default;
+    const allItems = [...(saleItemsToSave || []), ...(manualItemsToSave || [])];
+    const prtNumbers = allItems
+      .map(item => item.itemNumber || '')
+      .filter(num => /^PRT-\d+$/i.test(num))
+      .map(num => parseInt(num.split('-')[1]));
+    
+    if (prtNumbers.length > 0) {
+      const maxPrtNumber = Math.max(...prtNumbers);
+      let config = await SystemConfig.findOne();
+      
+      if (!config) {
+        config = new SystemConfig({ lastPrtNumber: maxPrtNumber });
+      } else if (maxPrtNumber > config.lastPrtNumber) {
+        config.lastPrtNumber = maxPrtNumber;
+        config.updatedAt = new Date();
+      }
+      
+      await config.save();
+    }
     
     // Зменшуємо кількість запчастин у каталозі для товарів з saleItems
     // Оптимізовано: використовуємо bulkWrite замість циклу з окремими запитами

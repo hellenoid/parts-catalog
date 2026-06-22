@@ -10343,58 +10343,16 @@ function AddItemToSaleDialog({
   const [partNames, setPartNames] = useState<string[]>([]);
   const [loadingPartNames, setLoadingPartNames] = useState(false);
   const [nameSearchQueries, setNameSearchQueries] = useState<{[key: number]: string}>({});
+  const [lastPrtNumber, setLastPrtNumber] = useState<number>(0); // Зберігаємо останній номер PRT
 
   // Функція для генерації автоматичного номера (PRT-1, PRT-2, ...)
-  // Тепер використовує глобальний максимальний номер з усіх замовлень
-  const generateAutoItemNumber = useCallback(async (existingItems: Array<{ itemNumber?: string }>): Promise<string> => {
-    try {
-      // Отримуємо максимальний номер PRT з усіх замовлень
-      const response = await fetch('/api/sales?maxPrtNumber=true', {
-        credentials: 'include'
-      });
-      
-      let globalMaxNumber = 0;
-      if (response.ok) {
-        const data = await response.json();
-        globalMaxNumber = data.maxPrtNumber || 0;
-      }
-      
-      // Знаходимо всі автоматично згенеровані номери в поточному замовленні (формат: PRT-число)
-      const autoNumbers = existingItems
-        .map(item => item.itemNumber || '')
-        .filter(num => /^PRT-\d+$/i.test(num))
-        .map(num => {
-          const number = parseInt(num.split('-')[1]);
-          return number;
-        });
-
-      // Знаходимо максимальний номер серед поточних товарів
-      const localMaxNumber = autoNumbers.length > 0 ? Math.max(...autoNumbers) : 0;
-      
-      // Використовуємо більший з двох: глобальний або локальний
-      const maxNumber = Math.max(globalMaxNumber, localMaxNumber);
-      
-      // Генеруємо наступний номер
-      return `PRT-${maxNumber + 1}`;
-    } catch (error) {
-      console.error('Помилка при отриманні максимального номера PRT:', error);
-      // У разі помилки використовуємо локальну логіку
-    const autoNumbers = existingItems
-      .map(item => item.itemNumber || '')
-      .filter(num => /^PRT-\d+$/i.test(num))
-      .map(num => {
-        const number = parseInt(num.split('-')[1]);
-        return number;
-      });
-
-    if (autoNumbers.length === 0) {
-      return 'PRT-1';
-    }
-
-    const maxNumber = Math.max(...autoNumbers);
-    return `PRT-${maxNumber + 1}`;
-    }
-  }, []);
+  // Використовує локальний стан lastPrtNumber для забезпечення послідовності
+  const generateAutoItemNumber = useCallback((): string => {
+    // Інкрементуємо локальний номер
+    const nextNumber = lastPrtNumber + 1;
+    setLastPrtNumber(nextNumber);
+    return `PRT-${nextNumber}`;
+  }, [lastPrtNumber]);
 
   // Генеруємо номер для першого рядка при ініціалізації компонента
   useEffect(() => {
@@ -10403,24 +10361,81 @@ function AddItemToSaleDialog({
       return;
     }
     
-    const generateInitialNumber = async () => {
-      const allExistingItems = [
-        ...existingItems.map(item => ({ itemNumber: item.itemNumber }))
-      ];
-      
-      const autoNumber = await generateAutoItemNumber(allExistingItems);
-      
-      setManualItems([{
-        itemNumber: autoNumber,
-        name: '',
-        quantity: 1,
-        price: 0,
-        priceDisplay: ''
-      }]);
+    const initializeComponent = async () => {
+      try {
+        // Завантажуємо останній номер PRT з SystemConfig
+        const response = await fetch('/api/sales?maxPrtNumber=true', {
+          credentials: 'include'
+        });
+        
+        if (response.ok) {
+          const data = await response.json();
+          setLastPrtNumber(data.maxPrtNumber || 0);
+        }
+      } catch (error) {
+        console.error('Помилка при завантаженні останнього номера PRT:', error);
+      }
     };
     
-    generateInitialNumber();
-  }, [existingItems, generateAutoItemNumber, manualItems.length]);
+    initializeComponent();
+  }, [manualItems.length]);
+
+  // Генеруємо перший номер після завантаження lastPrtNumber
+  useEffect(() => {
+    if (manualItems.length > 0 || lastPrtNumber === 0) {
+      return;
+    }
+    
+    const autoNumber = generateAutoItemNumber();
+    
+    setManualItems([{
+      itemNumber: autoNumber,
+      name: '',
+      quantity: 1,
+      price: 0,
+      priceDisplay: ''
+    }]);
+  }, [lastPrtNumber, generateAutoItemNumber, manualItems.length]);
+
+  // Завантажуємо lastPrtNumber при перемиканні на вкладку "Вручну"
+  useEffect(() => {
+    if (tabValue === 1) {
+      const loadLastPrtNumber = async () => {
+        try {
+          const response = await fetch('/api/sales?maxPrtNumber=true', {
+            credentials: 'include'
+          });
+          
+          if (response.ok) {
+            const data = await response.json();
+            setLastPrtNumber(data.maxPrtNumber || 0);
+          }
+        } catch (error) {
+          console.error('Помилка при завантаженні останнього номера PRT:', error);
+        }
+      };
+      
+      loadLastPrtNumber();
+    }
+  }, [tabValue]);
+
+  // Оновлюємо номер в manualItems, якщо він менший за lastPrtNumber
+  useEffect(() => {
+    if (manualItems.length > 0 && manualItems[0].itemNumber) {
+      const currentItemNumber = manualItems[0].itemNumber;
+      if (/^PRT-\d+$/i.test(currentItemNumber)) {
+        const currentNumber = parseInt(currentItemNumber.split('-')[1]);
+        if (currentNumber <= lastPrtNumber) {
+          // Оновлюємо номер на більший
+          const newNumber = generateAutoItemNumber();
+          setManualItems([{
+            ...manualItems[0],
+            itemNumber: newNumber
+          }]);
+        }
+      }
+    }
+  }, [lastPrtNumber, manualItems.length, generateAutoItemNumber]);
 
 
   // Пошук в каталозі
@@ -10734,19 +10749,13 @@ function AddItemToSaleDialog({
       return;
     }
     
-    // Створюємо копію existingItems для відстеження нових номерів
-    let currentExistingItems = existingItems.map(item => ({ itemNumber: item.itemNumber }));
-    
     // Генеруємо автоматичні номери для товарів без номерів та отримуємо brandModel
-    const itemsWithNumbers = await Promise.all(validItems.map(async (item) => {
+    const itemsWithNumbers = validItems.map((item) => {
       let itemNumber = item.itemNumber;
       
       // Якщо номер порожній, генеруємо автоматичний
       if (!itemNumber || itemNumber.trim() === '') {
-        // Генеруємо номер на основі поточних existingItems та глобального максимуму
-        itemNumber = await generateAutoItemNumber(currentExistingItems);
-        // Додаємо новий номер до списку для наступних ітерацій
-        currentExistingItems = [...currentExistingItems, { itemNumber }];
+        itemNumber = generateAutoItemNumber();
       }
       
       // Беремо brandModel з останнього товару в замовленні або залишаємо порожнім
@@ -10761,7 +10770,7 @@ function AddItemToSaleDialog({
         quantity: item.quantity,
         price: item.price
       };
-    }));
+    });
     
     onAdd(itemsWithNumbers);
     
@@ -10777,15 +10786,9 @@ function AddItemToSaleDialog({
     // setPartNames([]);
   };
 
-  const handleAddRow = async () => {
-    // Створюємо список існуючих номерів для генерації унікального номера
-    const allExistingItems = [
-      ...existingItems.map(item => ({ itemNumber: item.itemNumber })),
-      ...manualItems.map(item => ({ itemNumber: item.itemNumber }))
-    ];
-    
+  const handleAddRow = () => {
     // Генеруємо номер одразу при додаванні рядка
-    const autoNumber = await generateAutoItemNumber(allExistingItems);
+    const autoNumber = generateAutoItemNumber();
     
     setManualItems([...manualItems, {
       itemNumber: autoNumber,
@@ -11163,6 +11166,17 @@ function AddItemToSaleDialog({
                     onChange={(e) => {
                       // Видаляємо всі пробіли
                       const value = e.target.value.replace(/\s/g, '');
+                      
+                      // Валідація: перевіряємо, чи номер не менший за lastPrtNumber
+                      if (value && /^PRT-\d+$/i.test(value)) {
+                        const number = parseInt(value.split('-')[1]);
+                        if (number <= lastPrtNumber) {
+                          // Не дозволяємо введення номера меншого за lastPrtNumber
+                          console.warn(`Номер ${value} менший або дорівнює останньому записаному номеру PRT-${lastPrtNumber}`);
+                          return;
+                        }
+                      }
+                      
                       handleUpdateItem(index, 'itemNumber', value);
                     }}
                     onPaste={(e) => {
@@ -11170,10 +11184,24 @@ function AddItemToSaleDialog({
                       e.preventDefault();
                       const pastedText = e.clipboardData.getData('text');
                       const value = pastedText.replace(/\s/g, '');
+                      
+                      // Валідація: перевіряємо, чи номер не менший за lastPrtNumber
+                      if (value && /^PRT-\d+$/i.test(value)) {
+                        const number = parseInt(value.split('-')[1]);
+                        if (number <= lastPrtNumber) {
+                          console.warn(`Номер ${value} менший або дорівнює останньому записаному номеру PRT-${lastPrtNumber}`);
+                          return;
+                        }
+                      }
+                      
                       handleUpdateItem(index, 'itemNumber', value);
                     }}
                     size="small"
             required
+            error={!!(item.itemNumber && /^PRT-\d+$/i.test(item.itemNumber) && parseInt(item.itemNumber.split('-')[1]) <= lastPrtNumber)}
+                    helperText={item.itemNumber && /^PRT-\d+$/i.test(item.itemNumber) && parseInt(item.itemNumber.split('-')[1]) <= lastPrtNumber 
+                      ? `Номер повинен бути більшим за PRT-${lastPrtNumber}` 
+                      : ''}
           />
                 </Grid>
                 <Grid item xs={7}>
