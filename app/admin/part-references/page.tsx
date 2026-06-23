@@ -1318,22 +1318,22 @@ const PartReferencesPage = () => {
       // Валідація brandModel - перевіряємо, чи всі значення є в списку brandModels
       if (formData.brandModel && brandModels.length > 0) {
         const selectedBrandModels = formData.brandModel.split('; ').filter(Boolean);
-        const invalidBrandModels = selectedBrandModels.filter(bm => !brandModels.includes(bm));
+        const missingBrandModels = selectedBrandModels.filter(bm => !brandModels.includes(bm));
         
-        if (invalidBrandModels.length > 0) {
-          showNotification(`Невірні марки/моделі: ${invalidBrandModels.join(', ')}. Оберіть зі списку або додайте їх спочатку в розділ "Марки та Моделі".`, 'error');
-          return;
+        if (missingBrandModels.length > 0) {
+          showNotification(`Відсутні в списку марки/моделі: ${missingBrandModels.join(', ')}. Натисніть "Оновити списки" або додайте їх в розділ "Марки та Моделі".`, 'warning');
+          // Не блокуємо збереження - користувач може продовжити
         }
       }
       
       // Валідація year - перевіряємо, чи всі значення є в списку years
       if (formData.year && years.length > 0) {
         const selectedYears = formData.year.split('; ').filter(Boolean);
-        const invalidYears = selectedYears.filter(y => !years.includes(y));
+        const missingYears = selectedYears.filter(y => !years.includes(y));
         
-        if (invalidYears.length > 0) {
-          showNotification(`Невірні роки: ${invalidYears.join(', ')}. Оберіть зі списку або додайте їх спочатку в розділ "Роки випуску".`, 'error');
-          return;
+        if (missingYears.length > 0) {
+          showNotification(`Відсутні в списку роки: ${missingYears.join(', ')}. Натисніть "Оновити списки" або додайте їх в розділ "Роки випуску".`, 'warning');
+          // Не блокуємо збереження - користувач може продовжити
         }
       }
       
@@ -3548,9 +3548,23 @@ const PartReferencesPage = () => {
                   <Typography variant="h6" sx={{ color: 'primary.main' }}>
                     Розділи для сайту
                   </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Генеруються автоматично - редагування заборонено
-                  </Typography>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                    <Button
+                      size="small"
+                      startIcon={<RefreshIcon />}
+                      onClick={() => {
+                        fetchBrandModels();
+                        fetchYears();
+                        showNotification('Списки марок/моделей та років оновлено', 'success');
+                      }}
+                      sx={{ fontSize: '0.8rem' }}
+                    >
+                      Оновити списки
+                    </Button>
+                    <Typography variant="caption" color="text.secondary">
+                      Генеруються автоматично - редагування заборонено
+                    </Typography>
+                  </Box>
                 </Box>
               </Grid>
               <Grid item xs={12} md={6}>

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import connectDB from '../../lib/mongodb';
 import Part from '../../models/Part';
+import PartReference from '../../models/PartReference';
 
 // Функція для відновлення дефісів з нормалізованого номера
 function restoreDashesFromNormalized(normalized: string): string {
@@ -85,13 +86,31 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       { new: true, runValidators: true }
     );
     
-    // Відновлення дефідів для manufacturerNumber - ВИМКНЕНО
-    // if (updatedPart && updatedPart.manufacturerNumber && !updatedPart.manufacturerNumber.includes('-')) {
-    //   const restored = restoreDashesFromNormalized(updatedPart.manufacturerNumber);
-    //   if (restored !== updatedPart.manufacturerNumber) {
-    //     updatedPart.manufacturerNumber = restored;
-    //   }
-    // }
+    // Автоматичне заповнення назв з part-references, якщо manufacturerNumber відповідає partNumber
+    if (updatedPart && updatedPart.manufacturerNumber && (!updatedPart.nameUa || !updatedPart.name)) {
+      try {
+        const partReference = await PartReference.findOne({
+          partNumber: updatedPart.manufacturerNumber
+        }).select('nameUA nameRU').lean();
+
+        if (partReference) {
+          const needsUpdate: any = {};
+          if (!updatedPart.nameUa && partReference.nameUA) {
+            needsUpdate.nameUa = partReference.nameUA;
+          }
+          if (!updatedPart.name && partReference.nameUA) {
+            needsUpdate.name = partReference.nameUA;
+          }
+
+          if (Object.keys(needsUpdate).length > 0) {
+            updatedPart.set(needsUpdate);
+            await updatedPart.save();
+          }
+        }
+      } catch (error) {
+        console.error('Error fetching part reference for name auto-fill:', error);
+      }
+    }
     
     return new NextResponse(JSON.stringify({
       success: true,
@@ -136,6 +155,26 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
           'Content-Type': 'application/json'
         }
       });
+    }
+    
+    // Автоматичне заповнення назв з part-references, якщо manufacturerNumber відповідає partNumber
+    if (part.manufacturerNumber && (!part.nameUa || !part.name)) {
+      try {
+        const partReference = await PartReference.findOne({
+          partNumber: part.manufacturerNumber
+        }).select('nameUA nameRU').lean();
+
+        if (partReference) {
+          if (!part.nameUa && partReference.nameUA) {
+            part.nameUa = partReference.nameUA;
+          }
+          if (!part.name && partReference.nameUA) {
+            part.name = partReference.nameUA;
+          }
+        }
+      } catch (error) {
+        console.error('Error fetching part reference for name auto-fill:', error);
+      }
     }
     
     return new NextResponse(JSON.stringify(part), {
