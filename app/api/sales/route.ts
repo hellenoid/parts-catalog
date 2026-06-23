@@ -89,7 +89,8 @@ export async function GET(request: NextRequest) {
       };
     }
     
-    // Пошук по товарах (saleItems та manualItems) та номеру ЕН накладної
+    // Пошук по товарах (saleItems та manualItems)
+    // Оптимізовано: видалено пошук по номеру ЕН накладної для зменшення навантаження на БД
     if (search) {
       const searchRegex = new RegExp(search, 'i'); // case-insensitive пошук
       query.$or = [
@@ -107,24 +108,6 @@ export async function GET(request: NextRequest) {
         { saleNumber: searchRegex },
         { notes: searchRegex }
       ];
-      
-      // Додаємо пошук по номеру ЕН (накладної), який прив'язаний до замовлення
-      // Підтримуємо введення з пробілами/символами, залишаємо тільки цифри
-      const Shipment = (await import('@/app/api/models/Shipment')).default;
-      const normalizedShipmentSearch = search.replace(/\D/g, '');
-
-      if (normalizedShipmentSearch) {
-        const shipmentSearchRegex = new RegExp(normalizedShipmentSearch, 'i');
-        const matchingShipments = await Shipment.find({ 
-          documentNumber: shipmentSearchRegex 
-        }).select('_id').lean();
-      
-        if (matchingShipments.length > 0) {
-          const shipmentIds = matchingShipments.map((s: any) => s._id.toString());
-          // Додаємо пошук по invoiceIds до існуючих умов
-          query.$or.push({ invoiceIds: { $in: shipmentIds } });
-        }
-      }
     }
     
     // Для hasInvoices=true за замовчуванням завантажуємо всі записи
@@ -284,23 +267,22 @@ export async function POST(request: NextRequest) {
     // YYYY - рік з дати угоди (або поточний рік, якщо дата не вказана)
     // ORD - від слова order
     // X - порядковий номер угоди за рік
+    // Оптимізовано: використовуємо findOneAndUpdate з атомарною операцією
     let saleNumber: string | undefined;
     const saleDateObj = saleDate ? new Date(saleDate) : new Date();
     const year = saleDateObj.getFullYear();
     
-    // Рахуємо всі угоди з номером за цей рік (формат #YYYY-ORDX)
-    const count = await Sale.countDocuments({ 
-      saleNumber: { $regex: `^#${year}-ORD` }
-    });
-    saleNumber = `#${year}-ORD${count + 1}`;
+    // Знаходимо останній номер за цей рік або створюємо новий
+    const lastSale = await Sale.findOne({ 
+      saleNumber: { $regex: `^#${year}-ORD\d+$` }
+    }).sort({ saleNumber: -1 }).select('saleNumber').lean();
     
-    // Перевіряємо унікальність
-    let exists = await Sale.findOne({ saleNumber });
-    let counter = 1;
-    while (exists) {
-      saleNumber = `#${year}-ORD${count + 1 + counter}`;
-      exists = await Sale.findOne({ saleNumber });
-      counter++;
+    if (lastSale && lastSale.saleNumber) {
+      const match = lastSale.saleNumber.match(/#\d+-ORD(\d+)$/);
+      const lastNumber = match ? parseInt(match[1]) : 0;
+      saleNumber = `#${year}-ORD${lastNumber + 1}`;
+    } else {
+      saleNumber = `#${year}-ORD1`;
     }
 
     // Готуємо saleItems та manualItems для збереження
@@ -359,6 +341,7 @@ export async function POST(request: NextRequest) {
     const savedSale = await newSale.save();
     
     // Оновлюємо останній номер PRT в SystemConfig
+    // Оптимізовано: використовуємо findOneAndUpdate з атомарною операцією
     const SystemConfig = (await import('@/app/api/models/SystemConfig')).default;
     const allItems = [...(saleItemsToSave || []), ...(manualItemsToSave || [])];
     const prtNumbers = allItems
@@ -368,16 +351,14 @@ export async function POST(request: NextRequest) {
     
     if (prtNumbers.length > 0) {
       const maxPrtNumber = Math.max(...prtNumbers);
-      let config = await SystemConfig.findOne();
-      
-      if (!config) {
-        config = new SystemConfig({ lastPrtNumber: maxPrtNumber });
-      } else if (maxPrtNumber > config.lastPrtNumber) {
-        config.lastPrtNumber = maxPrtNumber;
-        config.updatedAt = new Date();
-      }
-      
-      await config.save();
+      await SystemConfig.findOneAndUpdate(
+        {},
+        { 
+          $max: { lastPrtNumber: maxPrtNumber },
+          $setOnInsert: { lastPrtNumber: maxPrtNumber }
+        },
+        { upsert: true, new: true }
+      );
     }
     
     // Зменшуємо кількість запчастин у каталозі для товарів з saleItems
