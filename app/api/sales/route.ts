@@ -46,17 +46,9 @@ export async function GET(request: NextRequest) {
     
     // Якщо запитується максимальний номер PRT
     if (maxPrtNumber === 'true') {
-      // Отримуємо останній збережений номер з SystemConfig
-      const SystemConfig = (await import('@/app/api/models/SystemConfig')).default;
-      let config = await SystemConfig.findOne();
-      
-      if (!config) {
-        // Якщо конфігурації немає, створюємо її
-        config = new SystemConfig({ lastPrtNumber: 0 });
-        await config.save();
-      }
-      
-      return NextResponse.json({ maxPrtNumber: config.lastPrtNumber });
+      const { getGlobalMaxPrtNumber } = await import('@/app/api/lib/prtNumber');
+      const globalMaxPrtNumber = await getGlobalMaxPrtNumber();
+      return NextResponse.json({ maxPrtNumber: globalMaxPrtNumber });
     }
     
     let query: any = {};

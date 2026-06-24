@@ -10354,7 +10354,7 @@ function AddItemToSaleDialog({
     return 0;
   }, [syncPrtCounter]);
 
-  const isPrtNumberTaken = useCallback((value: string) => {
+  const isPrtNumberInvalid = useCallback((value: string) => {
     if (!value || !/^PRT-\d+$/i.test(value)) {
       return false;
     }
@@ -10728,6 +10728,10 @@ function AddItemToSaleDialog({
         price: item.price
       };
     });
+
+    if (itemsWithNumbers.some((item) => isPrtNumberInvalid(item.itemNumber))) {
+      return;
+    }
     
     const added = onAdd(itemsWithNumbers);
     if (added) {
@@ -10934,7 +10938,10 @@ function AddItemToSaleDialog({
                 variant="contained"
                 size="small"
                 onClick={handleAddManual}
-                disabled={manualItems.every(item => !item.name)}
+                disabled={
+                  manualItems.every(item => !item.name) ||
+                  manualItems.some(item => isPrtNumberInvalid(item.itemNumber))
+                }
               >
                 Додати
               </Button>
@@ -11112,33 +11119,18 @@ function AddItemToSaleDialog({
                     label="Номер товару"
                     value={item.itemNumber}
                     onChange={(e) => {
-                      // Видаляємо всі пробіли
                       const value = e.target.value.replace(/\s/g, '');
-                      
-                      if (isPrtNumberTaken(value)) {
-                        console.warn(`Номер ${value} вже використовується (максимум PRT-${getMinAllowedPrtNumber()})`);
-                        return;
-                      }
-                      
                       handleUpdateItem(index, 'itemNumber', value);
                     }}
                     onPaste={(e) => {
-                      // При вставці також видаляємо пробіли
                       e.preventDefault();
                       const pastedText = e.clipboardData.getData('text');
                       const value = pastedText.replace(/\s/g, '');
-                      
-                      if (isPrtNumberTaken(value)) {
-                        console.warn(`Номер ${value} вже використовується (максимум PRT-${getMinAllowedPrtNumber()})`);
-                        return;
-                      }
-                      
                       handleUpdateItem(index, 'itemNumber', value);
                     }}
                     size="small"
-            required
-            error={isPrtNumberTaken(item.itemNumber)}
-                    helperText={isPrtNumberTaken(item.itemNumber)
+            error={isPrtNumberInvalid(item.itemNumber)}
+                    helperText={isPrtNumberInvalid(item.itemNumber)
                       ? `Номер повинен бути більшим за PRT-${getMinAllowedPrtNumber()}` 
                       : ''}
           />
