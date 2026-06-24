@@ -213,6 +213,7 @@ interface Part {
   itemNumber: string;
   name: string;
   nameUa?: string;
+  oeNameApplied?: boolean;
   brand: string;
   model: string;
   body: string | null;
@@ -289,6 +290,11 @@ const initialFilters: Filters = {
 
 // Функція для нормалізації номерів (видалення дефісів)
 const normalizeNumber = (number: string) => number.replace(/-/g, '');
+
+const getPartPositionSideSuffix = (part: Part): string => {
+  if (part.oeNameApplied) return '';
+  return [part.position, part.side].filter(Boolean).join(' ');
+};
 
 // Функція для генерації URL з параметрами фільтрів
 const generateShareUrl = (filters: Filters, universalNumberSearch: string, exactMatch: boolean, inStockOnly: boolean): string => {
@@ -5001,7 +5007,7 @@ const CatalogPageContent = () => {
                 {(() => {
                   const name = selectedPart.nameUa || selectedPart.name || '';
                   const nameFormatted = name && name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : '';
-                  const positionSide = [selectedPart.position, selectedPart.side].filter(Boolean).join(' ');
+                  const positionSide = getPartPositionSideSuffix(selectedPart);
                   return positionSide ? `${nameFormatted} ${positionSide}` : nameFormatted;
                 })()}
               </Typography>
@@ -5690,7 +5696,7 @@ const CatalogPageContent = () => {
                     const name = part.nameUa || part.name || '';
                     const nameFormatted = name && name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : '';
                     const conditionAssessment = translateConditionAssessment(part.conditionAssessment, true);
-                    const positionSide = [part.position, part.side].filter(Boolean).join(' ');
+                    const positionSide = getPartPositionSideSuffix(part);
                     const nameWithCondition = conditionAssessment ? `${nameFormatted} ${conditionAssessment}` : nameFormatted;
                     return positionSide ? `${nameWithCondition} ${positionSide}` : nameWithCondition;
                   })()}
@@ -6050,7 +6056,7 @@ const CatalogPageContent = () => {
                   const name = part.nameUa || part.name || '';
                   const nameFormatted = name && name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : '';
                   const conditionAssessment = translateConditionAssessment(part.conditionAssessment, true);
-                  const positionSide = [part.position, part.side].filter(Boolean).join(' ');
+                  const positionSide = getPartPositionSideSuffix(part);
                   const nameWithCondition = conditionAssessment ? `${nameFormatted} ${conditionAssessment}` : nameFormatted;
                   return positionSide ? `${nameWithCondition} ${positionSide}` : nameWithCondition;
                 })()}
@@ -6970,6 +6976,9 @@ const CatalogPageContent = () => {
               return part.crossNumbers?.join(', ') || '';
             case 'name':
               const nameValue = part.nameUa || part.name || '';
+              if (part.oeNameApplied) {
+                return nameValue.trim();
+              }
               const position = part.position || '';
               const side = part.side || '';
               let additionalInfo = '';

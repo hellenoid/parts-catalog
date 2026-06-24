@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '../lib/mongodb';
 import Part from '../models/Part';
-import PartReference from '../models/PartReference';
+import { enrichPartsWithOeNames } from '../lib/part-reference-enrichment';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -516,40 +516,8 @@ export async function GET(request: Request) {
       ], { allowDiskUse: true });
     }
     
-    // Автоматичне заповнення назв з part-references, якщо manufacturerNumber відповідає partNumber
-    if (parts.length > 0) {
-      const manufacturerNumbers = parts
-        .filter(p => p.manufacturerNumber && (!p.nameUa || !p.name))
-        .map(p => p.manufacturerNumber);
-
-      if (manufacturerNumbers.length > 0) {
-        try {
-          const partReferences = await PartReference.find({
-            partNumber: { $in: manufacturerNumbers }
-          }).select('partNumber nameUA nameRU').lean();
-
-          const partRefMap = new Map(
-            partReferences.map(pr => [pr.partNumber, pr])
-          );
-
-          parts.forEach(part => {
-            if (part.manufacturerNumber && partRefMap.has(part.manufacturerNumber)) {
-              const ref = partRefMap.get(part.manufacturerNumber);
-              if (ref) {
-                if (!part.nameUa && ref.nameUA) {
-                  part.nameUa = ref.nameUA;
-                }
-                if (!part.name && ref.nameUA) {
-                  part.name = ref.nameUA;
-                }
-              }
-            }
-          });
-        } catch (error) {
-          console.error('Error fetching part references for name auto-fill:', error);
-        }
-      }
-    }
+    // Назви з OE бази мають пріоритет над збереженими в каталозі
+    parts = await enrichPartsWithOeNames(parts);
 
     // Визначаємо lastCreatedAt для наступного запиту (якщо використовується курсор-пагінація)
     const lastCreatedAtValue = parts.length > 0 ? parts[parts.length - 1].createdAt : null;
