@@ -927,6 +927,7 @@ export default function SalesPage() {
     isExtraManuallySet?: boolean; // Прапорець, що вказує, чи користувач явно встановив Екстра
   }>>([]);
   const [addItemDialogOpen, setAddItemDialogOpen] = useState(false);
+  const [addItemDialogKey, setAddItemDialogKey] = useState(0);
   const [deliveryMethod, setDeliveryMethod] = useState<string>('');
   const [websiteSalesSplit, setWebsiteSalesSplit] = useState<boolean>(false);
   const [users, setUsers] = useState<Array<{ _id: string; name: string }>>([]);
@@ -7851,7 +7852,10 @@ export default function SalesPage() {
                   variant="text"
                   startIcon={<AddIcon />}
                   sx={{ textTransform: 'none' }}
-                  onClick={() => setAddItemDialogOpen(true)}
+                  onClick={() => {
+                    setAddItemDialogKey((key) => key + 1);
+                    setAddItemDialogOpen(true);
+                  }}
                 >
                   Додати
                 </Button>
@@ -8514,7 +8518,7 @@ export default function SalesPage() {
         }}
       >
           <AddItemToSaleDialog
-            key="add-item-dialog"
+            key={addItemDialogKey}
             existingItems={saleItems}
             onAdd={(items) => {
               // Може бути один товар або масив товарів
@@ -8531,17 +8535,16 @@ export default function SalesPage() {
               if (itemsWithInsufficientQuantity.length > 0) {
                 const itemNames = itemsWithInsufficientQuantity.map(item => item.name || item.itemNumber).join(', ');
                 alert(`Недостатня кількість на складі для: ${itemNames}`);
-                return;
+                return false;
               }
               
+              let addedCount = 0;
               setSaleItems(prev => {
                 const existingPartIds = new Set(prev.map(item => item.partId).filter(Boolean));
                 const existingItemNumbers = new Set(prev.map(item => item.itemNumber));
                 
-                // Фільтруємо товари, які вже є в списку
                 const newItems = itemsToAdd
                   .filter((item: { partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number }) => {
-                    // Перевіряємо по partId (якщо є) або по itemNumber
                     if (item.partId && existingPartIds.has(item.partId)) {
                       return false;
                     }
@@ -8552,27 +8555,41 @@ export default function SalesPage() {
                   })
                   .map((item: { partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number }, index) => {
                     const itemPrice = item.price || 0;
-                    // Генеруємо унікальний ID для кожного рядка товару, незалежно від partId
-                    // partId зберігається окремо для зв'язку з каталогом
                     const uniqueId = `${generateStableId('sale-item')}-${Date.now()}-${index}`;
                     return {
-                    id: uniqueId,
-                    partId: item.partId,
-                    itemNumber: item.itemNumber,
-                    name: item.name,
-                    brandModel: item.brandModel || '',
-                    quantity: item.quantity || 1,
-                      price: itemPrice, // Основна ціна для сумісності
-                      price1: itemPrice, // Ціна заповнюється тільки в першу комірку (Романа)
-                      pricePercent: 7, // За замовчуванням 7%
-                    available: item.available
+                      id: uniqueId,
+                      partId: item.partId,
+                      itemNumber: item.itemNumber,
+                      name: item.name,
+                      brandModel: item.brandModel || '',
+                      quantity: item.quantity || 1,
+                      price: itemPrice,
+                      price1: itemPrice,
+                      pricePercent: 7,
+                      available: item.available
                     };
                   });
-                
+
+                addedCount = newItems.length;
+                if (newItems.length === 0) {
+                  return prev;
+                }
+
                 return [...prev, ...newItems];
               });
-              // Закриваємо діалог після додавання
+
+              if (addedCount === 0) {
+                showNotification('Товар вже додано до замовлення', 'warning');
+                return false;
+              }
+
+              if (addedCount < itemsToAdd.length) {
+                showNotification('Частину товарів пропущено — вже в замовленні', 'warning');
+              }
+
+              markOrderDirty();
               setAddItemDialogOpen(false);
+              return true;
             }}
             onClose={() => setAddItemDialogOpen(false)}
             onCloseDialog={() => setAddItemDialogOpen(false)}
@@ -10262,7 +10279,7 @@ function AddItemToSaleDialog({
   existingItems = [],
   onCloseDialog
 }: { 
-  onAdd: (item: { partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number } | Array<{ partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number }>) => void;
+  onAdd: (item: { partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number } | Array<{ partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number }>) => boolean;
   onClose: () => void;
   existingItems?: Array<{ partId?: string; itemNumber: string; name: string; quantity?: number; price?: number; available?: number }>;
   onCloseDialog?: () => void;
@@ -10319,14 +10336,32 @@ function AddItemToSaleDialog({
     if (!value || !/^PRT-\d+$/i.test(value)) {
       return false;
     }
-    return parseInt(value.split('-')[1], 10) <= serverMaxPrtNumber;
-  }, [serverMaxPrtNumber]);
+    const num = parseInt(value.split('-')[1], 10);
+    if (num <= serverMaxPrtNumber) {
+      return true;
+    }
+    return existingItems.some((item) => item.itemNumber === value);
+  }, [serverMaxPrtNumber, existingItems]);
 
   // Функція для генерації автоматичного номера (PRT-1, PRT-2, ...)
   const generateAutoItemNumber = useCallback((): string => {
     nextPrtNumberRef.current += 1;
     return `PRT-${nextPrtNumberRef.current}`;
   }, []);
+
+  const resetManualForm = useCallback(() => {
+    const autoNumber = generateAutoItemNumber();
+    setManualItems([{
+      itemNumber: autoNumber,
+      name: '',
+      quantity: 1,
+      price: 0,
+      priceDisplay: ''
+    }]);
+    setNameSearchQueries({});
+    setPartNames([]);
+    setFocusedFields({});
+  }, [generateAutoItemNumber]);
 
   // Завантажуємо максимальний номер PRT з сервера при відкритті діалогу
   useEffect(() => {
@@ -10536,23 +10571,6 @@ function AddItemToSaleDialog({
     }
   }, [tabValue]);
 
-  // Очищення значень при закритті діалогу
-  useEffect(() => {
-    return () => {
-      // Очищаємо значення при розмонтуванні компонента (закриття діалогу)
-      setManualItems([{
-        itemNumber: '',
-        name: '',
-        quantity: 1,
-        price: 0,
-        priceDisplay: ''
-      }]);
-      setNameSearchQueries({});
-      setPartNames([]);
-      setTabValue(0);
-    };
-  }, []);
-
   // Завантаження списку назв запчастин для автозаповнення
   useEffect(() => {
     if (tabValue === 1) {
@@ -10657,30 +10675,25 @@ function AddItemToSaleDialog({
     }
     
     // Додаємо всі товари одночасно
-    onAdd(itemsToAdd);
-    
-    // Не скидаємо вибір, щоб користувач міг перемикатися між вкладками
-    // setSelectedParts([]);
+    if (onAdd(itemsToAdd)) {
+      setSelectedParts([]);
+    }
   };
 
-  const handleAddManual = async () => {
-    // Фільтруємо тільки валідні товари (з назвою, номер може бути порожнім)
+  const handleAddManual = () => {
     const validItems = manualItems.filter(item => item.name);
     
     if (validItems.length === 0) {
       return;
     }
     
-    // Генеруємо автоматичні номери для товарів без номерів та отримуємо brandModel
     const itemsWithNumbers = validItems.map((item) => {
       let itemNumber = item.itemNumber;
       
-      // Якщо номер порожній, генеруємо автоматичний
       if (!itemNumber || itemNumber.trim() === '') {
         itemNumber = generateAutoItemNumber();
       }
       
-      // Беремо brandModel з останнього товару в замовленні або залишаємо порожнім
       const lastItemBrandModel = existingItems.length > 0 
         ? (existingItems[existingItems.length - 1] as any).brandModel || ''
         : '';
@@ -10694,18 +10707,17 @@ function AddItemToSaleDialog({
       };
     });
     
-    onAdd(itemsWithNumbers);
-    
-    // Не скидаємо форму, щоб користувач міг перемикатися між вкладками
-    // setManualItems([{
-    //   itemNumber: '',
-    //   name: '',
-    //   quantity: 1,
-    //   price: 0,
-    //   priceDisplay: ''
-    // }]);
-    // setNameSearchQueries({});
-    // setPartNames([]);
+    const added = onAdd(itemsWithNumbers);
+    if (added) {
+      resetManualForm();
+    } else {
+      const allDuplicates = itemsWithNumbers.every((item) =>
+        existingItems.some((existing) => existing.itemNumber === item.itemNumber)
+      );
+      if (allDuplicates) {
+        resetManualForm();
+      }
+    }
   };
 
   const handleAddRow = () => {
