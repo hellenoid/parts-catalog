@@ -10313,6 +10313,27 @@ function AddItemToSaleDialog({
   const [prtCounterReady, setPrtCounterReady] = useState(false);
   const nextPrtNumberRef = useRef(0);
 
+  const getMaxPrtNumber = useCallback((items: typeof existingItems = existingItems) => {
+    let max = 0;
+    for (const item of items) {
+      const match = (item.itemNumber || '').match(/^PRT-(\d+)$/i);
+      if (match) {
+        max = Math.max(max, parseInt(match[1], 10));
+      }
+    }
+    return max;
+  }, [existingItems]);
+
+  const getMinAllowedPrtNumber = useCallback(() => {
+    return Math.max(serverMaxPrtNumber, getMaxPrtNumber());
+  }, [serverMaxPrtNumber, getMaxPrtNumber]);
+
+  const syncPrtCounter = useCallback((serverMax: number) => {
+    const base = Math.max(serverMax, getMaxPrtNumber(), nextPrtNumberRef.current);
+    nextPrtNumberRef.current = base;
+    return base;
+  }, [getMaxPrtNumber]);
+
   const fetchServerMaxPrtNumber = useCallback(async () => {
     try {
       const response = await fetch('/api/sales?maxPrtNumber=true', {
@@ -10323,25 +10344,26 @@ function AddItemToSaleDialog({
         const data = await response.json();
         const max = data.maxPrtNumber || 0;
         setServerMaxPrtNumber(max);
-        nextPrtNumberRef.current = Math.max(nextPrtNumberRef.current, max);
+        syncPrtCounter(max);
         return max;
       }
     } catch (error) {
       console.error('Помилка при завантаженні останнього номера PRT:', error);
     }
+    syncPrtCounter(0);
     return 0;
-  }, []);
+  }, [syncPrtCounter]);
 
   const isPrtNumberTaken = useCallback((value: string) => {
     if (!value || !/^PRT-\d+$/i.test(value)) {
       return false;
     }
     const num = parseInt(value.split('-')[1], 10);
-    if (num <= serverMaxPrtNumber) {
+    if (existingItems.some((item) => item.itemNumber?.toUpperCase() === value.toUpperCase())) {
       return true;
     }
-    return existingItems.some((item) => item.itemNumber === value);
-  }, [serverMaxPrtNumber, existingItems]);
+    return num <= getMinAllowedPrtNumber();
+  }, [existingItems, getMinAllowedPrtNumber]);
 
   // Функція для генерації автоматичного номера (PRT-1, PRT-2, ...)
   const generateAutoItemNumber = useCallback((): string => {
@@ -11094,7 +11116,7 @@ function AddItemToSaleDialog({
                       const value = e.target.value.replace(/\s/g, '');
                       
                       if (isPrtNumberTaken(value)) {
-                        console.warn(`Номер ${value} вже використовується (максимум PRT-${serverMaxPrtNumber})`);
+                        console.warn(`Номер ${value} вже використовується (максимум PRT-${getMinAllowedPrtNumber()})`);
                         return;
                       }
                       
@@ -11107,7 +11129,7 @@ function AddItemToSaleDialog({
                       const value = pastedText.replace(/\s/g, '');
                       
                       if (isPrtNumberTaken(value)) {
-                        console.warn(`Номер ${value} вже використовується (максимум PRT-${serverMaxPrtNumber})`);
+                        console.warn(`Номер ${value} вже використовується (максимум PRT-${getMinAllowedPrtNumber()})`);
                         return;
                       }
                       
@@ -11117,7 +11139,7 @@ function AddItemToSaleDialog({
             required
             error={isPrtNumberTaken(item.itemNumber)}
                     helperText={isPrtNumberTaken(item.itemNumber)
-                      ? `Номер повинен бути більшим за PRT-${serverMaxPrtNumber}` 
+                      ? `Номер повинен бути більшим за PRT-${getMinAllowedPrtNumber()}` 
                       : ''}
           />
                 </Grid>
