@@ -65,6 +65,7 @@ import ScrollToTop from '../components/ScrollToTop';
 import { useAuth } from '../hooks/useAuth';
 import VirtualizedTable from '../components/VirtualizedTable';
 import { formatDateTime } from '../lib/date-utils';
+import { getPartDisplayName, getPartPositionSideSuffix } from '../lib/part-display-name';
 import ClearIcon from '@mui/icons-material/Clear';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import FormatQuoteIcon from '@mui/icons-material/FormatQuote';
@@ -290,11 +291,6 @@ const initialFilters: Filters = {
 
 // Функція для нормалізації номерів (видалення дефісів)
 const normalizeNumber = (number: string) => number.replace(/-/g, '');
-
-const getPartPositionSideSuffix = (part: Part): string => {
-  if (part.oeNameApplied) return '';
-  return [part.position, part.side].filter(Boolean).join(' ');
-};
 
 // Функція для генерації URL з параметрами фільтрів
 const generateShareUrl = (filters: Filters, universalNumberSearch: string, exactMatch: boolean, inStockOnly: boolean): string => {

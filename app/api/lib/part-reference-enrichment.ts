@@ -5,9 +5,21 @@ export interface OeNameReference {
   nameRU?: string;
 }
 
+export interface PartNumberLookupSource {
+  manufacturerNumber?: string | null;
+  normalizedManufacturerNumber?: string | null;
+  crossNumbers?: string[];
+  normalizedCrossNumbers?: string[];
+}
+
 export function normalizePartNumber(num: string): string {
   if (!num) return '';
-  return num.replace(/[-\s]/g, '').toUpperCase();
+  return num.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+}
+
+function buildFlexibleNumberRegex(normalized: string): RegExp {
+  const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(escaped.split('').join('[-\\s]*'), 'i');
 }
 
 export function buildOeReferenceMap(
@@ -41,20 +53,79 @@ export function buildOeReferenceMap(
   return map;
 }
 
+function collectNormalizedLookupNumbers(parts: PartNumberLookupSource[]): string[] {
+  const numbers = new Set<string>();
+
+  for (const part of parts) {
+    if (part.normalizedManufacturerNumber) {
+      numbers.add(part.normalizedManufacturerNumber);
+    } else if (part.manufacturerNumber) {
+      numbers.add(normalizePartNumber(part.manufacturerNumber));
+    }
+
+    if (Array.isArray(part.normalizedCrossNumbers)) {
+      for (const crossNumber of part.normalizedCrossNumbers) {
+        if (crossNumber) numbers.add(crossNumber);
+      }
+    }
+
+    if (Array.isArray(part.crossNumbers)) {
+      for (const crossNumber of part.crossNumbers) {
+        const normalized = normalizePartNumber(crossNumber);
+        if (normalized) numbers.add(normalized);
+      }
+    }
+  }
+
+  return [...numbers];
+}
+
+async function fetchPartReferencesByNormalizedNumbers(normalizedNumbers: string[]) {
+  if (normalizedNumbers.length === 0) return [];
+
+  const conditions = normalizedNumbers.flatMap((normalized) => {
+    const regex = buildFlexibleNumberRegex(normalized);
+    return [
+      { partNumber: regex },
+      { crossNumbers: regex },
+    ];
+  });
+
+  return PartReference.find({ $or: conditions })
+    .select('partNumber crossNumbers nameUA nameRU')
+    .lean();
+}
+
 export function findOeReferenceForPart(
-  part: { manufacturerNumber?: string | null; crossNumbers?: string[] },
+  part: PartNumberLookupSource,
   oeMap: Map<string, OeNameReference>
 ): OeNameReference | null {
-  if (part.manufacturerNumber) {
-    const ref = oeMap.get(normalizePartNumber(part.manufacturerNumber));
+  const manufacturerKeys = [
+    part.normalizedManufacturerNumber || '',
+    part.manufacturerNumber ? normalizePartNumber(part.manufacturerNumber) : '',
+  ].filter(Boolean);
+
+  for (const key of manufacturerKeys) {
+    const ref = oeMap.get(key);
     if (ref) return ref;
   }
 
+  const crossKeys = new Set<string>();
+  if (Array.isArray(part.normalizedCrossNumbers)) {
+    part.normalizedCrossNumbers.forEach((crossNumber) => {
+      if (crossNumber) crossKeys.add(crossNumber);
+    });
+  }
   if (Array.isArray(part.crossNumbers)) {
-    for (const crossNumber of part.crossNumbers) {
-      const ref = oeMap.get(normalizePartNumber(crossNumber));
-      if (ref) return ref;
-    }
+    part.crossNumbers.forEach((crossNumber) => {
+      const normalized = normalizePartNumber(crossNumber);
+      if (normalized) crossKeys.add(normalized);
+    });
+  }
+
+  for (const key of crossKeys) {
+    const ref = oeMap.get(key);
+    if (ref) return ref;
   }
 
   return null;
@@ -77,46 +148,19 @@ export function applyOeNamesToPart<T extends { nameUa?: string; name?: string; n
   return part;
 }
 
-function collectLookupNumbers(parts: Array<{ manufacturerNumber?: string | null; crossNumbers?: string[] }>): string[] {
-  const numbers = new Set<string>();
-
-  for (const part of parts) {
-    if (part.manufacturerNumber) {
-      numbers.add(part.manufacturerNumber);
-    }
-
-    if (Array.isArray(part.crossNumbers)) {
-      for (const crossNumber of part.crossNumbers) {
-        if (crossNumber) numbers.add(crossNumber);
-      }
-    }
-  }
-
-  return [...numbers];
-}
-
-export async function enrichPartsWithOeNames<T extends {
-  manufacturerNumber?: string | null;
-  crossNumbers?: string[];
+export async function enrichPartsWithOeNames<T extends PartNumberLookupSource & {
   nameUa?: string;
   name?: string;
   nameRU?: string;
+  oeNameApplied?: boolean;
 }>(parts: T[]): Promise<T[]> {
   if (parts.length === 0) return parts;
 
-  const lookupNumbers = collectLookupNumbers(parts);
+  const lookupNumbers = collectNormalizedLookupNumbers(parts);
   if (lookupNumbers.length === 0) return parts;
 
   try {
-    const partReferences = await PartReference.find({
-      $or: [
-        { partNumber: { $in: lookupNumbers } },
-        { crossNumbers: { $in: lookupNumbers } },
-      ],
-    })
-      .select('partNumber crossNumbers nameUA nameRU')
-      .lean();
-
+    const partReferences = await fetchPartReferencesByNormalizedNumbers(lookupNumbers);
     const oeMap = buildOeReferenceMap(partReferences);
 
     return parts.map((part) => {
@@ -129,12 +173,11 @@ export async function enrichPartsWithOeNames<T extends {
   }
 }
 
-export async function enrichPartWithOeNames<T extends {
-  manufacturerNumber?: string | null;
-  crossNumbers?: string[];
+export async function enrichPartWithOeNames<T extends PartNumberLookupSource & {
   nameUa?: string;
   name?: string;
   nameRU?: string;
+  oeNameApplied?: boolean;
 }>(part: T): Promise<T> {
   const [enriched] = await enrichPartsWithOeNames([part]);
   return enriched;

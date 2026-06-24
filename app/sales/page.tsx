@@ -90,6 +90,7 @@ import { useNotificationContext } from '../contexts/NotificationContext';
 import ScrollToTop from '../components/ScrollToTop';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { formatDate } from '../lib/date-utils';
+import { getPartDisplayName } from '../lib/part-display-name';
 import SalesReportModal from '../reports/sales/SalesReportModal';
 
 // Універсальна функція для нормалізації ID до рядка
@@ -105,6 +106,30 @@ const normalizeId = (id: any): string => {
 let idCounter = 0;
 const generateStableId = (prefix: string = 'id'): string => {
   return `${prefix}-${++idCounter}`;
+};
+
+const getPaymentAmountInputValue = (
+  fieldKey: string,
+  amount: number | null | undefined,
+  focusedField: string | null
+): string | number => {
+  if (amount === null || amount === undefined) {
+    return focusedField === fieldKey ? '' : '';
+  }
+
+  if (focusedField === fieldKey && amount === 0) {
+    return '';
+  }
+
+  return amount;
+};
+
+const parsePaymentAmountInput = (inputValue: string): number => {
+  if (inputValue === '' || inputValue === null) {
+    return 0;
+  }
+
+  return parseFloat(inputValue) || 0;
 };
 
 type PaymentInfoSnapshot = {
@@ -810,6 +835,7 @@ export default function SalesPage() {
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [paymentMethodFilter, setPaymentMethodFilter] = useState<string>('all');
   const [deliveryMethodFilter, setDeliveryMethodFilter] = useState<string>('all');
@@ -1006,6 +1032,7 @@ export default function SalesPage() {
   const [cashAmountUAH, setCashAmountUAH] = useState<number>(0); // Сума готівки в UAH
   const [cashAmountUSD, setCashAmountUSD] = useState<number>(0); // Сума готівки в USD
   const [transferAmount, setTransferAmount] = useState<number>(0); // Сума грошового переказу
+  const [focusedPaymentAmountField, setFocusedPaymentAmountField] = useState<string | null>(null);
   const [tooltipUsdRate, setTooltipUsdRate] = useState<number | null>(null); // Курс USD для підказок
   // Інформація про внесену оплату
   const [paymentInfo, setPaymentInfo] = useState<{
@@ -1200,12 +1227,16 @@ export default function SalesPage() {
       if (deliveryMethodFilter !== 'all') {
         params.append('deliveryMethod', deliveryMethodFilter);
       }
-      if (searchTerm) {
-        params.append('search', searchTerm);
+      if (debouncedSearchTerm) {
+        params.append('search', debouncedSearchTerm);
       }
 
       // Пагінація та загальна кількість для віртуалізованої таблиці
-      params.append('limit', SALES_PAGE_SIZE.toString());
+      if (debouncedSearchTerm) {
+        params.append('limit', '1000');
+      } else {
+        params.append('limit', SALES_PAGE_SIZE.toString());
+      }
       params.append('skip', '0');
       params.append('total', 'true');
 
@@ -1272,7 +1303,22 @@ export default function SalesPage() {
         setLoading(false);
       }
     }
-  }, [statusFilter, responsibleFilter, dateFromFilter, dateToFilter, paymentMethodFilter, deliveryMethodFilter, searchTerm, showNotification, loadInvoiceDataForSales, isMountedRef]);
+  }, [statusFilter, responsibleFilter, dateFromFilter, dateToFilter, paymentMethodFilter, deliveryMethodFilter, debouncedSearchTerm, showNotification, loadInvoiceDataForSales, isMountedRef]);
+
+  // Debounce пошуку для API-запитів
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearchTerm(searchTerm.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  // Очищаємо список одразу при введенні пошуку, щоб не показувати старі записи
+  useEffect(() => {
+    if (searchTerm.trim()) {
+      setSales([]);
+      setLoadedPages(new Set());
+      setLoadingPages(new Set());
+    }
+  }, [searchTerm]);
 
   // Початкове завантаження продажів
   useEffect(() => {
@@ -2596,7 +2642,10 @@ export default function SalesPage() {
 
   // Завантаження діапазону продажів
   const loadSalesRange = useCallback(async (startIndex: number, stopIndex: number) => {
-    const pageSize = searchTerm ? 1000 : SALES_PAGE_SIZE; // Використовуємо більший ліміт для пошуку
+    // Під час пошуку всі результати завантажуються одним запитом у loadSales
+    if (debouncedSearchTerm) return;
+
+    const pageSize = SALES_PAGE_SIZE;
     const startPage = Math.floor(startIndex / pageSize);
     const stopPage = Math.floor(stopIndex / pageSize);
 
@@ -2665,34 +2714,8 @@ export default function SalesPage() {
           params.append('endDate', dateToFilter);
         }
         
-        // Якщо пошуковий термін схожий на номер замовлення, додаємо його до API запиту
-        if (searchTerm) {
-          const trimmedSearch = searchTerm.trim();
-          let saleNumberParam = trimmedSearch;
-          
-          // Додаємо # якщо відсутній і є шаблон року-ord
-          if (/^\d+-ord\d+$/i.test(trimmedSearch)) {
-            saleNumberParam = `#${trimmedSearch}`;
-          }
-          
-          if (/^#\d+-ord\d+$/i.test(saleNumberParam)) {
-            params.append('saleNumber', saleNumberParam);
-          }
-          
-          // Додаємо загальний пошук по товарах та інших полях
-          params.append('search', trimmedSearch);
-        }
-        
-        // При пошуку використовуємо пагінацію з більшим лімітом
-        if (searchTerm) {
-          // При пошуку використовуємо більший ліміт (1000) але з пагінацією
-          params.append('limit', '1000');
-          params.append('skip', (pageNum * 1000).toString());
-        } else {
-          // При звичайному перегляді використовуємо пагінацію
-          params.append('limit', SALES_PAGE_SIZE.toString());
-          params.append('skip', (pageNum * SALES_PAGE_SIZE).toString());
-        }
+        params.append('limit', SALES_PAGE_SIZE.toString());
+        params.append('skip', (pageNum * SALES_PAGE_SIZE).toString());
 
         const response = await fetch(`/api/sales?${params.toString()}`, {
           method: 'GET',
@@ -2720,34 +2743,21 @@ export default function SalesPage() {
 
       // Оновлюємо стан
       setSales(prevSales => {
-        if (searchTerm) {
-          // При пошуку просто додаємо результати без null елементів
-          const newSales = [...prevSales];
-          results.forEach(({ pageNum, sales: pageSales }) => {
-            pageSales.forEach((sale) => {
-              newSales.push(sale);
-            });
-          });
-          return newSales;
-        } else {
-          // При звичайному перегляді використовуємо стандартну пагінацію
-          const newSales = [...prevSales];
-          results.forEach(({ pageNum, sales: pageSales }) => {
-            const startIdx = pageNum * SALES_PAGE_SIZE;
-            pageSales.forEach((sale, idx) => {
-              if (startIdx + idx < newSales.length) {
-                newSales[startIdx + idx] = sale;
-              } else {
-                // Якщо масив менший, додаємо елементи
-                while (newSales.length < startIdx + idx) {
-                  newSales.push(null);
-                }
-                newSales.push(sale);
+        const newSales = [...prevSales];
+        results.forEach(({ pageNum, sales: pageSales }) => {
+          const startIdx = pageNum * SALES_PAGE_SIZE;
+          pageSales.forEach((sale, idx) => {
+            if (startIdx + idx < newSales.length) {
+              newSales[startIdx + idx] = sale;
+            } else {
+              while (newSales.length < startIdx + idx) {
+                newSales.push(null);
               }
-            });
+              newSales.push(sale);
+            }
           });
-          return newSales;
-        }
+        });
+        return newSales;
       });
 
       // Позначаємо сторінки як завантажені
@@ -2766,7 +2776,7 @@ export default function SalesPage() {
         return newSet;
       });
     }
-  }, [statusFilter, paymentMethodFilter, deliveryMethodFilter, responsibleFilter, dateFromFilter, dateToFilter, searchTerm, loadedPages, loadingPages, loadInvoiceDataForSales]);
+  }, [statusFilter, paymentMethodFilter, deliveryMethodFilter, responsibleFilter, dateFromFilter, dateToFilter, debouncedSearchTerm, loadedPages, loadingPages, loadInvoiceDataForSales]);
 
   // Helper functions for optimistic updates
   const addSaleOptimistically = (newSale: Sale) => {
@@ -3041,7 +3051,7 @@ export default function SalesPage() {
                 id: `sale-item-${fullSale._id || 'sale'}-${index}`,
                 partId: partId,
                 itemNumber: part.itemNumber || '',
-                name: part.name || '',
+                name: getPartDisplayName(part),
                 brandModel: part.brandModel || '',
                 quantity: 1,
                 price: part.price || 0,
@@ -5585,12 +5595,6 @@ export default function SalesPage() {
   }, [openDialog]);
 
   const filteredSales = useMemo(() => {
-  // Якщо є пошуковий термін, повертаємо всі результати з сервера без додаткової фільтрації
-  if (searchTerm) {
-    const filtered = sales.filter((sale): sale is Sale => sale !== null);
-    return filtered;
-  }
-  
   const filtered = sales.filter((sale): sale is Sale => {
     // Фільтруємо null елементи
     if (!sale) return false;
@@ -6408,9 +6412,7 @@ export default function SalesPage() {
                     {/* Віртуалізована таблиця для продажів */}
                     <VirtualizedTable
                       items={filteredSales}
-                      totalCount={searchTerm || dateFromFilter || dateToFilter || paymentMethodFilter !== 'all' || deliveryMethodFilter !== 'all' || responsibleFilter !== 'all' 
-                        ? totalSalesCount 
-                        : totalSalesCount}
+                      totalCount={debouncedSearchTerm ? filteredSales.length : totalSalesCount}
                       itemHeight={53}
                       containerHeight={containerHeight}
                       columns={[
@@ -7569,6 +7571,7 @@ export default function SalesPage() {
                     setCashAmountUAH(0);
                     setCashAmountUSD(0);
                     setTransferAmount(0);
+                    setFocusedPaymentAmountField(null);
                     setPaymentDialogOpen(true);
                   }
                 }}
@@ -9211,6 +9214,7 @@ export default function SalesPage() {
         open={paymentDialogOpen}
         onClose={() => {
           setPaymentDialogOpen(false);
+          setFocusedPaymentAmountField(null);
           // Скидаємо вибір при закритті
           setPaymentTypes([]);
           setPrepaymentAmount(0);
@@ -9239,6 +9243,7 @@ export default function SalesPage() {
             <IconButton
               onClick={() => {
                 setPaymentDialogOpen(false);
+                setFocusedPaymentAmountField(null);
                 // Скидаємо вибір при закритті
                 setPaymentTypes([]);
                 setPrepaymentAmount(0);
@@ -9315,7 +9320,7 @@ export default function SalesPage() {
                   <TextField
                     label="Передоплата (грн)"
                     type="number"
-                    value={prepaymentAmount ?? 0}
+                    value={getPaymentAmountInputValue('prepayment', prepaymentAmount, focusedPaymentAmountField)}
                           onChange={(e) => {
                             const inputValue = e.target.value;
                             // Якщо поле порожнє, встановлюємо 0
@@ -9325,7 +9330,7 @@ export default function SalesPage() {
                               setPrepaymentSenderId('');
                               return;
                             }
-                            const newAmount = parseFloat(inputValue) || 0;
+                            const newAmount = parsePaymentAmountInput(inputValue);
                             setPrepaymentAmount(newAmount);
                             // Скидаємо вибір джерела, якщо передоплата = 0
                             if (newAmount === 0) {
@@ -9334,11 +9339,13 @@ export default function SalesPage() {
                             }
                           }}
                           onFocus={() => {
+                            setFocusedPaymentAmountField('prepayment');
                             // Зберігаємо поточне значення перед втратою фокусу
                             prepaymentValueBeforeBlurRef.current = prepaymentAmount ?? 0;
                             isRadioClickRef.current = false;
                           }}
                           onBlur={(e) => {
+                            setFocusedPaymentAmountField(null);
                             // Перевіряємо, чи фокус перейшов на радіо-кнопку або її контейнер
                             const relatedTarget = e.relatedTarget as HTMLElement;
                             const isRadioClick = isRadioClickRef.current || (relatedTarget && (
@@ -9431,9 +9438,11 @@ export default function SalesPage() {
                   <TextField
                     label="Контроль оплати (грн)"
                     type="number"
-                    value={controlAmount ?? ''}
-                    onChange={(e) => setControlAmount(parseFloat(e.target.value) || 0)}
+                    value={getPaymentAmountInputValue('control', controlAmount, focusedPaymentAmountField)}
+                    onChange={(e) => setControlAmount(parsePaymentAmountInput(e.target.value))}
+                    onFocus={() => setFocusedPaymentAmountField('control')}
                     onBlur={() => {
+                      setFocusedPaymentAmountField(null);
                       // При втраті фокусу, якщо значення порожнє або 0, встановлюємо AfterpaymentOnGoodsCost з selectedInvoiceData
                       if (!controlAmount || controlAmount === 0) {
                         let totalAfterpaymentOnGoodsCost = 0;
@@ -9549,8 +9558,10 @@ export default function SalesPage() {
                   <TextField
                     label="Сума угоди (грн)"
                     type="number"
-                    value={transferAmount ?? 0}
-                    onChange={(e) => setTransferAmount(parseFloat(e.target.value) || 0)}
+                    value={getPaymentAmountInputValue('transfer', transferAmount, focusedPaymentAmountField)}
+                    onFocus={() => setFocusedPaymentAmountField('transfer')}
+                    onBlur={() => setFocusedPaymentAmountField(null)}
+                    onChange={(e) => setTransferAmount(parsePaymentAmountInput(e.target.value))}
                     size="small"
                     fullWidth
                     margin="dense"
@@ -9600,16 +9611,20 @@ export default function SalesPage() {
                   <TextField
                     label="Сума (UAH)"
                     type="number"
-                    value={cashAmountUAH ?? 0}
-                    onChange={(e) => setCashAmountUAH(parseFloat(e.target.value) || 0)}
+                    value={getPaymentAmountInputValue('cashUah', cashAmountUAH, focusedPaymentAmountField)}
+                    onFocus={() => setFocusedPaymentAmountField('cashUah')}
+                    onBlur={() => setFocusedPaymentAmountField(null)}
+                    onChange={(e) => setCashAmountUAH(parsePaymentAmountInput(e.target.value))}
                     size="small"
                     margin="dense"
                   />
                   <TextField
                     label="Сума (USD)"
                     type="number"
-                    value={cashAmountUSD ?? 0}
-                    onChange={(e) => setCashAmountUSD(parseFloat(e.target.value) || 0)}
+                    value={getPaymentAmountInputValue('cashUsd', cashAmountUSD, focusedPaymentAmountField)}
+                    onFocus={() => setFocusedPaymentAmountField('cashUsd')}
+                    onBlur={() => setFocusedPaymentAmountField(null)}
+                    onChange={(e) => setCashAmountUSD(parsePaymentAmountInput(e.target.value))}
                     size="small"
                     margin="dense"
                   />
@@ -9622,6 +9637,7 @@ export default function SalesPage() {
           <Button
             onClick={() => {
               setPaymentDialogOpen(false);
+              setFocusedPaymentAmountField(null);
               // Скидаємо вибір при закритті
               setPaymentTypes([]);
               setPrepaymentAmount(0);
@@ -9731,6 +9747,7 @@ export default function SalesPage() {
                 showNotification(paymentMessage, 'success');
                 
                 // Закриваємо діалог оплати але зберігаємо вибір способу оплати
+                setFocusedPaymentAmountField(null);
                 setPaymentDialogOpen(false);
               };
 
@@ -10599,22 +10616,7 @@ function AddItemToSaleDialog({
   const handleAddSelectedParts = () => {
     // Перевіряємо доступну кількість перед додаванням
     const itemsToAdd = selectedParts.map(part => {
-      let name = part.nameUa || part.name || '';
-      
-      // Додаємо позицію та бік, якщо вони є
-      const position = part.position || '';
-      const side = part.side || '';
-      let additionalInfo = '';
-      if (position) {
-        additionalInfo += position;
-      }
-      if (side) {
-        additionalInfo += (additionalInfo ? ' ' : '') + side;
-      }
-      if (additionalInfo) {
-        name = `${name} ${additionalInfo}`.trim();
-      }
-      
+      let name = getPartDisplayName(part);
       // Якщо є номер донора, додаємо його в кінці назви в дужках
       if (part.donorNumber && part.donorNumber.trim() !== '') {
         // Перевіряємо, чи номер донора вже не додано в назву
@@ -10785,17 +10787,7 @@ function AddItemToSaleDialog({
   // Функція для отримання української назви
   const getNameUa = useCallback((part: any) => {
     if (!part) return '';
-    const name = part.nameUa || part.name || '';
-    const position = part.position || '';
-    const side = part.side || '';
-    let additionalInfo = '';
-    if (position) {
-      additionalInfo += position;
-    }
-    if (side) {
-      additionalInfo += (additionalInfo ? ' ' : '') + side;
-    }
-    return (name + (additionalInfo ? ' ' + additionalInfo : '')).trim();
+    return getPartDisplayName(part);
   }, []);
 
   // Перевірка, чи запчастина вже додана

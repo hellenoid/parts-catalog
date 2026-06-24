@@ -30,6 +30,24 @@ function escapeRegExp(string: string) {
   return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+async function buildPartsResponse(parts: any[], total: number, skip: number, limit: number) {
+  const enrichedParts = await enrichPartsWithOeNames(parts);
+  const lastCreatedAtValue = enrichedParts.length > 0 ? enrichedParts[enrichedParts.length - 1].createdAt : null;
+
+  return new NextResponse(JSON.stringify({
+    parts: enrichedParts,
+    total,
+    hasMore: skip + enrichedParts.length < total,
+    lastCreatedAt: lastCreatedAtValue
+  }), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store, max-age=0'
+    }
+  });
+}
+
 // Функція для відновлення дефісів з нормалізованого номера
 function restoreDashesFromNormalized(normalized: string): string {
   if (!normalized || normalized.length < 4) return normalized;
@@ -419,20 +437,7 @@ export async function GET(request: Request) {
           ], { allowDiskUse: true });
           
           // Пропускаємо решту коду і повертаємо результат
-          const lastCreatedAtValue = parts.length > 0 ? parts[parts.length - 1].createdAt : null;
-          
-          return new NextResponse(JSON.stringify({
-            parts,
-            total,
-            hasMore: skip + parts.length < total,
-            lastCreatedAt: lastCreatedAtValue
-          }), {
-            status: 200,
-            headers: {
-              'Content-Type': 'application/json',
-              'Cache-Control': 'no-store, max-age=0'
-            }
-          });
+          return buildPartsResponse(parts, total, skip, limit);
         }
         
         // Якщо не вдалося отримати курсор, використовуємо звичайний skip
@@ -455,20 +460,7 @@ export async function GET(request: Request) {
             }
           ], { allowDiskUse: true });
           
-          const lastCreatedAtValue = parts.length > 0 ? parts[parts.length - 1].createdAt : null;
-          
-          return new NextResponse(JSON.stringify({
-            parts,
-            total,
-            hasMore: skip + parts.length < total,
-            lastCreatedAt: lastCreatedAtValue
-          }), {
-            status: 200,
-            headers: {
-              'Content-Type': 'application/json',
-              'Cache-Control': 'no-store, max-age=0'
-            }
-          });
+          return buildPartsResponse(parts, total, skip, limit);
         }
       }
       
@@ -517,23 +509,7 @@ export async function GET(request: Request) {
     }
     
     // Назви з OE бази мають пріоритет над збереженими в каталозі
-    parts = await enrichPartsWithOeNames(parts);
-
-    // Визначаємо lastCreatedAt для наступного запиту (якщо використовується курсор-пагінація)
-    const lastCreatedAtValue = parts.length > 0 ? parts[parts.length - 1].createdAt : null;
-    
-    return new NextResponse(JSON.stringify({
-      parts,
-      total,
-      hasMore: skip + parts.length < total,
-      lastCreatedAt: lastCreatedAtValue // Для курсор-базованої пагінації
-    }), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'no-store, max-age=0'
-      }
-    });
+    return buildPartsResponse(parts, total, skip, limit);
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : 'Невідома помилка';
     const errorStack = error instanceof Error ? error.stack : undefined;
