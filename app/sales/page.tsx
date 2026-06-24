@@ -7412,8 +7412,17 @@ export default function SalesPage() {
                     const orderValueExtraPlus = Math.round(sumExtraPlus * rateToUse);
                     
                     // Всього = Сума #1 + Сума #2 + Екстра + Екстра+ (відповідає declaredValue)
-                    // Використовуємо суму вже округлених компонентів для консистентності
-                    const orderValueTotalRounded = orderValue1 + orderValue2 + orderValueExtra + orderValueExtraPlus;
+                    // Якщо declaredValue встановлено, використовуємо його як фактичну суму угоди
+                    // Інакше використовуємо суму округлених компонентів для консистентності
+                    const orderValueTotalRounded = declaredValue && declaredValue > 0 
+                      ? declaredValue 
+                      : orderValue1 + orderValue2 + orderValueExtra + orderValueExtraPlus;
+                    
+                    // Сума в USD для "Всього" - якщо declaredValue встановлено, конвертуємо його
+                    // Інакше використовуємо totalSumInUSD (суму компонентів в USD)
+                    const totalSumInUSDDisplay = declaredValue && declaredValue > 0 && rateToUse && rateToUse > 0
+                      ? declaredValue / rateToUse
+                      : totalSumInUSD;
                       
                       return (
                         <Box sx={{ mt: 1.5 }}>
@@ -7459,7 +7468,7 @@ export default function SalesPage() {
                                 {orderValueTotalRounded.toFixed(2)} грн
                               </Typography>
                               <Typography variant="body2" sx={{ fontWeight: 600, color: 'error.main', fontSize: '0.875rem', mt: 0.5 }}>
-                                ${totalSumInUSD.toFixed(2)}
+                                ${totalSumInUSDDisplay.toFixed(2)}
                               </Typography>
                             </Grid>
                           </Grid>
@@ -8201,7 +8210,28 @@ export default function SalesPage() {
                       <Box sx={{ width: '120px' }}>
                         <EditableText
                           value={item.brandModel || ''}
-                          onChange={(newValue) => {
+                          onChange={async (newValue) => {
+                            // Перевіряємо, чи введене значення є числом (номер донора)
+                            const isNumber = /^\d+$/.test(newValue.trim());
+                            
+                            if (isNumber && newValue.trim().length > 0) {
+                              try {
+                                const response = await fetch(`/api/donors?donorNumber=${newValue.trim()}`);
+                                if (response.ok) {
+                                  const data = await response.json();
+                                  if (data.success && data.data) {
+                                    // Формуємо рядок "Марка Модель" з даних донора
+                                    const carInfo = `${data.data.brand} ${data.data.modelName}`;
+                                    updateSaleItem(item.id, { brandModel: carInfo });
+                                    return;
+                                  }
+                                }
+                              } catch (error) {
+                                console.error('Error fetching donor:', error);
+                              }
+                            }
+                            
+                            // Якщо це не число або донор не знайдений, оновлюємо як звичайно
                             updateSaleItem(item.id, { brandModel: newValue });
                           }}
                           placeholder="Авто"
