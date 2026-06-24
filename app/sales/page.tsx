@@ -1306,9 +1306,6 @@ export default function SalesPage() {
       return sum + (price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity);
     }, 0);
   }, [saleItems]);
-  const [previousSaleDate, setPreviousSaleDate] = useState<string>('');
-  const [pendingDateChange, setPendingDateChange] = useState<string | null>(null);
-  const [dateChangeDialogOpen, setDateChangeDialogOpen] = useState<boolean>(false);
   const [loadingShipmentDetails, setLoadingShipmentDetails] = useState<boolean>(false);
   const [shipmentDetailsOpen, setShipmentDetailsOpen] = useState<boolean>(false);
   const isDeclaredValueManualChangeRef = useRef<boolean>(false);
@@ -3360,7 +3357,6 @@ export default function SalesPage() {
       
       // Зберігаємо попередню дату замовлення
       const saleDate = fullSale.saleDate ? new Date(fullSale.saleDate).toISOString().split('T')[0] : formData.saleDate;
-      setPreviousSaleDate(saleDate);
       
       // Автоматично оновлюємо статус на 'cancelled', якщо замовлення видане (completed) і має суму 0
       const effectiveAmount = calculateEffectiveAmount(fullSale);
@@ -3548,7 +3544,6 @@ export default function SalesPage() {
       setSaleItems([]);
       setSelectedInvoiceData([]);
       setSelectedInvoices(new Set());
-      setPreviousSaleDate('');
       // Встановлюємо початкові дані для нового замовлення
       setInitialFormData({
         formData: {
@@ -7592,16 +7587,22 @@ export default function SalesPage() {
                     label="Дата"
                     type="date"
                     value={formData.saleDate}
-                    onChange={(e) => {
+                    onChange={async (e) => {
                       const newDate = e.target.value;
-                      // Якщо це існуюче замовлення і дата змінилася, показуємо діалог підтвердження
-                      if (editingSale && newDate !== previousSaleDate) {
-                        setPendingDateChange(newDate);
-                        setDateChangeDialogOpen(true);
-                      } else {
-                        // Для нового замовлення просто оновлюємо дату
-                        setFormData({ ...formData, saleDate: newDate });
-                        setPreviousSaleDate(newDate);
+                      setFormData({ ...formData, saleDate: newDate });
+                      markOrderDirty();
+
+                      if (newDate) {
+                        const rate = await fetchUsdRateByDate(newDate, true);
+                        if (isMountedRef.current) {
+                          setUsdRate(rate);
+                          setIsUsdRateManual(false);
+                          if (rate) {
+                            showNotification(`Курс валют оновлено: ${rate}`, 'info');
+                          } else {
+                            showNotification('Курс валют за обрану дату не знайдено', 'warning');
+                          }
+                        }
                       }
                     }}
                     size="small"
@@ -9855,75 +9856,6 @@ export default function SalesPage() {
             color="primary"
           >
             Зберегти і закрити
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* Діалог підтвердження зміни дати */}
-      <Dialog
-        open={dateChangeDialogOpen}
-        onClose={() => {
-          // Не закриваємо діалог при кліку за межами
-        }}
-        maxWidth="sm"
-        fullWidth
-      >
-        <DialogTitle>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Typography variant="h6" component="span">Зміна дати у замовленні</Typography>
-            <IconButton
-              aria-label="close"
-              onClick={() => {
-                // Скасовуємо зміну дати
-                setFormData({ ...formData, saleDate: previousSaleDate });
-                setDateChangeDialogOpen(false);
-                setPendingDateChange(null);
-              }}
-              sx={{ p: 0.5 }}
-            >
-              <CloseIcon />
-            </IconButton>
-          </Box>
-        </DialogTitle>
-        <DialogContent>
-          <Typography variant="body1" sx={{ mb: 2 }}>
-            У замовленні змінено дату. Оберіть, що робити з курсом валют
-          </Typography>
-        </DialogContent>
-        <DialogActions sx={{ p: 2, gap: 1 }}>
-          <Button
-            onClick={() => {
-              // Залишаємо старий курс
-              if (pendingDateChange) {
-                setFormData({ ...formData, saleDate: pendingDateChange });
-                setPreviousSaleDate(pendingDateChange);
-              }
-              setDateChangeDialogOpen(false);
-              setPendingDateChange(null);
-            }}
-            variant="outlined"
-          >
-            Залишити
-          </Button>
-          <Button
-            onClick={async () => {
-              // Оновлюємо курс на нову дату
-              if (pendingDateChange) {
-                setFormData({ ...formData, saleDate: pendingDateChange });
-                setPreviousSaleDate(pendingDateChange);
-                const rate = await fetchUsdRateByDate(pendingDateChange, true);
-                if (isMountedRef.current) {
-                  setUsdRate(rate); // Встановлюємо отриманий курс
-                  setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
-                }
-              }
-              setDateChangeDialogOpen(false);
-              setPendingDateChange(null);
-            }}
-            variant="contained"
-            color="primary"
-          >
-            Оновити
           </Button>
         </DialogActions>
       </Dialog>
