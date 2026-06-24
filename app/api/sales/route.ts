@@ -3,6 +3,7 @@ import connect from '@/app/api/lib/mongodb';
 import Sale from '@/app/api/models/Sale';
 import Part from '@/app/api/models/Part';
 import { verifyToken } from '@/app/api/lib/auth';
+import { bumpOrdCounterAfterDuplicate, generateUniqueSaleNumber } from '@/app/api/lib/saleNumber';
 
 export async function GET(request: NextRequest) {
   try {
@@ -263,27 +264,8 @@ export async function POST(request: NextRequest) {
 
     await connect();
 
-    // Генеруємо унікальний номер угоди у форматі #YYYY-ORDX
-    // YYYY - рік з дати угоди (або поточний рік, якщо дата не вказана)
-    // ORD - від слова order
-    // X - порядковий номер угоди за рік
-    // Оптимізовано: використовуємо findOneAndUpdate з атомарною операцією
-    let saleNumber: string | undefined;
     const saleDateObj = saleDate ? new Date(saleDate) : new Date();
     const year = saleDateObj.getFullYear();
-    
-    // Знаходимо останній номер за цей рік або створюємо новий
-    const lastSale = await Sale.findOne({ 
-      saleNumber: { $regex: `^#${year}-ORD\d+$` }
-    }).sort({ saleNumber: -1 }).select('saleNumber').lean();
-    
-    if (lastSale && lastSale.saleNumber) {
-      const match = lastSale.saleNumber.match(/#\d+-ORD(\d+)$/);
-      const lastNumber = match ? parseInt(match[1]) : 0;
-      saleNumber = `#${year}-ORD${lastNumber + 1}`;
-    } else {
-      saleNumber = `#${year}-ORD1`;
-    }
 
     // Готуємо saleItems та manualItems для збереження
     const saleItemsToSave = saleItems && saleItems.length > 0 
@@ -302,9 +284,8 @@ export async function POST(request: NextRequest) {
       // Якщо це вже рядок, повертаємо як є
       return String(id);
     });
-    
-    const newSale = new Sale({
-      saleNumber: saleNumber || undefined,
+
+    const salePayload = {
       carId: carId || undefined,
       partIds: partIds || [],
       invoiceIds: normalizedInvoiceIds,
@@ -320,25 +301,50 @@ export async function POST(request: NextRequest) {
       amount: parseFloat(amount),
       currency: currency || 'USD',
       amountInUSD: parseFloat(amountInUSD),
-      status: status || 'pending', // За замовчуванням 'pending' для чорнового варіанту
+      status: status || 'pending',
       paymentMethod: paymentMethod || undefined,
       notes: notes || undefined,
-        // Явно встановлюємо declaredValue та usdRate
-        // Якщо значення передано (включно з 0), зберігаємо його як число
-        // Якщо null або undefined, не встановлюємо поле (undefined)
-        declaredValue: (declaredValue !== null && declaredValue !== undefined) ? Number(declaredValue) : undefined,
-        usdRate: (usdRate !== null && usdRate !== undefined) ? Number(usdRate) : undefined,
-      paymentInfo: paymentInfo !== undefined 
-        ? (paymentInfo === null 
-          ? null 
-          : (paymentInfo && typeof paymentInfo === 'object' 
-            ? JSON.parse(JSON.stringify(paymentInfo)) 
+      declaredValue: (declaredValue !== null && declaredValue !== undefined) ? Number(declaredValue) : undefined,
+      usdRate: (usdRate !== null && usdRate !== undefined) ? Number(usdRate) : undefined,
+      paymentInfo: paymentInfo !== undefined
+        ? (paymentInfo === null
+          ? null
+          : (paymentInfo && typeof paymentInfo === 'object'
+            ? JSON.parse(JSON.stringify(paymentInfo))
             : paymentInfo))
         : undefined,
       createdBy: (payload as any).userId || (payload as any).id || undefined
-    });
+    };
 
-    const savedSale = await newSale.save();
+    let savedSale;
+    const maxSaleNumberRetries = 5;
+
+    for (let attempt = 0; attempt < maxSaleNumberRetries; attempt++) {
+      const saleNumber = await generateUniqueSaleNumber(year);
+
+      try {
+        const newSale = new Sale({
+          ...salePayload,
+          saleNumber,
+        });
+        savedSale = await newSale.save();
+        break;
+      } catch (error: any) {
+        const isDuplicateSaleNumber = error?.code === 11000 && String(error?.message || '').includes('saleNumber');
+        if (isDuplicateSaleNumber && attempt < maxSaleNumberRetries - 1) {
+          await bumpOrdCounterAfterDuplicate(year, String(error.message));
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    if (!savedSale) {
+      return NextResponse.json(
+        { error: 'Не вдалося згенерувати унікальний номер замовлення' },
+        { status: 500 }
+      );
+    }
     
     // Оновлюємо останній номер PRT в SystemConfig
     // Оптимізовано: використовуємо findOneAndUpdate з атомарною операцією
@@ -353,10 +359,7 @@ export async function POST(request: NextRequest) {
       const maxPrtNumber = Math.max(...prtNumbers);
       await SystemConfig.findOneAndUpdate(
         {},
-        { 
-          $max: { lastPrtNumber: maxPrtNumber },
-          $setOnInsert: { lastPrtNumber: maxPrtNumber }
-        },
+        { $max: { lastPrtNumber: maxPrtNumber } },
         { upsert: true, new: true }
       );
     }

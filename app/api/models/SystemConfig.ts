@@ -2,6 +2,7 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export interface ISystemConfig extends Document {
   lastPrtNumber: number;
+  lastOrdNumbers?: Map<string, number>;
   updatedAt: Date;
 }
 
@@ -11,6 +12,11 @@ const SystemConfigSchema = new Schema<ISystemConfig>(
       type: Number,
       default: 0,
       required: true
+    },
+    lastOrdNumbers: {
+      type: Map,
+      of: Number,
+      default: () => new Map<string, number>()
     },
     updatedAt: {
       type: Date,

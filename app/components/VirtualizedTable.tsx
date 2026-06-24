@@ -88,11 +88,6 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
     onLoadRangeRef.current = onLoadRange;
   }, [onLoadRange]);
 
-  // Зберігаємо останню версію renderCell в ref, щоб уникнути ре-рендерів при зміні activeCell
-  const renderCellRef = useRef(renderCell);
-  // Оновлюємо ref синхронно при зміні renderCell або isEditMode
-  renderCellRef.current = renderCell;
-
   // Функція для завантаження діапазону рядків
   const loadRange = useCallback((startIndex: number, stopIndex: number) => {
     const startPage = Math.floor(startIndex / itemsPerPage);
@@ -193,7 +188,7 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
               // Зупиняємо поширення для активної комірки (яка містить TextField/Select) 
               // або для редагованих полів, щоб активувати редагування
               const isActiveCell = activeCell?.partId === part._id && activeCell?.field === column.field;
-              const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview'];
+              const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview', 'checkbox'];
               const isEditable = !nonEditableFields.includes(column.field);
               if (isActiveCell || isEditable) {
                 e.stopPropagation();
@@ -204,7 +199,7 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
               // Зупиняємо поширення для активної комірки (яка містить TextField/Select)
               // або для редагованих полів, щоб активувати редагування
               const isActiveCell = activeCell?.partId === part._id && activeCell?.field === column.field;
-              const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview'];
+              const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview', 'checkbox'];
               const isEditable = !nonEditableFields.includes(column.field);
               if (isActiveCell || isEditable) {
                 e.stopPropagation();
@@ -222,13 +217,13 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
               },
             }}
           >
-            {renderCellRef.current(part, column, colIndex, index)}
+            {renderCell(part, column, colIndex, index)}
           </TableCell>
           );
         })}
       </TableRow>
     );
-  }, [items, columns, isEditMode, columnWidths, theme, handleRowClick, activeCell, activeCellValue, localChanges]);
+  }, [items, columns, isEditMode, columnWidths, theme, handleRowClick, activeCell, activeCellValue, localChanges, renderCell, getRowStyle]);
 
   // Ініціалізуємо видимий діапазон при монтуванні та зміні totalCount
   useEffect(() => {
