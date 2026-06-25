@@ -264,7 +264,7 @@ const paymentInfoSnapshotsEqual = (
 ): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 // Компонент для редагування тексту
-function EditableText({ value, onChange, sx, disabled = false, placeholder = '', onAutoFill }: { value: string; onChange: (value: string) => void; sx?: any; disabled?: boolean; placeholder?: string; onAutoFill?: (value: string) => Promise<void> }) {
+function EditableText({ value, onChange, sx, disabled = false, placeholder = '' }: { value: string; onChange: (value: string) => void; sx?: any; disabled?: boolean; placeholder?: string }) {
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -285,21 +285,13 @@ function EditableText({ value, onChange, sx, disabled = false, placeholder = '',
     setEditValue(value);
   };
 
-  const handleBlur = async () => {
-    // Якщо є функція автозаповнення, викликаємо її перед onChange
-    if (onAutoFill && editValue !== value) {
-      await onAutoFill(editValue);
-    }
+  const handleBlur = () => {
     onChange(editValue);
     setIsEditing(false);
   };
 
-  const handleKeyDown = async (e: React.KeyboardEvent) => {
+  const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') {
-      // Якщо є функція автозаповнення, викликаємо її перед handleBlur
-      if (onAutoFill && editValue !== value) {
-        await onAutoFill(editValue);
-      }
       handleBlur();
     } else if (e.key === 'Escape') {
       setEditValue(value);
@@ -7414,53 +7406,17 @@ export default function SalesPage() {
                     // Екстра = sum $ Екстра * Курс
                     // Всього = Сума #1 + Сума #2 + Екстра + Екстра+ (відповідає declaredValue)
                     const rateToUse = usdRate || 1; // Використовуємо поточний курс
-                    
-                    // Спочатку розраховуємо базові значення з округленням
-                    let orderValue1 = Math.round(sum1 * rateToUse);
-                    let orderValue2 = Math.round(sum2 * rateToUse);
-                    let orderValueExtra = Math.round(totalExtra * rateToUse);
-                    let orderValueExtraPlus = Math.round(sumExtraPlus * rateToUse);
+                    const orderValue1 = Math.round(sum1 * rateToUse);
+                    const orderValue2 = Math.round(sum2 * rateToUse);
+                    const orderValueExtra = Math.round(totalExtra * rateToUse);
+                    const orderValueExtraPlus = Math.round(sumExtraPlus * rateToUse);
                     
                     // Всього = Сума #1 + Сума #2 + Екстра + Екстра+ (відповідає declaredValue)
-                    // Якщо declaredValue встановлено, розподіляємо різницю пропорційно між компонентами
-                    let orderValueTotalRounded;
-                    if (declaredValue && declaredValue > 0) {
-                      orderValueTotalRounded = declaredValue;
-                      
-                      // Розраховуємо суму округлених компонентів
-                      const roundedSum = orderValue1 + orderValue2 + orderValueExtra + orderValueExtraPlus;
-                      
-                      // Якщо є різниця через округлення, розподіляємо її пропорційно
-                      const difference = declaredValue - roundedSum;
-                      if (difference !== 0 && roundedSum > 0) {
-                        // Розподіляємо різницю пропорційно до ваги кожного компонента
-                        const totalWeight = sum1 + sum2 + totalExtra + sumExtraPlus;
-                        if (totalWeight > 0) {
-                          orderValue1 += Math.round(difference * (sum1 / totalWeight));
-                          orderValue2 += Math.round(difference * (sum2 / totalWeight));
-                          orderValueExtra += Math.round(difference * (totalExtra / totalWeight));
-                          orderValueExtraPlus += Math.round(difference * (sumExtraPlus / totalWeight));
-                          
-                          // Коригуємо останній компонент, щоб сума точно дорівнювала declaredValue
-                          const adjustedSum = orderValue1 + orderValue2 + orderValueExtra + orderValueExtraPlus;
-                          const finalDifference = declaredValue - adjustedSum;
-                          if (finalDifference !== 0) {
-                            // Додаємо залишок до найбільшого компонента
-                            if (orderValue1 >= orderValue2 && orderValue1 >= orderValueExtra && orderValue1 >= orderValueExtraPlus) {
-                              orderValue1 += finalDifference;
-                            } else if (orderValue2 >= orderValue1 && orderValue2 >= orderValueExtra && orderValue2 >= orderValueExtraPlus) {
-                              orderValue2 += finalDifference;
-                            } else if (orderValueExtra >= orderValue1 && orderValueExtra >= orderValue2 && orderValueExtra >= orderValueExtraPlus) {
-                              orderValueExtra += finalDifference;
-                            } else {
-                              orderValueExtraPlus += finalDifference;
-                            }
-                          }
-                        }
-                      }
-                    } else {
-                      orderValueTotalRounded = orderValue1 + orderValue2 + orderValueExtra + orderValueExtraPlus;
-                    }
+                    // Якщо declaredValue встановлено, використовуємо його як фактичну суму угоди
+                    // Інакше використовуємо суму округлених компонентів для консистентності
+                    const orderValueTotalRounded = declaredValue && declaredValue > 0 
+                      ? declaredValue 
+                      : orderValue1 + orderValue2 + orderValueExtra + orderValueExtraPlus;
                     
                     // Сума в USD для "Всього" - якщо declaredValue встановлено, конвертуємо його
                     // Інакше використовуємо totalSumInUSD (суму компонентів в USD)
@@ -8043,46 +7999,6 @@ export default function SalesPage() {
                                 {item.itemNumber}
                               </Typography>
                               <EditableText
-                                value={item.brandModel || ''}
-                                onChange={(newValue) => {
-                                  updateSaleItem(item.id, { brandModel: newValue });
-                                }}
-                                onAutoFill={async (donorNumber) => {
-                                  // Автозаповнення марки та моделі авто з /donors
-                                  console.log('🔍 Auto-fill triggered for donor number (mobile):', donorNumber);
-                                  try {
-                                    const response = await fetch(`/api/donors?donorNumber=${donorNumber}`, {
-                                      credentials: 'include',
-                                    });
-                                    
-                                    console.log('📡 API response status (mobile):', response.status);
-                                    
-                                    if (response.ok) {
-                                      const data = await response.json();
-                                      console.log('📦 API response data (mobile):', data);
-                                      
-                                      if (data.success && data.data) {
-                                        const donor = data.data;
-                                        // Формуємо рядок: "Марка Модель (Рік)"
-                                        const brandModelString = `${donor.brand} ${donor.modelName} (${donor.year})`;
-                                        console.log('✅ Updating brandModel to (mobile):', brandModelString);
-                                        updateSaleItem(item.id, { brandModel: brandModelString });
-                                      } else {
-                                        console.log('❌ Donor not found or no data returned (mobile)');
-                                      }
-                                    } else {
-                                      console.log('❌ API request failed with status (mobile):', response.status);
-                                      const errorText = await response.text();
-                                      console.log('❌ Error response (mobile):', errorText);
-                                    }
-                                  } catch (error) {
-                                    console.error('❌ Error fetching donor data (mobile):', error);
-                                  }
-                                }}
-                                placeholder="Авто"
-                                sx={{ mb: 1, width: '100%' }}
-                              />
-                              <EditableText
                                 value={item.name}
                                 onChange={(newValue) => {
                                   updateSaleItem(item.id, { name: newValue });
@@ -8296,38 +8212,6 @@ export default function SalesPage() {
                           value={item.brandModel || ''}
                           onChange={(newValue) => {
                             updateSaleItem(item.id, { brandModel: newValue });
-                          }}
-                          onAutoFill={async (donorNumber) => {
-                            // Автозаповнення марки та моделі авто з /donors
-                            console.log('🔍 Auto-fill triggered for donor number:', donorNumber);
-                            try {
-                              const response = await fetch(`/api/donors?donorNumber=${donorNumber}`, {
-                                credentials: 'include',
-                              });
-                              
-                              console.log('📡 API response status:', response.status);
-                              
-                              if (response.ok) {
-                                const data = await response.json();
-                                console.log('📦 API response data:', data);
-                                
-                                if (data.success && data.data) {
-                                  const donor = data.data;
-                                  // Формуємо рядок: "Марка Модель (Рік)"
-                                  const brandModelString = `${donor.brand} ${donor.modelName} (${donor.year})`;
-                                  console.log('✅ Updating brandModel to:', brandModelString);
-                                  updateSaleItem(item.id, { brandModel: brandModelString });
-                                } else {
-                                  console.log('❌ Donor not found or no data returned');
-                                }
-                              } else {
-                                console.log('❌ API request failed with status:', response.status);
-                                const errorText = await response.text();
-                                console.log('❌ Error response:', errorText);
-                              }
-                            } catch (error) {
-                              console.error('❌ Error fetching donor data:', error);
-                            }
                           }}
                           placeholder="Авто"
                           sx={{ width: '100%' }}
