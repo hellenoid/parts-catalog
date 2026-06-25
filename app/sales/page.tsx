@@ -264,7 +264,7 @@ const paymentInfoSnapshotsEqual = (
 ): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 // Компонент для редагування тексту
-function EditableText({ value, onChange, sx, disabled = false, placeholder = '' }: { value: string; onChange: (value: string) => void; sx?: any; disabled?: boolean; placeholder?: string }) {
+function EditableText({ value, onChange, sx, disabled = false, placeholder = '', onAutoFill }: { value: string; onChange: (value: string) => void; sx?: any; disabled?: boolean; placeholder?: string; onAutoFill?: (value: string) => Promise<void> }) {
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -285,13 +285,21 @@ function EditableText({ value, onChange, sx, disabled = false, placeholder = '' 
     setEditValue(value);
   };
 
-  const handleBlur = () => {
+  const handleBlur = async () => {
+    // Якщо є функція автозаповнення, викликаємо її перед onChange
+    if (onAutoFill && editValue !== value) {
+      await onAutoFill(editValue);
+    }
     onChange(editValue);
     setIsEditing(false);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  const handleKeyDown = async (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') {
+      // Якщо є функція автозаповнення, викликаємо її перед handleBlur
+      if (onAutoFill && editValue !== value) {
+        await onAutoFill(editValue);
+      }
       handleBlur();
     } else if (e.key === 'Escape') {
       setEditValue(value);
@@ -7999,6 +8007,34 @@ export default function SalesPage() {
                                 {item.itemNumber}
                               </Typography>
                               <EditableText
+                                value={item.brandModel || ''}
+                                onChange={(newValue) => {
+                                  updateSaleItem(item.id, { brandModel: newValue });
+                                }}
+                                onAutoFill={async (donorNumber) => {
+                                  // Автозаповнення марки та моделі авто з /donors
+                                  try {
+                                    const response = await fetch(`/api/donors?donorNumber=${donorNumber}`, {
+                                      credentials: 'include',
+                                    });
+                                    
+                                    if (response.ok) {
+                                      const data = await response.json();
+                                      if (data.success && data.data) {
+                                        const donor = data.data;
+                                        // Формуємо рядок: "Марка Модель (Рік)"
+                                        const brandModelString = `${donor.brand} ${donor.modelName} (${donor.year})`;
+                                        updateSaleItem(item.id, { brandModel: brandModelString });
+                                      }
+                                    }
+                                  } catch (error) {
+                                    console.error('Error fetching donor data:', error);
+                                  }
+                                }}
+                                placeholder="Авто"
+                                sx={{ mb: 1, width: '100%' }}
+                              />
+                              <EditableText
                                 value={item.name}
                                 onChange={(newValue) => {
                                   updateSaleItem(item.id, { name: newValue });
@@ -8210,29 +8246,28 @@ export default function SalesPage() {
                       <Box sx={{ width: '120px' }}>
                         <EditableText
                           value={item.brandModel || ''}
-                          onChange={async (newValue) => {
-                            // Перевіряємо, чи введене значення є числом (номер донора)
-                            const isNumber = /^\d+$/.test(newValue.trim());
-                            
-                            if (isNumber && newValue.trim().length > 0) {
-                              try {
-                                const response = await fetch(`/api/donors?donorNumber=${newValue.trim()}`);
-                                if (response.ok) {
-                                  const data = await response.json();
-                                  if (data.success && data.data) {
-                                    // Формуємо рядок "Марка Модель" з даних донора
-                                    const carInfo = `${data.data.brand} ${data.data.modelName}`;
-                                    updateSaleItem(item.id, { brandModel: carInfo });
-                                    return;
-                                  }
-                                }
-                              } catch (error) {
-                                console.error('Error fetching donor:', error);
-                              }
-                            }
-                            
-                            // Якщо це не число або донор не знайдений, оновлюємо як звичайно
+                          onChange={(newValue) => {
                             updateSaleItem(item.id, { brandModel: newValue });
+                          }}
+                          onAutoFill={async (donorNumber) => {
+                            // Автозаповнення марки та моделі авто з /donors
+                            try {
+                              const response = await fetch(`/api/donors?donorNumber=${donorNumber}`, {
+                                credentials: 'include',
+                              });
+                              
+                              if (response.ok) {
+                                const data = await response.json();
+                                if (data.success && data.data) {
+                                  const donor = data.data;
+                                  // Формуємо рядок: "Марка Модель (Рік)"
+                                  const brandModelString = `${donor.brand} ${donor.modelName} (${donor.year})`;
+                                  updateSaleItem(item.id, { brandModel: brandModelString });
+                                }
+                              }
+                            } catch (error) {
+                              console.error('Error fetching donor data:', error);
+                            }
                           }}
                           placeholder="Авто"
                           sx={{ width: '100%' }}
