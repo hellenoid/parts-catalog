@@ -7406,17 +7406,53 @@ export default function SalesPage() {
                     // Екстра = sum $ Екстра * Курс
                     // Всього = Сума #1 + Сума #2 + Екстра + Екстра+ (відповідає declaredValue)
                     const rateToUse = usdRate || 1; // Використовуємо поточний курс
-                    const orderValue1 = Math.round(sum1 * rateToUse);
-                    const orderValue2 = Math.round(sum2 * rateToUse);
-                    const orderValueExtra = Math.round(totalExtra * rateToUse);
-                    const orderValueExtraPlus = Math.round(sumExtraPlus * rateToUse);
                     
                     // Всього = Сума #1 + Сума #2 + Екстра + Екстра+ (відповідає declaredValue)
-                    // Якщо declaredValue встановлено, використовуємо його як фактичну суму угоди
-                    // Інакше використовуємо суму округлених компонентів для консистентності
-                    const orderValueTotalRounded = declaredValue && declaredValue > 0 
-                      ? declaredValue 
-                      : orderValue1 + orderValue2 + orderValueExtra + orderValueExtraPlus;
+                    // Якщо declaredValue встановлено, розподіляємо його пропорційно між sum1, sum2, totalExtra (без sumExtraPlus)
+                    let orderValue1, orderValue2, orderValueExtra, orderValueExtraPlus, orderValueTotalRounded;
+                    
+                    if (declaredValue && declaredValue > 0) {
+                      orderValueTotalRounded = declaredValue;
+                      
+                      // Розраховуємо загальну вагу в USD (без sumExtraPlus)
+                      const totalWeight = sum1 + sum2 + totalExtra;
+                      
+                      if (totalWeight > 0) {
+                        // Розподіляємо declaredValue пропорційно до ваги кожного компонента (без sumExtraPlus)
+                        orderValue1 = Math.round(declaredValue * (sum1 / totalWeight));
+                        orderValue2 = Math.round(declaredValue * (sum2 / totalWeight));
+                        orderValueExtra = Math.round(declaredValue * (totalExtra / totalWeight));
+                        // Екстра+ розраховується окремо за курсом
+                        orderValueExtraPlus = Math.round(sumExtraPlus * rateToUse);
+                        
+                        // Коригуємо останній компонент, щоб сума точно дорівнювала declaredValue
+                        const adjustedSum = orderValue1 + orderValue2 + orderValueExtra;
+                        const finalDifference = declaredValue - adjustedSum;
+                        if (finalDifference !== 0) {
+                          // Додаємо залишок до найбільшого компонента
+                          if (orderValue1 >= orderValue2 && orderValue1 >= orderValueExtra) {
+                            orderValue1 += finalDifference;
+                          } else if (orderValue2 >= orderValue1 && orderValue2 >= orderValueExtra) {
+                            orderValue2 += finalDifference;
+                          } else {
+                            orderValueExtra += finalDifference;
+                          }
+                        }
+                      } else {
+                        // Якщо totalWeight = 0, всі компоненти = 0
+                        orderValue1 = 0;
+                        orderValue2 = 0;
+                        orderValueExtra = 0;
+                        orderValueExtraPlus = Math.round(sumExtraPlus * rateToUse);
+                      }
+                    } else {
+                      // Якщо declaredValue не встановлено, використовуємо стандартний розрахунок
+                      orderValue1 = Math.round(sum1 * rateToUse);
+                      orderValue2 = Math.round(sum2 * rateToUse);
+                      orderValueExtra = Math.round(totalExtra * rateToUse);
+                      orderValueExtraPlus = Math.round(sumExtraPlus * rateToUse);
+                      orderValueTotalRounded = orderValue1 + orderValue2 + orderValueExtra + orderValueExtraPlus;
+                    }
                     
                     // Сума в USD для "Всього" - якщо declaredValue встановлено, конвертуємо його
                     // Інакше використовуємо totalSumInUSD (суму компонентів в USD)
