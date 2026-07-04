@@ -1223,6 +1223,11 @@ const CatalogPageContent = () => {
     }
     return new Set();
   });
+
+  // Стейт для діалогу сумісності
+  const [compatibilityDialogOpen, setCompatibilityDialogOpen] = useState(false);
+  const [compatibilityData, setCompatibilityData] = useState<any>(null);
+  const [compatibilityLoading, setCompatibilityLoading] = useState(false);
   // Зберігаємо повну інформацію про відмічені запчастини
   const [selectedPartsData, setSelectedPartsData] = useState<Map<string, Part>>(() => {
     if (typeof window !== 'undefined') {
@@ -4341,6 +4346,30 @@ const CatalogPageContent = () => {
   const clearCache = () => {
     partsCacheRef.current.clear();
   };
+
+  // Функція для пошуку part-reference за номером запчастини
+  const fetchPartReference = async (partNumber: string) => {
+    setCompatibilityLoading(true);
+    try {
+      const response = await fetch(`/api/part-references?partNumber=${encodeURIComponent(partNumber)}&limit=1`);
+      if (response.ok) {
+        const data = await response.json();
+        if (data.parts && data.parts.length > 0) {
+          setCompatibilityData(data.parts[0]);
+          setCompatibilityDialogOpen(true);
+        } else {
+          showNotification('Запчастину не знайдено в базі part-references', 'warning');
+        }
+      } else {
+        showNotification('Помилка пошуку запчастини', 'error');
+      }
+    } catch (error) {
+      console.error('Error fetching part reference:', error);
+      showNotification('Помилка пошуку запчастини', 'error');
+    } finally {
+      setCompatibilityLoading(false);
+    }
+  };
   
   const fetchParts = async (
     pageNum: number = 0,
@@ -5411,6 +5440,18 @@ const CatalogPageContent = () => {
                     />
                   )}
                 </Box>
+                {selectedPart.manufacturerNumber && (
+                  <Box sx={{ mt: 1 }}>
+                    <Chip 
+                      label="Сумісність"
+                      onClick={() => fetchPartReference(selectedPart.manufacturerNumber)}
+                      clickable
+                      size="small"
+                      color="error"
+                      sx={{ fontSize: '0.7rem', height: '20px' }}
+                    />
+                  </Box>
+                )}
               </Grid>
             </Grid>
           </DialogContent>
@@ -5425,6 +5466,80 @@ const CatalogPageContent = () => {
       setEditData(partToEdit);
     }
   }, [partToEdit]);
+
+  const renderCompatibilityDialog = () => {
+    if (!compatibilityData) return null;
+
+    return (
+      <Dialog 
+        open={compatibilityDialogOpen} 
+        onClose={() => setCompatibilityDialogOpen(false)}
+        maxWidth="lg"
+        fullWidth
+        sx={{
+          '& .MuiDialog-paper': {
+            maxWidth: '95vw',
+            maxHeight: '90vh'
+          }
+        }}
+      >
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Typography variant="h6" component="span" sx={{ fontSize: { xs: '1rem', sm: '1.25rem' } }}>
+            Сумісність: {compatibilityData.partNumber}
+          </Typography>
+          <IconButton onClick={() => setCompatibilityDialogOpen(false)}>
+            <CloseIcon />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent sx={{ maxHeight: 'calc(90vh - 64px)', overflow: 'auto' }}>
+          {compatibilityLoading ? (
+            <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>
+              <CircularProgress />
+            </Box>
+          ) : (
+            <Box>
+              <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 'bold', fontSize: { xs: '0.9rem', sm: '1rem' } }}>
+                {compatibilityData.nameUA}
+              </Typography>
+              {compatibilityData.descriptionHTMLUA ? (
+                <Box 
+                  sx={{ 
+                    mt: 2, 
+                    p: { xs: 1, sm: 2 }, 
+                    bgcolor: 'grey.50', 
+                    borderRadius: 1,
+                    '& table': { 
+                      borderCollapse: 'collapse',
+                      width: '100%',
+                      maxWidth: '100%',
+                      tableLayout: 'auto',
+                      wordWrap: 'break-word',
+                      '& td': {
+                        border: '1px solid #ddd',
+                        padding: { xs: '4px', sm: '8px' },
+                        fontSize: { xs: '0.7rem', sm: '0.875rem' }
+                      },
+                      '& th': {
+                        border: '1px solid #ddd',
+                        padding: { xs: '4px', sm: '8px' },
+                        fontSize: { xs: '0.7rem', sm: '0.875rem' },
+                        fontWeight: 'bold'
+                      }
+                    }
+                  }}
+                  dangerouslySetInnerHTML={{ __html: compatibilityData.descriptionHTMLUA }}
+                />
+              ) : (
+                <Typography variant="body2" color="text.secondary">
+                  Опис відсутній
+                </Typography>
+              )}
+            </Box>
+          )}
+        </DialogContent>
+      </Dialog>
+    );
+  };
 
   const renderEditPartDialog = () => {
     if (!partToEdit) return null;
@@ -5682,6 +5797,21 @@ const CatalogPageContent = () => {
                   />
                 )}
               </Grid>
+              {/* Чіп сумісності на окремому рядку */}
+              {part.manufacturerNumber && (
+                <Grid item xs={12}>
+                  <Chip
+                    label="Сумісність"
+                    size="small"
+                    color="error"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      fetchPartReference(part.manufacturerNumber);
+                    }}
+                    sx={{ cursor: 'pointer', fontSize: '0.7rem', height: '20px' }}
+                  />
+                </Grid>
+              )}
             </Grid>
           )}
           <Grid item xs={part.images && part.images.length > 0 ? 8 : 12}>
@@ -6000,6 +6130,21 @@ const CatalogPageContent = () => {
                   />
                 )}
               </Box>
+              {/* Чіп сумісності на окремому рядку */}
+              {part.manufacturerNumber && (
+                <Box sx={{ mt: 1 }}>
+                  <Chip
+                    label="Сумісність"
+                    size="small"
+                    color="error"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      fetchPartReference(part.manufacturerNumber);
+                    }}
+                    sx={{ cursor: 'pointer', fontSize: '0.7rem', height: '20px' }}
+                  />
+                </Box>
+              )}
             </Grid>
           )}
           
@@ -8008,6 +8153,7 @@ const CatalogPageContent = () => {
       {renderSelectedPartsDialog()}
       {renderPartDialog()}
       {renderEditPartDialog()}
+      {renderCompatibilityDialog()}
       {error && (
         <Box sx={{ p: 2, textAlign: 'center' }}>
           <Typography color="error">{error}</Typography>
