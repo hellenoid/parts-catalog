@@ -65,7 +65,8 @@ import {
   DirectionsCar as CarIcon,
   CalendarToday as CalendarIcon,
   Folder as FolderIcon,
-  Close as CloseIcon
+  Close as CloseIcon,
+  ContentCopy as CopyIcon
 } from '@mui/icons-material';
 
 interface PartNameDirectory {
@@ -88,7 +89,8 @@ const PartNameRow = memo(({
   columnWidths, 
   deleting, 
   handleEditItem, 
-  handleDeleteItem 
+  handleDeleteItem,
+  handleCopyItem 
 }: {
   name: PartNameDirectory;
   index: number;
@@ -96,6 +98,7 @@ const PartNameRow = memo(({
   deleting: string | null;
   handleEditItem: (name: PartNameDirectory) => void;
   handleDeleteItem: (id: string) => void;
+  handleCopyItem: (name: PartNameDirectory) => void;
 }) => {
   // Мемоізуємо дані для рядка
   const rowData = useMemo(() => ({
@@ -204,6 +207,13 @@ const PartNameRow = memo(({
               icon: <EditIcon />,
               onClick: () => handleEditItem(name),
               color: 'info'
+            },
+            {
+              id: 'copy',
+              label: 'Копіювати',
+              icon: <CopyIcon />,
+              onClick: () => handleCopyItem(name),
+              color: 'success'
             },
             {
               id: 'delete',
@@ -1063,7 +1073,7 @@ const PartNamesPage = () => {
   // Оптимізовані обробники для таблиці
   const handleEditItem = useCallback((name: PartNameDirectory) => {
     setEditingName(name);
-    
+
     // Спочатку встановлюємо групу
     const groupValue = name.group || '';
     setFormData({
@@ -1075,12 +1085,12 @@ const PartNamesPage = () => {
       group: groupValue,
       mountingSide: name.mountingSide || ''
     });
-    
+
     // Фільтруємо підгрупи для обраної групи
     if (groupValue) {
       const filteredSubgroups = subgroupsList.filter((subgroup: any) => subgroup.category === groupValue);
       setFilteredGroups(filteredSubgroups);
-      
+
       // Перевіряємо, чи існує підгрупа в відфільтрованому списку
       const categoryValue = name.category || '';
       if (categoryValue) {
@@ -1093,7 +1103,31 @@ const PartNamesPage = () => {
         }
       }
     }
-    
+
+    setOpen(true);
+  }, [subgroupsList]);
+
+  const handleCopyItem = useCallback((name: PartNameDirectory) => {
+    setEditingName(null); // null означає створення нового запису
+
+    // Копіюємо всі поля крім _id
+    const groupValue = name.group || '';
+    setFormData({
+      nameUA: name.nameUA || '',
+      alternativeNameUA: name.alternativeNameUA || '',
+      nameRU: name.nameRU || '',
+      alternativeNameRU: name.alternativeNameRU || '',
+      category: name.category || '',
+      group: groupValue,
+      mountingSide: name.mountingSide || ''
+    });
+
+    // Фільтруємо підгрупи для обраної групи
+    if (groupValue) {
+      const filteredSubgroups = subgroupsList.filter((subgroup: any) => subgroup.category === groupValue);
+      setFilteredGroups(filteredSubgroups);
+    }
+
     setOpen(true);
   }, [subgroupsList]);
 
@@ -1778,6 +1812,7 @@ const PartNamesPage = () => {
                       deleting={deleting}
                       handleEditItem={handleEditItem}
                       handleDeleteItem={handleDeleteItem}
+                      handleCopyItem={handleCopyItem}
                     />
                   ))
                 )}
