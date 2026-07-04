@@ -66,6 +66,7 @@ import { useAuth } from '../hooks/useAuth';
 import VirtualizedTable from '../components/VirtualizedTable';
 import { formatDateTime } from '../lib/date-utils';
 import { getPartDisplayName, getPartPositionSideSuffix } from '../lib/part-display-name';
+import CompatibilityCarsDisplay from '../components/CompatibilityCarsDisplay';
 import ClearIcon from '@mui/icons-material/Clear';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import FormatQuoteIcon from '@mui/icons-material/FormatQuote';
@@ -5475,44 +5476,30 @@ const CatalogPageContent = () => {
       <Dialog 
         open={compatibilityDialogOpen} 
         onClose={() => setCompatibilityDialogOpen(false)}
-        maxWidth="md"
+        maxWidth="sm"
         fullWidth
+        fullScreen={isMobile}
       >
-        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Typography variant="h6" component="span">Сумісність: {compatibilityData.partNumber}</Typography>
-          <IconButton onClick={() => setCompatibilityDialogOpen(false)}>
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', pb: 1 }}>
+          <Typography variant="h6" component="span" sx={{ fontSize: { xs: '1rem', sm: '1.25rem' }, pr: 1 }}>
+            Сумісність: {compatibilityData.partNumber}
+          </Typography>
+          <IconButton onClick={() => setCompatibilityDialogOpen(false)} edge="end">
             <CloseIcon />
           </IconButton>
         </DialogTitle>
-        <DialogContent>
+        <DialogContent sx={{ px: { xs: 2, sm: 3 }, pb: 3 }}>
           {compatibilityLoading ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>
               <CircularProgress />
             </Box>
           ) : (
             <Box>
-              <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 'bold' }}>
+              <Typography variant="subtitle1" sx={{ mb: 1.5, fontWeight: 'bold', lineHeight: 1.4 }}>
                 {compatibilityData.nameUA}
               </Typography>
               {compatibilityData.descriptionHTMLUA ? (
-                <Box 
-                  sx={{ 
-                    mt: 2, 
-                    p: 2, 
-                    bgcolor: 'grey.50', 
-                    borderRadius: 1,
-                    '& table': { 
-                      borderCollapse: 'collapse',
-                      width: '100%',
-                      '& td': {
-                        border: '1px solid #ddd',
-                        padding: '8px',
-                        fontSize: '0.875rem'
-                      }
-                    }
-                  }}
-                  dangerouslySetInnerHTML={{ __html: compatibilityData.descriptionHTMLUA }}
-                />
+                <CompatibilityCarsDisplay html={compatibilityData.descriptionHTMLUA} />
               ) : (
                 <Typography variant="body2" color="text.secondary">
                   Опис відсутній
