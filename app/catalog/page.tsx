@@ -5474,56 +5474,39 @@ const CatalogPageContent = () => {
       <Dialog 
         open={compatibilityDialogOpen} 
         onClose={() => setCompatibilityDialogOpen(false)}
-        maxWidth="lg"
+        maxWidth="md"
         fullWidth
-        sx={{
-          '& .MuiDialog-paper': {
-            maxWidth: '95vw',
-            maxHeight: '90vh'
-          }
-        }}
       >
         <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Typography variant="h6" component="span" sx={{ fontSize: { xs: '1rem', sm: '1.25rem' } }}>
-            Сумісність: {compatibilityData.partNumber}
-          </Typography>
+          <Typography variant="h6" component="span">Сумісність: {compatibilityData.partNumber}</Typography>
           <IconButton onClick={() => setCompatibilityDialogOpen(false)}>
             <CloseIcon />
           </IconButton>
         </DialogTitle>
-        <DialogContent sx={{ maxHeight: 'calc(90vh - 64px)', overflow: 'auto' }}>
+        <DialogContent>
           {compatibilityLoading ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>
               <CircularProgress />
             </Box>
           ) : (
             <Box>
-              <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 'bold', fontSize: { xs: '0.9rem', sm: '1rem' } }}>
+              <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 'bold' }}>
                 {compatibilityData.nameUA}
               </Typography>
               {compatibilityData.descriptionHTMLUA ? (
                 <Box 
                   sx={{ 
                     mt: 2, 
-                    p: { xs: 1, sm: 2 }, 
+                    p: 2, 
                     bgcolor: 'grey.50', 
                     borderRadius: 1,
                     '& table': { 
                       borderCollapse: 'collapse',
                       width: '100%',
-                      maxWidth: '100%',
-                      tableLayout: 'auto',
-                      wordWrap: 'break-word',
                       '& td': {
                         border: '1px solid #ddd',
-                        padding: { xs: '4px', sm: '8px' },
-                        fontSize: { xs: '0.7rem', sm: '0.875rem' }
-                      },
-                      '& th': {
-                        border: '1px solid #ddd',
-                        padding: { xs: '4px', sm: '8px' },
-                        fontSize: { xs: '0.7rem', sm: '0.875rem' },
-                        fontWeight: 'bold'
+                        padding: '8px',
+                        fontSize: '0.875rem'
                       }
                     }
                   }}
