@@ -194,7 +194,7 @@ export async function findPartReferenceByNumber(partNumber: string) {
 
   const crossNumberMatch = candidates.find((reference) =>
     Array.isArray(reference.crossNumbers) &&
-    reference.crossNumbers.some((crossNumber) => normalizePartNumber(crossNumber) === normalized)
+    reference.crossNumbers.some((crossNumber: string) => normalizePartNumber(crossNumber) === normalized)
   );
 
   return crossNumberMatch || null;
