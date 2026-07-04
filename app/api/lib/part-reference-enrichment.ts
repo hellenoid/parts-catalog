@@ -173,6 +173,33 @@ export async function enrichPartsWithOeNames<T extends PartNumberLookupSource & 
   }
 }
 
+export async function findPartReferenceByNumber(partNumber: string) {
+  const normalized = normalizePartNumber(partNumber);
+  if (!normalized) return null;
+
+  const regex = buildFlexibleNumberRegex(normalized);
+  const candidates = await PartReference.find({
+    $or: [
+      { partNumber: regex },
+      { crossNumbers: regex },
+    ],
+  })
+    .limit(20)
+    .lean();
+
+  const exactPartNumberMatch = candidates.find(
+    (reference) => normalizePartNumber(reference.partNumber || '') === normalized
+  );
+  if (exactPartNumberMatch) return exactPartNumberMatch;
+
+  const crossNumberMatch = candidates.find((reference) =>
+    Array.isArray(reference.crossNumbers) &&
+    reference.crossNumbers.some((crossNumber) => normalizePartNumber(crossNumber) === normalized)
+  );
+
+  return crossNumberMatch || null;
+}
+
 export async function enrichPartWithOeNames<T extends PartNumberLookupSource & {
   nameUa?: string;
   name?: string;

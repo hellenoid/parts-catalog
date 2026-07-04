@@ -1228,6 +1228,7 @@ const CatalogPageContent = () => {
   // Стейт для діалогу сумісності
   const [compatibilityDialogOpen, setCompatibilityDialogOpen] = useState(false);
   const [compatibilityData, setCompatibilityData] = useState<any>(null);
+  const [compatibilitySearchNumber, setCompatibilitySearchNumber] = useState<string | null>(null);
   const [compatibilityLoading, setCompatibilityLoading] = useState(false);
   // Зберігаємо повну інформацію про відмічені запчастини
   const [selectedPartsData, setSelectedPartsData] = useState<Map<string, Part>>(() => {
@@ -4351,6 +4352,9 @@ const CatalogPageContent = () => {
   // Функція для пошуку part-reference за номером запчастини
   const fetchPartReference = async (partNumber: string | null) => {
     if (!partNumber) return;
+    setCompatibilitySearchNumber(partNumber);
+    setCompatibilityData(null);
+    setCompatibilityDialogOpen(true);
     setCompatibilityLoading(true);
     try {
       const response = await fetch(`/api/part-references?partNumber=${encodeURIComponent(partNumber)}&limit=1`);
@@ -4358,15 +4362,17 @@ const CatalogPageContent = () => {
         const data = await response.json();
         if (data.parts && data.parts.length > 0) {
           setCompatibilityData(data.parts[0]);
-          setCompatibilityDialogOpen(true);
         } else {
-          showNotification('Запчастину не знайдено в базі part-references', 'warning');
+          setCompatibilityDialogOpen(false);
+          showNotification(`Запчастину "${partNumber}" не знайдено в OE базі`, 'warning');
         }
       } else {
+        setCompatibilityDialogOpen(false);
         showNotification('Помилка пошуку запчастини', 'error');
       }
     } catch (error) {
       console.error('Error fetching part reference:', error);
+      setCompatibilityDialogOpen(false);
       showNotification('Помилка пошуку запчастини', 'error');
     } finally {
       setCompatibilityLoading(false);
@@ -5470,7 +5476,9 @@ const CatalogPageContent = () => {
   }, [partToEdit]);
 
   const renderCompatibilityDialog = () => {
-    if (!compatibilityData) return null;
+    if (!compatibilityDialogOpen) return null;
+
+    const displayPartNumber = compatibilityData?.partNumber || compatibilitySearchNumber;
 
     return (
       <Dialog 
@@ -5482,7 +5490,7 @@ const CatalogPageContent = () => {
       >
         <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', pb: 1 }}>
           <Typography variant="h6" component="span" sx={{ fontSize: { xs: '1rem', sm: '1.25rem' }, pr: 1 }}>
-            Сумісність: {compatibilityData.partNumber}
+            Сумісність: {displayPartNumber}
           </Typography>
           <IconButton onClick={() => setCompatibilityDialogOpen(false)} edge="end">
             <CloseIcon />
@@ -5493,7 +5501,7 @@ const CatalogPageContent = () => {
             <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>
               <CircularProgress />
             </Box>
-          ) : (
+          ) : compatibilityData ? (
             <Box>
               <Typography variant="subtitle1" sx={{ mb: 1.5, fontWeight: 'bold', lineHeight: 1.4 }}>
                 {compatibilityData.nameUA}
@@ -5506,7 +5514,7 @@ const CatalogPageContent = () => {
                 </Typography>
               )}
             </Box>
-          )}
+          ) : null}
         </DialogContent>
       </Dialog>
     );

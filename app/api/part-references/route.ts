@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import connect from '../lib/mongodb';
 import PartReference from '../models/PartReference';
 import PartNameDirectory from '../models/PartNameDirectory';
+import { findPartReferenceByNumber } from '../lib/part-reference-enrichment';
 
 interface ImageData {
   url: string;
@@ -48,9 +49,20 @@ export async function GET(request: NextRequest) {
     const page = parseInt(searchParams.get('page') || '0');
     const limit = parseInt(searchParams.get('limit') || '50');
     const search = searchParams.get('search') || '';
+    const partNumber = searchParams.get('partNumber') || '';
     const category = searchParams.get('category') || '';
     const brand = searchParams.get('brand') || '';
     const subgroup = searchParams.get('subgroup') || '';
+
+    if (partNumber) {
+      const match = await findPartReferenceByNumber(partNumber);
+
+      return NextResponse.json({
+        parts: match ? [match] : [],
+        totalCount: match ? 1 : 0,
+        hasMore: false,
+      });
+    }
     
     // Побудова фільтрів
     const filters: any = {};
