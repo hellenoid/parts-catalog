@@ -4348,7 +4348,8 @@ const CatalogPageContent = () => {
   };
 
   // Функція для пошуку part-reference за номером запчастини
-  const fetchPartReference = async (partNumber: string) => {
+  const fetchPartReference = async (partNumber: string | null) => {
+    if (!partNumber) return;
     setCompatibilityLoading(true);
     try {
       const response = await fetch(`/api/part-references?partNumber=${encodeURIComponent(partNumber)}&limit=1`);
