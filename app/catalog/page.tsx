@@ -4364,16 +4364,16 @@ const CatalogPageContent = () => {
           setCompatibilityData(data.parts[0]);
         } else {
           setCompatibilityDialogOpen(false);
-          showNotification(`Запчастину "${partNumber}" не знайдено в OE базі`, 'warning');
+          showNotification(`Номер запчастини "${partNumber}" не знайдено в OE базі`, 'warning');
         }
       } else {
         setCompatibilityDialogOpen(false);
-        showNotification('Помилка пошуку запчастини', 'error');
+        showNotification('Помилка пошуку номеру запчастини', 'error');
       }
     } catch (error) {
       console.error('Error fetching part reference:', error);
       setCompatibilityDialogOpen(false);
-      showNotification('Помилка пошуку запчастини', 'error');
+      showNotification('Помилка пошуку номеру запчастини', 'error');
     } finally {
       setCompatibilityLoading(false);
     }
