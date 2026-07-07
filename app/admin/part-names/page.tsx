@@ -360,8 +360,8 @@ const PartNamesPage = () => {
     [groupsList]
   );
 
-  const findSubgroupByName = useCallback((name: string) => 
-    subgroupsList.find((g: any) => g.nameUA === name),
+  const findSubgroupByName = useCallback((name: string, group?: string) => 
+    subgroupsList.find((g: any) => g.nameUA === name && (!group || g.category === group)),
     [subgroupsList]
   );
 
@@ -563,17 +563,11 @@ const PartNamesPage = () => {
       }
       
       if (formData.category) {
-        // Знаходимо підгрупу в списку підгруп
-        const selectedSubgroup = findSubgroupByName(formData.category);
+        // Знаходимо підгрупу в списку підгруп з урахуванням обраної групи
+        const selectedSubgroup = findSubgroupByName(formData.category, formData.group);
         
         if (!selectedSubgroup) {
           showNotification('Обрана підгрупа не знайдена в базі даних', 'error');
-          return;
-        }
-        
-        // Перевіряємо, чи підгрупа належить до обраної групи
-        if (selectedSubgroup.category !== formData.group) {
-          showNotification('Підгрупа не відповідає обраній групі. Будь ласка, виберіть підгрупу зі списку', 'error');
           return;
         }
       }
@@ -1222,7 +1216,7 @@ const PartNamesPage = () => {
                   px: 1,
                   height: '100%'
                 }}>
-                  <InventoryIcon sx={{ fontSize: 20, color: 'text.secondary', mb: 0.25 }} />
+                  <InventoryIcon sx={{ fontSize: 20, color: 'primary.main', mb: 0.25 }} />
                   <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'text.primary' }}>
                     OE номери запчастин
                   </Typography>
@@ -1236,11 +1230,13 @@ const PartNamesPage = () => {
                   cursor: 'pointer',
                   width: '140px',
                   height: '64px',
+                  backgroundColor: 'primary.main',
+                  color: 'white',
                   '&:hover': {
                     boxShadow: 1,
-                    backgroundColor: 'action.hover'
+                    backgroundColor: 'primary.dark'
                   },
-                  transition: 'all 0.2s ease-in-out'
+                  transition: 'background-color 0.2s ease-in-out'
                 }}
                 onClick={() => window.location.href = '/admin/part-names'}
               >
@@ -1253,8 +1249,8 @@ const PartNamesPage = () => {
                   px: 1,
                   height: '100%'
                 }}>
-                  <ListAltIcon sx={{ fontSize: 20, color: 'text.secondary', mb: 0.25 }} />
-                  <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'text.primary' }}>
+                  <ListAltIcon sx={{ fontSize: 20, color: 'white', mb: 0.25 }} />
+                  <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'white' }}>
                     Довідник найменувань
                   </Typography>
                 </CardContent>
@@ -1284,7 +1280,7 @@ const PartNamesPage = () => {
                   px: 1,
                   height: '100%'
                 }}>
-                  <CategoryIcon sx={{ fontSize: 20, color: 'text.secondary', mb: 0.25 }} />
+                  <CategoryIcon sx={{ fontSize: 20, color: 'primary.main', mb: 0.25 }} />
                   <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'text.primary' }}>
                     Групи
                   </Typography>
@@ -1315,7 +1311,7 @@ const PartNamesPage = () => {
                   px: 1,
                   height: '100%'
                 }}>
-                  <GroupIcon sx={{ fontSize: 20, color: 'text.secondary', mb: 0.25 }} />
+                  <GroupIcon sx={{ fontSize: 20, color: 'primary.main', mb: 0.25 }} />
                   <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'text.primary' }}>
                     Підгрупи
                   </Typography>
@@ -1346,7 +1342,7 @@ const PartNamesPage = () => {
                   px: 1,
                   height: '100%'
                 }}>
-                  <CarIcon sx={{ fontSize: 20, color: 'text.secondary', mb: 0.25 }} />
+                  <CarIcon sx={{ fontSize: 20, color: 'primary.main', mb: 0.25 }} />
                   <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'text.primary' }}>
                     Марки та Моделі
                   </Typography>
@@ -1377,7 +1373,7 @@ const PartNamesPage = () => {
                   px: 1,
                   height: '100%'
                 }}>
-                  <CalendarIcon sx={{ fontSize: 20, color: 'text.secondary', mb: 0.25 }} />
+                  <CalendarIcon sx={{ fontSize: 20, color: 'primary.main', mb: 0.25 }} />
                   <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'text.primary' }}>
                     Роки випуску
                   </Typography>
@@ -1408,7 +1404,7 @@ const PartNamesPage = () => {
                   px: 1,
                   height: '100%'
                 }}>
-                  <FolderIcon sx={{ fontSize: 20, color: 'text.secondary', mb: 0.25 }} />
+                  <FolderIcon sx={{ fontSize: 20, color: 'primary.main', mb: 0.25 }} />
                   <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'text.primary' }}>
                     Розділи сайту
                   </Typography>

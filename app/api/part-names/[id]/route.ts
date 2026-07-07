@@ -67,6 +67,8 @@ export async function PUT(
       nameRU?: boolean;
       alternativeNameUA?: boolean;
       alternativeNameRU?: boolean;
+      category?: boolean;
+      group?: boolean;
     } = {};
     const syncPromises = [];
     
@@ -96,6 +98,22 @@ export async function PUT(
       changedFields.alternativeNameRU = true;
       syncPromises.push(
         syncPartReferences(oldPartName.alternativeNameRU, body.alternativeNameRU, 'alternativeNameRU')
+      );
+    }
+    
+    // Каскадне оновлення підгрупи (category)
+    if (oldPartName.category !== body.category && body.category) {
+      changedFields.category = true;
+      syncPromises.push(
+        syncPartReferencesCategory(oldPartName.category, body.category, oldPartName)
+      );
+    }
+    
+    // Каскадне оновлення групи (group)
+    if (oldPartName.group !== body.group && body.group) {
+      changedFields.group = true;
+      syncPromises.push(
+        syncPartReferencesGroup(oldPartName.group, body.group, oldPartName)
       );
     }
     
@@ -167,6 +185,78 @@ async function syncPartReferences(oldValue: string, newValue: string, fieldName:
     
   } catch (error) {
     console.error(`Error syncing ${fieldName}:`, error);
+    throw error;
+  }
+}
+
+// Функція для синхронізації підгрупи (category) з OE базою
+async function syncPartReferencesCategory(oldCategory: string, newCategory: string, oldPartName: any) {
+  try {
+    await connect();
+    
+    // Оновлюємо записи де category співпадає з oldCategory
+    // І nameUA або nameRU співпадає зі старими назвами
+    const result = await PartReference.updateMany(
+      {
+        $and: [
+          {
+            $or: [
+              { nameUA: oldPartName.nameUA },
+              { nameRU: oldPartName.nameRU }
+            ]
+          },
+          { category: oldCategory }
+        ]
+      },
+      { $set: { category: newCategory, updatedAt: new Date() } }
+    );
+    
+    console.log(`🔄 Оновлено ${result.modifiedCount} записів в part-references при зміні підгрупи з "${oldCategory}" на "${newCategory}" для назви "${oldPartName.nameUA}"`);
+    
+    return {
+      fieldName: 'category',
+      matchedCount: result.matchedCount,
+      modifiedCount: result.modifiedCount
+    };
+    
+  } catch (error) {
+    console.error(`Error syncing category:`, error);
+    throw error;
+  }
+}
+
+// Функція для синхронізації групи (group) з OE базою
+async function syncPartReferencesGroup(oldGroup: string, newGroup: string, oldPartName: any) {
+  try {
+    await connect();
+    
+    // Оновлюємо записи де group співпадає з oldGroup
+    // І nameUA або nameRU співпадає зі старими назвами
+    const result = await PartReference.updateMany(
+      {
+        $and: [
+          {
+            $or: [
+              { nameUA: oldPartName.nameUA },
+              { nameRU: oldPartName.nameRU }
+            ]
+          },
+          { group: oldGroup }
+        ]
+      },
+      { $set: { group: newGroup, updatedAt: new Date() } }
+    );
+    
+    console.log(`🔄 Оновлено ${result.modifiedCount} записів в part-references при зміні групи з "${oldGroup}" на "${newGroup}" для назви "${oldPartName.nameUA}"`);
+    
+    return {
+      fieldName: 'group',
+      matchedCount: result.matchedCount,
+      modifiedCount: result.modifiedCount
+    };
+    
+  } catch (error) {
+    console.error(`Error syncing group:`, error);
     throw error;
   }
 }
