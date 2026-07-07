@@ -2608,6 +2608,32 @@ const CatalogPageContent = () => {
           onInputChange={(_, newValue) => {
             onFilterChange('donorNumber', newValue);
           }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => {
+              const value = typeof option === 'string' ? option : option.value;
+              const desc = typeof option === 'string' ? '' : option.description;
+              return value.toLowerCase().includes(inputValue) || desc.toLowerCase().includes(inputValue);
+            }).sort((a, b) => {
+              const aValue = typeof a === 'string' ? a : a.value;
+              const bValue = typeof b === 'string' ? b : b.value;
+              const aLower = aValue.toLowerCase();
+              const bLower = bValue.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
           renderOption={(props, option) => (
             <li {...props}>
               <Box sx={{ display: 'flex', flexDirection: 'column' }}>
