@@ -1719,15 +1719,9 @@ const CatalogPageContent = () => {
     }
   }, [isAuthenticated, router]);
 
-  // Ефект для ручного керування фільтрами (коли НЕМАЄ номера донора в URL)
+  // Ефект для ручного керування фільтрами
   useEffect(() => {
     if (!isAuthenticated) return;
-    
-    const isDonorMode = !!searchParams?.get('donorNumber');
-    if (isDonorMode) {
-      // В "режимі донора" цей ефект не працює. Головний — ефект, що слідкує за URL.
-      return;
-    }
     
     // Не завантажуємо дані, якщо фільтри ще не завантажені з localStorage/URL
     if (!filtersLoadedRef.current) {
@@ -1956,17 +1950,25 @@ const CatalogPageContent = () => {
         filtersLoadedRef.current = true;
         return;
       }
+
+      // Якщо користувач активно змінює фільтри, не перезаписуємо стан з URL —
+      // завантаження даних виконує ефект ручного керування фільтрами.
+      if (userInputRef.current) {
+        return;
+      }
       
-      // "Режим донора": URL є головним. Примусово оновлюємо стан.
-      const newFilters = { ...initialFilters, donorNumber };
-      setFilters(newFilters);
-      setUniversalNumberSearch('');
-      setParts([]);
+      // "Режим донора": URL є головним, але зберігаємо всі активні фільтри з URL.
+      const urlParams = new URLSearchParams(searchParams.toString());
+      const { filters: urlFilters, universalNumberSearch: urlSearch, exactMatch: urlExactMatch, inStockOnly: urlInStockOnly } = applyUrlParamsToFilters(urlParams);
+
+      userInputRef.current = false;
+      setFilters(urlFilters);
+      setUniversalNumberSearch(urlSearch);
+      setExactMatch(urlExactMatch);
       setPage(0);
       setHasMore(true);
-      
-      // І негайно завантажуємо дані на основі URL.
-      fetchParts(0, newFilters, '', inStockOnly);
+
+      fetchParts(0, urlFilters, urlSearch, urlInStockOnly);
 
       // Очищуємо localStorage від попередньої ручної сесії.
       localStorage.removeItem('catalogFilters');
