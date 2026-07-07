@@ -538,67 +538,80 @@ const fetchUniqueValues = async (field: string, currentFilters: Filters) => {
     if (response.status === 401) {
       const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
       window.location.href = `/login?returnUrl=${returnUrl}`;
-      return [];
+      return { values: [], valuesWithDescription: null };
     }
     if (!response.ok) throw new Error('Помилка завантаження даних');
     const data = await response.json();
-    return data.values || [];
+    return data;
   } catch (error) {
-    return [];
+    return { values: [], valuesWithDescription: null };
   }
 };
 
 // Оновлюємо функції для отримання унікальних значень
 const fetchAllNameOptions = async (currentFilters: Filters) => {
-  return fetchUniqueValues('name', currentFilters);
+  const data = await fetchUniqueValues('name', currentFilters);
+  return data.values || [];
 };
 
 const fetchAllColorOptions = async (currentFilters: Filters) => {
-  return fetchUniqueValues('color', currentFilters);
+  const data = await fetchUniqueValues('color', currentFilters);
+  return data.values || [];
 };
 
 const fetchAllBrandOptions = async (currentFilters: Filters) => {
-  return fetchUniqueValues('brand', currentFilters);
+  const data = await fetchUniqueValues('brand', currentFilters);
+  return data.values || [];
 };
 
 const fetchAllModelOptions = async (currentFilters: Filters) => {
-  return fetchUniqueValues('model', currentFilters);
+  const data = await fetchUniqueValues('model', currentFilters);
+  return data.values || [];
 };
 
 const fetchAllBodyOptions = async (currentFilters: Filters) => {
-  return fetchUniqueValues('body', currentFilters);
+  const data = await fetchUniqueValues('body', currentFilters);
+  return data.values || [];
 };
 
 const fetchAllEngineOptions = async (currentFilters: Filters) => {
-  return fetchUniqueValues('engine', currentFilters);
+  const data = await fetchUniqueValues('engine', currentFilters);
+  return data.values || [];
 };
 
 const fetchAllYearOptions = async (currentFilters: Filters) => {
-  return fetchUniqueValues('year', currentFilters);
+  const data = await fetchUniqueValues('year', currentFilters);
+  return data.values || [];
 };
 
 const fetchAllPositionOptions = async (currentFilters: Filters) => {
-  return fetchUniqueValues('position', currentFilters);
+  const data = await fetchUniqueValues('position', currentFilters);
+  return data.values || [];
 };
 
 const fetchAllSideOptions = async (currentFilters: Filters) => {
-  return fetchUniqueValues('side', currentFilters);
+  const data = await fetchUniqueValues('side', currentFilters);
+  return data.values || [];
 };
 
 const fetchAllSupplyOptions = async (currentFilters: Filters) => {
-  return fetchUniqueValues('supply', currentFilters);
+  const data = await fetchUniqueValues('supply', currentFilters);
+  return data.values || [];
 };
 
 const fetchAllManufacturerOptions = async (currentFilters: Filters) => {
-  return fetchUniqueValues('manufacturer', currentFilters);
+  const data = await fetchUniqueValues('manufacturer', currentFilters);
+  return data.values || [];
 };
 
 const fetchAllConditionOptions = async (currentFilters: Filters) => {
-  return fetchUniqueValues('condition', currentFilters);
+  const data = await fetchUniqueValues('condition', currentFilters);
+  return data.values || [];
 };
 
 const fetchAllConditionAssessmentOptions = async (currentFilters: Filters) => {
-  return fetchUniqueValues('conditionAssessment', currentFilters);
+  const data = await fetchUniqueValues('conditionAssessment', currentFilters);
+  return data.values || [];
 };
 
 // Компонент для мобільних фільтрів
@@ -1110,7 +1123,7 @@ const CatalogPageContent = () => {
   const [manufacturerOptions, setManufacturerOptions] = useState<string[]>([]);
   const [conditionOptions, setConditionOptions] = useState<string[]>([]);
   const [conditionAssessmentOptions, setConditionAssessmentOptions] = useState<string[]>([]);
-  const [donorNumberOptions, setDonorNumberOptions] = useState<string[]>([]);
+  const [donorNumberOptions, setDonorNumberOptions] = useState<Array<{ value: string; description: string }>>([]);
   const [rate, setRate] = useState<number | null>(null);
   const [lastUpdate, setLastUpdate] = useState<number | null>(null);
   // Мапа перекладів: російська назва (lowercase) -> українська назва
@@ -2587,12 +2600,24 @@ const CatalogPageContent = () => {
           value={filters.donorNumber || ''}
           id={`filter-autocomplete-donorNumber`}
           clearIcon={false}
+          getOptionLabel={(option) => typeof option === 'string' ? option : option.value}
           onChange={(_, newValue) => {
-            onFilterChange('donorNumber', newValue || '');
+            const value = typeof newValue === 'string' ? newValue : newValue?.value || '';
+            onFilterChange('donorNumber', value);
           }}
           onInputChange={(_, newValue) => {
             onFilterChange('donorNumber', newValue);
           }}
+          renderOption={(props, option) => (
+            <li {...props}>
+              <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+                <Typography variant="body1">{typeof option === 'string' ? option : option.value}</Typography>
+                <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>
+                  {typeof option === 'string' ? '' : option.description}
+                </Typography>
+              </Box>
+            </li>
+          )}
           renderInput={(params) => (
             <TextField
               {...params}
@@ -2608,7 +2633,13 @@ const CatalogPageContent = () => {
             />
           )}
           onOpen={() => {
-            fetchUniqueValues('donorNumber', filters).then(setDonorNumberOptions);
+            fetchUniqueValues('donorNumber', filters).then((data: any) => {
+              if (data.valuesWithDescription) {
+                setDonorNumberOptions(data.valuesWithDescription);
+              } else {
+                setDonorNumberOptions(data.values.map((v: string) => ({ value: v, description: '' })));
+              }
+            });
           }}
         />
         
@@ -4289,10 +4320,12 @@ const CatalogPageContent = () => {
           value={filters.donorNumber || ''}
           id={`filter-autocomplete-donorNumber`}
           clearIcon={false}
+          getOptionLabel={(option) => typeof option === 'string' ? option : option.value}
           onChange={(_, newValue) => {
-            onFilterChange('donorNumber', newValue || '');
+            const value = typeof newValue === 'string' ? newValue : newValue?.value || '';
+            onFilterChange('donorNumber', value);
             // Закриваємо фільтр після вибору зі списку
-            if (newValue && donorNumberOptions.includes(newValue)) {
+            if (newValue && typeof newValue !== 'string' && donorNumberOptions.some(o => o.value === newValue.value)) {
               setActiveFilter(null);
             }
           }}
@@ -4314,11 +4347,15 @@ const CatalogPageContent = () => {
           }}
           filterOptions={(options, state) => {
             const inputValue = state.inputValue.toLowerCase();
-            return options.filter(option => 
-              option.toLowerCase().includes(inputValue)
-            ).sort((a, b) => {
-              const aLower = a.toLowerCase();
-              const bLower = b.toLowerCase();
+            return options.filter(option => {
+              const value = typeof option === 'string' ? option : option.value;
+              const desc = typeof option === 'string' ? '' : option.description;
+              return value.toLowerCase().includes(inputValue) || desc.toLowerCase().includes(inputValue);
+            }).sort((a, b) => {
+              const aValue = typeof a === 'string' ? a : a.value;
+              const bValue = typeof b === 'string' ? b : b.value;
+              const aLower = aValue.toLowerCase();
+              const bLower = bValue.toLowerCase();
               
               // Точні збіги мають найвищий пріоритет
               if (aLower === inputValue) return -1;
@@ -4334,6 +4371,16 @@ const CatalogPageContent = () => {
               return aLower.localeCompare(bLower);
             });
           }}
+          renderOption={(props, option) => (
+            <li {...props}>
+              <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+                <Typography variant="body1">{typeof option === 'string' ? option : option.value}</Typography>
+                <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>
+                  {typeof option === 'string' ? '' : option.description}
+                </Typography>
+              </Box>
+            </li>
+          )}
           renderInput={(params) => (
             <TextField
               {...params}
@@ -4355,7 +4402,13 @@ const CatalogPageContent = () => {
             }
           }}
           onOpen={() => {
-            fetchUniqueValues('donorNumber', filters).then(setDonorNumberOptions);
+            fetchUniqueValues('donorNumber', filters).then((data: any) => {
+              if (data.valuesWithDescription) {
+                setDonorNumberOptions(data.valuesWithDescription);
+              } else {
+                setDonorNumberOptions(data.values.map((v: string) => ({ value: v, description: '' })));
+              }
+            });
           }}
         />
       );

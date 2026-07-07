@@ -152,6 +152,7 @@ export async function GET(request: Request) {
 
     // Отримуємо унікальні значення
     let values: string[];
+    let valuesWithDescription: Array<{ value: string; description: string }> | null = null;
     
     if (field === 'name') {
       // Для назв отримуємо українські назви, якщо вони є
@@ -188,102 +189,187 @@ export async function GET(request: Request) {
         }
         return name;
       }).filter(Boolean);
+    } else if (field === 'donorNumber') {
+      // Для donorNumber повертаємо номер з описом автомобіля
+      const pipeline: any[] = [
+        { $match: { ...query, donorNumber: { $ne: null, $ne: '' } } },
+        {
+          $group: {
+            _id: "$donorNumber",
+            description: {
+              $first: {
+                $concat: [
+                  { $ifNull: ["$brand", ""] },
+                  " ",
+                  { $ifNull: ["$model", ""] },
+                  " ",
+                  { $ifNull: ["$body", ""] },
+                  " ",
+                  { $ifNull: ["$year", ""] },
+                  " ",
+                  { $ifNull: ["$engine", ""] }
+                ]
+              }
+            }
+          }
+        },
+        {
+          $project: {
+            _id: 0,
+            value: "$_id",
+            description: 1
+          }
+        },
+        { $sort: { value: 1 } }
+      ];
+      
+      const result = await Part.aggregate(pipeline);
+      valuesWithDescription = result.map((item: any) => ({
+        value: item.value,
+        description: item.description.trim()
+      }));
+      values = result.map((item: any) => item.value);
     } else {
       values = await Part.distinct(field, query);
     }
 
     // Фільтруємо та сортуємо значення
-    let sortedValues = values
-      .filter(Boolean) // Видаляємо пусті значення
-      .filter((value: string, index: number, array: string[]) => {
-        // Видаляємо дублікати
-        return array.indexOf(value) === index;
-      })
-      .filter((value: string) => {
-        // Якщо є пошуковий запит, фільтруємо за ним
-        if (searchValue) {
-          const searchLower = searchValue.toLowerCase();
-          const valueLower = value.toLowerCase();
-          
-          // Точний пошук для коротких значень (наприклад, Q5)
-          if (searchLower.length <= 3) {
-            return valueLower === searchLower;
-          }
-          
-          // Розбиваємо пошуковий запит на слова для нечіткого пошуку
-          const searchWords = searchLower.split(/\s+/).filter(word => word.length > 0);
-          
-          // Перевіряємо, чи всі слова з запиту присутні в назві
-          const allWordsPresent = searchWords.every(word => valueLower.includes(word));
-          
-          // Якщо всі слова присутні - це збіг
-          if (allWordsPresent) {
-            return true;
-          }
-          
-          // Якщо не всі слова присутні, пробуємо транслітерацію
-          const searchTransliterated = transliterateToCyrillic(searchLower);
-          if (searchTransliterated !== searchLower) {
-            const searchWordsTransliterated = searchTransliterated.split(/\s+/).filter(word => word.length > 0);
-            const allWordsPresentTransliterated = searchWordsTransliterated.every(word => valueLower.includes(word));
+    let sortedValues: string[];
+    let sortedValuesWithDescription: Array<{ value: string; description: string }> | null = null;
+    
+    if (field === 'donorNumber' && valuesWithDescription) {
+      // Спеціальна обробка для donorNumber з описом
+      sortedValuesWithDescription = valuesWithDescription
+        .filter((item) => item.value && item.value.trim())
+        .filter((item, index, array) => {
+          // Видаляємо дублікати за value
+          return array.findIndex(i => i.value === item.value) === index;
+        })
+        .filter((item) => {
+          // Якщо є пошуковий запит, фільтруємо за ним
+          if (searchValue) {
+            const searchLower = searchValue.toLowerCase();
+            const valueLower = item.value.toLowerCase();
+            const descLower = item.description.toLowerCase();
             
-            if (allWordsPresentTransliterated) {
+            // Пошук по номеру або опису
+            return valueLower.includes(searchLower) || descLower.includes(searchLower);
+          }
+          return true;
+        })
+        .sort((a, b) => {
+          // Сортування за точним збігом, якщо є пошуковий запит
+          if (searchValue) {
+            const searchLower = searchValue.toLowerCase();
+            const aLower = a.value.toLowerCase();
+            const bLower = b.value.toLowerCase();
+            
+            const aExact = aLower === searchLower;
+            const bExact = bLower === searchLower;
+            
+            if (aExact && !bExact) return -1;
+            if (!aExact && bExact) return 1;
+          }
+          
+          // Потім за алфавітом
+          return a.value.localeCompare(b.value, 'uk');
+        });
+      
+      sortedValues = sortedValuesWithDescription.map(item => item.value);
+    } else {
+      sortedValues = values
+        .filter(Boolean) // Видаляємо пусті значення
+        .filter((value: string, index: number, array: string[]) => {
+          // Видаляємо дублікати
+          return array.indexOf(value) === index;
+        })
+        .filter((value: string) => {
+          // Якщо є пошуковий запит, фільтруємо за ним
+          if (searchValue) {
+            const searchLower = searchValue.toLowerCase();
+            const valueLower = value.toLowerCase();
+            
+            // Точний пошук для коротких значень (наприклад, Q5)
+            if (searchLower.length <= 3) {
+              return valueLower === searchLower;
+            }
+            
+            // Розбиваємо пошуковий запит на слова для нечіткого пошуку
+            const searchWords = searchLower.split(/\s+/).filter(word => word.length > 0);
+            
+            // Перевіряємо, чи всі слова з запиту присутні в назві
+            const allWordsPresent = searchWords.every(word => valueLower.includes(word));
+            
+            // Якщо всі слова присутні - це збіг
+            if (allWordsPresent) {
               return true;
+            }
+            
+            // Якщо не всі слова присутні, пробуємо транслітерацію
+            const searchTransliterated = transliterateToCyrillic(searchLower);
+            if (searchTransliterated !== searchLower) {
+              const searchWordsTransliterated = searchTransliterated.split(/\s+/).filter(word => word.length > 0);
+              const allWordsPresentTransliterated = searchWordsTransliterated.every(word => valueLower.includes(word));
+              
+              if (allWordsPresentTransliterated) {
+                return true;
+              }
+            }
+            
+            // Якщо не всі слова присутні, перевіряємо часткове співпадіння (для сумісності)
+            return valueLower.includes(searchLower) || valueLower.includes(searchTransliterated);
+          }
+          return true;
+        })
+        .sort((a: string, b: string) => {
+          // Спочатку сортуємо за точним збігом, якщо є пошуковий запит
+          if (searchValue) {
+            const searchLower = searchValue.toLowerCase();
+            const aLower = a.toLowerCase();
+            const bLower = b.toLowerCase();
+            
+            const aExact = aLower === searchLower;
+            const bExact = bLower === searchLower;
+            
+            if (aExact && !bExact) return -1;
+            if (!aExact && bExact) return 1;
+            
+            // Розбиваємо пошуковий запит на слова
+            const searchWords = searchLower.split(/\s+/).filter(word => word.length > 0);
+            const searchTransliterated = transliterateToCyrillic(searchLower);
+            const searchWordsTransliterated = searchTransliterated.split(/\s+/).filter(word => word.length > 0);
+            
+            // Підраховуємо кількість співпадінь слів для кожного результату
+            const aMatches = searchWords.filter(word => aLower.includes(word)).length;
+            const bMatches = searchWords.filter(word => bLower.includes(word)).length;
+            
+            // Підраховуємо співпадіння з транслітерацією
+            const aMatchesTransliterated = searchWordsTransliterated.filter(word => aLower.includes(word)).length;
+            const bMatchesTransliterated = searchWordsTransliterated.filter(word => bLower.includes(word)).length;
+            
+            // Беремо максимум з звичайних та транслітерованих співпадінь
+            const aTotalMatches = Math.max(aMatches, aMatchesTransliterated);
+            const bTotalMatches = Math.max(bMatches, bMatchesTransliterated);
+            
+            // Більше співпадінь слів = вище в списку
+            if (aTotalMatches !== bTotalMatches) {
+              return bTotalMatches - aTotalMatches;
+            }
+            
+            // Якщо однакова кількість співпадінь, сортуємо за довжиною
+            if (aLower.includes(searchLower) && bLower.includes(searchLower)) {
+              return a.length - b.length;
             }
           }
           
-          // Якщо не всі слова присутні, перевіряємо часткове співпадіння (для сумісності)
-          return valueLower.includes(searchLower) || valueLower.includes(searchTransliterated);
-        }
-        return true;
-      })
-      .sort((a: string, b: string) => {
-        // Спочатку сортуємо за точним збігом, якщо є пошуковий запит
-        if (searchValue) {
-          const searchLower = searchValue.toLowerCase();
-          const aLower = a.toLowerCase();
-          const bLower = b.toLowerCase();
-          
-          const aExact = aLower === searchLower;
-          const bExact = bLower === searchLower;
-          
-          if (aExact && !bExact) return -1;
-          if (!aExact && bExact) return 1;
-          
-          // Розбиваємо пошуковий запит на слова
-          const searchWords = searchLower.split(/\s+/).filter(word => word.length > 0);
-          const searchTransliterated = transliterateToCyrillic(searchLower);
-          const searchWordsTransliterated = searchTransliterated.split(/\s+/).filter(word => word.length > 0);
-          
-          // Підраховуємо кількість співпадінь слів для кожного результату
-          const aMatches = searchWords.filter(word => aLower.includes(word)).length;
-          const bMatches = searchWords.filter(word => bLower.includes(word)).length;
-          
-          // Підраховуємо співпадіння з транслітерацією
-          const aMatchesTransliterated = searchWordsTransliterated.filter(word => aLower.includes(word)).length;
-          const bMatchesTransliterated = searchWordsTransliterated.filter(word => bLower.includes(word)).length;
-          
-          // Беремо максимум з звичайних та транслітерованих співпадінь
-          const aTotalMatches = Math.max(aMatches, aMatchesTransliterated);
-          const bTotalMatches = Math.max(bMatches, bMatchesTransliterated);
-          
-          // Більше співпадінь слів = вище в списку
-          if (aTotalMatches !== bTotalMatches) {
-            return bTotalMatches - aTotalMatches;
-          }
-          
-          // Якщо однакова кількість співпадінь, сортуємо за довжиною
-          if (aLower.includes(searchLower) && bLower.includes(searchLower)) {
-            return a.length - b.length;
-          }
-        }
-        
-        // Потім за алфавітом
-        return a.localeCompare(b, 'uk');
-      });
+          // Потім за алфавітом
+          return a.localeCompare(b, 'uk');
+        });
+    }
 
     return new NextResponse(JSON.stringify({ 
-      values: sortedValues
+      values: sortedValues,
+      valuesWithDescription: sortedValuesWithDescription
     }), {
       status: 200,
       headers: {
