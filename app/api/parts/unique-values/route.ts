@@ -191,8 +191,11 @@ export async function GET(request: Request) {
       }).filter(Boolean);
     } else if (field === 'donorNumber') {
       // Для donorNumber повертаємо номер з описом автомобіля
+      const queryWithoutDonorNumber = { ...query };
+      delete queryWithoutDonorNumber.donorNumber;
+      
       const pipeline: any[] = [
-        { $match: { ...query, donorNumber: { $ne: null, $ne: '' } } },
+        { $match: { ...queryWithoutDonorNumber, donorNumber: { $ne: null, $ne: '' } } },
         {
           $group: {
             _id: "$donorNumber",
