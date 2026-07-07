@@ -7408,34 +7408,35 @@ export default function SalesPage() {
                     const rateToUse = usdRate || 1; // Використовуємо поточний курс
                     
                     // Всього = Сума #1 + Сума #2 + Екстра + Екстра+ (відповідає declaredValue)
-                    // Якщо declaredValue встановлено, розподіляємо його пропорційно між sum1, sum2, totalExtra (без sumExtraPlus)
+                    // Якщо declaredValue встановлено, розподіляємо його пропорційно між sum1, sum2, totalExtra, sumExtraPlus
                     let orderValue1, orderValue2, orderValueExtra, orderValueExtraPlus, orderValueTotalRounded;
                     
                     if (declaredValue && declaredValue > 0) {
                       orderValueTotalRounded = declaredValue;
                       
-                      // Розраховуємо загальну вагу в USD (без sumExtraPlus)
-                      const totalWeight = sum1 + sum2 + totalExtra;
+                      // Розраховуємо загальну вагу в USD (включаючи sumExtraPlus)
+                      const totalWeight = sum1 + sum2 + totalExtra + sumExtraPlus;
                       
                       if (totalWeight > 0) {
-                        // Розподіляємо declaredValue пропорційно до ваги кожного компонента (без sumExtraPlus)
+                        // Розподіляємо declaredValue пропорційно до ваги кожного компонента
                         orderValue1 = Math.round(declaredValue * (sum1 / totalWeight));
                         orderValue2 = Math.round(declaredValue * (sum2 / totalWeight));
                         orderValueExtra = Math.round(declaredValue * (totalExtra / totalWeight));
-                        // Екстра+ розраховується окремо за курсом
-                        orderValueExtraPlus = Math.round(sumExtraPlus * rateToUse);
+                        orderValueExtraPlus = Math.round(declaredValue * (sumExtraPlus / totalWeight));
                         
                         // Коригуємо останній компонент, щоб сума точно дорівнювала declaredValue
-                        const adjustedSum = orderValue1 + orderValue2 + orderValueExtra;
+                        const adjustedSum = orderValue1 + orderValue2 + orderValueExtra + orderValueExtraPlus;
                         const finalDifference = declaredValue - adjustedSum;
                         if (finalDifference !== 0) {
                           // Додаємо залишок до найбільшого компонента
-                          if (orderValue1 >= orderValue2 && orderValue1 >= orderValueExtra) {
+                          if (orderValue1 >= orderValue2 && orderValue1 >= orderValueExtra && orderValue1 >= orderValueExtraPlus) {
                             orderValue1 += finalDifference;
-                          } else if (orderValue2 >= orderValue1 && orderValue2 >= orderValueExtra) {
+                          } else if (orderValue2 >= orderValue1 && orderValue2 >= orderValueExtra && orderValue2 >= orderValueExtraPlus) {
                             orderValue2 += finalDifference;
-                          } else {
+                          } else if (orderValueExtra >= orderValue1 && orderValueExtra >= orderValue2 && orderValueExtra >= orderValueExtraPlus) {
                             orderValueExtra += finalDifference;
+                          } else {
+                            orderValueExtraPlus += finalDifference;
                           }
                         }
                       } else {
@@ -7443,7 +7444,7 @@ export default function SalesPage() {
                         orderValue1 = 0;
                         orderValue2 = 0;
                         orderValueExtra = 0;
-                        orderValueExtraPlus = Math.round(sumExtraPlus * rateToUse);
+                        orderValueExtraPlus = 0;
                       }
                     } else {
                       // Якщо declaredValue не встановлено, використовуємо стандартний розрахунок
