@@ -1236,13 +1236,11 @@ const PartNamesPage = () => {
                   cursor: 'pointer',
                   width: '140px',
                   height: '64px',
-                  backgroundColor: 'primary.main',
-                  color: 'white',
                   '&:hover': {
                     boxShadow: 1,
-                    backgroundColor: 'primary.dark'
+                    backgroundColor: 'action.hover'
                   },
-                  transition: 'background-color 0.2s ease-in-out'
+                  transition: 'all 0.2s ease-in-out'
                 }}
                 onClick={() => window.location.href = '/admin/part-names'}
               >
@@ -1255,8 +1253,8 @@ const PartNamesPage = () => {
                   px: 1,
                   height: '100%'
                 }}>
-                  <ListAltIcon sx={{ fontSize: 20, color: 'white', mb: 0.25 }} />
-                  <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'white' }}>
+                  <ListAltIcon sx={{ fontSize: 20, color: 'text.secondary', mb: 0.25 }} />
+                  <Typography variant="caption" align="center" fontWeight={500} sx={{ fontSize: '0.7rem', lineHeight: 1.2, color: 'text.primary' }}>
                     Довідник найменувань
                   </Typography>
                 </CardContent>
@@ -1306,7 +1304,7 @@ const PartNamesPage = () => {
                   },
                   transition: 'all 0.2s ease-in-out'
                 }}
-                onClick={() => window.location.href = '/admin/groups'}
+                onClick={() => window.location.href = '/admin/subgroups'}
               >
                 <CardContent sx={{ 
                   display: 'flex', 
