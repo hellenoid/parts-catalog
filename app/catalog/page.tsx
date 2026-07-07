@@ -500,9 +500,7 @@ const FilterWithAutocomplete: React.FC<{
         autoFocus
         sx={{
           '& .MuiOutlinedInput-root': {
-            '& fieldset': {
-              border: 'none'
-            }
+            backgroundColor: 'background.paper'
           }
         }}
       />
@@ -1112,6 +1110,7 @@ const CatalogPageContent = () => {
   const [manufacturerOptions, setManufacturerOptions] = useState<string[]>([]);
   const [conditionOptions, setConditionOptions] = useState<string[]>([]);
   const [conditionAssessmentOptions, setConditionAssessmentOptions] = useState<string[]>([]);
+  const [donorNumberOptions, setDonorNumberOptions] = useState<string[]>([]);
   const [rate, setRate] = useState<number | null>(null);
   const [lastUpdate, setLastUpdate] = useState<number | null>(null);
   // Мапа перекладів: російська назва (lowercase) -> українська назва
@@ -2581,8 +2580,40 @@ const CatalogPageContent = () => {
           }}
         />
         
+        {/* Номер донора з автокомплітом */}
+        <Autocomplete
+          freeSolo
+          options={donorNumberOptions}
+          value={filters.donorNumber || ''}
+          id={`filter-autocomplete-donorNumber`}
+          clearIcon={false}
+          onChange={(_, newValue) => {
+            onFilterChange('donorNumber', newValue || '');
+          }}
+          onInputChange={(_, newValue) => {
+            onFilterChange('donorNumber', newValue);
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Номер донора"
+              fullWidth
+              variant="outlined"
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  backgroundColor: 'background.paper'
+                }
+              }}
+            />
+          )}
+          onOpen={() => {
+            fetchUniqueValues('donorNumber', filters).then(setDonorNumberOptions);
+          }}
+        />
+        
         {/* Решта полів як TextField */}
-        {columns.filter(col => !['itemNumber', 'name', 'brand', 'model', 'body', 'color', 'engine', 'year', 'position', 'side', 'supply', 'manufacturer', 'condition', 'conditionAssessment', 'manufacturerNumber', 'crossNumbers', 'availability', 'preview'].includes(col.field)).map((column) => (
+        {columns.filter(col => !['itemNumber', 'name', 'brand', 'model', 'body', 'color', 'engine', 'year', 'position', 'side', 'supply', 'manufacturer', 'condition', 'conditionAssessment', 'manufacturerNumber', 'crossNumbers', 'availability', 'preview', 'donorNumber'].includes(col.field)).map((column) => (
           <TextField
             key={`filter-${column.field}`}
             fullWidth
@@ -2593,10 +2624,7 @@ const CatalogPageContent = () => {
             variant="outlined"
             sx={{ 
               '& .MuiOutlinedInput-root': {
-                backgroundColor: 'background.paper',
-                '& fieldset': {
-                  border: 'none'
-                }
+                backgroundColor: 'background.paper'
               }
             }}
             InputProps={{
@@ -2714,9 +2742,7 @@ const CatalogPageContent = () => {
               autoFocus
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -2838,9 +2864,7 @@ const CatalogPageContent = () => {
               autoFocus
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -3003,9 +3027,7 @@ const CatalogPageContent = () => {
               autoFocus
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -3134,9 +3156,7 @@ const CatalogPageContent = () => {
               autoFocus
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -3237,9 +3257,7 @@ const CatalogPageContent = () => {
               autoFocus
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -3340,9 +3358,7 @@ const CatalogPageContent = () => {
               autoFocus
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -3443,9 +3459,7 @@ const CatalogPageContent = () => {
               autoFocus
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -3546,9 +3560,7 @@ const CatalogPageContent = () => {
               autoFocus
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -3649,9 +3661,7 @@ const CatalogPageContent = () => {
               autoFocus
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -3752,9 +3762,7 @@ const CatalogPageContent = () => {
               autoFocus
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -3855,9 +3863,7 @@ const CatalogPageContent = () => {
               autoFocus
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -3958,9 +3964,7 @@ const CatalogPageContent = () => {
               autoFocus
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -4068,9 +4072,7 @@ const CatalogPageContent = () => {
               autoFocus
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -4193,9 +4195,7 @@ const CatalogPageContent = () => {
             placeholder="Введіть номер(и) через кому для точного збігу"
             sx={{
               '& .MuiOutlinedInput-root': {
-                '& fieldset': {
-                  border: 'none'
-                }
+                backgroundColor: 'background.paper'
               }
             }}
           />
@@ -4274,14 +4274,90 @@ const CatalogPageContent = () => {
             placeholder="Можна ввести кілька значень через кому"
             sx={{
               '& .MuiOutlinedInput-root': {
-                backgroundColor: 'background.paper',
-                '& fieldset': {
-                  border: 'none'
-                }
+                backgroundColor: 'background.paper'
               },
             }}
           />
         </Box>
+      );
+    } else if (column.field === 'donorNumber') {
+      // Спеціальна обробка для donorNumber з автокомплітом
+      return (
+        <Autocomplete
+          freeSolo
+          options={donorNumberOptions}
+          value={filters.donorNumber || ''}
+          id={`filter-autocomplete-donorNumber`}
+          clearIcon={false}
+          onChange={(_, newValue) => {
+            onFilterChange('donorNumber', newValue || '');
+            // Закриваємо фільтр після вибору зі списку
+            if (newValue && donorNumberOptions.includes(newValue)) {
+              setActiveFilter(null);
+            }
+          }}
+          onInputChange={(_, newValue) => {
+            onFilterChange('donorNumber', newValue);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLInputElement).value.trim()) {
+              const value = (e.target as HTMLInputElement).value.trim();
+              onFilterChange('donorNumber', value);
+              setActiveFilter(null);
+            }
+          }}
+          onBlur={(e) => {
+            const value = (e.target as HTMLInputElement).value.trim();
+            if (value) {
+              onFilterChange('donorNumber', value);
+            }
+          }}
+          filterOptions={(options, state) => {
+            const inputValue = state.inputValue.toLowerCase();
+            return options.filter(option => 
+              option.toLowerCase().includes(inputValue)
+            ).sort((a, b) => {
+              const aLower = a.toLowerCase();
+              const bLower = b.toLowerCase();
+              
+              // Точні збіги мають найвищий пріоритет
+              if (aLower === inputValue) return -1;
+              if (bLower === inputValue) return 1;
+              
+              // Потім йдуть збіги на початку слова
+              const aStartsWith = aLower.startsWith(inputValue);
+              const bStartsWith = bLower.startsWith(inputValue);
+              if (aStartsWith && !bStartsWith) return -1;
+              if (!aStartsWith && bStartsWith) return 1;
+              
+              // Потім за алфавітом
+              return aLower.localeCompare(bLower);
+            });
+          }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              label="Номер донора"
+              fullWidth
+              variant="outlined"
+              autoFocus
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  backgroundColor: 'background.paper'
+                }
+              }}
+            />
+          )}
+          ListboxProps={{
+            style: {
+              maxHeight: '200px'
+            }
+          }}
+          onOpen={() => {
+            fetchUniqueValues('donorNumber', filters).then(setDonorNumberOptions);
+          }}
+        />
       );
     } else {
       return (
