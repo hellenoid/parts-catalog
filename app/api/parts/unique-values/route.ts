@@ -195,7 +195,7 @@ export async function GET(request: Request) {
       delete queryWithoutDonorNumber.donorNumber;
       
       const pipeline: any[] = [
-        { $match: { ...queryWithoutDonorNumber, donorNumber: { $ne: null, $ne: '' } } },
+        { $match: { ...queryWithoutDonorNumber, donorNumber: { $nin: [null, ''] } } },
         {
           $group: {
             _id: "$donorNumber",
