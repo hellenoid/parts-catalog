@@ -45,12 +45,12 @@ export function formatDate(
       return '';
     }
 
-    const timeZone = getUserTimezone();
+    // Не використовуємо timeZone для уникнення зміщення дати на 1 день
+    // Якщо дата приходить з API без часової зони, вона інтерпретується як локальна
     const defaultOptions: Intl.DateTimeFormatOptions = {
       year: 'numeric',
       month: 'long',
       day: 'numeric',
-      timeZone,
       ...options
     };
 
