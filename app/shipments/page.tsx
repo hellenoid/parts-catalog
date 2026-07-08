@@ -260,6 +260,9 @@ export default function ShipmentsPage() {
   const [newShipmentsStatuses, setNewShipmentsStatuses] = useState<Map<string, { status: string; statusCode: number; recipientDateTime?: string }>>(new Map());
   // Ref для відстеження синхронізації, щоб уникнути подвійного завантаження через useEffect
   const isSyncingRef = useRef(false);
+  const filtersHydratedRef = useRef(false);
+  const loadRequestIdRef = useRef(0);
+  const reloadAfterSyncTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   // Стан для вибору типу відправок: 'outgoing' - вихідні, 'incoming' - вхідні
   const [shipmentType, setShipmentType] = useState<'outgoing' | 'incoming'>('outgoing');
   // Стан для відображення повідомлення про необхідність вибрати відправника для вхідних відправок
@@ -279,6 +282,7 @@ export default function ShipmentsPage() {
   const [currentAddSenderId, setCurrentAddSenderId] = useState<string | null>(null);
   
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
   
   // Діалоги підтвердження
   const [deleteShipmentDialogOpen, setDeleteShipmentDialogOpen] = useState(false);
@@ -358,7 +362,10 @@ export default function ShipmentsPage() {
           const filters = JSON.parse(savedFilters);
           if (filters.selectedSender) setSelectedSender(filters.selectedSender);
           if (filters.statusFilter) setStatusFilter(filters.statusFilter);
-          if (filters.searchTerm) setSearchTerm(filters.searchTerm);
+          if (filters.searchTerm) {
+            setSearchTerm(filters.searchTerm);
+            setDebouncedSearchTerm(filters.searchTerm);
+          }
           if (filters.recipientNameFilter) setRecipientNameFilter(filters.recipientNameFilter);
           if (filters.recipientPhoneFilter) setRecipientPhoneFilter(filters.recipientPhoneFilter);
           if (filters.recipientAddressFilter) setRecipientAddressFilter(filters.recipientAddressFilter);
@@ -371,25 +378,44 @@ export default function ShipmentsPage() {
         }
       }
     }
+    filtersHydratedRef.current = true;
   }, []);
 
-  // Збереження фільтрів в localStorage
+  // Debounce для пошуку за номером ЕН
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const filters = {
-        selectedSender,
-        statusFilter,
-        searchTerm,
-        recipientNameFilter,
-        recipientPhoneFilter,
-        recipientAddressFilter,
-        dateFromFilter,
-        dateToFilter,
-        showArchive,
-        shipmentType
-      };
-      localStorage.setItem('shipmentsFilters', JSON.stringify(filters));
+    const timeout = setTimeout(() => {
+      setDebouncedSearchTerm(searchTerm);
+    }, 400);
+    return () => clearTimeout(timeout);
+  }, [searchTerm]);
+
+  // Очищення debounced reload при розмонтуванні
+  useEffect(() => {
+    return () => {
+      if (reloadAfterSyncTimeoutRef.current) {
+        clearTimeout(reloadAfterSyncTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  // Збереження фільтрів в localStorage (лише після завантаження з localStorage)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !filtersHydratedRef.current) {
+      return;
     }
+    const filters = {
+      selectedSender,
+      statusFilter,
+      searchTerm,
+      recipientNameFilter,
+      recipientPhoneFilter,
+      recipientAddressFilter,
+      dateFromFilter,
+      dateToFilter,
+      showArchive,
+      shipmentType
+    };
+    localStorage.setItem('shipmentsFilters', JSON.stringify(filters));
   }, [selectedSender, statusFilter, searchTerm, recipientNameFilter, recipientPhoneFilter, recipientAddressFilter, dateFromFilter, dateToFilter, showArchive, shipmentType]);
 
   useEffect(() => {
@@ -441,7 +467,7 @@ export default function ShipmentsPage() {
         
         // Функція для запуску синхронізації та встановлення наступного інтервалу
         const scheduleNextSync = () => {
-          handleSync(sender._id, undefined, true); // silent = true для автоматичної синхронізації
+          handleSync(sender._id, undefined, true, true); // silent + skipUpdate — один reload після всіх sync
           
           // Встановлюємо наступну синхронізацію через інтервал
           const timeout = setTimeout(() => {
@@ -490,6 +516,9 @@ export default function ShipmentsPage() {
 
   // Скидання сторінки та завантаження при зміні фільтрів
   useEffect(() => {
+    if (!filtersHydratedRef.current) {
+      return;
+    }
     if (isSyncingRef.current) {
       return;
     }
@@ -511,7 +540,8 @@ export default function ShipmentsPage() {
 
     // Викликаємо loadShipments після скидання сторінки
     loadShipments();
-  }, [selectedSender, statusFilter, searchTerm, recipientNameFilter, recipientPhoneFilter, recipientAddressFilter, dateFromFilter, dateToFilter, showArchive, shipmentType, isAuthenticated, userPermissions]);
+    loadStats();
+  }, [selectedSender, statusFilter, debouncedSearchTerm, recipientNameFilter, recipientPhoneFilter, recipientAddressFilter, dateFromFilter, dateToFilter, showArchive, shipmentType, isAuthenticated, userPermissions]);
 
   // Завантаження при зміні сторінки (для infinite scroll)
   useEffect(() => {
@@ -526,16 +556,6 @@ export default function ShipmentsPage() {
       loadShipments();
     }
   }, [page, isAuthenticated, userPermissions]);
-
-  // Додатковий useEffect для початкового завантаження даних
-  useEffect(() => {
-    // Якщо дані ще не завантажені і є автентифікація та дозволи, завантажуємо їх
-    // Перевіряємо також hasLoadedOnce, щоб уникнути нескінченних циклів при порожніх результатах фільтрації
-    if (isAuthenticated && userPermissions && shipments.length === 0 && !loading && !hasLoadedOnce) {
-      loadShipments();
-      loadStats();
-    }
-  }, [isAuthenticated, userPermissions, shipments.length, loading, hasLoadedOnce]);
 
   const loadStats = async () => {
     try {
@@ -738,12 +758,17 @@ export default function ShipmentsPage() {
     }
   };
 
-  const loadShipments = async () => {
+  const loadShipments = async (options?: { softRefresh?: boolean }) => {
+    const softRefresh = options?.softRefresh ?? false;
+    const requestId = ++loadRequestIdRef.current;
+
     // Якщо це перша сторінка, встановлюємо loading і очищаємо дані
     if (page === 0) {
       setLoading(true);
-      // Очищаємо дані одразу, щоб не показувати старі при перемиканні
-      setShipments([]);
+      if (!softRefresh) {
+        // Очищаємо дані одразу, щоб не показувати старі при перемиканні фільтрів
+        setShipments([]);
+      }
     } else {
       setIsLoadingMore(true);
     }
@@ -780,8 +805,8 @@ export default function ShipmentsPage() {
         }
       }
       
-      if (searchTerm) {
-        params.append('documentNumber', searchTerm);
+      if (debouncedSearchTerm) {
+        params.append('documentNumber', debouncedSearchTerm);
       }
       
       if (recipientNameFilter) {
@@ -818,6 +843,9 @@ export default function ShipmentsPage() {
       }
       if (response.ok) {
         const data = await response.json();
+        if (requestId !== loadRequestIdRef.current) {
+          return;
+        }
         let allLoadedShipments = data.shipments || [];
         
         // Фільтрація відправлень, які є lastCreatedOnTheBasisNumber, тепер виконується на бекенді
@@ -859,7 +887,7 @@ export default function ShipmentsPage() {
                 (statusFilter === 'in_transit' 
                   ? /^(Відправлення прямує|Відправлення у|Дата доставки перенесена)/.test(s.status || '')
                   : s.status === statusFilter)) &&
-              (!searchTerm || s.documentNumber?.includes(searchTerm)) &&
+              (!debouncedSearchTerm || s.documentNumber?.includes(debouncedSearchTerm)) &&
               (!recipientNameFilter || (s.recipientFullName || '').toLowerCase().includes(recipientNameFilter.toLowerCase())) &&
               (!recipientPhoneFilter || (s.recipientPhone || '').includes(recipientPhoneFilter)) &&
               (!recipientAddressFilter || (s.recipientAddress || '').toLowerCase().includes(recipientAddressFilter.toLowerCase()));
@@ -942,11 +970,40 @@ export default function ShipmentsPage() {
         }
       }
     } catch (error) {
-      setHasLoadedOnce(true); // Встановлюємо навіть при помилці, щоб не показувати завантаження постійно
+      if (requestId === loadRequestIdRef.current) {
+        setHasLoadedOnce(true);
+      }
     } finally {
-      setLoading(false);
-      setIsLoadingMore(false);
+      if (requestId === loadRequestIdRef.current) {
+        setLoading(false);
+        setIsLoadingMore(false);
+      }
     }
+  };
+
+  const scheduleReloadAfterSync = () => {
+    if (reloadAfterSyncTimeoutRef.current) {
+      clearTimeout(reloadAfterSyncTimeoutRef.current);
+    }
+    reloadAfterSyncTimeoutRef.current = setTimeout(async () => {
+      if (document.visibilityState === 'hidden') {
+        return;
+      }
+      isSyncingRef.current = true;
+      try {
+        const scrollPosition = window.scrollY;
+        await loadShipments({ softRefresh: true });
+        await Promise.all([
+          loadStats().catch(() => {}),
+          loadSenders().catch(() => {})
+        ]);
+        requestAnimationFrame(() => {
+          window.scrollTo(0, scrollPosition);
+        });
+      } finally {
+        isSyncingRef.current = false;
+      }
+    }, 1500);
   };
 
   const loadMore = () => {
@@ -1042,7 +1099,9 @@ export default function ShipmentsPage() {
         const total = saved + updated;
         
         // Оновлюємо дані без повного перезавантаження (тільки якщо не пропущено)
-        if (!skipUpdate) {
+        if (skipUpdate) {
+          scheduleReloadAfterSync();
+        } else if (!skipUpdate) {
           // Оновлюємо дані після синхронізації
           try {
             // Невелика затримка, щоб БД встигла оновитися після синхронізації
@@ -1053,18 +1112,12 @@ export default function ShipmentsPage() {
             
             // Встановлюємо прапорець синхронізації, щоб запобігти подвійному завантаженню через useEffect
             isSyncingRef.current = true;
-            
-            // Очищаємо дані для оновлення без зміни сторінки
-            setShipments([]);
-            setHasMore(true);
-            setHasLoadedOnce(false);
             setLoading(true);
             
-            // Викликаємо loadShipments() - він використає актуальні значення фільтрів зі стану
-            // Використовуємо setTimeout, щоб дати React час оновити стан перед завантаженням
+            // Викликаємо loadShipments() — soft refresh зберігає поточний список під час завантаження
             setTimeout(async () => {
               try {
-                await loadShipments();
+                await loadShipments({ softRefresh: true });
                 await Promise.all([
                   loadStats().catch(() => {}),
                   loadSenders().catch(() => {})
@@ -1080,7 +1133,7 @@ export default function ShipmentsPage() {
               } catch (error) {
                 // Якщо перший виклик не вдався, пробуємо ще раз
                 await new Promise(resolve => setTimeout(resolve, 500));
-                await loadShipments();
+                await loadShipments({ softRefresh: true });
                 await Promise.all([
                   loadStats().catch(() => {}),
                   loadSenders().catch(() => {})
@@ -1090,19 +1143,13 @@ export default function ShipmentsPage() {
             }, 100);
           } catch (updateError: any) {
             // Помилка оновлення даних не критична - синхронізація вже пройшла успішно
-            // Але показуємо користувачу, що дані можуть бути неактуальні
-            // Спробуємо завантажити дані ще раз через невелику затримку
             try {
               isSyncingRef.current = true;
               await new Promise(resolve => setTimeout(resolve, 1000));
-              setShipments([]);
-              setHasMore(true);
-              setHasLoadedOnce(false);
-              await loadShipments();
+              await loadShipments({ softRefresh: true });
               isSyncingRef.current = false;
             } catch (retryError) {
               isSyncingRef.current = false;
-              // Якщо і повторна спроба не вдалася, просто логуємо
             }
           }
         }
@@ -1198,7 +1245,7 @@ export default function ShipmentsPage() {
       }
       
       if (response.ok) {
-        loadShipments();
+        loadShipments({ softRefresh: true });
       }
     } catch (error) {
     }
@@ -1207,8 +1254,8 @@ export default function ShipmentsPage() {
   const handleUpdateShipment = async (shipmentId: string, documentNumber: string) => {
     setSyncing(shipmentId);
     try {
-      const sender = senders.find(s => s._id === selectedSender || shipments.find(sh => sh._id === shipmentId)?.senderId === s._id);
-      const senderId = sender?._id || selectedSender;
+      const shipmentRecord = shipments.find(sh => sh._id === shipmentId);
+      const senderId = shipmentRecord?.senderId || selectedSender;
       
       if (!senderId) {
         showNotification('Не вдалося визначити відправника', 'error');
@@ -1216,7 +1263,7 @@ export default function ShipmentsPage() {
         return;
       }
       
-      // Спочатку синхронізуємо конкретну ЕН
+      // Спочатку синхронізуємо конкретну ЕН через API ключа відправника цієї відправки
       const response = await fetch('/api/np-shipments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1230,38 +1277,51 @@ export default function ShipmentsPage() {
       }
 
       if (response.ok) {
-        const data = await response.json();
+        await response.json();
         
         // Чекаємо трохи, щоб БД встигла оновитися
-        await new Promise(resolve => setTimeout(resolve, 1000));
+        await new Promise(resolve => setTimeout(resolve, 500));
         
         // Оновлюємо тільки конкретну відправку, а не всі
         try {
-          // Використовуємо прямий запит за ID для отримання оновлених даних
-          // Це надійніше, ніж пошук через параметри, оскільки не залежить від фільтрів
-          const updateResponse = await fetch(`/api/shipments/${shipmentId}`);
+          // includeAll=true — знаходимо і архівовані відправки після оновлення статусу
+          const updateResponse = await fetch(`/api/shipments/${shipmentId}?includeAll=true`);
           if (updateResponse.status === 401) {
             router.push('/login');
             setSyncing(null);
             return;
           }
           
+          const applyUpdatedShipment = (updatedShipment: Shipment) => {
+            if (!showArchive && updatedShipment.isArchived) {
+              setShipments(prev => prev.filter(s =>
+                s._id !== shipmentId && s.documentNumber !== documentNumber
+              ));
+              if (selectedShipment && (selectedShipment._id === shipmentId || selectedShipment.documentNumber === documentNumber)) {
+                setSelectedShipment(updatedShipment);
+              }
+              showNotification(`Відправку оновлено: ${updatedShipment.status}`, 'info');
+              return;
+            }
+
+            setShipments(prev => prev.map(s => {
+              if (s._id === shipmentId || s.documentNumber === documentNumber) {
+                return updatedShipment;
+              }
+              return s;
+            }));
+
+            if (selectedShipment && (selectedShipment._id === shipmentId || selectedShipment.documentNumber === documentNumber)) {
+              setSelectedShipment(updatedShipment);
+            }
+            showNotification(`Відправку оновлено: ${updatedShipment.status}`, 'success');
+          };
+          
           if (updateResponse.ok) {
             const updatedShipment = await updateResponse.json();
             
             if (updatedShipment && updatedShipment._id) {
-              // Оновлюємо тільки цей елемент у стані
-              setShipments(prev => prev.map(s => {
-                if (s._id === shipmentId || s.documentNumber === documentNumber) {
-                  return updatedShipment;
-                }
-                return s;
-              }));
-              
-              // Оновлюємо selectedShipment, якщо він відкритий і це та сама відправка
-              if (selectedShipment && (selectedShipment._id === shipmentId || selectedShipment.documentNumber === documentNumber)) {
-                setSelectedShipment(updatedShipment);
-              }
+              applyUpdatedShipment(updatedShipment);
             } else {
               showNotification('Відправку синхронізовано, але не вдалося завантажити оновлені дані', 'warning');
             }
@@ -1271,12 +1331,11 @@ export default function ShipmentsPage() {
               skip: '0',
               limit: '1',
               documentNumber: documentNumber,
-              includeLastCreatedOnTheBasisNumber: 'true'
+              includeLastCreatedOnTheBasisNumber: 'true',
+              includeArchived: 'true'
             });
             
-            if (senderId) {
-              params.append('senderId', senderId);
-            }
+            params.append('senderId', senderId);
             
             const fallbackResponse = await fetch(`/api/shipments?${params}`);
             if (fallbackResponse.ok) {
@@ -1284,23 +1343,7 @@ export default function ShipmentsPage() {
               const fallbackShipment = fallbackData.shipments?.[0];
               
               if (fallbackShipment) {
-                const newShipmentId = fallbackShipment._id;
-                setShipments(prev => prev.map(s => {
-                  if (s._id === shipmentId || s.documentNumber === documentNumber) {
-                    return fallbackShipment;
-                  }
-                  return s;
-                }));
-                
-                // Оновлюємо selectedShipment, якщо він відкритий і це та сама відправка
-                if (selectedShipment && (selectedShipment._id === shipmentId || selectedShipment.documentNumber === documentNumber)) {
-                  setSelectedShipment(fallbackShipment);
-                }
-                
-                // Якщо ID змінився, оновлюємо посилання в замовленнях
-                if (newShipmentId !== shipmentId) {
-                  // Тут можна додати логіку для оновлення посилань в замовленнях
-                }
+                applyUpdatedShipment(fallbackShipment);
               } else {
                 showNotification('Відправку синхронізовано, але не вдалося завантажити оновлені дані', 'warning');
               }
@@ -1314,7 +1357,6 @@ export default function ShipmentsPage() {
           // Оновлюємо статистику
           await loadStats();
         } catch (updateError) {
-          // Помилка оновлення даних не критична
           showNotification('Відправку синхронізовано, але не вдалося оновити дані на сторінці', 'warning');
         }
         
@@ -3324,78 +3366,36 @@ export default function ShipmentsPage() {
                         'success'
                       );
                       
-                      // Оновлюємо дані один раз після синхронізації всіх відправників без перезавантаження сторінки
-                      // Зберігаємо поточну позицію прокрутки та фільтри
+                      // Оновлюємо дані один раз після синхронізації всіх відправників
                       try {
-                        // Невелика затримка, щоб БД встигла оновитися після всіх синхронізацій
+                        if (reloadAfterSyncTimeoutRef.current) {
+                          clearTimeout(reloadAfterSyncTimeoutRef.current);
+                          reloadAfterSyncTimeoutRef.current = null;
+                        }
                         await new Promise(resolve => setTimeout(resolve, 500));
-                        
-                        // Зберігаємо поточну позицію прокрутки
                         const scrollPosition = window.scrollY;
-                        
-                        // Встановлюємо прапорець синхронізації, щоб запобігти подвійному завантаженню через useEffect
                         isSyncingRef.current = true;
-                        
-                        // Очищаємо дані для оновлення без зміни сторінки
-                        setShipments([]);
-                        setHasMore(true);
-                        setHasLoadedOnce(false);
                         setLoading(true);
-                        
-                        // Викликаємо loadShipments() - він використає актуальні значення фільтрів зі стану
-                        // Використовуємо setTimeout, щоб дати React час оновити стан перед завантаженням
-                        setTimeout(async () => {
-                          try {
-                            await loadShipments();
-                            await Promise.all([
-                              loadStats().catch(() => {}),
-                              loadSenders().catch(() => {})
-                            ]);
-                            
-                            // Відновлюємо позицію прокрутки
-                            requestAnimationFrame(() => {
-                              window.scrollTo(0, scrollPosition);
-                            });
-                            
-                            // Знімаємо прапорець синхронізації після успішного завантаження
-                            isSyncingRef.current = false;
-                          } catch (error) {
-                            // Якщо перший виклик не вдався, пробуємо ще раз
-                            if (process.env.NODE_ENV === 'development') {
-                              console.log('Помилка завантаження даних після синхронізації, повторна спроба...', error);
-                            }
-                            await new Promise(resolve => setTimeout(resolve, 500));
-                            await loadShipments();
-                            await Promise.all([
-                              loadStats().catch(() => {}),
-                              loadSenders().catch(() => {})
-                            ]);
-                            isSyncingRef.current = false;
-                          }
-                        }, 100);
-                      } catch (updateError: any) {
-                        // Скидаємо прапорець синхронізації навіть при помилці
+                        await loadShipments({ softRefresh: true });
+                        await Promise.all([
+                          loadStats().catch(() => {}),
+                          loadSenders().catch(() => {})
+                        ]);
+                        requestAnimationFrame(() => {
+                          window.scrollTo(0, scrollPosition);
+                        });
                         isSyncingRef.current = false;
-                        // Помилка оновлення даних не критична - синхронізація вже пройшла успішно
-                        // Але показуємо користувачу, що дані можуть бути неактуальні
+                      } catch (updateError: any) {
+                        isSyncingRef.current = false;
                         if (process.env.NODE_ENV === 'development') {
                           console.log('Помилка оновлення даних після синхронізації:', updateError);
                         }
-                        // Спробуємо завантажити дані ще раз через невелику затримку
                         try {
                           isSyncingRef.current = true;
-                          await new Promise(resolve => setTimeout(resolve, 1000));
-                          setShipments([]);
-                          setHasMore(true);
-                          setHasLoadedOnce(false);
-                          await loadShipments();
+                          await loadShipments({ softRefresh: true });
                           isSyncingRef.current = false;
                         } catch (retryError) {
                           isSyncingRef.current = false;
-                          // Якщо і повторна спроба не вдалася, просто логуємо
-                          if (process.env.NODE_ENV === 'development') {
-                            console.log('Помилка повторного завантаження даних:', retryError);
-                          }
                         }
                       }
                     } catch (error) {

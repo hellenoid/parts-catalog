@@ -60,6 +60,107 @@ function parseDate(dateValue: any): Date | null {
   return null;
 }
 
+// Перевірка повноти даних отримувача з API (для нових записів)
+function isShipmentDataValid(shipmentData: any): boolean {
+  return !!(
+    shipmentData.RecipientFullName &&
+    shipmentData.RecipientFullName.trim() !== '' &&
+    shipmentData.PhoneRecipient &&
+    shipmentData.PhoneRecipient.trim() !== '' &&
+    (shipmentData.AnnouncedPrice || 0) > 0
+  );
+}
+
+// Оновлення статусу та дат від існуючого запису (навіть якщо API повернув неповні дані отримувача)
+async function applyTrackingFieldsFromApi(existingShipment: any, shipmentData: any): Promise<void> {
+  if (shipmentData.Status || shipmentData.StatusName) {
+    existingShipment.status = shipmentData.Status || shipmentData.StatusName;
+  }
+  if (shipmentData.StatusCode !== undefined) {
+    existingShipment.statusCode = shipmentData.StatusCode;
+  }
+
+  const recipientDateTime = parseDate(shipmentData.RecipientDateTime);
+  if (recipientDateTime) {
+    existingShipment.recipientDateTime = recipientDateTime;
+  }
+  const dateLastModified = parseDate(shipmentData.DateLastModified);
+  if (dateLastModified) {
+    existingShipment.dateLastModified = dateLastModified;
+  }
+  const estimatedDeliveryDate = parseDate(shipmentData.EstimatedDeliveryDate);
+  if (estimatedDeliveryDate) {
+    existingShipment.estimatedDeliveryDate = estimatedDeliveryDate;
+  }
+  if (shipmentData.LastCreatedOnTheBasisNumber) {
+    existingShipment.lastCreatedOnTheBasisNumber = shipmentData.LastCreatedOnTheBasisNumber;
+  }
+  if (shipmentData.LastTransactionStatusGM) {
+    existingShipment.lastTransactionStatusGM = shipmentData.LastTransactionStatusGM;
+  }
+  if (shipmentData.AdditionalInformationEW !== undefined) {
+    existingShipment.additionalInformationEW = shipmentData.AdditionalInformationEW;
+  }
+
+  const status = (existingShipment.status || '').trim().toLowerCase();
+  if (status === 'відправлення отримано' && existingShipment.recipientDateTime) {
+    const recipientDate = new Date(existingShipment.recipientDateTime);
+    const now = new Date();
+    const daysSinceReceipt = Math.floor((now.getTime() - recipientDate.getTime()) / (1000 * 60 * 60 * 24));
+    if (daysSinceReceipt >= 7) {
+      existingShipment.isArchived = true;
+    }
+  } else if (status === 'відмова від отримання' && existingShipment.recipientDateTime) {
+    existingShipment.isArchived = true;
+  }
+
+  await existingShipment.save();
+}
+
+async function findExistingShipmentForSender(sender: any, docNumber: string, finalDocRef: string) {
+  let forceUpdateArchivedLinkedToOrder = false;
+
+  let existingShipment = await Shipment.findOne({
+    $and: [
+      { senderId: sender._id },
+      {
+        $or: [
+          { documentRef: finalDocRef },
+          { documentNumber: docNumber }
+        ]
+      }
+    ]
+  });
+
+  if (!existingShipment) {
+    const archivedMatch = await Shipment.findOne({
+      $and: [
+        { senderId: sender._id },
+        {
+          $or: [
+            { documentRef: finalDocRef },
+            { documentNumber: docNumber }
+          ]
+        },
+        { isArchived: true },
+        { manuallyUnarchivedAt: { $exists: false } }
+      ]
+    });
+    if (archivedMatch) {
+      const sid = archivedMatch._id.toString();
+      const linkedToOrder = await Sale.exists({
+        invoiceIds: { $in: [sid, archivedMatch._id] }
+      });
+      if (linkedToOrder) {
+        existingShipment = archivedMatch;
+        forceUpdateArchivedLinkedToOrder = true;
+      }
+    }
+  }
+
+  return { existingShipment, forceUpdateArchivedLinkedToOrder };
+}
+
 // Функція для обробки та збереження відправлень
 async function processShipments(allShipments: any[], sender: any) {
   const savedShipments = [];
@@ -99,16 +200,20 @@ async function processShipments(allShipments: any[], sender: any) {
       );
     }
     
-    // Перевіряємо, чи номер накладної додано до правильного відправника
-    // Якщо дані отримувача порожні або некоректні, це означає, що номер додано не до того відправника
-    const isDataValid = shipmentData.RecipientFullName && 
-                       shipmentData.RecipientFullName.trim() !== '' &&
-                       shipmentData.PhoneRecipient && 
-                       shipmentData.PhoneRecipient.trim() !== '' &&
-                       (shipmentData.AnnouncedPrice || 0) > 0;
-    
+    const isDataValid = isShipmentDataValid(shipmentData);
+
+    // Для існуючих записів завжди оновлюємо статус, навіть якщо API повернув неповні дані отримувача
+    const { existingShipment: earlyExisting, forceUpdateArchivedLinkedToOrder: earlyForceUpdate } =
+      await findExistingShipmentForSender(sender, docNumber, finalDocRef);
+
     if (!isDataValid) {
-      // Пропускаємо це відправлення - не додаємо до бази
+      if (
+        earlyExisting &&
+        (!earlyExisting.isArchived || earlyExisting.manuallyUnarchivedAt || earlyForceUpdate)
+      ) {
+        await applyTrackingFieldsFromApi(earlyExisting, shipmentData);
+        updatedShipments.push(earlyExisting);
+      }
       continue;
     }
     
@@ -169,52 +274,8 @@ async function processShipments(allShipments: any[], sender: any) {
     };
     
     try {
-      // Якщо архівне відправлення прив'язане до замовлення — оновлюємо його тут, інакше синхронізація
-      // не знаходить запис (архів виключено з findOne нижче), видаляє його в гілці «нове» і створює
-      // новий _id — у sale.invoiceIds лишається мертвий ID («Не знайдено» у продажах).
-      let forceUpdateArchivedLinkedToOrder = false;
-      // Перевіряємо, чи існує вже таке відправлення для цього відправника (включаючи автоматично архівовані)
-      // Вручну архівовані відправлення не оновлюємо
-      // ВАЖЛИВО: Перевіряємо senderId, щоб уникнути перезапису даних між відправниками
-      let existingShipment = await Shipment.findOne({
-        $and: [
-          {
-            senderId: sender._id // Перевіряємо, що відправлення належить саме цьому відправнику
-          },
-          {
-            $or: [
-              { documentRef: finalDocRef },
-              { documentNumber: docNumber }
-            ]
-          }
-        ]
-      });
-
-      if (!existingShipment) {
-        const archivedMatch = await Shipment.findOne({
-          $and: [
-            { senderId: sender._id },
-            {
-              $or: [
-                { documentRef: finalDocRef },
-                { documentNumber: docNumber }
-              ]
-            },
-            { isArchived: true },
-            { manuallyUnarchivedAt: { $exists: false } }
-          ]
-        });
-        if (archivedMatch) {
-          const sid = archivedMatch._id.toString();
-          const linkedToOrder = await Sale.exists({
-            invoiceIds: { $in: [sid, archivedMatch._id] }
-          });
-          if (linkedToOrder) {
-            existingShipment = archivedMatch;
-            forceUpdateArchivedLinkedToOrder = true;
-          }
-        }
-      }
+      let forceUpdateArchivedLinkedToOrder = earlyForceUpdate;
+      let existingShipment = earlyExisting;
       
       if (existingShipment) {
         // Перевіряємо, чи номер накладної додано до правильного відправника
