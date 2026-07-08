@@ -42,7 +42,7 @@ function parseDate(dateValue: any): Date | null {
       return isValidDate(date) ? date : null;
     }
     
-    // Формат DD.MM.YYYY HH:mm (наприклад, '09:39 16.11.2025')
+    // Формат DD.MM.YYYY HH:mm:ss або DD.MM.YYYY HH:mm (наприклад, '08.07.2026 21:06:53' або '09:39 16.11.2025')
     const ddmmyyyyDotMatch = trimmed.match(/^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?$/);
     if (ddmmyyyyDotMatch) {
       const [, day, month, year, hour = '0', minute = '0', second = '0'] = ddmmyyyyDotMatch;
