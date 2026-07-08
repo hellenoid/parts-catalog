@@ -245,7 +245,7 @@ export default function ShipmentsPage() {
   const [dateFromFilter, setDateFromFilter] = useState('');
   const [dateToFilter, setDateToFilter] = useState('');
   const [page, setPage] = useState(0);
-  const [rowsPerPage] = useState(25);
+  const [rowsPerPage] = useState(100);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -821,19 +821,22 @@ export default function ShipmentsPage() {
         params.append('recipientAddress', recipientAddressFilter);
       }
       
-      // Фільтрацію за датою робимо на фронтенді, використовуючи ту саму логіку, що й роздільники
-      // Тому не передаємо dateFrom та dateTo в API
-      // Але якщо встановлені фільтри дати, завантажуємо більше даних, щоб знайти відповідні записи
-      if (dateFromFilter || dateToFilter) {
-        // Завантажуємо більше даних, щоб знайти записи за потрібну дату
-        params.set('limit', '1000'); // Завантажуємо до 1000 записів для фільтрації за датою
-        params.set('skip', '0'); // Завжди з першої сторінки при фільтрації за датою
+      // Фільтрацію за датою передаємо в API
+      if (dateFromFilter) {
+        params.append('dateFrom', dateFromFilter);
+      }
+      if (dateToFilter) {
+        params.append('dateTo', dateToFilter);
       }
       
       // Додаємо параметр для архіву
       if (showArchive) {
         params.append('includeArchived', 'true');
       }
+      
+      // Показуємо всі відправки, включаючи ті, що є lastCreatedOnTheBasisNumber
+      // Це потрібно для відображення відправок зі статусом "Відмова від отримання"
+      params.append('includeLastCreatedOnTheBasisNumber', 'true');
 
       const response = await fetch(`/api/shipments?${params}`);
       if (response.status === 401) {
@@ -854,16 +857,7 @@ export default function ShipmentsPage() {
         // Для вхідних відправок фільтрація виконується через API за номерами телефонів всіх відправників
         // Тому тут просто обробляємо отримані дані без додаткової фільтрації
         
-        // Застосовуємо фільтрацію за датою на фронтенді, якщо вона встановлена
         let newShipments = allLoadedShipments;
-        if (dateFromFilter || dateToFilter) {
-          // Фільтруємо всі завантажені дані за датою
-          newShipments = filterShipmentsByDate(allLoadedShipments);
-          // Після фільтрації за датою застосовуємо пагінацію
-          const startIndex = page * rowsPerPage;
-          const endIndex = startIndex + rowsPerPage;
-          newShipments = newShipments.slice(startIndex, endIndex);
-        }
         
         // Додаємо розархівовані відправки з кешу до списку активних
         if (!showArchive && unarchivedShipmentsCache.length > 0) {
@@ -892,13 +886,7 @@ export default function ShipmentsPage() {
               (!recipientPhoneFilter || (s.recipientPhone || '').includes(recipientPhoneFilter)) &&
               (!recipientAddressFilter || (s.recipientAddress || '').toLowerCase().includes(recipientAddressFilter.toLowerCase()));
             
-            // Перевіряємо фільтр за датою
-            let matchesDateFilter = true;
-            if (dateFromFilter || dateToFilter) {
-              matchesDateFilter = filterShipmentsByDate([s]).length > 0;
-            }
-            
-            return !existingIds.has(s._id) && matchesFilters && matchesDateFilter;
+            return !existingIds.has(s._id) && matchesFilters;
           });
           
           if (cachedToAdd.length > 0) {
@@ -918,19 +906,8 @@ export default function ShipmentsPage() {
           });
         }
         
-        // Для фільтрації за датою потрібно перерахувати total
-        if (dateFromFilter || dateToFilter) {
-          // Вже завантажили дані з урахуванням фільтрів (крім дати), тепер фільтруємо за датою
-          // Використовуємо дані, які вже завантажені (до фільтрації за датою)
-          const filteredCount = filterShipmentsByDate(allLoadedShipments).length;
-          setTotal(filteredCount);
-          // Перевіряємо, чи є ще дані для завантаження
-          const currentPageEnd = (page + 1) * rowsPerPage;
-          setHasMore(currentPageEnd < filteredCount);
-        } else {
-          setTotal(data.pagination?.total || 0);
-          setHasMore(newShipments.length === rowsPerPage && (page + 1) * rowsPerPage < (data.pagination?.total || 0));
-        }
+        setTotal(data.pagination?.total || 0);
+        setHasMore(newShipments.length === rowsPerPage && (page + 1) * rowsPerPage < (data.pagination?.total || 0));
         setHasLoadedOnce(true);
         setLoading(false);
         
@@ -1399,6 +1376,17 @@ export default function ShipmentsPage() {
             params.append('recipientAddress', recipientAddressFilter);
           }
           
+          // Фільтрацію за датою передаємо в API
+          if (dateFromFilter) {
+            params.append('dateFrom', dateFromFilter);
+          }
+          if (dateToFilter) {
+            params.append('dateTo', dateToFilter);
+          }
+          
+          // Показуємо всі відправки, включаючи ті, що є lastCreatedOnTheBasisNumber
+          params.append('includeLastCreatedOnTheBasisNumber', 'true');
+          
           const updateResponse = await fetch(`/api/shipments?${params}`);
           if (updateResponse.status === 401) {
             router.push('/login');
@@ -1408,39 +1396,9 @@ export default function ShipmentsPage() {
             const updateData = await updateResponse.json();
             let newShipments = updateData.shipments || [];
             
-            // Застосовуємо фільтрацію за датою на фронтенді, якщо вона встановлена
-            if (dateFromFilter || dateToFilter) {
-              newShipments = filterShipmentsByDate(newShipments);
-            }
-            
             setShipments(newShipments);
-            
-            // Для фільтрації за датою потрібно перерахувати total
-            if (dateFromFilter || dateToFilter) {
-              // Завантажуємо всі відправки для підрахунку
-              const allParams = new URLSearchParams(params);
-              allParams.delete('skip');
-              allParams.delete('limit');
-              try {
-                const allResponse = await fetch(`/api/shipments?${allParams}`);
-                if (allResponse.ok) {
-                  const allData = await allResponse.json();
-                  const allShipments = allData.shipments || [];
-                  const filteredCount = filterShipmentsByDate(allShipments).length;
-                  setTotal(filteredCount);
-                  setHasMore(newShipments.length === rowsPerPage && rowsPerPage < filteredCount);
-                } else {
-                  setTotal(newShipments.length);
-                  setHasMore(false);
-                }
-              } catch (error) {
-                setTotal(newShipments.length);
-                setHasMore(false);
-              }
-            } else {
-              setTotal(updateData.pagination?.total || 0);
-              setHasMore(newShipments.length === rowsPerPage && rowsPerPage < (updateData.pagination?.total || 0));
-            }
+            setTotal(updateData.pagination?.total || 0);
+            setHasMore(newShipments.length === rowsPerPage && rowsPerPage < (updateData.pagination?.total || 0));
           }
         }
         
@@ -3153,46 +3111,6 @@ export default function ShipmentsPage() {
     return `${year}-${month}-${day}`;
   };
 
-  // Функція для фільтрації відправлень за датою (використовує ту саму логіку, що й роздільники)
-  const filterShipmentsByDate = (shipments: Shipment[]): Shipment[] => {
-    if (!dateFromFilter && !dateToFilter) {
-      return shipments;
-    }
-
-    const filtered = shipments.filter((shipment) => {
-      const shipmentDate = getShipmentDate(shipment);
-      if (!shipmentDate) {
-        return false; // Якщо дати немає, виключаємо з фільтру
-      }
-
-      // Форматуємо дату відправлення в YYYY-MM-DD (локальний час, без урахування часу)
-      const shipmentDateStr = formatDateToYYYYMMDD(shipmentDate);
-
-      // Якщо встановлена тільки dateFromFilter, показуємо відправки від цієї дати включно
-      if (dateFromFilter && !dateToFilter) {
-        return shipmentDateStr >= dateFromFilter;
-      }
-      
-      // Якщо встановлена тільки dateToFilter, показуємо відправки до цієї дати включно
-      if (!dateFromFilter && dateToFilter) {
-        return shipmentDateStr <= dateToFilter;
-      }
-
-      // Якщо встановлені обидві дати, показуємо відправки в діапазоні (включно)
-      if (dateFromFilter && dateToFilter) {
-        // Якщо обидві дати однакові, показуємо відправки саме на цю дату
-        if (dateFromFilter === dateToFilter) {
-          return shipmentDateStr === dateFromFilter;
-        }
-        return shipmentDateStr >= dateFromFilter && shipmentDateStr <= dateToFilter;
-      }
-
-      return true;
-    });
-
-    return filtered;
-  };
-
   // Функція для групування відправлень по датах
   const groupShipmentsByDate = (shipments: Shipment[]) => {
     const groups: { date: string; dateValue: Date; shipments: Shipment[] }[] = [];
@@ -3915,7 +3833,7 @@ export default function ShipmentsPage() {
           ) : (
             <>
               <Grid container spacing={2}>
-                {groupShipmentsByDate(filterShipmentsByDate(shipments)).map((group, groupIndex) => (
+                {groupShipmentsByDate(shipments).map((group, groupIndex) => (
                   <React.Fragment key={group.date + groupIndex}>
                     {/* Роздільник з датою */}
                     <Grid item xs={12} sx={{ mt: groupIndex > 0 ? 3 : 0, mb: 1 }}>
@@ -4396,11 +4314,7 @@ export default function ShipmentsPage() {
               {!hasMore && shipments.length > 0 && (
                 <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}>
                   <Typography color="text.secondary" variant="body2">
-                    {(() => {
-                      const filteredShipments = filterShipmentsByDate(shipments);
-                      const filteredTotal = filteredShipments.length;
-                      return `Всі відправлення завантажено (${filteredTotal} ${filteredTotal === 1 ? 'відправлення' : 'відправлень'})`;
-                    })()}
+                    {`Всі відправлення завантажено (${shipments.length} ${shipments.length === 1 ? 'відправлення' : 'відправлень'})`}
                   </Typography>
                 </Box>
               )}

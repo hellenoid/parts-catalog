@@ -64,7 +64,7 @@ export async function GET(request: NextRequest) {
     // Підтримка як page, так і skip для сумісності
     const skipParam = searchParams.get('skip');
     const pageParam = searchParams.get('page');
-    const limit = parseInt(searchParams.get('limit') || '50');
+    const limit = parseInt(searchParams.get('limit') || '100');
     const sortBy = searchParams.get('sortBy') || 'dateCreated';
     const sortOrder = searchParams.get('sortOrder') || 'desc';
     
