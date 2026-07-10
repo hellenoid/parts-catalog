@@ -17,7 +17,11 @@ export async function GET(request: Request) {
     // Оптимізовано: замінено Prisma на Mongoose для зменшення кількості з'єднань
     const donor = await Car.findOne({
       donorNumber: donorNumber,
-      status: 'donor' // Тільки донори
+      $or: [
+        { carType: 'donor' },
+        { carType: { $exists: false } },
+        { carType: null }
+      ]
     }).lean();
 
     if (!donor) {
@@ -39,7 +43,13 @@ export async function GET(request: Request) {
         mileage: donor.mileage,
         images: donor.images,
         price: donor.price,
-        storage: donor.storage, // Поставка
+        storage: donor.storage,
+        supply: donor.supply,
+        equipment: donor.equipment,
+        driveTrain: donor.driveTrain,
+        transmissionType: donor.transmissionType,
+        steeringWheel: donor.steeringWheel,
+        description: donor.description,
         note: donor.note
       }
     });

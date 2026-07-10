@@ -67,6 +67,7 @@ import VirtualizedTable from '../components/VirtualizedTable';
 import { formatDateTime } from '../lib/date-utils';
 import { getPartDisplayName, getPartPositionSideSuffix } from '../lib/part-display-name';
 import CompatibilityCarsDisplay from '../components/CompatibilityCarsDisplay';
+import CarDetailsModal from '../components/CarDetailsModal';
 import ClearIcon from '@mui/icons-material/Clear';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import FormatQuoteIcon from '@mui/icons-material/FormatQuote';
@@ -1194,8 +1195,7 @@ const CatalogPageContent = () => {
   
   // Стейти для модального вікна донора
   const [donorDialogOpen, setDonorDialogOpen] = useState(false);
-  const [donorInfo, setDonorInfo] = useState<any>(null);
-  const [donorLoading, setDonorLoading] = useState(false);
+  const [selectedDonorNumber, setSelectedDonorNumber] = useState<string | null>(null);
   
   // Стейт для активної комірки, що редагується
   const [activeCell, setActiveCell] = useState<{
@@ -4506,7 +4506,6 @@ const CatalogPageContent = () => {
     partsCacheRef.current.clear();
   };
 
-  // Функція для пошуку part-reference за номером запчастини
   const fetchPartReference = async (partNumber: string | null) => {
     if (!partNumber) return;
     setCompatibilitySearchNumber(partNumber);
@@ -4535,6 +4534,26 @@ const CatalogPageContent = () => {
       setCompatibilityLoading(false);
     }
   };
+
+  const openDonorModal = (donorNumber: string) => (e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setSelectedDonorNumber(donorNumber);
+    setDonorDialogOpen(true);
+  };
+
+  const renderDonorInfoIcon = (donorNumber: string) => (
+    <Tooltip title="Інформація про донора">
+      <IconButton
+        size="small"
+        onClick={openDonorModal(donorNumber)}
+        sx={{ p: 0.25, ml: 0.25, verticalAlign: 'middle' }}
+        aria-label="Інформація про донора"
+      >
+        <InfoIcon sx={{ fontSize: '1rem', color: 'info.main' }} />
+      </IconButton>
+    </Tooltip>
+  );
   
   const fetchParts = async (
     pageNum: number = 0,
@@ -5504,6 +5523,7 @@ const CatalogPageContent = () => {
                         <Typography variant="subtitle2" color="text.secondary">
                         Номер донора
                         </Typography>
+                        <Box sx={{ display: 'flex', alignItems: 'center' }}>
                         <Typography 
                           variant="body1" 
                           sx={{ 
@@ -5540,6 +5560,8 @@ const CatalogPageContent = () => {
                         >
                         {selectedPart.donorNumber}
                         </Typography>
+                        {renderDonorInfoIcon(selectedPart.donorNumber)}
+                        </Box>
                     </Box>
                 )}
                 
@@ -6119,10 +6141,11 @@ const CatalogPageContent = () => {
               )}
               {part.donorNumber && (
                 <Grid item xs={12}>
-                    <Typography variant="body2">
-                    Донор: <Box 
+                    <Typography variant="body2" component="div" sx={{ display: 'flex', alignItems: 'center' }}>
+                    Донор:<Box 
                       component="span" 
                       sx={{ 
+                        ml: 0.5,
                         cursor: 'pointer', 
                         color: 'primary.main', 
                         '&:hover': {
@@ -6154,6 +6177,7 @@ const CatalogPageContent = () => {
                     >
                       {part.donorNumber}
                     </Box>
+                    {renderDonorInfoIcon(part.donorNumber)}
                     </Typography>
                 </Grid>
               )}
@@ -7367,6 +7391,38 @@ const CatalogPageContent = () => {
       ? JSON.stringify(displayValue) 
       : String(displayValue ?? '');
     
+    if (column.field === 'donorNumber' && part.donorNumber) {
+      return (
+        <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+          <Typography
+            variant="body2"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (e.ctrlKey || e.metaKey) {
+                navigator.clipboard.writeText(part.donorNumber!).then(() => {
+                  showNotification('Номер донора скопійовано!', 'success');
+                });
+              } else {
+                router.push(`/catalog?donorNumber=${part.donorNumber}`);
+              }
+            }}
+            sx={{
+              color: 'primary.main',
+              cursor: 'pointer',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              '&:hover': { color: 'primary.dark' },
+            }}
+            title="Клік - перейти до каталогу, Ctrl+Клік - скопіювати номер"
+          >
+            {displayValueStr}
+          </Typography>
+          {renderDonorInfoIcon(part.donorNumber)}
+        </Box>
+      );
+    }
+    
     if (column.field === 'availability') {
       const AvailabilityTooltipView = ({ children }: { children: React.ReactNode }) => {
         const [showTooltip, setShowTooltip] = useState(false);
@@ -8290,6 +8346,14 @@ const CatalogPageContent = () => {
       {renderPartDialog()}
       {renderEditPartDialog()}
       {renderCompatibilityDialog()}
+      <CarDetailsModal
+        donorNumber={selectedDonorNumber}
+        open={donorDialogOpen}
+        onClose={() => {
+          setDonorDialogOpen(false);
+          setSelectedDonorNumber(null);
+        }}
+      />
       {error && (
         <Box sx={{ p: 2, textAlign: 'center' }}>
           <Typography color="error">{error}</Typography>

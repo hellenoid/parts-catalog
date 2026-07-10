@@ -1,24 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Modal,
+  Dialog,
+  DialogTitle,
+  DialogContent,
   Box,
   Typography,
   CircularProgress,
   IconButton,
   Grid,
-  Chip,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
-import ImageGallery from './ImageGallery'; // Припускаємо, що у нас є такий компонент
+import ImageGallery from './ImageGallery';
 
-interface Car {
+interface DonorCar {
   _id: string;
   images: string[];
   brand: string;
   modelName: string;
   vin?: string;
   year?: string;
-  price: number;
+  price?: number;
   donorNumber?: string;
   engine?: string;
   body?: string;
@@ -28,7 +31,8 @@ interface Car {
   color?: string;
   steeringWheel?: string;
   mileage?: number;
-  status?: string;
+  supply?: string;
+  storage?: string;
   description?: string;
   note?: string;
 }
@@ -39,83 +43,119 @@ interface CarDetailsModalProps {
   onClose: () => void;
 }
 
-const style = {
-  position: 'absolute' as 'absolute',
-  top: '50%',
-  left: '50%',
-  transform: 'translate(-50%, -50%)',
-  width: { xs: '95%', sm: '80%' },
-  maxWidth: { xs: '100%', sm: 900 },
-  bgcolor: 'background.paper',
-  boxShadow: 24,
-  p: { xs: 2, sm: 4 },
-  borderRadius: 2,
-  maxHeight: '90vh',
-  overflowY: 'auto',
-};
-
 const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ donorNumber, open, onClose }) => {
-  const [car, setCar] = useState<Car | null>(null);
+  const [car, setCar] = useState<DonorCar | null>(null);
   const [loading, setLoading] = useState(false);
+  const [notFound, setNotFound] = useState(false);
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
 
   useEffect(() => {
-    if (open && donorNumber) {
-      setLoading(true);
-      setCar(null);
-      fetch(`/api/cars?donorNumber=${donorNumber}`)
-        .then((res) => {
-          if (!res.ok) {
-            throw new Error('Failed to fetch');
-          }
-          return res.json();
-        })
-        .then((data) => {
-          setCar(data);
-        })
-        .finally(() => setLoading(false));
-    }
+    if (!open || !donorNumber) return;
+
+    setLoading(true);
+    setCar(null);
+    setNotFound(false);
+
+    fetch(`/api/donors?donorNumber=${encodeURIComponent(donorNumber)}`)
+      .then(async (res) => {
+        if (!res.ok) {
+          setNotFound(true);
+          return null;
+        }
+        return res.json();
+      })
+      .then((data) => {
+        if (data?.success && data.data) {
+          setCar(data.data);
+        } else if (data !== null) {
+          setNotFound(true);
+        }
+      })
+      .catch(() => setNotFound(true))
+      .finally(() => setLoading(false));
   }, [open, donorNumber]);
 
+  const formatMileage = (mileage?: number) => {
+    if (!mileage) return '–';
+    return `${mileage.toLocaleString()} mi (${Math.round(mileage * 1.60934).toLocaleString()} km)`;
+  };
+
   return (
-    <Modal open={open} onClose={onClose}>
-      <Box sx={style}>
-        <IconButton
-          onClick={onClose}
-          sx={{ position: 'absolute', right: 8, top: 8 }}
-        >
+    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth fullScreen={isMobile}>
+      <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', pb: 1 }}>
+        <Typography variant="h5" component="span" sx={{ fontSize: { xs: '1.25rem', sm: '1.5rem' }, pr: 1, lineHeight: 1.4 }}>
+          Донор {donorNumber ? `#${donorNumber}` : ''}
+          {car && (
+            <>
+              {' '}
+              {car.brand} {car.modelName} {car.body || ''} {car.year ? `(${car.year})` : ''}
+            </>
+          )}
+        </Typography>
+        <IconButton onClick={onClose} edge="end">
           <CloseIcon />
         </IconButton>
-        {loading && <CircularProgress sx={{ display: 'block', margin: 'auto' }} />}
-        {car && (
+      </DialogTitle>
+      <DialogContent sx={{ px: { xs: 2, sm: 3 }, pb: 3 }}>
+        {loading && (
+          <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>
+            <CircularProgress />
+          </Box>
+        )}
+        {!loading && notFound && (
+          <Typography color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
+            Донора з номером {donorNumber} не знайдено
+          </Typography>
+        )}
+        {!loading && car && (
           <Grid container spacing={{ xs: 2, sm: 3 }}>
             <Grid item xs={12} md={6}>
-                <ImageGallery images={car.images} />
+              <Box
+                sx={{
+                  position: 'relative',
+                  aspectRatio: { xs: '4/3', sm: '16/9' },
+                  width: '100%',
+                  overflow: 'hidden',
+                  borderRadius: 1,
+                }}
+              >
+                <ImageGallery images={car.images || []} carId={car._id} status="available" />
+              </Box>
             </Grid>
             <Grid item xs={12} md={6}>
-              <Typography variant="h4" component="h2" gutterBottom>
-                {car.brand} {car.modelName} ({car.year})
-              </Typography>
-              <Chip label={`Донор №: ${car.donorNumber}`} color="primary" sx={{ mb: 2 }} />
-              <Typography variant="h5" color="secondary" sx={{ mb: 2 }}>
-                ${car.price.toLocaleString()}
-              </Typography>
-              <Typography sx={{ mb: 1 }}><b>VIN:</b> {car.vin || '–'}</Typography>
-              <Typography sx={{ mb: 1 }}><b>Двигун:</b> {car.engine || '–'}</Typography>
-              <Typography sx={{ mb: 1 }}><b>Пробіг:</b> {car.mileage ? `${car.mileage.toLocaleString()} mi (${Math.round(car.mileage * 1.60934).toLocaleString()} km)` : '–'}</Typography>
-              <Typography sx={{ mb: 1 }}><b>Комплектація:</b> {car.equipment || '–'}</Typography>
-              <Typography sx={{ mb: 1 }}><b>КПП:</b> {car.transmissionType || '–'}</Typography>
-              <Typography sx={{ mb: 1 }}><b>Привід:</b> {car.driveTrain || '–'}</Typography>
-              <Typography sx={{ mb: 1 }}><b>Кузов:</b> {car.body || '–'}</Typography>
-              <Typography sx={{ mb: 1 }}><b>Колір:</b> {car.color || '–'}</Typography>
-              <Typography sx={{ mb: 1 }}><b>Кермо:</b> {car.steeringWheel || '–'}</Typography>
-              {car.description && <Typography sx={{ mt: 2 }}><b>Опис:</b> {car.description}</Typography>}
-              {car.note && <Typography sx={{ mt: 2 }}><b>Примітка:</b> {car.note}</Typography>}
+              <Box sx={{ p: 1.5, backgroundColor: '#f8f9fa', borderRadius: 1, border: '1px solid #e9ecef' }}>
+                {car.engine && <Typography variant="body2" sx={{ mb: 0.5 }}><b>Двигун:</b> {car.engine}</Typography>}
+                {car.vin && <Typography variant="body2" sx={{ mb: 0.5 }}><b>VIN:</b> {car.vin}</Typography>}
+                {car.color && <Typography variant="body2" sx={{ mb: 0.5 }}><b>Колір:</b> {car.color}</Typography>}
+                {car.mileage != null && car.mileage > 0 && (
+                  <Typography variant="body2" sx={{ mb: 0.5 }}><b>Пробіг:</b> {formatMileage(car.mileage)}</Typography>
+                )}
+                {car.equipment && <Typography variant="body2" sx={{ mb: 0.5 }}><b>Комплектація:</b> {car.equipment}</Typography>}
+                {car.transmissionType && <Typography variant="body2" sx={{ mb: 0.5 }}><b>КПП:</b> {car.transmissionType}</Typography>}
+                {car.driveTrain && <Typography variant="body2" sx={{ mb: 0.5 }}><b>Привід:</b> {car.driveTrain}</Typography>}
+                {car.steeringWheel && <Typography variant="body2" sx={{ mb: 0.5 }}><b>Кермо:</b> {car.steeringWheel}</Typography>}
+                {(car.supply || car.storage) && (
+                  <Typography variant="body2" sx={{ mb: 0.5 }}><b>Поставка:</b> {car.supply || car.storage}</Typography>
+                )}
+              </Box>
+              {car.description && (
+                <Typography variant="body2" sx={{ mt: 2 }}><b>Опис:</b> {car.description}</Typography>
+              )}
+              {car.note && (
+                <Typography variant="body2" sx={{ mt: 1 }}><b>Примітка:</b> {car.note}</Typography>
+              )}
+              {car.price != null && (
+                <Typography variant="h5" color="secondary" sx={{ mt: 2, textAlign: 'right' }}>
+                  ${car.price.toLocaleString()}
+                </Typography>
+              )}
             </Grid>
           </Grid>
         )}
-      </Box>
-    </Modal>
+      </DialogContent>
+    </Dialog>
   );
 };
 
-export default CarDetailsModal; 
+export default CarDetailsModal;
