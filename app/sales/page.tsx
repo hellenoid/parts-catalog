@@ -5819,9 +5819,39 @@ export default function SalesPage() {
                   Кількість: {item.quantity || 1}
                 </Typography>
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                  ${totalPrice.toFixed(2)}
+                  ${(price1 * Math.max(0, effectiveQuantity)).toFixed(2)}
                 </Typography>
               </Box>
+              {price2 > 0 && (
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 0.25 }}>
+                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
+                    Ціна #2:
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
+                    ${(price2 * Math.max(0, effectiveQuantity)).toFixed(2)}
+                  </Typography>
+                </Box>
+              )}
+              {priceExtra > 0 && (
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 0.25 }}>
+                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
+                    Екстра:
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
+                    ${(priceExtra * Math.max(0, effectiveQuantity)).toFixed(2)}
+                  </Typography>
+                </Box>
+              )}
+              {priceExtraPlus > 0 && (
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 0.25 }}>
+                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
+                    Екстра+:
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
+                    ${(priceExtraPlus * Math.max(0, effectiveQuantity)).toFixed(2)}
+                  </Typography>
+                </Box>
+              )}
             </Box>
           );
         })}
