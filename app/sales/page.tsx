@@ -5798,14 +5798,11 @@ export default function SalesPage() {
         </Box>
         {items.map((item, index) => {
           const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
-          // Використовуємо ціну, збережену в замовленні
-          // Не додаємо поля, які 0 або відсутні
-          const price1 = (item as any).price1 || item.price || 0;
-          const price2 = (item as any).price2 || 0;
-          const priceExtra = (item as any).priceExtra || 0;
-          const priceExtraPlus = (item as any).priceExtraPlus || 0;
-          // Додаємо тільки не нульові значення
-          const totalPrice = ((price1 > 0 ? price1 : 0) + (price2 > 0 ? price2 : 0) + (priceExtra > 0 ? priceExtra : 0) + (priceExtraPlus > 0 ? priceExtraPlus : 0)) * Math.max(0, effectiveQuantity);
+          // Використовуємо ціну, збережену в замовленні (price1 + price2 + priceExtraPlus - без priceExtra)
+          const price1 = (item as any).price1 ?? item.price ?? 0;
+          const price2 = (item as any).price2 ?? 0;
+          const priceExtraPlus = (item as any).priceExtraPlus ?? 0;
+          const totalPrice = (price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity);
           return (
             <Box key={`${item.itemNumber || 'unknown'}-${index}`} sx={{ mb: 1, pb: 1, borderBottom: index < items.length - 1 ? '1px solid rgba(255,255,255,0.1)' : 'none' }}>
               <Typography variant="body2" sx={{ fontWeight: 500 }}>
@@ -8383,7 +8380,7 @@ export default function SalesPage() {
                                 selectedInvoiceData={selectedInvoiceData}
                                 saleItems={saleItems}
                                 onChange={(newPrice) => {
-                                  // Оновлюємо price2 без обнулення price1
+                                  // Просто оновлюємо price2 без recalculateExtra
                                   setSaleItems(prevItems => 
                                     prevItems.map(pItem => 
                                       pItem.id === item.id 
