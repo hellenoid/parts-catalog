@@ -5798,12 +5798,14 @@ export default function SalesPage() {
         </Box>
         {items.map((item, index) => {
           const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
-          // Використовуємо ціну, збережену в замовленні (price1 + price2 + priceExtra + priceExtraPlus - повна ціна)
+          // Використовуємо ціну, збережену в замовленні
+          // Не додаємо поля, які 0 або відсутні
           const price1 = (item as any).price1 || item.price || 0;
           const price2 = (item as any).price2 || 0;
           const priceExtra = (item as any).priceExtra || 0;
           const priceExtraPlus = (item as any).priceExtraPlus || 0;
-          const totalPrice = (price1 + price2 + priceExtra + priceExtraPlus) * Math.max(0, effectiveQuantity);
+          // Додаємо тільки не нульові значення
+          const totalPrice = ((price1 > 0 ? price1 : 0) + (price2 > 0 ? price2 : 0) + (priceExtra > 0 ? priceExtra : 0) + (priceExtraPlus > 0 ? priceExtraPlus : 0)) * Math.max(0, effectiveQuantity);
           return (
             <Box key={`${item.itemNumber || 'unknown'}-${index}`} sx={{ mb: 1, pb: 1, borderBottom: index < items.length - 1 ? '1px solid rgba(255,255,255,0.1)' : 'none' }}>
               <Typography variant="body2" sx={{ fontWeight: 500 }}>
@@ -5819,39 +5821,9 @@ export default function SalesPage() {
                   Кількість: {item.quantity || 1}
                 </Typography>
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                  ${(price1 * Math.max(0, effectiveQuantity)).toFixed(2)}
+                  ${totalPrice.toFixed(2)}
                 </Typography>
               </Box>
-              {price2 > 0 && (
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 0.25 }}>
-                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
-                    Ціна #2:
-                  </Typography>
-                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
-                    ${(price2 * Math.max(0, effectiveQuantity)).toFixed(2)}
-                  </Typography>
-                </Box>
-              )}
-              {priceExtra > 0 && (
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 0.25 }}>
-                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
-                    Екстра:
-                  </Typography>
-                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
-                    ${(priceExtra * Math.max(0, effectiveQuantity)).toFixed(2)}
-                  </Typography>
-                </Box>
-              )}
-              {priceExtraPlus > 0 && (
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 0.25 }}>
-                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
-                    Екстра+:
-                  </Typography>
-                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
-                    ${(priceExtraPlus * Math.max(0, effectiveQuantity)).toFixed(2)}
-                  </Typography>
-                </Box>
-              )}
             </Box>
           );
         })}
@@ -8411,7 +8383,7 @@ export default function SalesPage() {
                                 selectedInvoiceData={selectedInvoiceData}
                                 saleItems={saleItems}
                                 onChange={(newPrice) => {
-                                  // Просто оновлюємо price2 без recalculateExtra
+                                  // Оновлюємо price2 без обнулення price1
                                   setSaleItems(prevItems => 
                                     prevItems.map(pItem => 
                                       pItem.id === item.id 
