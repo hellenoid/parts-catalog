@@ -881,15 +881,13 @@ export default function SalesPage() {
       
       // Перевіряємо, чи зміна цін не порушує баланс сум
       if (usdRate && usdRate > 0 && declaredValue && declaredValue > 0 && updateAffectsLineTotalForCap) {
-        // Обчислюємо нову загальну суму товарів
+        // Обчислюємо нову загальну суму товарів (без Екстра та Екстра+)
         const newTotalSum = updatedItems.reduce((sum, item) => {
           const price1 = item.price1 ?? item.price ?? 0;
           const price2 = item.price2 ?? 0;
-          const priceExtra = item.priceExtra ?? 0;
-          const priceExtraPlus = item.priceExtraPlus ?? 0;
-          // pricePercent не враховується в розрахунку суми угоди, оскільки це комісія
+          // priceExtra та priceExtraPlus не враховуються в розрахунку суми угоди
           const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
-          return sum + ((price1 + price2 + priceExtra + priceExtraPlus) * Math.max(0, effectiveQuantity));
+          return sum + ((price1 + price2) * Math.max(0, effectiveQuantity));
         }, 0);
         
         const newTotalInUAH = Math.round(newTotalSum * usdRate);
@@ -1343,14 +1341,13 @@ export default function SalesPage() {
 
   const [paymentDetailsDialogOpen, setPaymentDetailsDialogOpen] = useState(false);
   const [selectedShipment, setSelectedShipment] = useState<any>(null);
-  // Сума угоди в USD: ціни #1, #2 та Екстра+ (без Екстра)
+  // Сума угоди в USD: ціни #1 та #2 (без Екстра та Екстра+)
   const totalAmount = useMemo(() => {
     return saleItems.reduce((sum, item) => {
       const price1 = item.price1 ?? item.price ?? 0;
       const price2 = item.price2 ?? 0;
-      const priceExtraPlus = item.priceExtraPlus ?? 0;
       const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
-      return sum + (price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity);
+      return sum + (price1 + price2) * Math.max(0, effectiveQuantity);
     }, 0);
   }, [saleItems]);
   const [loadingShipmentDetails, setLoadingShipmentDetails] = useState<boolean>(false);
@@ -5333,7 +5330,7 @@ export default function SalesPage() {
     }, 0);
   };
 
-  // Функція для обчислення суми замовлення БЕЗ Екстра (для відображення в таблиці)
+  // Функція для обчислення суми замовлення БЕЗ Екстра та Екстра+ (для відображення в таблиці)
   const calculateAmountWithoutExtra = (sale: Sale): number => {
     if (!sale.saleItems || sale.saleItems.length === 0) {
       // Якщо немає saleItems, повертаємо amountInUSD (але це може бути застаріле значення)
@@ -5342,9 +5339,8 @@ export default function SalesPage() {
     return sale.saleItems.reduce((sum, item) => {
       const price1 = item.price1 ?? item.price ?? 0;
       const price2 = item.price2 ?? 0;
-      const priceExtraPlus = item.priceExtraPlus ?? 0;
       const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
-      return sum + ((price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity));
+      return sum + ((price1 + price2) * Math.max(0, effectiveQuantity));
     }, 0);
   };
 
