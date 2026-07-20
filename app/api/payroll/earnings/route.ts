@@ -16,7 +16,8 @@ import mongoose from 'mongoose';
 interface ReportData extends SalesData {
   userId: string;
   userName: string;
-} // Заробіток = % #1 + % #2 + Екстра
+  websiteSplitPercentSum: number;
+} // Заробіток = % #1 + % #2 + Екстра (+ відсотки з «Сайт» поза колонками %)
 
 export async function GET(request: NextRequest) {
   try {
@@ -74,6 +75,7 @@ export async function GET(request: NextRequest) {
         userId: user._id.toString(),
         userName: user.name,
         ...createEmptySalesData(),
+        websiteSplitPercentSum: 0,
       });
     });
 
@@ -84,6 +86,7 @@ export async function GET(request: NextRequest) {
         userId: noResponsibleKey,
         userName: 'Не обрано',
         ...createEmptySalesData(),
+        websiteSplitPercentSum: 0,
       });
     }
 
@@ -91,6 +94,7 @@ export async function GET(request: NextRequest) {
       userId: SALES_REPORT_WEBSITE_ROW_KEY,
       userName: 'Сайт',
       ...createEmptySalesData(),
+      websiteSplitPercentSum: 0,
     });
 
     // Спочатку збираємо всі унікальні responsibleUserId, яких немає в активних користувачах
@@ -195,6 +199,7 @@ export async function GET(request: NextRequest) {
           userId: responsibleId,
           userName,
           ...createEmptySalesData(),
+          websiteSplitPercentSum: 0,
         };
         groupedByUser.set(responsibleId, newUserData);
         userData = newUserData;
@@ -214,13 +219,24 @@ export async function GET(request: NextRequest) {
         accumulateWebsiteSplitRowFromItems(lineItems as any, siteData);
         siteData.total = siteData.sum1 + siteData.sum2;
         siteData.extra = 0;
-        // Виправлено: zarobitok для сайту тепер розраховується як percent1Amount + percent2Amount + extra
-        siteData.zarobitok = siteData.percent1Amount + siteData.percent2Amount + siteData.extra;
+        siteData.zarobitok = 0;
 
         const { extraSum, percentSum } = sumExtraAndPercentPartsFromItems(lineItems as any);
         data.extra += extraSum;
-        // Виправлено: додаємо percentSum до percent1Amount, щоб він відображався в Нараховані %
-        data.percent1Amount += percentSum;
+        data.websiteSplitPercentSum += percentSum;
+        // Розподіляємо відсотки з Сайт замовлень між percent1Amount та percent2Amount
+        // для коректного відображення в профілі
+        const totalSum = data.sum1 + data.sum2;
+        if (totalSum > 0) {
+          const ratio1 = data.sum1 / totalSum;
+          const ratio2 = data.sum2 / totalSum;
+          data.percent1Amount += percentSum * ratio1;
+          data.percent2Amount += percentSum * ratio2;
+        } else {
+          // Якщо sum1 та sum2 порожні, додаємо порівну
+          data.percent1Amount += percentSum / 2;
+          data.percent2Amount += percentSum / 2;
+        }
         data.total = data.sum1 + data.sum2;
         data.zarobitok =
           data.percent1Amount +
@@ -243,8 +259,8 @@ export async function GET(request: NextRequest) {
 
       // Всього = Сума #1 + Сума #2 (без Екстра)
       data.total = data.sum1 + data.sum2;
-
-      // Заробіток = % #1 + % #2 + Екстра
+      
+      // Заробіток = % #1 + % #2 + Екстра (відсотки з Сайт замовлень вже включені в percent1Amount та percent2Amount)
       data.zarobitok =
         data.percent1Amount + data.percent2Amount + data.extra;
     });

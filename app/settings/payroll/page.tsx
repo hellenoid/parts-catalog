@@ -294,6 +294,8 @@ export default function PayrollPage() {
     total: number;
     percent1Amount: number;
     percent2Amount: number;
+    /** Частина заробітку з угод «Сайт» (сума % #1 + % #2 по позиціях), без колонок % у рядку відповідального */
+    websiteSplitPercentSum: number;
     zapobitok: number;
   }>>([]);
   const [earningsLoading, setEarningsLoading] = useState(false);
@@ -1666,6 +1668,7 @@ export default function PayrollPage() {
           total: 0,
           percent1Amount: 0,
           percent2Amount: 0,
+          websiteSplitPercentSum: 0,
           zapobitok: 0,
         });
       });
@@ -1682,6 +1685,7 @@ export default function PayrollPage() {
           total: 0,
           percent1Amount: 0,
           percent2Amount: 0,
+          websiteSplitPercentSum: 0,
           zapobitok: 0,
         });
       }
@@ -1744,7 +1748,8 @@ export default function PayrollPage() {
             total: 0,
             percent1Amount: 0,
             percent2Amount: 0,
-              zapobitok: 0,
+            websiteSplitPercentSum: 0,
+            zapobitok: 0,
           };
           groupedByUser.set(responsibleId, newUserData);
           userData = newUserData;
@@ -1768,13 +1773,13 @@ export default function PayrollPage() {
 
           const { extraSum, percentSum } = sumExtraAndPercentPartsFromItems(lineItems as any);
           data.extra += extraSum;
-          // Виправлено: додаємо percentSum до percent1Amount, щоб він відображався в Нараховані %
-          data.percent1Amount += percentSum;
+          data.websiteSplitPercentSum += percentSum;
           data.total = data.sum1 + data.sum2;
           data.zapobitok =
             data.percent1Amount +
             data.percent2Amount +
-            data.extra;
+            data.extra +
+            data.websiteSplitPercentSum;
           return;
         }
 
@@ -1824,9 +1829,9 @@ export default function PayrollPage() {
         // Всього = Сума #1 + Сума #2 (без Екстра)
         data.total = data.sum1 + data.sum2;
         
-        // Запобіток = % #1 + % #2 + Екстра
-        data.zarobitok =
-          data.percent1Amount + data.percent2Amount + data.extra;
+        // Запобіток = % #1 + % #2 + Екстра (+ сума відсотків з угод «Сайт»)
+        data.zapobitok =
+          data.percent1Amount + data.percent2Amount + data.extra + data.websiteSplitPercentSum;
       });
       
       // Показуємо всіх користувачів з відсотками (навіть без замовлень за поточний місяць)
