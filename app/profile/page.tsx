@@ -579,15 +579,24 @@ export default function ProfilePage() {
           // Оновлюємо кеш, щоб отримати свіжі дані
           setDataCache(prev => {
             const filtered = Object.keys(prev).filter(key => 
-              key.includes(`percentage_${selectedUserId || 'current'}_${selectedYear}_${selectedMonth}`) ||
-              key.includes(`fullBalance_${selectedUserId || 'current'}_${selectedYear}_${selectedMonth}`) ||
-              key.includes(`monthlyBalance_${selectedUserId || 'current'}_${selectedYear}_${selectedMonth}`)
+              !key.includes(`percentage_${selectedUserId || 'current'}_${selectedYear}_${selectedMonth}`) &&
+              !key.includes(`fullBalance_${selectedUserId || 'current'}_${selectedYear}_${selectedMonth}`) &&
+              !key.includes(`monthlyBalance_${selectedUserId || 'current'}_${selectedYear}_${selectedMonth}`) &&
+              !key.includes(`earnings_${selectedUserId || 'current'}_${selectedYear}_${selectedMonth}`)
             );
             return filtered.reduce((acc, key) => {
               acc[key] = prev[key];
               return acc;
             }, {} as any);
           });
+          // Перезавантажуємо дані для отримання свіжих значень
+          if (selectedUserId) {
+            fetchPercentageData(selectedUserId);
+            fetchEarningsData(selectedUserId);
+          } else {
+            fetchPercentageData();
+            fetchEarningsData();
+          }
         } else {
           console.log('❌ Помилка синхронізації даних відсотків');
         }

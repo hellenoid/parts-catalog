@@ -64,8 +64,6 @@ export async function calculateUserReportData(
     let percent2Amount = 0;
     let zapobitok = 0;
 
-    let percentPartsFromWebsiteSplitSales = 0;
-
     // Обробляємо продажі (ТОЧНО як у звітах)
     allSales.forEach((sale: any) => {
       // Нормалізуємо responsibleUserId (ТОЧНО як у звітах)
@@ -97,7 +95,8 @@ export async function calculateUserReportData(
       if (sale.websiteSalesSplit) {
         const { extraSum, percentSum } = sumExtraAndPercentPartsFromItems(lineItems as any);
         extra += extraSum;
-        percentPartsFromWebsiteSplitSales += percentSum;
+        // Виправлено: додаємо percentSum до percent1Amount, щоб він відображався в Нараховані %
+        percent1Amount += percentSum;
         return;
       }
 
@@ -161,7 +160,7 @@ export async function calculateUserReportData(
 
     // Розраховуємо total та zapobitok (ТОЧНО як у звітах)
     total = sum1 + sum2;
-    zapobitok = percent1Amount + percent2Amount + extra + percentPartsFromWebsiteSplitSales;
+    zapobitok = percent1Amount + percent2Amount + extra;
 
     // Якщо немає замовлень, повертаємо null
     if (ordersCount === 0) {

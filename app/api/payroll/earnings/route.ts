@@ -16,8 +16,7 @@ import mongoose from 'mongoose';
 interface ReportData extends SalesData {
   userId: string;
   userName: string;
-  websiteSplitPercentSum: number;
-} // Заробіток = % #1 + % #2 + Екстра (+ відсотки з «Сайт» поза колонками %)
+} // Заробіток = % #1 + % #2 + Екстра
 
 export async function GET(request: NextRequest) {
   try {
@@ -75,7 +74,6 @@ export async function GET(request: NextRequest) {
         userId: user._id.toString(),
         userName: user.name,
         ...createEmptySalesData(),
-        websiteSplitPercentSum: 0,
       });
     });
 
@@ -86,7 +84,6 @@ export async function GET(request: NextRequest) {
         userId: noResponsibleKey,
         userName: 'Не обрано',
         ...createEmptySalesData(),
-        websiteSplitPercentSum: 0,
       });
     }
 
@@ -94,7 +91,6 @@ export async function GET(request: NextRequest) {
       userId: SALES_REPORT_WEBSITE_ROW_KEY,
       userName: 'Сайт',
       ...createEmptySalesData(),
-      websiteSplitPercentSum: 0,
     });
 
     // Спочатку збираємо всі унікальні responsibleUserId, яких немає в активних користувачах
@@ -199,7 +195,6 @@ export async function GET(request: NextRequest) {
           userId: responsibleId,
           userName,
           ...createEmptySalesData(),
-          websiteSplitPercentSum: 0,
         };
         groupedByUser.set(responsibleId, newUserData);
         userData = newUserData;
@@ -219,17 +214,18 @@ export async function GET(request: NextRequest) {
         accumulateWebsiteSplitRowFromItems(lineItems as any, siteData);
         siteData.total = siteData.sum1 + siteData.sum2;
         siteData.extra = 0;
-        siteData.zarobitok = 0;
+        // Виправлено: zarobitok для сайту тепер розраховується як percent1Amount + percent2Amount + extra
+        siteData.zarobitok = siteData.percent1Amount + siteData.percent2Amount + siteData.extra;
 
         const { extraSum, percentSum } = sumExtraAndPercentPartsFromItems(lineItems as any);
         data.extra += extraSum;
-        data.websiteSplitPercentSum += percentSum;
+        // Виправлено: додаємо percentSum до percent1Amount, щоб він відображався в Нараховані %
+        data.percent1Amount += percentSum;
         data.total = data.sum1 + data.sum2;
         data.zarobitok =
           data.percent1Amount +
           data.percent2Amount +
-          data.extra +
-          data.websiteSplitPercentSum;
+          data.extra;
         return;
       }
 
@@ -247,10 +243,10 @@ export async function GET(request: NextRequest) {
 
       // Всього = Сума #1 + Сума #2 (без Екстра)
       data.total = data.sum1 + data.sum2;
-      
-      // Заробіток = % #1 + % #2 + Екстра (+ частка «Сайт»)
+
+      // Заробіток = % #1 + % #2 + Екстра
       data.zarobitok =
-        data.percent1Amount + data.percent2Amount + data.extra + data.websiteSplitPercentSum;
+        data.percent1Amount + data.percent2Amount + data.extra;
     });
 
     // Фільтруємо тільки тих, хто має замовлення
