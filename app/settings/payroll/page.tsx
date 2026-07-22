@@ -246,11 +246,11 @@ export default function PayrollPage() {
     isPercentageUser?: boolean;
   } | null>(null);
     const [exchangeRateInput, setExchangeRateInput] = useState<string>('');
-  const [multiplePayments, setMultiplePayments] = useState<Array<{amount: string, date: string, currency: 'UAH' | 'USD', convertToUAH?: boolean, comment?: string}>>(() => {
+  const [multiplePayments, setMultiplePayments] = useState<Array<{amount: string, date: string, currency: 'UAH' | 'USD', comment?: string}>>(() => {
     if (typeof window !== 'undefined') {
-      return [{amount: '', date: new Date().toISOString().split('T')[0], currency: 'UAH', convertToUAH: false, comment: ''}];
+      return [{amount: '', date: new Date().toISOString().split('T')[0], currency: 'UAH', comment: ''}];
     }
-    return [{amount: '', date: '2024-01-01', currency: 'UAH', convertToUAH: false}]; // Фіксоване значення для SSR
+    return [{amount: '', date: '2024-01-01', currency: 'UAH'}]; // Фіксоване значення для SSR
   });
   const [userPermissions, setUserPermissions] = useState<any>(null);
   const [confirmDialog, setConfirmDialog] = useState({
@@ -1016,31 +1016,26 @@ export default function PayrollPage() {
     }
   }, [percentageBalanceDialogOpen, editingPercentageUser, percentagePayroll]);
 
-  // Автоматично завантажуємо курс на дату виплати, коли ставиться відмітка "$ отримано у грн" для працівників з відсотком
+  // Автоматично завантажуємо курс на дату виплати для виплат в USD
   useEffect(() => {
     if (!paymentDialogOpen || !paymentUser) return;
     
-    // Перевіряємо, чи це працівник з відсотком
-    const isPercentageUser = !('salaryType' in paymentUser);
+    // Шукаємо виплати в USD з вказаною датою
+    const usdPayments = multiplePayments.filter(p => p.currency === 'USD' && p.date);
     
-    if (isPercentageUser) {
-      // Шукаємо виплати з встановленою відміткою convertToUAH
-      const paymentsWithConvertToUAH = multiplePayments.filter(p => p.currency === 'USD' && p.convertToUAH && p.date);
-      
-      // Для кожної такої виплати завантажуємо курс на її дату
-      paymentsWithConvertToUAH.forEach(async (payment) => {
-        if (payment.date) {
-          const rate = await getExchangeRateForDate(payment.date);
-          if (rate && rate > 0) {
-            // Оновлюємо курс, якщо він ще не встановлений або відрізняється
-            const currentRate = parseFloat(exchangeRate) || 0;
-            if (Math.abs(currentRate - rate) > 0.01) {
-              setExchangeRate(rate.toFixed(2));
-            }
+    // Для кожної такої виплати завантажуємо курс на її дату
+    usdPayments.forEach(async (payment) => {
+      if (payment.date) {
+        const rate = await getExchangeRateForDate(payment.date);
+        if (rate && rate > 0) {
+          // Оновлюємо курс, якщо він ще не встановлений або відрізняється
+          const currentRate = parseFloat(exchangeRate) || 0;
+          if (Math.abs(currentRate - rate) > 0.01) {
+            setExchangeRate(rate.toFixed(2));
           }
         }
-      });
-    }
+      }
+    });
   }, [multiplePayments, paymentDialogOpen, paymentUser]);
 
   // Завжди перераховуємо workedDays та absentDays на основі markedDates при відкритті календаря
@@ -2791,23 +2786,14 @@ export default function PayrollPage() {
             exchangeRateToSend = rate; // Зберігаємо курс для можливості конвертації назад
             // Виплата була в грн, але конвертується в USD - встановлюємо originalCurrency
             originalCurrencyToSend = 'USD';
-          } else if (payment.currency === 'USD' && payment.convertToUAH && rate > 0) {
-            // Якщо виплата в USD і встановлена відмітка "$ отримано у грн"
-            // Це означає, що ВВЕДЕНА СУМА - це грн, а не USD
-            // Тому конвертуємо грн в USD: сума_грн / курс = сума_USD
-            const uahAmount = parseFloat(payment.amount); // Введена сума інтерпретується як грн
-            amountToSend = uahAmount / rate; // Конвертуємо грн в USD
-            finalCurrency = 'USD'; // Для працівників з відсотком всі виплати в USD
-            exchangeRateToSend = rate; // Зберігаємо курс для відображення еквіваленту в грн
-            originalCurrencyToSend = 'USD'; // Вказуємо, що це була виплата в грн, але знімається з USD
           } else {
-            // Якщо валюта USD без відмітки convertToUAH, використовуємо як є (пряма виплата в USD)
+            // Якщо валюта USD, використовуємо як є (пряма виплата в USD)
             finalCurrency = 'USD';
             // originalCurrency залишається undefined
           }
         } else {
           // Для працівників на ставці - стандартна логіка
-          if (payment.currency === 'USD' && payment.convertToUAH && rate > 0) {
+          if (payment.currency === 'USD' && rate > 0) {
             // Конвертуємо USD в UAH за курсом
             amountToSend = parseFloat(payment.amount) * rate;
             finalCurrency = 'UAH';
@@ -3009,7 +2995,7 @@ export default function PayrollPage() {
       setPaymentDialogOpen(false);
       setPaymentUser(null);
       setEditingPayment(null);
-      setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'UAH', convertToUAH: false, comment: ''}]);
+      setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'UAH', comment: ''}]);
     } catch (error) {
       showNotification('Помилка додавання записів', 'error');
     } finally {
@@ -3339,7 +3325,6 @@ export default function PayrollPage() {
         amount: editingAmount,
         date: new Date(payment.paymentDate).toISOString().split('T')[0],
         currency: editingCurrency,
-        convertToUAH: payment.originalCurrency === 'USD' && payment.currency === 'USD',
         comment: payment.comment || ''
       };
       
@@ -3394,7 +3379,6 @@ export default function PayrollPage() {
         amount: editingAmount,
         date: new Date(payment.paymentDate).toISOString().split('T')[0],
         currency: editingCurrency,
-        convertToUAH: payment.originalCurrency === 'USD' && payment.currency === 'USD',
         comment: payment.comment || ''
       };
       
@@ -4447,7 +4431,7 @@ export default function PayrollPage() {
                             onClick={() => {
                               setPaymentUser(pUser as any);
                               setPaymentCurrency('USD');
-                              setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'USD', convertToUAH: false, comment: ''}]);
+                              setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'USD', comment: ''}]);
                               setPaymentDialogOpen(true);
                             }}
                             color="primary"
@@ -4612,7 +4596,7 @@ export default function PayrollPage() {
                                 onClick={() => {
                                   setPaymentUser(pUser as any);
                                   setPaymentCurrency('USD');
-                                  setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'USD', convertToUAH: false, comment: ''}]);
+                                  setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'USD', comment: ''}]);
                                   setPaymentDialogOpen(true);
                                 }}
                                 color="primary"
@@ -4998,7 +4982,7 @@ export default function PayrollPage() {
                               // Визначаємо валюту за замовчуванням
                               const defaultCurrency = (user.salaryCurrency === 'USD' || (user.salaryUSD && user.salaryUSD > 0)) ? 'USD' : 'UAH';
                               setPaymentCurrency(defaultCurrency);
-                              setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: defaultCurrency, convertToUAH: false, comment: ''}]);
+                              setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: defaultCurrency, comment: ''}]);
                               setPaymentDialogOpen(true);
                             }}
                             color="primary"
@@ -5555,7 +5539,7 @@ export default function PayrollPage() {
                             // Визначаємо валюту за замовчуванням
                             const defaultCurrency = (user.salaryCurrency === 'USD' || (user.salaryUSD && user.salaryUSD > 0)) ? 'USD' : 'UAH';
                             setPaymentCurrency(defaultCurrency);
-                            setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: defaultCurrency, convertToUAH: false}]);
+                            setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: defaultCurrency}]);
                             setPaymentDialogOpen(true);
                           }}
                           color="primary"
@@ -6935,7 +6919,7 @@ export default function PayrollPage() {
                 setPaymentDialogOpen(false);
                 setPaymentUser(null);
                 setEditingPayment(null);
-                setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'UAH', convertToUAH: false, comment: ''}]);
+                setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'UAH', comment: ''}]);
               }}
               size="small"
               sx={{ ml: 2 }}
@@ -6963,8 +6947,8 @@ export default function PayrollPage() {
                           newPayments[index].date = e.target.value;
                           setMultiplePayments(newPayments);
                           
-                          // Якщо встановлено відмітку "$ отримано у грн" і валюта USD, завантажуємо курс
-                          if (payment.convertToUAH && payment.currency === 'USD' && e.target.value) {
+                          // Якщо валюта USD, завантажуємо курс
+                          if (payment.currency === 'USD' && e.target.value) {
                             const rate = await getExchangeRateForDate(e.target.value);
                             if (rate && rate > 0) {
                               setExchangeRate(rate.toFixed(2));
@@ -7025,8 +7009,8 @@ export default function PayrollPage() {
                             newPayments[index].date = parsedDate;
                             setMultiplePayments(newPayments);
                             
-                            // Якщо встановлено відмітку "$ отримано у грн" і валюта USD, завантажуємо курс
-                            if (payment.convertToUAH && payment.currency === 'USD') {
+                            // Якщо валюта USD, завантажуємо курс
+                            if (payment.currency === 'USD') {
                               const rate = await getExchangeRateForDate(parsedDate);
                               if (rate && rate > 0) {
                                 setExchangeRate(rate.toFixed(2));
@@ -7057,31 +7041,25 @@ export default function PayrollPage() {
                           mb: { xs: 2, sm: 0 }
                         }}
                       />
-                      {(paymentUser.salaryCurrency === 'USD' || (paymentUser.salaryUSD !== undefined && paymentUser.salaryUSD !== null && paymentUser.salaryUSD >= 0.01)) && (
-                        <FormControl sx={{ 
-                          flex: { xs: 'none', sm: '0 0 120px' },
-                          width: { xs: '100%', sm: 'auto' },
-                          mb: { xs: 2, sm: 0 }
-                        }}>
-                          <InputLabel>Валюта</InputLabel>
-                          <Select
-                            value={payment.currency}
-                            label="Валюта"
-                            onChange={(e) => {
-                              const newPayments = [...multiplePayments];
-                              newPayments[index].currency = e.target.value as 'UAH' | 'USD';
-                              // Скидаємо convertToUAH при зміні валюти
-                              if (e.target.value === 'UAH') {
-                                newPayments[index].convertToUAH = false;
-                              }
-                              setMultiplePayments(newPayments);
-                            }}
-                          >
-                            <MenuItem value="UAH">UAH</MenuItem>
-                            <MenuItem value="USD">USD</MenuItem>
-                          </Select>
-                        </FormControl>
-                      )}
+                      <FormControl sx={{ 
+                        flex: { xs: 'none', sm: '0 0 120px' },
+                        width: { xs: '100%', sm: 'auto' },
+                        mb: { xs: 2, sm: 0 }
+                      }}>
+                        <InputLabel>Валюта</InputLabel>
+                        <Select
+                          value={payment.currency}
+                          label="Валюта"
+                          onChange={(e) => {
+                            const newPayments = [...multiplePayments];
+                            newPayments[index].currency = e.target.value as 'UAH' | 'USD';
+                            setMultiplePayments(newPayments);
+                          }}
+                        >
+                          <MenuItem value="UAH">UAH</MenuItem>
+                          <MenuItem value="USD">USD</MenuItem>
+                        </Select>
+                      </FormControl>
                       {multiplePayments.length > 1 && (
                         <IconButton
                           onClick={() => {
@@ -7100,7 +7078,7 @@ export default function PayrollPage() {
                         </IconButton>
                       )}
                     </Box>
-                    {/* Галочка та поле курсу для USD виплат */}
+                    {/* Поле курсу для USD виплат */}
                     {payment.currency === 'USD' && (
                       <Box sx={{ mb: 1 }}>
                         <Box sx={{ 
@@ -7108,65 +7086,38 @@ export default function PayrollPage() {
                           gap: 2, 
                           alignItems: 'flex-start' 
                         }}>
-                          <FormControlLabel
-                            control={
-                              <Checkbox
-                                checked={payment.convertToUAH || false}
-                                onChange={async (e) => {
-                                  const newPayments = [...multiplePayments];
-                                  newPayments[index].convertToUAH = e.target.checked;
-                                  setMultiplePayments(newPayments);
-                                  
-                                  // Якщо відмітка встановлена, автоматично завантажуємо курс на дату виплати
-                                  if (e.target.checked && payment.date && payment.currency === 'USD') {
-                                    const rate = await getExchangeRateForDate(payment.date);
-                                    if (rate && rate > 0) {
-                                      setExchangeRate(rate.toFixed(2));
-                                    }
-                                  }
-                                }}
-                              />
-                            }
-                            label="$ отримано у грн"
-                            sx={{ mb: { xs: 2, sm: 0 } }}
+                          <Box sx={{ 
+                            display: { xs: 'none', sm: 'block' },
+                            flex: '0 0 180px' 
+                          }} /> {/* Spacer для вирівнювання з полем "Дата" */}
+                          <Box sx={{ 
+                            display: { xs: 'none', sm: 'block' },
+                            flex: 1 
+                          }} /> {/* Spacer для вирівнювання з полем "Сума" */}
+                          <TextField
+                            label="Курс USD/UAH"
+                            type="number"
+                            value={exchangeRate}
+                            onChange={(e) => setExchangeRate(e.target.value)}
+                            inputProps={{ min: 0, step: 0.01 }}
+                            sx={{ 
+                              flex: { xs: 'none', sm: '0 0 120px' },
+                              width: { xs: '100%', sm: 'auto' }
+                            }}
+                            helperText={(() => {
+                              // Для працівників з відсотком, коли валюта UAH, показуємо конвертацію в USD
+                              const isPercentageUser = paymentUser && !('salaryType' in paymentUser);
+                              if (isPercentageUser && payment.amount && exchangeRate) {
+                                const uahAmount = parseFloat(payment.amount);
+                                const usdAmount = uahAmount / parseFloat(exchangeRate);
+                                return `= ${formatUSDAmount(usdAmount)}`;
+                              } else if (payment.amount && exchangeRate) {
+                                // Для працівників на ставці показуємо конвертацію в грн
+                                return `= ${((parseFloat(payment.amount) || 0) * (parseFloat(exchangeRate) || 0)).toLocaleString('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} грн`;
+                              }
+                              return '';
+                            })()}
                           />
-                          {payment.convertToUAH && (
-                            <>
-                              <Box sx={{ 
-                                display: { xs: 'none', sm: 'block' },
-                                flex: '0 0 180px' 
-                              }} /> {/* Spacer для вирівнювання з полем "Дата" */}
-                              <Box sx={{ 
-                                display: { xs: 'none', sm: 'block' },
-                                flex: 1 
-                              }} /> {/* Spacer для вирівнювання з полем "Сума" */}
-                              <TextField
-                                label="Курс USD/UAH"
-                                type="number"
-                                value={exchangeRate}
-                                onChange={(e) => setExchangeRate(e.target.value)}
-                                inputProps={{ min: 0, step: 0.01 }}
-                                sx={{ 
-                                  flex: { xs: 'none', sm: '0 0 120px' },
-                                  width: { xs: '100%', sm: 'auto' }
-                                }}
-                                helperText={(() => {
-                                  // Для працівників з відсотком, коли встановлена відмітка "$ отримано у грн",
-                                  // введена сума інтерпретується як грн, тому показуємо конвертацію в USD
-                                  const isPercentageUser = paymentUser && !('salaryType' in paymentUser);
-                                  if (isPercentageUser && payment.convertToUAH && payment.amount && exchangeRate) {
-                                    const uahAmount = parseFloat(payment.amount);
-                                    const usdAmount = uahAmount / parseFloat(exchangeRate);
-                                    return `= ${formatUSDAmount(usdAmount)}`;
-                                  } else if (payment.amount && exchangeRate) {
-                                    // Для інших випадків показуємо конвертацію в грн
-                                    return `= ${((parseFloat(payment.amount) || 0) * (parseFloat(exchangeRate) || 0)).toLocaleString('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} грн`;
-                                  }
-                                  return '';
-                                })()}
-                              />
-                            </>
-                          )}
                         </Box>
                       </Box>
                     )}
@@ -7186,8 +7137,7 @@ export default function PayrollPage() {
                 <Button
                   startIcon={<AddIcon />}
                   onClick={() => {
-                    const defaultCurrency = (paymentUser.salaryCurrency === 'USD' || (paymentUser.salaryUSD && paymentUser.salaryUSD > 0)) ? 'USD' : 'UAH';
-                    setMultiplePayments([...multiplePayments, {amount: '', date: new Date().toISOString().split('T')[0], currency: defaultCurrency, convertToUAH: false, comment: ''}]);
+                    setMultiplePayments([...multiplePayments, {amount: '', date: new Date().toISOString().split('T')[0], currency: 'UAH', comment: ''}]);
                   }}
                   sx={{ mt: 1 }}
                 >
@@ -7202,28 +7152,15 @@ export default function PayrollPage() {
                   const totalAmount = multiplePayments.reduce((sum, payment) => {
                     const amount = parseFloat(payment.amount) || 0;
                     
-                    if (isPercentageUser) {
-                      // Для працівників з відсотком
-                      if (payment.currency === 'USD' && payment.convertToUAH && rate > 0) {
-                        // Відмітка "$ отримано у грн" - введена сума це грн
-                        return sum + amount; // Додаємо суму в грн
-                      } else if (payment.currency === 'UAH' && rate > 0) {
-                        // Виплата в UAH - додаємо як є
-                        return sum + amount;
-                      }
-                      // USD без відмітки - не додаємо до загальної суми в UAH
-                      return sum;
-                    } else {
-                      // Для працівників на ставці
-                      // Якщо валюта USD і встановлена галочка convertToUAH, конвертуємо в UAH за курсом
-                      if (payment.currency === 'USD' && payment.convertToUAH && rate > 0) {
-                        return sum + (amount * rate);
-                      } else if (payment.currency === 'UAH') {
-                        return sum + amount;
-                      }
-                      // Якщо USD без конвертації, не додаємо до загальної суми в UAH
-                      return sum;
+                    if (payment.currency === 'UAH') {
+                      // Виплата в UAH - додаємо як є
+                      return sum + amount;
+                    } else if (payment.currency === 'USD' && rate > 0) {
+                      // Виплата в USD - конвертуємо в грн за курсом
+                      return sum + (amount * rate);
                     }
+                    // Якщо курс не вказано, не додаємо до загальної суми
+                    return sum;
                   }, 0);
                   
                   if (totalAmount > 0) {

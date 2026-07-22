@@ -25,7 +25,6 @@ export interface MultiplePayment {
   amount: string;
   date: string;
   currency: 'USD' | 'UAH';
-  convertToUAH?: boolean;
   comment?: string;
 }
 
