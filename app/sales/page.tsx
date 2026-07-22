@@ -2790,6 +2790,22 @@ export default function SalesPage() {
       
       // Функція для перевірки чи відповідає запис фільтрам
       const checkIfMatchesFilters = (sale: Sale) => {
+        // Перевірка пошуку в saleItems та manualItems
+        const matchesSearchTerm = !searchTerm || 
+          (sale.saleNumber && sale.saleNumber.toLowerCase().includes(searchTerm.toLowerCase())) ||
+          (sale.customerName && sale.customerName.toLowerCase().includes(searchTerm.toLowerCase())) ||
+          (sale.customerPhone && sale.customerPhone.includes(searchTerm)) ||
+          (sale.saleItems && sale.saleItems.some((item: any) => 
+            (item.itemNumber && item.itemNumber.toLowerCase().includes(searchTerm.toLowerCase())) ||
+            (item.name && item.name.toLowerCase().includes(searchTerm.toLowerCase())) ||
+            (item.brandModel && item.brandModel.toLowerCase().includes(searchTerm.toLowerCase()))
+          )) ||
+          (sale.manualItems && sale.manualItems.some((item: any) => 
+            (item.itemNumber && item.itemNumber.toLowerCase().includes(searchTerm.toLowerCase())) ||
+            (item.name && item.name.toLowerCase().includes(searchTerm.toLowerCase())) ||
+            (item.brandModel && item.brandModel.toLowerCase().includes(searchTerm.toLowerCase()))
+          ));
+
         return (
           (statusFilter === 'all' || sale.status === statusFilter) &&
           (responsibleFilter === 'all' || sale.responsibleUserId === responsibleFilter) &&
@@ -2797,11 +2813,7 @@ export default function SalesPage() {
           (!dateToFilter || new Date(sale.saleDate) <= new Date(dateToFilter)) &&
           (paymentMethodFilter === 'all' || sale.paymentMethod === paymentMethodFilter) &&
           (deliveryMethodFilter === 'all' || sale.deliveryMethod === deliveryMethodFilter) &&
-          (!searchTerm || 
-            (sale.saleNumber && sale.saleNumber.toLowerCase().includes(searchTerm.toLowerCase())) ||
-            (sale.customerName && sale.customerName.toLowerCase().includes(searchTerm.toLowerCase())) ||
-            (sale.customerPhone && sale.customerPhone.includes(searchTerm))
-          )
+          matchesSearchTerm
         );
       };
       
