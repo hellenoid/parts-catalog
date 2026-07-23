@@ -166,22 +166,17 @@ export async function POST(request: NextRequest) {
     const totalCalculated = (userPayroll.calculatedAmount || 0) + previousBalance + manualPreviousBalance;
     const currentUSDBalance = totalCalculated - (userPayroll.receivedAmount || 0);
 
-    // Якщо виплата в грн і є позитивний баланс в USD, списуємо з USD балансу
-    let usdAmountToDeduct = 0;
-    let usdBuyRate = null;
+    // Для працівників з відсотком: якщо originalCurrency === 'USD', то виплата була в грн
+    // Конвертуємо в USD за курсом для віднімання з балансу
+    let amountToAdd = paymentAmount;
     
-    if (finalCurrency === 'UAH' && currentUSDBalance > 0) {
-      // Отримуємо курс купівлі USD на дату виплати
-      usdBuyRate = await getUSDBuyRate(paymentDateObj);
-      
-      if (usdBuyRate && usdBuyRate > 0) {
-        // Розраховуємо скільки USD потрібно списати
-        const requiredUSD = paymentAmount / usdBuyRate;
-        
-        // Списуємо з USD балансу (не більше ніж є)
-        // Якщо USD баланс стає 0, залишок виплати не списується (щоб не було мінусу в USD)
-        usdAmountToDeduct = Math.min(requiredUSD, currentUSDBalance);
-      }
+    if (originalCurrency === 'USD' && finalCurrency === 'USD') {
+      // Виплата була в грн, але вже конвертована в USD на фронтенді
+      // Використовуємо конвертовану суму для віднімання з балансу
+      amountToAdd = paymentAmount;
+    } else if (finalCurrency === 'UAH') {
+      // Якщо виплата в UAH без конвертації, не додаємо до receivedAmount
+      amountToAdd = 0;
     }
 
     // Додаємо запис про отримання коштів
@@ -196,27 +191,6 @@ export async function POST(request: NextRequest) {
       createdAt: new Date()
     };
 
-    // Якщо списуємо з USD балансу, додаємо окремий запис про списання з USD балансу
-    if (usdAmountToDeduct > 0 && usdBuyRate) {
-      const usdPaymentRecord: any = {
-        amount: usdAmountToDeduct,
-        paymentDate: paymentDateObj,
-        currency: 'USD',
-        period: {
-          year: paymentYear,
-          month: paymentMonth
-        },
-        createdAt: new Date(),
-        isAutoDeducted: true, // Позначка що це автоматичне списання
-        relatedUahPayment: paymentAmount, // Сума в грн, за яку було списано
-        exchangeRate: usdBuyRate // Зберігаємо курс, за яким було списано
-      };
-      if (comment) {
-        usdPaymentRecord.comment = comment;
-      }
-      userPayroll.payments.push(usdPaymentRecord);
-    }
-
     // ВАЖЛИВО: Зберігаємо курс обміну ТІЛЬКИ якщо виплата була в грн, але знімалася з USD
     // Якщо originalCurrency === 'USD', це означає що виплата була в грн, але знімалася з USD балансу
     // Якщо originalCurrency немає або не 'USD', це пряма виплата в USD - курс НЕ зберігаємо
@@ -224,7 +198,7 @@ export async function POST(request: NextRequest) {
       // Виплата була в грн, але знімалася з USD - зберігаємо курс для відображення еквіваленту
       paymentRecord.originalCurrency = originalCurrency;
       
-      // Зберігаємо курс обміну: завжди отримуємо з API на дату виплати для коректності (курс купівлі USD)
+      // Зберігаємо курс обміну
       if (exchangeRate) {
         paymentRecord.exchangeRate = parseFloat(exchangeRate);
       } else {
@@ -266,29 +240,6 @@ export async function POST(request: NextRequest) {
       paymentDate: newPayment.paymentDate,
       totalPayments: userPayroll.payments.length
     });
-    
-    // Для працівників з відсотком всі виплати в USD додаються до receivedAmount
-    // Якщо виплата в UAH і ми списали з USD балансу, використовуємо списану суму в USD
-    // Якщо виплата в UAH без списання з USD, конвертуємо за курсом (якщо вказано)
-    // Якщо USD баланс стає 0, залишок виплати не списується (залишається несплаченим)
-    let amountToAdd = 0;
-    
-    if (finalCurrency === 'USD') {
-      // Якщо виплата в USD, додаємо безпосередньо
-      amountToAdd = paymentAmount;
-    } else if (finalCurrency === 'UAH') {
-      // Якщо виплата в UAH
-      if (usdAmountToDeduct > 0) {
-        // Якщо списали з USD балансу, використовуємо списану суму
-        amountToAdd = usdAmountToDeduct;
-      } else if (exchangeRate && exchangeRate > 0) {
-        // Якщо курс вказано вручну, конвертуємо за цим курсом
-        amountToAdd = paymentAmount / exchangeRate;
-      } else {
-        // Якщо курс не вказано, не конвертуємо (залишаємо 0, щоб не додавати до receivedAmount)
-        amountToAdd = 0;
-      }
-    }
     
     // Додаємо до receivedAmount (в USD для працівників з відсотком)
     userPayroll.receivedAmount = (userPayroll.receivedAmount || 0) + amountToAdd;
@@ -602,20 +553,15 @@ export async function PUT(request: NextRequest) {
 
     // Додаємо нову суму до receivedAmount
     // Для працівників з відсотком всі виплати в USD додаються до receivedAmount
-    let amountToAdd = 0;
+    let amountToAdd = paymentAmount;
     
-    if (finalCurrency === 'USD') {
-      // Якщо виплата в USD, додаємо безпосередньо
+    if (originalCurrency === 'USD' && finalCurrency === 'USD') {
+      // Виплата була в грн, але вже конвертована в USD на фронтенді
+      // Використовуємо конвертовану суму для віднімання з балансу
       amountToAdd = paymentAmount;
     } else if (finalCurrency === 'UAH') {
-      // Якщо виплата в UAH
-      if (exchangeRate && exchangeRate > 0) {
-        // Якщо курс вказано, конвертуємо за цим курсом
-        amountToAdd = paymentAmount / exchangeRate;
-      } else {
-        // Якщо курс не вказано, не конвертуємо (залишаємо 0)
-        amountToAdd = 0;
-      }
+      // Якщо виплата в UAH без конвертації, не додаємо до receivedAmount
+      amountToAdd = 0;
     }
     
     userPayroll.receivedAmount = (userPayroll.receivedAmount || 0) + amountToAdd;

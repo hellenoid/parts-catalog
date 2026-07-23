@@ -1289,7 +1289,14 @@ export default function SalesPage() {
       const salesWithInvoiceData = await loadInvoiceDataForSales(salesData);
 
       if (isMountedRef.current) {
-        setSales(salesWithInvoiceData);
+        // Створюємо масив правильної довжини для віртуалізації
+        const salesArray: (Sale | null)[] = new Array(total).fill(null);
+        salesWithInvoiceData.forEach((sale, idx) => {
+          if (idx < salesArray.length) {
+            salesArray[idx] = sale;
+          }
+        });
+        setSales(salesArray);
         setLoadedPages(new Set([0]));
       }
     } catch (error) {
@@ -6220,6 +6227,12 @@ export default function SalesPage() {
                     const previousDate = previousSale ? new Date(previousSale.saleDate).toDateString() : '';
                     const isDifferentDate = currentDate !== previousDate && index > 0;
                     
+                    // Підсвічування жовтим за умовами (для всіх статусів, крім completed та cancelled)
+                    const isNotCompletedOrCancelled = sale.status !== 'completed' && sale.status !== 'cancelled';
+                    const novaPoshtaWithoutInvoice = sale.deliveryMethod === 'nova-poshta' && 
+                      (!sale.invoiceData || sale.invoiceData.length === 0 || !sale.invoiceData[0]?.documentNumber);
+                    const shouldHighlightYellow = isNotCompletedOrCancelled && novaPoshtaWithoutInvoice;
+                    
                     return (
                       <React.Fragment key={sale._id}>
                         {isDifferentDate && (
@@ -6238,6 +6251,9 @@ export default function SalesPage() {
                           ...(highlightExtra && hasExtra(sale) ? {
                             bgcolor: '#fff9e6',
                             borderLeft: '4px solid #ff9800'
+                          } : {}),
+                          ...(shouldHighlightYellow ? {
+                            bgcolor: '#fcff4b'
                           } : {})
                         }}
                       >
@@ -6419,7 +6435,7 @@ export default function SalesPage() {
                   <Table sx={{ tableLayout: 'fixed' }}>
                     {/* Віртуалізована таблиця для продажів */}
                     <VirtualizedTable
-                      items={filteredSales}
+                      items={debouncedSearchTerm ? filteredSales : sales}
                       totalCount={debouncedSearchTerm ? filteredSales.length : totalSalesCount}
                       itemHeight={53}
                       containerHeight={containerHeight}
@@ -6452,13 +6468,15 @@ export default function SalesPage() {
                       }}
                       handleNumberClick={() => () => {}}
                       columnWidths={{}}
+                      onLoadRange={loadSalesRange}
+                      itemsPerPage={SALES_PAGE_SIZE}
                       getRowStyle={(sale: any, index: number) => {
                         if (!sale) return undefined;
                         
                         // Візуальне розділення по датах
                         const currentDate = new Date(sale.saleDate).toDateString();
-                        const previousSale = index > 0 ? filteredSales[index - 1] : null;
-                        const previousDate = previousSale ? new Date(previousSale.saleDate).toDateString() : '';
+                        const previousSale = index > 0 ? sales[index - 1] : null;
+                        const previousDate = previousSale && previousSale.saleDate ? new Date(previousSale.saleDate).toDateString() : '';
                         
                         const isDifferentDate = currentDate !== previousDate;
                         
@@ -6467,6 +6485,18 @@ export default function SalesPage() {
                           baseStyle = {
                             backgroundColor: '#fff9e6',
                             borderLeft: '4px solid #ff9800'
+                          };
+                        }
+                        
+                        // Підсвічування жовтим за умовами (для всіх статусів, крім completed та cancelled)
+                        const isNotCompletedOrCancelled = sale.status !== 'completed' && sale.status !== 'cancelled';
+                        const novaPoshtaWithoutInvoice = sale.deliveryMethod === 'nova-poshta' && 
+                          (!sale.invoiceData || sale.invoiceData.length === 0 || !sale.invoiceData[0]?.documentNumber);
+                        
+                        if (isNotCompletedOrCancelled && novaPoshtaWithoutInvoice) {
+                          baseStyle = {
+                            ...baseStyle,
+                            backgroundColor: '#fcff4b'
                           };
                         }
                         
@@ -6750,8 +6780,6 @@ export default function SalesPage() {
                             return <Box sx={{ py: 1, display: 'flex', alignItems: 'center', height: '100%' }}></Box>;
                         }
                       }}
-                      onLoadRange={loadSalesRange}
-                      itemsPerPage={SALES_PAGE_SIZE}
                     />
                   </Table>
                 </TableContainer>

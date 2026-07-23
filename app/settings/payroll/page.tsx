@@ -1016,15 +1016,20 @@ export default function PayrollPage() {
     }
   }, [percentageBalanceDialogOpen, editingPercentageUser, percentagePayroll]);
 
-  // Автоматично завантажуємо курс на дату виплати для виплат в USD
+  // Автоматично завантажуємо курс на дату виплати
   useEffect(() => {
     if (!paymentDialogOpen || !paymentUser) return;
     
-    // Шукаємо виплати в USD з вказаною датою
-    const usdPayments = multiplePayments.filter(p => p.currency === 'USD' && p.date);
+    // Визначаємо, чи це працівник з відсотком
+    const isPercentageUser = !('salaryType' in paymentUser);
+    
+    // Для працівників з відсотком: завантажуємо курс для UAH виплат
+    // Для працівників на ставці: завантажуємо курс для USD виплат
+    const targetCurrency = isPercentageUser ? 'UAH' : 'USD';
+    const paymentsWithTargetCurrency = multiplePayments.filter(p => p.currency === targetCurrency && p.date);
     
     // Для кожної такої виплати завантажуємо курс на її дату
-    usdPayments.forEach(async (payment) => {
+    paymentsWithTargetCurrency.forEach(async (payment) => {
       if (payment.date) {
         const rate = await getExchangeRateForDate(payment.date);
         if (rate && rate > 0) {
@@ -2778,18 +2783,19 @@ export default function PayrollPage() {
         let originalCurrencyToSend: 'USD' | 'UAH' | undefined = undefined;
         
         if (isPercentageUser) {
-          // Для працівників з відсотком всі виплати в USD
-          // Якщо виплата в UAH, конвертуємо в USD за курсом (якщо вказано)
+          // Для працівників з відсотком баланс в USD
+          // Всі виплати відправляємо в API як USD для коректного віднімання з балансу
           if (payment.currency === 'UAH' && rate > 0) {
+            // Конвертуємо UAH в USD для відправки в API
             amountToSend = parseFloat(payment.amount) / rate;
             finalCurrency = 'USD';
-            exchangeRateToSend = rate; // Зберігаємо курс для можливості конвертації назад
-            // Виплата була в грн, але конвертується в USD - встановлюємо originalCurrency
-            originalCurrencyToSend = 'USD';
+            exchangeRateToSend = rate;
+            originalCurrencyToSend = 'USD'; // Вказуємо, що виплата була в грн
           } else {
-            // Якщо валюта USD, використовуємо як є (пряма виплата в USD)
+            // Виплата в USD - відправляємо як є
             finalCurrency = 'USD';
-            // originalCurrency залишається undefined
+            amountToSend = parseFloat(payment.amount);
+            // originalCurrency залишається undefined (пряма виплата в USD)
           }
         } else {
           // Для працівників на ставці - стандартна логіка
@@ -4279,31 +4285,35 @@ export default function PayrollPage() {
                                       ? (payment._id as any)._id.toString()
                                       : String(payment._id || '');
                                     
-                                    // Для працівників з відсотком виплати завжди в USD
+                                    // Для працівників з відсотком показуємо суму в тій валюті, в якій вона була виплачена
                                     const paymentAny = payment as any;
-                                    const paymentAmount = paymentAny.currency === 'UAH' && paymentAny.exchangeRate && paymentAny.exchangeRate > 0
-                                      ? paymentAny.amount / paymentAny.exchangeRate
-                                      : paymentAny.amount;
+                                    const paymentAmount = paymentAny.amount;
+                                    const paymentCurrency = paymentAny.currency || 'USD';
                                     
-                                    // Додаємо еквівалент у гривнях тільки якщо виплата була в грн, але знімалася з USD
-                                    const usdAmount = formatUSDAmount(paymentAmount);
-                                    // Перевіряємо, чи виплата була в грн, але знімалася з USD
-                                    // originalCurrency === 'USD' означає, що виплата була в грн, але знімалася з USD
-                                    // isAutoDeducted === true означає автоматичне списання з USD балансу
-                                    const isUAHPaymentFromUSD = (paymentAny.originalCurrency === 'USD' || paymentAny.isAutoDeducted === true) && paymentAny.exchangeRate && paymentAny.exchangeRate > 0;
                                     // Отримуємо курс обміну тільки з payment (з БД)
                                     const rate = (paymentAny.exchangeRate && paymentAny.exchangeRate > 0) 
                                       ? paymentAny.exchangeRate 
                                       : null;
                                     
                                     let labelText = '';
-                                    // Показуємо грн в дужках тільки якщо виплата була в грн, але знімалася з USD
-                                    if (isUAHPaymentFromUSD && rate) {
-                                      const uahEquivalent = Math.round(paymentAmount * rate).toLocaleString('uk-UA', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-                                      labelText = `${usdAmount} (${uahEquivalent} грн) - ${formatDate(payment.paymentDate)}`;
+                                    if (paymentCurrency === 'UAH') {
+                                      // Виплата в грн - показуємо суму в грн з еквівалентом в $ в дужках
+                                      const uahAmount = paymentAmount.toLocaleString('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                                      if (rate) {
+                                        const usdEquivalent = (paymentAmount / rate).toFixed(2);
+                                        labelText = `${uahAmount} грн ($${usdEquivalent}) - ${formatDate(payment.paymentDate)}`;
+                                      } else {
+                                        labelText = `${uahAmount} грн - ${formatDate(payment.paymentDate)}`;
+                                      }
                                     } else {
-                                      // Виплата одразу в USD - не показуємо грн в дужках
-                                      labelText = `${usdAmount} - ${formatDate(payment.paymentDate)}`;
+                                      // Виплата в USD - показуємо суму в $ з еквівалентом в грн в дужках (якщо є курс)
+                                      const usdAmount = formatUSDAmount(paymentAmount);
+                                      if (rate) {
+                                        const uahEquivalent = Math.round(paymentAmount * rate).toLocaleString('uk-UA', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+                                        labelText = `${usdAmount} (${uahEquivalent} грн) - ${formatDate(payment.paymentDate)}`;
+                                      } else {
+                                        labelText = `${usdAmount} - ${formatDate(payment.paymentDate)}`;
+                                      }
                                     }
                                     
                                     return (
@@ -4638,31 +4648,35 @@ export default function PayrollPage() {
                                     ? (payment._id as any)._id.toString()
                                     : String(payment._id || '');
                                   
-                                  // Для працівників з відсотком виплати завжди в USD
+                                  // Для працівників з відсотком показуємо суму в тій валюті, в якій вона була виплачена
                                   const paymentAny = payment as any;
-                                  const paymentAmount = paymentAny.currency === 'UAH' && paymentAny.exchangeRate && paymentAny.exchangeRate > 0
-                                    ? paymentAny.amount / paymentAny.exchangeRate
-                                    : paymentAny.amount;
+                                  const paymentAmount = paymentAny.amount;
+                                  const paymentCurrency = paymentAny.currency || 'USD';
                                   
-                                  // Додаємо еквівалент у гривнях тільки якщо виплата була в грн, але знімалася з USD
-                                  const usdAmount = formatUSDAmount(paymentAmount);
-                                  // Перевіряємо, чи виплата була в грн, але знімалася з USD
-                                  // originalCurrency === 'USD' означає, що виплата була в грн, але знімалася з USD
-                                  // isAutoDeducted === true означає автоматичне списання з USD балансу
-                                  const isUAHPaymentFromUSD = (paymentAny.originalCurrency === 'USD' || paymentAny.isAutoDeducted === true) && paymentAny.exchangeRate && paymentAny.exchangeRate > 0;
                                   // Отримуємо курс обміну тільки з payment (з БД)
                                   const rate = (paymentAny.exchangeRate && paymentAny.exchangeRate > 0) 
                                     ? paymentAny.exchangeRate 
                                     : null;
                                   
                                   let labelText = '';
-                                  // Показуємо грн в дужках тільки якщо виплата була в грн, але знімалася з USD
-                                  if (isUAHPaymentFromUSD && rate) {
-                                    const uahEquivalent = Math.round(paymentAmount * rate).toLocaleString('uk-UA', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-                                    labelText = `${usdAmount} (${uahEquivalent} грн) - ${formatDate(payment.paymentDate)}`;
+                                  if (paymentCurrency === 'UAH') {
+                                    // Виплата в грн - показуємо суму в грн з еквівалентом в $ в дужках
+                                    const uahAmount = paymentAmount.toLocaleString('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                                    if (rate) {
+                                      const usdEquivalent = (paymentAmount / rate).toFixed(2);
+                                      labelText = `${uahAmount} грн ($${usdEquivalent}) - ${formatDate(payment.paymentDate)}`;
+                                    } else {
+                                      labelText = `${uahAmount} грн - ${formatDate(payment.paymentDate)}`;
+                                    }
                                   } else {
-                                    // Виплата одразу в USD - не показуємо грн в дужках
-                                    labelText = `${usdAmount} - ${formatDate(payment.paymentDate)}`;
+                                    // Виплата в USD - показуємо суму в $ з еквівалентом в грн в дужках (якщо є курс)
+                                    const usdAmount = formatUSDAmount(paymentAmount);
+                                    if (rate) {
+                                      const uahEquivalent = Math.round(paymentAmount * rate).toLocaleString('uk-UA', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+                                      labelText = `${usdAmount} (${uahEquivalent} грн) - ${formatDate(payment.paymentDate)}`;
+                                    } else {
+                                      labelText = `${usdAmount} - ${formatDate(payment.paymentDate)}`;
+                                    }
                                   }
                                   
                                   return (
@@ -7078,8 +7092,16 @@ export default function PayrollPage() {
                         </IconButton>
                       )}
                     </Box>
-                    {/* Поле курсу для USD виплат */}
-                    {payment.currency === 'USD' && (
+                    {/* Поле курсу */}
+                    {(() => {
+                      const isPercentageUser = paymentUser && !('salaryType' in paymentUser);
+                      // Для працівників з відсотком: курс потрібен для UAH (конвертація UAH → USD)
+                      // Для працівників на ставці: курс потрібен для USD (конвертація USD → UAH)
+                      const showExchangeRate = isPercentageUser ? payment.currency === 'UAH' : payment.currency === 'USD';
+                      
+                      if (!showExchangeRate) return null;
+                      
+                      return (
                       <Box sx={{ mb: 1 }}>
                         <Box sx={{ 
                           display: { xs: 'block', sm: 'flex' }, 
@@ -7095,7 +7117,7 @@ export default function PayrollPage() {
                             flex: 1 
                           }} /> {/* Spacer для вирівнювання з полем "Сума" */}
                           <TextField
-                            label="Курс USD/UAH"
+                            label={isPercentageUser ? 'Курс UAH/USD' : 'Курс USD/UAH'}
                             type="number"
                             value={exchangeRate}
                             onChange={(e) => setExchangeRate(e.target.value)}
@@ -7106,7 +7128,6 @@ export default function PayrollPage() {
                             }}
                             helperText={(() => {
                               // Для працівників з відсотком, коли валюта UAH, показуємо конвертацію в USD
-                              const isPercentageUser = paymentUser && !('salaryType' in paymentUser);
                               if (isPercentageUser && payment.amount && exchangeRate) {
                                 const uahAmount = parseFloat(payment.amount);
                                 const usdAmount = uahAmount / parseFloat(exchangeRate);
@@ -7120,7 +7141,8 @@ export default function PayrollPage() {
                           />
                         </Box>
                       </Box>
-                    )}
+                      );
+                    })()}
                     <TextField
                       label="Коментар"
                       value={payment.comment || ''}
