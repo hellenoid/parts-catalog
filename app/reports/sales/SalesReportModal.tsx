@@ -603,10 +603,10 @@ export default function SalesReportModal({ open, onClose }: SalesReportModalProp
                       <Grid item xs={12} md={3}>
                         <Box sx={{ textAlign: 'center' }}>
                           <Typography variant="body2" color="text.secondary">
-                            Заробіток
+                            Всього
                           </Typography>
                           <Typography variant="h5" sx={{ fontWeight: 'bold', color: 'warning.main' }}>
-                            ${grandTotal.zarobitok.toFixed(2)}
+                            ${grandTotal.total.toFixed(2)}
                           </Typography>
                         </Box>
                       </Grid>
