@@ -1727,9 +1727,7 @@ export default function RestoredPage() {
       if (editingExpense) {
         // Редагуємо існуючу витрату
         const expenseIndex = updatedExpenses.findIndex(exp => 
-          exp.date === editingExpense.date && 
-          exp.amount === editingExpense.amount && 
-          exp.currency === editingExpense.currency
+          exp._id === editingExpense._id
         );
         if (expenseIndex !== -1) {
           // Перевіряємо чи дата валідна
@@ -1897,10 +1895,7 @@ export default function RestoredPage() {
     try {
       // Видаляємо витрату з вбудованого масиву
       const updatedExpenses = (selectedCar.expenses || []).filter((expense: any) => 
-        !(expense.date === expenseToDelete.date && 
-          expense.amount === expenseToDelete.amount && 
-          expense.currency === expenseToDelete.currency &&
-          expense.description === expenseToDelete.description)
+        expense._id !== expenseToDelete._id
       );
       
       // Оновлюємо автомобіль з видаленою витратою
