@@ -514,7 +514,8 @@ export default function PayrollPage() {
       } else if (viewMode === 'percentage') {
         // При перемиканні на відсотки оновлюємо дані з сервера
         // щоб чіпи відображалися коректно після змін в інших режимах
-        fetchEarnings(true);
+        // Використовуємо fetchPayroll для оновлення тільки даних payroll (включаючи виплати)
+        fetchPayroll({ silent: true });
       }
     }
   }, [viewMode, selectedYear, selectedMonth, userPermissions]);
