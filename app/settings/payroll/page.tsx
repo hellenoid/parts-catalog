@@ -511,6 +511,10 @@ export default function PayrollPage() {
         setTimeout(() => {
           checkAndAddAuctionUsers();
         }, 1000); // Затримка, щоб дані завантажилися
+      } else if (viewMode === 'percentage') {
+        // При перемиканні на відсотки оновлюємо дані з сервера
+        // щоб чіпи відображалися коректно після змін в інших режимах
+        fetchEarnings(true);
       }
     }
   }, [viewMode, selectedYear, selectedMonth, userPermissions]);
