@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.13.056",
+  "version": "2.13.057",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
@@ -53,7 +53,7 @@
     "@types/winston": "^2.4.4",
     "@uiw/react-md-editor": "^4.0.11",
     "@zxing/library": "^0.21.3",
-    "axios": "^1.17.0",
+    "axios": "^1.18.0",
     "bcryptjs": "^3.0.3",
     "brace-expansion": "^5.0.8",
     "cheerio": "^1.2.0",
@@ -83,7 +83,7 @@
     "node-cron": "^4.2.1",
     "node-fetch": "^2.7.0",
     "papaparse": "^5.5.3",
-    "postcss": "^8.5.18",
+    "postcss": "^8.5.23",
     "re-resizable": "^6.11.2",
     "react": "^18.3.1",
     "react-datepicker": "^9.1.0",
@@ -115,6 +115,7 @@
     "@types/react-dom": "^18.3.7",
     "@types/react-image-gallery": "^1.2.4",
     "eslint": "^9.39.2",
+    "postcss": "^8.5.23",
     "eslint-config-next": "^16.1.3",
     "mkcert": "^3.2.0",
     "next-pwa": "^5.6.0",
@@ -131,7 +132,7 @@
     "qs": ">=6.14.1",
     "jspdf": "^4.2.0",
     "diff": "^8.0.3",
-    "lodash": ">=4.17.22",
+    "lodash": ">=4.18.1",
     "fast-xml-parser": "^5.3.6",
     "ajv": "^8.18.0",
     "minimatch": ">=10.2.1",
@@ -142,11 +143,7 @@
     "js-yaml": "^4.2.0",
     "dompurify": "^3.4.12",
     "undici": "^7.28.0",
-    "axios": "^1.17.0",
     "brace-expansion": "^5.0.8",
-    "sharp": "^0.35.3",
-    "next": {
-      "postcss": "8.5.18"
-    }
+    "sharp": "^0.35.3"
   }
 }
