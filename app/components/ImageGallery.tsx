@@ -1,10 +1,11 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import { Box, IconButton, Typography, Dialog, DialogContent } from '@mui/material';
 import { Swiper, SwiperSlide } from 'swiper/react';
-import { Navigation, Pagination } from 'swiper/modules';
+import { Navigation, Pagination, Zoom } from 'swiper/modules';
 import 'swiper/css';
 import 'swiper/css/navigation';
 import 'swiper/css/pagination';
+import 'swiper/css/zoom';
 import { useNotificationContext } from '../contexts/NotificationContext';
 import ShareIcon from '@mui/icons-material/Share';
 import CloseIcon from '@mui/icons-material/Close';
@@ -309,11 +310,16 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
             </IconButton>
 
             <Swiper
-              modules={[Navigation, Pagination]}
+              modules={[Navigation, Pagination, Zoom]}
               spaceBetween={0}
               slidesPerView={1}
               navigation={false} // Вимикаємо стандартні іконки
               pagination={{ clickable: true }}
+              zoom={{
+                maxRatio: 3,
+                minRatio: 1,
+                toggle: true,
+              }}
               initialSlide={activeLightboxSlide}
               onSlideChange={(swiper) => {
                 const newSlide = swiper.activeIndex;
@@ -324,7 +330,7 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
               style={{ height: '100vh', width: '100vw' }}
             >
               {allMedia.map((media, index) => (
-                <SwiperSlide key={index}>
+                <SwiperSlide key={index} zoom>
                   <Box
                     sx={{
                       height: '100%',
@@ -346,11 +352,13 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
                         <source src={media} type="video/mp4" />
                       </video>
                     ) : (
-                      <img
-                        src={media}
-                        alt={`Зображення ${index + 1}`}
-                        style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
-                      />
+                      <div className="swiper-zoom-container">
+                        <img
+                          src={media}
+                          alt={`Зображення ${index + 1}`}
+                          style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+                        />
+                      </div>
                     )}
                   </Box>
                 </SwiperSlide>
