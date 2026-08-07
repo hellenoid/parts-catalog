@@ -2,12 +2,32 @@ import { NextResponse } from 'next/server';
 import connectDB from '../../lib/mongodb';
 import CarRestored from '../../models/CarRestored';
 
+export async function GET(request: Request) {
+  try {
+    await connectDB();
+    const id = new URL(request.url).pathname.split('/').pop() as string;
+
+    // lean() повертає сирі дані з MongoDB, щоб cloudinaryImages
+    // не губилися через кешовану Mongoose-схему без цього поля
+    const car = await CarRestored.findById(id).lean();
+
+    if (!car) {
+      return NextResponse.json({ error: 'Автомобіль на продаж не знайдено' }, { status: 404 });
+    }
+
+    return NextResponse.json(car);
+  } catch (error) {
+    console.error('Error fetching restored car:', error);
+    return NextResponse.json({ error: 'Помилка при отриманні автомобіля на продаж' }, { status: 500 });
+  }
+}
+
 export async function PUT(request: Request) {
   try {
     await connectDB();
     const id = new URL(request.url).pathname.split('/').pop() as string;
     const body = await request.json();
-    const { brand, modelName, bodyType, restoredNumber, equipment, engine, year, mileage, mileageUnit, color, vin, note, images, videos, expenses, status, responsible, rewardAmount, createdAt } = body;
+    const { brand, modelName, bodyType, restoredNumber, equipment, engine, year, mileage, mileageUnit, color, vin, note, images, videos, cloudinaryImages, expenses, status, responsible, rewardAmount, createdAt } = body;
 
     // Валідація обов'язкових полів
     if (!brand?.trim()) {
@@ -49,6 +69,12 @@ export async function PUT(request: Request) {
       }) : [],
       status: status || 'available'
     };
+
+    // Оновлюємо cloudinaryImages лише якщо поле явно передане —
+    // щоб збереження витрат не затирало фото
+    if (Array.isArray(cloudinaryImages)) {
+      updateData.cloudinaryImages = cloudinaryImages;
+    }
 
     // Оновлюємо поля тільки якщо вони не порожні
     if (!isEmpty(equipment)) {

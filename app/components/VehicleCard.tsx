@@ -31,6 +31,7 @@ interface VehicleCardProps {
   vehicle: {
     _id: string;
     images: string[];
+    cloudinaryImages?: Array<{ url: string; publicId: string; width?: number; height?: number; size?: number; format?: string }>;
     brand: string;
     modelName: string;
     year?: string;
@@ -112,6 +113,7 @@ const VehicleCard: React.FC<VehicleCardProps> = ({
       >
         <ImageGallery
           images={vehicle.images}
+          cloudinaryImages={vehicle.cloudinaryImages}
           carId={vehicle._id}
           status={type === 'donor' ? 'available' : 'available'}
           onImageClick={onCardClick ? () => onCardClick(vehicle) : undefined}

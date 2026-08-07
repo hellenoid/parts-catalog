@@ -23,12 +23,22 @@ export interface ICarRestored extends Document {
   note?: string;
   images?: string[];
   videos?: string[];
+  cloudinaryImages?: CloudinaryImage[];
   expenses?: IExpense[];
   status?: 'available' | 'sold' | 'in_transit';
   responsible?: string;
   rewardAmount?: number;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface CloudinaryImage {
+  url: string;
+  publicId: string;
+  width?: number;
+  height?: number;
+  size?: number;
+  format?: string;
 }
 
 const carRestoredSchema: Schema = new Schema({
@@ -102,6 +112,33 @@ const carRestoredSchema: Schema = new Schema({
   videos: [{
     type: String,
     trim: true
+  }],
+  cloudinaryImages: [{
+    url: {
+      type: String,
+      trim: true
+    },
+    publicId: {
+      type: String,
+      trim: true
+    },
+    width: {
+      type: Number,
+      default: 0
+    },
+    height: {
+      type: Number,
+      default: 0
+    },
+    size: {
+      type: Number,
+      default: 0
+    },
+    format: {
+      type: String,
+      trim: true,
+      default: ''
+    }
   }],
   expenses: [{
     date: {

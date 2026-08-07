@@ -103,7 +103,8 @@ export async function GET(request: Request) {
     const cars = await CarRestored.find(query)
       .sort({ createdAt: -1 })
       .skip(skip)
-      .limit(limit);
+      .limit(limit)
+      .lean();
 
     const hasMore = skip + cars.length < total;
 
@@ -124,7 +125,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     
-    const { brand, modelName, bodyType, restoredNumber, equipment, engine, year, mileage, mileageUnit, color, vin, note, images, videos, expenses, status, responsible, rewardAmount, createdAt } = body;
+    const { brand, modelName, bodyType, restoredNumber, equipment, engine, year, mileage, mileageUnit, color, vin, note, images, videos, cloudinaryImages, expenses, status, responsible, rewardAmount, createdAt } = body;
 
     // Валідація обов'язкових полів
     if (!brand?.trim()) {
@@ -177,6 +178,7 @@ export async function POST(request: Request) {
       restoredNumber: restoredNumber.trim(),
       images: Array.isArray(images) ? images.filter(img => img?.trim()) : [],
       videos: Array.isArray(videos) ? videos.filter(video => video?.trim()) : [],
+      cloudinaryImages: Array.isArray(cloudinaryImages) ? cloudinaryImages : [],
       expenses: Array.isArray(expenses) ? expenses.map(expense => {
         // Перевіряємо чи дата валідна
         let expenseDate = new Date(expense.date);

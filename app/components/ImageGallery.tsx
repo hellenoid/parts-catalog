@@ -13,6 +13,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 
 interface CustomImageGalleryProps {
   images: string[];
+  cloudinaryImages?: Array<{ url: string; publicId: string; width?: number; height?: number; size?: number; format?: string }>;
   videos?: string[];
   fullscreen?: boolean;
   itemNumber?: string;
@@ -25,6 +26,7 @@ interface CustomImageGalleryProps {
 
 const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({ 
   images, 
+  cloudinaryImages = [],
   videos = [], 
   fullscreen = true, 
   itemNumber = '', 
@@ -49,7 +51,11 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
     }
   }, [lightboxOpen, swiperInstance, activeLightboxSlide]);
 
-  const allMedia = [...images, ...videos];
+  // Об'єднуємо URL з cloudinaryImages з images
+  const cloudinaryUrls = cloudinaryImages
+    .map((img) => (typeof img === 'string' ? img : img?.url))
+    .filter((url): url is string => Boolean(url));
+  const allMedia = [...cloudinaryUrls, ...(images || []), ...(videos || [])].filter(Boolean);
 
   const isVideoUrl = (url: string) => {
     const lowerUrl = url.toLowerCase();

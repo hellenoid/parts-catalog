@@ -152,6 +152,260 @@ const throttle = (func: () => void, limit: number) => {
   }
 }
 
+// Компонент для відображення файлів в черзі завантаження з drag-and-drop
+const SortablePendingFileItem = ({ fileData, index, onPreview, onDelete }: {
+  fileData: {file: File, previewUrl: string, id: number};
+  index: number;
+  onPreview: () => void;
+  onDelete: () => void;
+}) => {
+  const [hovered, setHovered] = useState(false);
+
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+  } = useSortable({ id: `pending-${index}` });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  return (
+    <Box
+      ref={setNodeRef}
+      style={style}
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 1,
+        mb: 1,
+        p: 1,
+        border: '1px solid',
+        borderColor: 'divider',
+        borderRadius: 1
+      }}
+    >
+      <Box {...attributes} {...listeners} sx={{ cursor: 'grab', display: 'flex', alignItems: 'center' }}>
+        <DragIndicatorIcon />
+      </Box>
+      <Box
+        sx={{
+          position: 'relative',
+          cursor: 'pointer',
+          transition: 'transform 0.2s ease',
+          '&:hover': {
+            transform: 'scale(1.05)'
+          }
+        }}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        onClick={onPreview}
+      >
+        <img
+          src={fileData.previewUrl}
+          alt={fileData.file.name}
+          style={{
+            width: 60,
+            height: 60,
+            objectFit: 'cover',
+            borderRadius: 4
+          }}
+        />
+      </Box>
+      <Typography variant="body2" sx={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {fileData.file.name}
+      </Typography>
+      <IconButton
+        size="small"
+        onClick={onDelete}
+      >
+        <DeleteIcon fontSize="small" />
+      </IconButton>
+    </Box>
+  );
+};
+
+// Sortable Cloudinary Image Item Component
+function SortableCloudinaryImageItem({ image, index, onPreview, onDelete }: {
+  image: { url: string; publicId: string; width?: number; height?: number; size?: number; format?: string };
+  index: number;
+  onPreview: () => void;
+  onDelete: () => void;
+}) {
+  const [hovered, setHovered] = useState(false);
+
+  const {
+    attributes,
+    listeners,
+    isDragging,
+    setNodeRef,
+    transform,
+    transition,
+  } = useSortable({ id: `cloudinary-${index}` });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition: isDragging ? 'none' : 'none',
+    opacity: isDragging ? 0.8 : 1,
+    zIndex: isDragging ? 1000 : 'auto',
+    scale: isDragging ? 1.05 : 1,
+  };
+
+  return (
+    <Box
+      ref={setNodeRef}
+      style={style}
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        mb: 1,
+        p: 1,
+        border: '1px solid #ddd',
+        borderRadius: 1,
+        backgroundColor: isDragging ? '#e3f2fd' : 'transparent',
+        transition: 'none',
+        cursor: isDragging ? 'grabbing' : 'grab',
+        position: 'relative',
+        boxShadow: isDragging ? '0 8px 25px rgba(0,0,0,0.15)' : 'none',
+        '&:hover': {
+          backgroundColor: isDragging ? '#e3f2fd' : '#f5f5f5',
+          borderColor: '#999',
+          boxShadow: isDragging ? '0 8px 25px rgba(0,0,0,0.15)' : '0 2px 8px rgba(0,0,0,0.1)'
+        }
+      }}
+    >
+      {/* Іконка перетягування */}
+      <Box
+        {...attributes}
+        {...listeners}
+        sx={{ 
+          color: 'text.secondary', 
+          mr: 1,
+          opacity: 0.6,
+          fontSize: 20,
+          cursor: 'grab',
+          display: 'flex',
+          alignItems: 'center',
+          padding: '8px',
+          borderRadius: '4px',
+          minWidth: '32px',
+          minHeight: '32px',
+          justifyContent: 'center',
+          userSelect: 'none',
+          touchAction: 'none',
+          '&:hover': {
+            backgroundColor: 'rgba(0,0,0,0.1)',
+            opacity: 1
+          },
+          '&:active': {
+            cursor: 'grabbing',
+            backgroundColor: 'rgba(0,0,0,0.2)'
+          }
+        }}
+        title="Перетягніть для зміни порядку"
+      >
+        <DragIndicatorIcon />
+      </Box>
+      
+      {/* Превью фото */}
+      <Box 
+        sx={{ 
+          width: 50, 
+          height: 50, 
+          mr: 1,
+          borderRadius: 1,
+          overflow: 'hidden',
+          border: '1px solid #ddd',
+          flexShrink: 0,
+          position: 'relative',
+          cursor: 'pointer'
+        }}
+        onClick={onPreview}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+      >
+        <Box
+          component="img"
+          src={image.url}
+          alt={`Фото ${index + 1}`}
+          sx={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover'
+          }}
+        />
+        {/* Номер фото */}
+        <Box sx={{
+          position: 'absolute',
+          top: 2,
+          left: 2,
+          backgroundColor: 'rgba(0, 0, 0, 0.7)',
+          color: 'white',
+          borderRadius: '50%',
+          width: 16,
+          height: 16,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          fontSize: '10px',
+          fontWeight: 'bold',
+          zIndex: 2
+        }}>
+          {index + 1}
+        </Box>
+      </Box>
+      
+      {/* Інформація про фото */}
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography variant="caption" sx={{ 
+          display: 'block', 
+          overflow: 'hidden', 
+          textOverflow: 'ellipsis', 
+          whiteSpace: 'nowrap',
+          color: 'text.secondary'
+        }}>
+          {image.format?.toUpperCase() || 'IMG'}
+        </Typography>
+        <Typography variant="caption" sx={{ 
+          display: 'block', 
+          color: 'text.secondary',
+          fontSize: '10px'
+        }}>
+          {image.width && image.height ? `${image.width}x${image.height}` : ''}
+        </Typography>
+      </Box>
+      
+      {/* Кнопка видалення */}
+      <IconButton
+        onClick={(e) => {
+          e.stopPropagation();
+          onDelete();
+        }}
+        onMouseDown={(e) => {
+          e.stopPropagation();
+        }}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+        }}
+        onTouchStart={(e) => {
+          e.stopPropagation();
+        }}
+        sx={{ 
+          ml: 1, 
+          color: 'error.main',
+          flexShrink: 0
+        }}
+      >
+        <CloseIcon />
+      </IconButton>
+    </Box>
+  );
+}
+
 // Sortable Media Item Component (підтримує фото та відео)
 function SortableMediaItem({ media, index, onUpdate, onDelete, status }: {
   media: string;
@@ -744,6 +998,7 @@ export default function RestoredPage() {
     note: '',
     photos: [] as string[],
     videos: [] as string[],
+    cloudinaryImages: [] as Array<{ url: string; publicId: string; width?: number; height?: number; size?: number; format?: string }>,
     status: 'available' as 'available' | 'sold' | 'in_transit',
     responsible: '',
     rewardAmount: ''
@@ -906,6 +1161,12 @@ export default function RestoredPage() {
   const [videoToDelete, setVideoToDelete] = useState<{index: number, video: string} | null>(null);
   const [expenseDeleteConfirmDialog, setExpenseDeleteConfirmDialog] = useState(false);
   const [expenseToDelete, setExpenseToDelete] = useState<any>(null);
+  const [cloudinaryImageDeleteConfirmDialog, setCloudinaryImageDeleteConfirmDialog] = useState(false);
+  const [cloudinaryImageToDelete, setCloudinaryImageToDelete] = useState<{index: number, image: any} | null>(null);
+  const [imagePreviewDialog, setImagePreviewDialog] = useState(false);
+  const [previewImageUrl, setPreviewImageUrl] = useState('');
+  const [uploadingImages, setUploadingImages] = useState(false);
+  const [pendingUploadFiles, setPendingUploadFiles] = useState<Array<{file: File, previewUrl: string, id: number}>>([]);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [allMediaState, setAllMediaState] = useState<any[]>([]); // Додано стан для allMedia
   const [closeConfirmDialog, setCloseConfirmDialog] = useState(false);
@@ -1000,6 +1261,69 @@ export default function RestoredPage() {
       setAllMediaState(newAllMedia);
     }
   }, [carForm.photos, carForm.videos]);
+
+  // Функція drag & drop для Cloudinary фотографій
+  const handleCloudinaryImagesDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    
+    if (!over) return;
+    
+    if (active.id !== over.id) {
+      const activeId = active.id.toString();
+      const overId = over.id.toString();
+      
+      const activeIndex = parseInt(activeId.replace('cloudinary-', ''));
+      const overIndex = parseInt(overId.replace('cloudinary-', ''));
+      
+      if (activeIndex !== overIndex) {
+        const newImages = arrayMove(carForm.cloudinaryImages, activeIndex, overIndex);
+        setCarForm(prev => ({
+          ...prev,
+          cloudinaryImages: newImages
+        }));
+        handleFormChange();
+      }
+    }
+  };
+
+  // Функція drag & drop для файлів в черзі завантаження
+  const handlePendingFilesDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    
+    if (!over) return;
+    
+    if (active.id !== over.id) {
+      const activeId = active.id.toString();
+      const overId = over.id.toString();
+      
+      const activeIndex = parseInt(activeId.replace('pending-', ''));
+      const overIndex = parseInt(overId.replace('pending-', ''));
+      
+      if (activeIndex !== overIndex) {
+        const newFiles = arrayMove(pendingUploadFiles, activeIndex, overIndex);
+        setPendingUploadFiles(newFiles);
+        handleFormChange();
+      }
+    }
+  };
+
+  // Функція додавання фотографій до черги завантаження
+  const handleCloudinaryImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files;
+    if (!files || files.length === 0) return;
+
+    const newFiles = Array.from(files).map(file => ({
+      file,
+      previewUrl: URL.createObjectURL(file),
+      id: Date.now() + Math.random()
+    }));
+
+    setPendingUploadFiles(prev => [...prev, ...newFiles]);
+    handleFormChange();
+    
+    // Очищаємо input для можливості повторного завантаження тих самих файлів
+    event.target.value = '';
+  };
 
   // Єдина функція drag & drop для всіх медіа
   const handleAllMediaDragEnd = (event: DragEndEvent) => {
@@ -1398,6 +1722,7 @@ export default function RestoredPage() {
       note: '',
       photos: [],
       videos: [],
+      cloudinaryImages: [],
       status: 'available',
       responsible: '',
       rewardAmount: ''
@@ -1418,6 +1743,7 @@ export default function RestoredPage() {
       note: '',
       photos: [],
       videos: [],
+      cloudinaryImages: [],
       status: 'available',
       responsible: '',
       rewardAmount: ''
@@ -1444,6 +1770,7 @@ export default function RestoredPage() {
       note: car.note || '',
       photos: car.images || [],
       videos: car.videos || [],
+      cloudinaryImages: car.cloudinaryImages || [],
       status: car.status || 'available',
       responsible: car.responsible || '',
       rewardAmount: car.rewardAmount?.toString() || ''
@@ -1464,6 +1791,7 @@ export default function RestoredPage() {
       note: car.note || '',
       photos: car.images || [],
       videos: car.videos || [],
+      cloudinaryImages: car.cloudinaryImages || [],
       status: car.status || 'available',
       responsible: car.responsible || '',
       rewardAmount: car.rewardAmount?.toString() || ''
@@ -1483,12 +1811,18 @@ export default function RestoredPage() {
       
       if (response.ok) {
         const freshCar = await response.json();
-        setSelectedCar(freshCar);
+        setSelectedCar({
+          ...freshCar,
+          cloudinaryImages: freshCar.cloudinaryImages?.length
+            ? freshCar.cloudinaryImages
+            : (car.cloudinaryImages || []),
+          images: freshCar.images?.length ? freshCar.images : (car.images || []),
+        });
         setCarExpenses(freshCar.expenses || []);
       } else {
         // Fallback до локальних даних якщо сервер недоступний
-    setSelectedCar(car);
-    setCarExpenses(car.expenses || []);
+        setSelectedCar(car);
+        setCarExpenses(car.expenses || []);
       }
     } catch (error) {
       // Fallback до локальних даних
@@ -1512,6 +1846,75 @@ export default function RestoredPage() {
         showNotification('Марка, модель та номер є обов\'язковими полями', 'error');
         return;
       }
+
+      // Перевірка наявності номеру автомобіля для завантаження фотографій
+      if (pendingUploadFiles.length > 0 && !carForm.restoredNumber) {
+        showNotification('Спочатку введіть номер автомобіля для завантаження фотографій', 'error');
+        return;
+      }
+
+      // Завантажуємо фотографії на Cloudinary перед збереженням
+      let uploadedImages = [...carForm.cloudinaryImages];
+      
+      if (pendingUploadFiles.length > 0) {
+        setUploadingImages(true);
+        
+        
+        try {
+          const uploadPromises = pendingUploadFiles.map(async (fileData, index) => {
+            const imageIndex = uploadedImages.length + index + 1;
+            
+            const formData = new FormData();
+            formData.append('file', fileData.file);
+            formData.append('carNumber', carForm.restoredNumber);
+            formData.append('imageIndex', String(imageIndex));
+
+            const response = await fetch('/api/cars-restored/upload-image', {
+              method: 'POST',
+              credentials: 'include',
+              body: formData,
+            });
+
+            if (!response.ok) {
+              throw new Error(`Помилка завантаження файлу ${fileData.file.name}`);
+            }
+
+            return response.json();
+          });
+
+          const results = await Promise.all(uploadPromises);
+
+          const newImages = results.map((result: any) => ({
+            url: result.imageUrl,
+            publicId: result.publicId,
+            width: result.width,
+            height: result.height,
+            size: result.size,
+            format: result.format,
+          }));
+
+          uploadedImages = [...uploadedImages, ...newImages];
+          
+          // Оновлюємо локальний стан cloudinaryImages
+          setCarForm(prev => ({
+            ...prev,
+            cloudinaryImages: uploadedImages
+          }));
+          
+          // Очистаємо чергу завантаження
+          setPendingUploadFiles([]);
+          
+          showNotification(`Успішно завантажено ${results.length} фотографій`, 'success');
+        } catch (error) {
+          console.error('Помилка завантаження фотографій:', error);
+          showNotification('Помилка завантаження фотографій. Автомобіль не збережено.', 'error');
+          setUploadingImages(false);
+          return;
+        } finally {
+          setUploadingImages(false);
+        }
+      }
+
       const url = editingCar ? `/api/cars-restored/${editingCar._id}` : '/api/cars-restored';
       const method = editingCar ? 'PUT' : 'POST';
       
@@ -1553,20 +1956,14 @@ export default function RestoredPage() {
           const trimmed = video?.trim();
           return trimmed && isValidUrl(trimmed);
         }) : [],
+        cloudinaryImages: uploadedImages,
         status: carForm.status || 'available',
         responsible: carForm.responsible?.trim() || undefined,
         rewardAmount: carForm.rewardAmount && !isNaN(Number(carForm.rewardAmount)) ? Number(carForm.rewardAmount) : undefined,
         expenses: existingExpenses // Зберігаємо існуючі витрати
       };
       
-      console.log('🚗 Фільтровані дані:', {
-        imagesCount: requestData.images.length,
-        videosCount: requestData.videos.length,
-        images: requestData.images,
-        videos: requestData.videos
-      });
       
-      console.log('🚗 Відправляємо дані автомобіля:', JSON.stringify(requestData, null, 2));
       
       const response = await fetch(url, {
         method,
@@ -1577,6 +1974,9 @@ export default function RestoredPage() {
         body: JSON.stringify(requestData),
       });
       if (response.ok) {
+        const responseData = await response.json();
+        
+        
         // НЕ скидаємо hasUnsavedChanges - кнопка завжди активна
         // НЕ закриваємо діалог після збереження
         
@@ -1588,7 +1988,10 @@ export default function RestoredPage() {
           setCars(updatedCars);
           showNotification('Автомобіль успішно оновлено!', 'success');
         } else {
-          // При додаванні нового - завантажуємо список з початку
+          // При додаванні нового - встановлюємо editingCar на створений автомобіль
+          setEditingCar(responseData);
+          
+          // Оновлюємо список автомобілів
           setLoading(true);
           setCars([]);
           setPage(0);
@@ -1608,13 +2011,11 @@ export default function RestoredPage() {
         }
       }
     } catch (error) {
-      console.error('Помилка збереження автомобіля:', error);
       showNotification('Помилка збереження автомобіля', 'error');
     }
   };
   const handleDeleteCar = async (car: any) => {
     try {
-      console.log('🗑️ Спроба видалити автомобіль:', car._id, car.brand, car.modelName);
       
       // Спочатку перевіряємо чи є витрати для цього автомобіля
       const expensesResponse = await fetch(`/api/expenses?carId=${car._id}`, {
@@ -1629,11 +2030,6 @@ export default function RestoredPage() {
       const carExpenses = car.expenses && Array.isArray(car.expenses) ? car.expenses : [];
       const totalExpenses = expenses.length + carExpenses.length;
       
-      console.log('🗑️ Перевірка витрат:', {
-        'expenses from API': expenses.length,
-        'car.expenses': carExpenses.length,
-        'total': totalExpenses
-      });
       
       // Якщо є витрати - забороняємо видалення
       if (totalExpenses > 0) {
@@ -1649,21 +2045,18 @@ export default function RestoredPage() {
       setCarExpensesToDelete([]);
       setDeleteConfirmDialog(true);
     } catch (error) {
-      console.error('🗑️ Помилка при підготовці до видалення:', error);
       showNotification('Помилка при підготовці до видалення', 'error');
     }
   };
   const handleConfirmDelete = async () => {
     if (!carToDelete) return;
     try {
-      console.log('🗑️ Підтвердження видалення автомобіля:', carToDelete._id);
       
       const response = await fetch(`/api/cars-restored/${carToDelete._id}`, {
         method: 'DELETE',
         credentials: 'include',
       });
       if (response.ok) {
-        console.log('🗑️ Автомобіль успішно видалено');
         setDeleteConfirmDialog(false);
         setCarToDelete(null);
         setCarExpensesToDelete([]);
@@ -1698,6 +2091,37 @@ export default function RestoredPage() {
     setPhotoDeleteConfirmDialog(false);
     setPhotoToDelete(null);
     showNotification('Фото успішно видалено', 'success');
+  };
+
+  const handleConfirmCloudinaryImageDelete = async () => {
+    if (!cloudinaryImageToDelete) return;
+
+    try {
+      // Видаляємо з Cloudinary
+      const response = await fetch(`/api/cars-restored/upload-image?publicId=${cloudinaryImageToDelete.image.publicId}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+
+      if (!response.ok) {
+        throw new Error('Помилка видалення з Cloudinary');
+      }
+
+      // Видаляємо з локального стану
+      const newImages = carForm.cloudinaryImages.filter((_, i) => i !== cloudinaryImageToDelete.index);
+      setCarForm(prev => ({
+        ...prev,
+        cloudinaryImages: newImages
+      }));
+      handleFormChange();
+
+      setCloudinaryImageDeleteConfirmDialog(false);
+      setCloudinaryImageToDelete(null);
+      showNotification('Фотографію успішно видалено', 'success');
+    } catch (error) {
+      console.error('Помилка видалення фотографії:', error);
+      showNotification('Помилка видалення фотографії', 'error');
+    }
   };
 
   const handleConfirmVideoDelete = () => {
@@ -1876,7 +2300,7 @@ export default function RestoredPage() {
   };
 
   const handleCloseDialog = () => {
-    if (hasUnsavedChanges) {
+    if (hasUnsavedChanges || pendingUploadFiles.length > 0) {
       setCloseConfirmDialog(true);
     } else {
       setAddCarDialog(false);
@@ -1887,6 +2311,8 @@ export default function RestoredPage() {
     setHasUnsavedChanges(false);
     setCloseConfirmDialog(false);
     setAddCarDialog(false);
+    // Очищуємо чергу завантаження при закритті без збереження
+    setPendingUploadFiles([]);
   };
 
   const handleConfirmDeleteExpense = async () => {
@@ -2943,6 +3369,7 @@ ${expensesList}
               vehicle={{
                 ...car,
                 images: car.images || [],
+                cloudinaryImages: car.cloudinaryImages || [],
                 brand: car.brand,
                 modelName: car.modelName,
                 year: car.year,
@@ -3395,7 +3822,7 @@ ${expensesList}
                 
                 {carForm.photos.length === 0 && carForm.videos.length === 0 && (
                   <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 2 }}>
-                    Поки що фото та відео не додано. Перетягуйте вниз щоб відкрити завантаження.
+                    Посилання на фото та відео не додано
                   </Typography>
                 )}
               </Box>
@@ -3411,8 +3838,95 @@ ${expensesList}
                   handleFormChange();
                 }}
               >
-                Додати фото/відео
+                Додати фото/відео (URL)
               </Button>
+            </Grid>
+            <Grid item xs={12}>
+              <Typography variant="subtitle2" sx={{ mb: 1, mt: 2 }}>
+                Фото
+              </Typography>
+              <Box sx={{ mb: 2 }}>
+                {/* Відображення файлів, які очікують завантаження */}
+                {pendingUploadFiles.length > 0 && (
+                  <Box sx={{ mb: 2 }}>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                      Очікують завантаження ({pendingUploadFiles.length}):
+                    </Typography>
+                    <DndContext
+                      sensors={sensors}
+                      collisionDetection={closestCenter}
+                      onDragEnd={handlePendingFilesDragEnd}
+                    >
+                      <SortableContext items={pendingUploadFiles.map((_, index) => `pending-${index}`)} strategy={verticalListSortingStrategy}>
+                        {pendingUploadFiles.map((fileData, index) => (
+                          <SortablePendingFileItem
+                            key={fileData.id}
+                            fileData={fileData}
+                            index={index}
+                            onPreview={() => {
+                              setPreviewImageUrl(fileData.previewUrl);
+                              setImagePreviewDialog(true);
+                            }}
+                            onDelete={() => {
+                              setPendingUploadFiles(prev => prev.filter((_, i) => i !== index));
+                              URL.revokeObjectURL(fileData.previewUrl);
+                            }}
+                          />
+                        ))}
+                      </SortableContext>
+                    </DndContext>
+                  </Box>
+                )}
+                
+                {/* Відображення завантажених фотографій */}
+                <DndContext
+                  sensors={sensors}
+                  collisionDetection={closestCenter}
+                  onDragEnd={handleCloudinaryImagesDragEnd}
+                >
+                  <SortableContext items={carForm.cloudinaryImages.map((_, index) => `cloudinary-${index}`)} strategy={verticalListSortingStrategy}>
+                    {carForm.cloudinaryImages.map((image, index) => (
+                      <SortableCloudinaryImageItem
+                        key={`cloudinary-${index}`}
+                        image={image}
+                        index={index}
+                        onPreview={() => {
+                          setPreviewImageUrl(image.url);
+                          setImagePreviewDialog(true);
+                        }}
+                        onDelete={() => {
+                          setCloudinaryImageToDelete({ index, image });
+                          setCloudinaryImageDeleteConfirmDialog(true);
+                        }}
+                      />
+                    ))}
+                  </SortableContext>
+                </DndContext>
+                
+                {carForm.cloudinaryImages.length === 0 && pendingUploadFiles.length === 0 && (
+                  <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 2 }}>
+                    Фотографії не завантажені
+                  </Typography>
+                )}
+              </Box>
+              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                <Button
+                  variant="outlined"
+                  startIcon={<UploadIcon />}
+                  onClick={() => document.getElementById('cloudinary-upload-input')?.click()}
+                  disabled={uploadingImages}
+                >
+                  {uploadingImages ? 'Завантаження...' : 'Завантажити фото'}
+                </Button>
+                <input
+                  id="cloudinary-upload-input"
+                  type="file"
+                  multiple
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={handleCloudinaryImageUpload}
+                />
+              </Box>
             </Grid>
           </Grid>
         </DialogContent>
@@ -3742,7 +4256,7 @@ ${expensesList}
           {selectedCar && (
             <Box>
               {/* Галерея фото на початку */}
-              {selectedCar.images && selectedCar.images.length > 0 && (
+              {((selectedCar.images?.length ?? 0) > 0 || (selectedCar.cloudinaryImages?.length ?? 0) > 0) && (
                 <Box sx={{ 
                   position: 'relative',
                   width: '100%',
@@ -3752,8 +4266,9 @@ ${expensesList}
                   borderRadius: 2
                 }}>
                   <ImageGallery
-                    images={selectedCar.images}
-                    videos={selectedCar.videos}
+                    images={selectedCar.images || []}
+                    cloudinaryImages={selectedCar.cloudinaryImages || []}
+                    videos={selectedCar.videos || []}
                     fullscreen={true}
                     itemNumber={selectedCar.restoredNumber || ''}
                     manufacturerNumber={`${selectedCar.brand} ${selectedCar.modelName}`}
@@ -4037,6 +4552,74 @@ ${expensesList}
             Так
           </Button>
         </DialogActions>
+      </Dialog>
+      {/* Діалог підтвердження видалення Cloudinary фотографії */}
+      <Dialog open={cloudinaryImageDeleteConfirmDialog} onClose={() => setCloudinaryImageDeleteConfirmDialog(false)} maxWidth="lg" fullWidth>
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          Підтвердження видалення фотографії
+          <IconButton onClick={() => setCloudinaryImageDeleteConfirmDialog(false)} sx={{ ml: 2 }}>
+            <CloseIcon />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent>
+          <Box sx={{ mt: 2 }}>
+            <Typography variant="body1" gutterBottom>
+              Ви дійсно хочете видалити цю фотографію? Вона буде видалена з Cloudinary.
+            </Typography>
+            {cloudinaryImageToDelete?.image && (
+              <Box sx={{ mt: 2, p: 2, bgcolor: 'grey.100', borderRadius: 1 }}>
+                <img 
+                  src={cloudinaryImageToDelete?.image.url} 
+                  alt="Фотографія для видалення"
+                  style={{ 
+                    width: '100%', 
+                    maxHeight: '200px', 
+                    objectFit: 'contain',
+                    borderRadius: '4px'
+                  }}
+                  onError={(e) => {
+                    const target = e.target as HTMLImageElement;
+                    target.style.display = 'none';
+                  }}
+                />
+              </Box>
+            )}
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={handleConfirmCloudinaryImageDelete} variant="contained" color="error">
+            Так
+          </Button>
+        </DialogActions>
+      </Dialog>
+      {/* Діалог перегляду фотографії у збільшеному вигляді */}
+      <Dialog open={imagePreviewDialog} onClose={() => setImagePreviewDialog(false)} maxWidth="lg" fullWidth>
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          Перегляд фотографії
+          <IconButton onClick={() => setImagePreviewDialog(false)} sx={{ ml: 2 }}>
+            <CloseIcon />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent>
+          <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+            {previewImageUrl && (
+              <img 
+                src={previewImageUrl} 
+                alt="Перегляд фотографії"
+                style={{ 
+                  width: '100%', 
+                  maxHeight: '80vh', 
+                  objectFit: 'contain',
+                  borderRadius: '4px'
+                }}
+                onError={(e) => {
+                  const target = e.target as HTMLImageElement;
+                  target.style.display = 'none';
+                }}
+              />
+            )}
+          </Box>
+        </DialogContent>
       </Dialog>
       {/* Діалог підтвердження видалення відео */}
       <Dialog open={videoDeleteConfirmDialog} onClose={() => setVideoDeleteConfirmDialog(false)} maxWidth="lg" fullWidth>
