@@ -12,6 +12,10 @@ const nextConfig = {
   turbopack: {},
   // Налаштування для боротьби з проблемами пам'яті
   serverExternalPackages: [],
+  // Вимикаємо trailing slash redirect для запобігання HTTP 307
+  trailingSlash: false,
+  // Skip trailing slash redirect для API routes
+  skipTrailingSlashRedirect: true,
   experimental: {
     optimizePackageImports: ['@mui/material', '@mui/icons-material'],
   },

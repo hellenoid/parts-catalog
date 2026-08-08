@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.13.057",
+  "version": "2.13.058",
   "private": true,
   "scripts": {
     "dev": "npx next dev",

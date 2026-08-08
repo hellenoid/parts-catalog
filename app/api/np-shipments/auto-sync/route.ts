@@ -96,7 +96,12 @@ export async function GET(request: NextRequest) {
                        process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 
                        request.url.split('/api')[0];
         
-        const syncUrl = `${baseUrl}/api/np-shipments`;
+        // Видаляємо трейлінг слеш з baseUrl, якщо він є
+        const cleanBaseUrl = baseUrl.replace(/\/$/, '');
+        const syncUrl = `${cleanBaseUrl}/api/np-shipments`;
+        
+        console.log(`[AutoSync] Викликаємо синхронізацію для ${sender.name}: ${syncUrl}`);
+        
         const syncResponse = await fetch(syncUrl, {
           method: 'POST',
           headers: {
@@ -107,7 +112,8 @@ export async function GET(request: NextRequest) {
           },
           body: JSON.stringify({
             senderId: sender._id.toString()
-          })
+          }),
+          redirect: 'follow'
         });
         
         if (syncResponse.ok) {

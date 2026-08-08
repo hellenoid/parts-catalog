@@ -24,14 +24,19 @@ export async function GET(request: NextRequest) {
     const protocol = request.headers.get('x-forwarded-proto') || 'http';
     const baseUrl = `${protocol}://${host}`;
     
-    const importUrl = `${baseUrl}/api/currency-rates/import`;
+    // Видаляємо трейлінг слеш з baseUrl, якщо він є
+    const cleanBaseUrl = baseUrl.replace(/\/$/, '');
+    const importUrl = `${cleanBaseUrl}/api/currency-rates/import`;
+    
+    console.log(`[AutoImport] Викликаємо імпорт курсів: ${importUrl}`);
     
     const response = await fetch(importUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({})
+      body: JSON.stringify({}),
+      redirect: 'follow'
     });
     
     let data: any = {};
