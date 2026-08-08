@@ -146,7 +146,6 @@ export default function ProfilePage() {
     payrollPayments: true,
     percentagePayments: true
   });
-  const [initialDataLoaded, setInitialDataLoaded] = useState(false);
 
   // Рік починається з 2022 і автоматично додаються наступні
   // Додаємо +1 рік вперед для можливості планування
@@ -163,12 +162,10 @@ export default function ProfilePage() {
 
   useEffect(() => {
     // Очищуємо кеш при зміні року/місяця для актуальності даних
-    // Залишаємо тільки кеш для поточного періоду
     if (selectedYear && selectedMonth) {
       setDataCache(prev => {
-        const currentPeriodKey = `${selectedYear}_${selectedMonth}`;
         const filtered = Object.keys(prev).filter(key => 
-          key.includes(currentPeriodKey)
+          !key.includes(`${selectedYear}_${selectedMonth}`)
         );
         return filtered.reduce((acc, key) => {
           acc[key] = prev[key];
@@ -186,9 +183,8 @@ export default function ProfilePage() {
     setPercentageData(null);
     setEarningsData(null);
 
-    // Завантажуємо дані з оптимізованими функціями
-    // Перевіряємо, чи це зміна користувача, або якщо початкові дані ще не завантажені
-    if (selectedUserId || !initialDataLoaded) {
+    // Завантажуємо дані тільки якщо є рік і місяць
+    if (selectedYear && selectedMonth) {
       if (selectedUserId) {
         fetchUserProfile(selectedUserId);
         fetchPayrollData(selectedUserId);
@@ -211,17 +207,12 @@ export default function ProfilePage() {
       
       // Запускаємо синхронізацію даних відсотків для поточного періоду
       syncPercentageFromEarnings();
-      
-      // Позначаємо, що початкові дані завантажені
-      if (!selectedUserId) {
-        setInitialDataLoaded(true);
-      }
     }
     
     // Вимикаємо режим редагування при зміні користувача
     setEditMode(false);
     setChangePassword(false);
-  }, [selectedUserId, selectedYear, selectedMonth, initialDataLoaded]);
+  }, [selectedUserId, selectedYear, selectedMonth]);
 
   // Розрахунок накопичувального балансу аукціонів
   useEffect(() => {
