@@ -146,6 +146,7 @@ export default function ProfilePage() {
     payrollPayments: true,
     percentagePayments: true
   });
+  const [initialDataLoaded, setInitialDataLoaded] = useState(false);
 
   // Рік починається з 2022 і автоматично додаються наступні
   // Додаємо +1 рік вперед для можливості планування
@@ -162,10 +163,12 @@ export default function ProfilePage() {
 
   useEffect(() => {
     // Очищуємо кеш при зміні року/місяця для актуальності даних
+    // Залишаємо тільки кеш для поточного періоду
     if (selectedYear && selectedMonth) {
       setDataCache(prev => {
+        const currentPeriodKey = `${selectedYear}_${selectedMonth}`;
         const filtered = Object.keys(prev).filter(key => 
-          !key.includes(`${selectedYear}_${selectedMonth}`)
+          key.includes(currentPeriodKey)
         );
         return filtered.reduce((acc, key) => {
           acc[key] = prev[key];
@@ -184,33 +187,41 @@ export default function ProfilePage() {
     setEarningsData(null);
 
     // Завантажуємо дані з оптимізованими функціями
-    if (selectedUserId) {
-      fetchUserProfile(selectedUserId);
-      fetchPayrollData(selectedUserId);
-      fetchPercentageData(selectedUserId);
-      fetchEarningsData(selectedUserId);
-      fetchFullBalanceData(selectedUserId);
-      fetchMonthlyBalanceData(selectedUserId);
-      fetchAuctionsData(selectedUserId);
-      fetchRestoredData(selectedUserId);
-    } else {
-      fetchUserProfile();
-      fetchPayrollData();
-      fetchPercentageData();
-      fetchEarningsData();
-      fetchFullBalanceData();
-      fetchMonthlyBalanceData();
-      fetchAuctionsData();
-      fetchRestoredData();
+    // Перевіряємо, чи це зміна користувача, або якщо початкові дані ще не завантажені
+    if (selectedUserId || !initialDataLoaded) {
+      if (selectedUserId) {
+        fetchUserProfile(selectedUserId);
+        fetchPayrollData(selectedUserId);
+        fetchPercentageData(selectedUserId);
+        fetchEarningsData(selectedUserId);
+        fetchFullBalanceData(selectedUserId);
+        fetchMonthlyBalanceData(selectedUserId);
+        fetchAuctionsData(selectedUserId);
+        fetchRestoredData(selectedUserId);
+      } else {
+        fetchUserProfile();
+        fetchPayrollData();
+        fetchPercentageData();
+        fetchEarningsData();
+        fetchFullBalanceData();
+        fetchMonthlyBalanceData();
+        fetchAuctionsData();
+        fetchRestoredData();
+      }
+      
+      // Запускаємо синхронізацію даних відсотків для поточного періоду
+      syncPercentageFromEarnings();
+      
+      // Позначаємо, що початкові дані завантажені
+      if (!selectedUserId) {
+        setInitialDataLoaded(true);
+      }
     }
-    
-    // Запускаємо синхронізацію даних відсотків для поточного періоду
-    syncPercentageFromEarnings();
     
     // Вимикаємо режим редагування при зміні користувача
     setEditMode(false);
     setChangePassword(false);
-  }, [selectedUserId, selectedYear, selectedMonth]);
+  }, [selectedUserId, selectedYear, selectedMonth, initialDataLoaded]);
 
   // Розрахунок накопичувального балансу аукціонів
   useEffect(() => {
@@ -370,22 +381,26 @@ export default function ProfilePage() {
   const fetchWithCache = async (key: string, fetchFn: () => Promise<any>) => {
     // Перевіряємо кеш
     if (dataCache[key]) {
+      console.log(`📦 Кеш для ${key}: використано з пам'яті`);
       return dataCache[key];
     }
 
     // Перевіряємо, чи вже завантажується
     if (loadingStates[key]) {
+      console.log(`⏳ Кеш для ${key}: вже завантажується`);
       return null; // Повертаємо null, якщо вже завантажується
     }
 
+    console.log(`🔄 Кеш для ${key}: початок завантаження`);
     setLoadingStates(prev => ({ ...prev, [key]: true }));
 
     try {
       const data = await fetchFn();
       setDataCache(prev => ({ ...prev, [key]: data }));
+      console.log(`✅ Кеш для ${key}: завантажено успішно`);
       return data;
     } catch (error) {
-      console.error(`Помилка завантаження ${key}:`, error);
+      console.error(`❌ Помилка завантаження ${key}:`, error);
       return null;
     } finally {
       setLoadingStates(prev => ({ ...prev, [key]: false }));
@@ -419,12 +434,16 @@ export default function ProfilePage() {
       ? `/api/payroll/percentage/user?year=${selectedYear}&month=${selectedMonth}&userId=${userId}`
       : `/api/payroll/percentage/user?year=${selectedYear}&month=${selectedMonth}`;
     
+    console.log('🔍 fetchPercentageData викликано:', { key, url, userId, selectedYear, selectedMonth });
+    
     setPercentageLoading(true);
     const data = await fetchWithCache(key, () => fetch(url, {
       method: 'GET',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
     }).then(res => res.ok ? res.json() : null));
+    
+    console.log('📊 fetchPercentageData отримав дані:', { key, data });
     
     if (data) setPercentageData(data);
     setPercentageLoading(false);
@@ -438,12 +457,16 @@ export default function ProfilePage() {
       ? `/api/payroll/earnings/user?year=${selectedYear}&month=${selectedMonth}&userId=${userId}`
       : `/api/payroll/earnings/user?year=${selectedYear}&month=${selectedMonth}`;
     
+    console.log('🔍 fetchEarningsData викликано:', { key, url, userId, selectedYear, selectedMonth });
+    
     setEarningsLoading(true);
     const data = await fetchWithCache(key, () => fetch(url, {
       method: 'GET',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
     }).then(res => res.ok ? res.json() : null));
+    
+    console.log('📊 fetchEarningsData отримав дані:', { key, data });
     
     if (data) setEarningsData(data);
     setEarningsLoading(false);
