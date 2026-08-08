@@ -13,7 +13,20 @@ jobs:
     steps:
     - name: Call currency rates import endpoint
       run: |
-        response=$(curl -s -w "\n%{http_code}" -X GET "$VERCEL_URL/api/currency-rates/auto-import" \
+        # Логуємо URL для діагностики
+        echo "Викликаю URL: $VERCEL_URL/api/currency-rates/auto-import"
+        
+        # Переконуємося, що URL має протокол
+        if [[ "$VERCEL_URL" != https://* ]]; then
+          FULL_URL="https://$VERCEL_URL/api/currency-rates/auto-import"
+        else
+          FULL_URL="$VERCEL_URL/api/currency-rates/auto-import"
+        fi
+        
+        echo "Повний URL: $FULL_URL"
+        
+        # Додаємо -L для слідування за redirect та -f для помилок HTTP
+        response=$(curl -s -L -f -w "\n%{http_code}" -X GET "$FULL_URL" \
           -H "Authorization: Bearer $CRON_SECRET" \
           -H "Content-Type: application/json")
         http_code=$(echo "$response" | tail -n1)
