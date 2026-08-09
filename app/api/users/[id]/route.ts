@@ -170,6 +170,49 @@ export async function PUT(request: Request) {
   }
 }
 
+export async function PATCH(request: Request) {
+  try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get('token')?.value;
+    if (!token) {
+      return NextResponse.json({ error: 'Неавторизовано' }, { status: 401 });
+    }
+
+    const decoded = await verifyToken(token);
+    if (!decoded || !['superadmin', 'admin'].includes(decoded.role as string)) {
+      return NextResponse.json({ error: 'Доступ заборонено' }, { status: 403 });
+    }
+
+    const body = await request.json();
+    const { active } = body;
+
+    if (typeof active !== 'boolean') {
+      return NextResponse.json({ error: 'Невірне значення параметра active' }, { status: 400 });
+    }
+
+    await connectToDatabase();
+    const pathname = new URL(request.url).pathname;
+    const id = pathname.split('/').pop() as string;
+    const user = await User.findById(id);
+    if (!user) {
+      return NextResponse.json({ error: 'Користувача не знайдено' }, { status: 404 });
+    }
+
+    // Не дозволяємо деактивувати самого себе
+    if (user._id.toString() === decoded.userId && !active) {
+      return NextResponse.json({ error: 'Не можна деактивувати самого себе' }, { status: 400 });
+    }
+
+    user.active = active;
+    await user.save();
+
+    return NextResponse.json({ user: { ...user.toObject(), password: undefined } });
+  } catch (error) {
+    console.error('Error updating user status:', error);
+    return NextResponse.json({ error: 'Внутрішня помилка сервера' }, { status: 500 });
+  }
+}
+
 export async function DELETE(request: Request) {
   try {
     const cookieStore = await cookies();

@@ -30,7 +30,10 @@ import AddIcon from '@mui/icons-material/Add';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
+import BlockIcon from '@mui/icons-material/Block';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import { Buttons } from './buttons';
+import ConfirmDialog from './ConfirmDialog';
 import InputAdornment from '@mui/material/InputAdornment';
 import { UserPermissions } from '@/app/types';
 import { useNotificationContext } from '../contexts/NotificationContext';
@@ -68,6 +71,19 @@ export default function UsersList() {
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    open: boolean;
+    title: string;
+    message: string;
+    onConfirm: () => void;
+    type?: 'warning' | 'info' | 'error';
+  }>({
+    open: false,
+    title: '',
+    message: '',
+    onConfirm: () => {},
+    type: 'warning'
+  });
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -394,21 +410,63 @@ export default function UsersList() {
   };
 
   const handleDelete = async (userId: string) => {
-    if (!confirm('Ви впевнені, що хочете видалити цього користувача?')) {
-      return;
-    }
+    setConfirmDialog({
+      open: true,
+      title: 'Видалити користувача',
+      message: 'Ви впевнені, що хочете видалити цього користувача? Цю дію неможливо скасувати.',
+      onConfirm: async () => {
+        try {
+          const response = await fetch(`/api/users/${userId}`, {
+            method: 'DELETE',
+          });
 
-    try {
-      const response = await fetch(`/api/users/${userId}`, {
-        method: 'DELETE',
-      });
+          if (response.ok) {
+            showNotification('Користувача успішно видалено', 'success');
+            fetchUsers();
+          } else {
+            const errorData = await response.json();
+            showNotification('Помилка: ' + errorData.error, 'error');
+          }
+        } catch (error) {
+          showNotification('Мережева помилка', 'error');
+        }
+      },
+      type: 'error'
+    });
+  };
 
-      if (response.ok) {
-        fetchUsers();
-      } else {
-      }
-    } catch (error) {
-    }
+  const handleToggleActive = async (userId: string, currentActive: boolean) => {
+    const action = currentActive ? 'деактивувати' : 'активувати';
+    setConfirmDialog({
+      open: true,
+      title: `${action.charAt(0).toUpperCase() + action.slice(1)} користувача`,
+      message: `Ви впевнені, що хочете ${action} цього користувача?`,
+      onConfirm: async () => {
+        try {
+          const response = await fetch(`/api/users/${userId}`, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ active: !currentActive }),
+          });
+
+          if (response.ok) {
+            showNotification(
+              `Користувача успішно ${currentActive ? 'деактивовано' : 'активовано'}`,
+              'success'
+            );
+            fetchUsers();
+          } else {
+            const errorData = await response.json();
+            showNotification('Помилка: ' + errorData.error, 'error');
+          }
+        } catch (error) {
+          showNotification('Мережева помилка', 'error');
+        }
+      },
+      type: currentActive ? 'warning' : 'info'
+    });
   };
 
   if (loading) {
@@ -539,6 +597,14 @@ export default function UsersList() {
                      <IconButton onClick={() => handleEdit(user)} size="small">
                        <EditIcon />
                      </IconButton>
+                     <IconButton 
+                       onClick={() => handleToggleActive(user._id, user.active)} 
+                       size="small" 
+                       color={user.active ? 'warning' : 'success'}
+                       title={user.active ? 'Деактивувати' : 'Активувати'}
+                     >
+                       {user.active ? <BlockIcon /> : <CheckCircleIcon />}
+                     </IconButton>
                      <IconButton onClick={() => handleDelete(user._id)} size="small" color="error">
                        <DeleteIcon />
                      </IconButton>
@@ -600,6 +666,14 @@ export default function UsersList() {
                 <ListItemSecondaryAction>
                   <IconButton onClick={() => handleEdit(user)} size="small">
                     <EditIcon />
+                  </IconButton>
+                  <IconButton 
+                    onClick={() => handleToggleActive(user._id, user.active)} 
+                    size="small" 
+                    color={user.active ? 'warning' : 'success'}
+                    title={user.active ? 'Деактивувати' : 'Активувати'}
+                  >
+                    {user.active ? <BlockIcon /> : <CheckCircleIcon />}
                   </IconButton>
                   <IconButton onClick={() => handleDelete(user._id)} size="small" color="error">
                     <DeleteIcon />
@@ -1096,6 +1170,18 @@ export default function UsersList() {
           />
         </DialogActions>
       </Dialog>
+      
+      <ConfirmDialog
+        open={confirmDialog.open}
+        onClose={() => setConfirmDialog({ ...confirmDialog, open: false })}
+        onConfirm={() => {
+          confirmDialog.onConfirm();
+          setConfirmDialog({ ...confirmDialog, open: false });
+        }}
+        title={confirmDialog.title}
+        message={confirmDialog.message}
+        type={confirmDialog.type}
+      />
     </Box>
   );
 } 

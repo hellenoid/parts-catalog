@@ -29,6 +29,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Невірний номер телефону або пароль' }, { status: 401 });
     }
 
+    if (!user.active) {
+      return NextResponse.json({ error: 'Ваш акаунт деактивовано. Зверніться до адміністратора.' }, { status: 403 });
+    }
+
     const isMatch = await bcrypt.compare(password, user.password);
 
     if (!isMatch) {
