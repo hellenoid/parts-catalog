@@ -1068,15 +1068,6 @@ export default function AdvertisingExpensesPage() {
                     : 'Курс USD до UAH'
                 }
                 disabled={loadingRate}
-                InputProps={{
-                  endAdornment: loadingRate ? (
-                    <CircularProgress size={20} />
-                  ) : rateSource === 'auto' ? (
-                    <Tooltip title="Курс отримано автоматично з системи курсів валют">
-                      <Box sx={{ color: 'success.main', fontSize: '20px' }}>✓</Box>
-                    </Tooltip>
-                  ) : null
-                }}
               />
             )}
             <TextField
