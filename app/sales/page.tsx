@@ -11252,14 +11252,6 @@ function AddItemToSaleDialog({
                       />
                     )}
                     noOptionsText="Немає варіантів"
-                    filterOptions={(options, params) => {
-                      const filtered = options.filter((option) => {
-                        const searchLower = params.inputValue.toLowerCase();
-                        const optionLower = option.toLowerCase();
-                        return optionLower.includes(searchLower);
-                      });
-                      return filtered;
-                    }}
                     forcePopupIcon
                   />
                 </Grid>
