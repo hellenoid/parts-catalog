@@ -514,7 +514,9 @@ export default function PayrollPage() {
       } else if (viewMode === 'percentage') {
         // При перемиканні на відсотки оновлюємо дані з сервера
         // щоб чіпи відображалися коректно після змін в інших режимах
-        // Використовуємо fetchPayroll для оновлення тільки даних payroll (включаючи виплати)
+        // Примусово оновлюємо earnings для синхронізації виплат
+        console.log('🔄 ПЕРЕМИКАННЯ НА ВІДСОТКИ - примусове оновлення даних');
+        fetchEarnings(true);
         fetchPayroll({ silent: true });
       }
     }
@@ -1518,18 +1520,10 @@ export default function PayrollPage() {
           // Завжди синхронізуємо дані з earnings для працівників з відсотковою оплатою
           // щоб переконатися, що calculatedAmount актуальний незалежно від режиму перегляду
           // Використовуємо forceRefresh = true, щоб завжди оновлювати данні
-          // АЛЕ перевіряємо, чи є виплати, щоб не видаляти дані
-          const hasAnyPaymentsInPayroll = percentageUsers.some((u: PercentageUserPayroll) => 
-            u.payments && u.payments.length > 0
-          );
-          
-          if (hasAnyPaymentsInPayroll) {
-            console.log('🛡️ ЗАХИСТ ВИПЛАТ: є виплати в payroll, пропускаємо примусове оновлення earnings');
-          } else {
-            setTimeout(() => {
-              fetchEarnings(true); // Примусове оновлення даних
-            }, 100);
-          }
+          // ВИДАЛЕНО захист від оновлення при наявності виплат - це призводило до проблем з відображенням чіпів
+          setTimeout(() => {
+            fetchEarnings(true); // Примусове оновлення даних
+          }, 100);
         } else {
           setPercentagePayroll([]);
         }
