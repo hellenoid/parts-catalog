@@ -19,7 +19,7 @@ export async function PUT(request: Request) {
     }
 
     const body = await request.json();
-    const { name, email, phone, password, role, permissions } = body;
+    const { name, email, phone, password, role, permissions, salaryUSD } = body;
 
     if (!name || !phone) {
       return NextResponse.json({ error: 'Обовʼязкові поля: імʼя, телефон' }, { status: 400 });

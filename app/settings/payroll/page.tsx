@@ -79,6 +79,7 @@ interface User {
   name: string;
   phone: string;
   email?: string;
+  salaryUSD?: number; // Базова USD ставка користувача
 }
 
 interface PaymentRecord {
@@ -304,6 +305,7 @@ export default function PayrollPage() {
   const [manuallyAddedUsers, setManuallyAddedUsers] = useState<Set<string>>(new Set()); // Користувачі, додані вручну
   const [auctionsLoading, setAuctionsLoading] = useState(false);
   const autoAddedRef = useRef<string>(''); // Відстежуємо, для якого періоду вже виконано автоматичне додавання
+  const previousMonthUSDRef = useRef<Record<string, number>>({}); // Кеш USD-залишків з попереднього місяця
   const earningsLoadingRef = useRef<boolean>(false); // Відстежуємо, чи вже виконується завантаження earnings
   const prevWorkedDaysRef = useRef<{userId: string, year: number, month: number, workedDays: number, absentDays: number} | null>(null); // Відстежуємо попередні значення для уникнення нескінченних циклів
   const hasUserEditedCalendarRef = useRef<{userId: string, year: number, month: number} | null>(null); // Відстежуємо, чи користувач вже редагував календар
@@ -312,6 +314,48 @@ export default function PayrollPage() {
   const [userAbsenceStates, setUserAbsenceStates] = useState<Map<string, boolean | null>>(new Map()); // Стан відсутності користувачів для UI
 
   // Допоміжні функції - визначені на початку для уникнення помилок TypeScript
+  const normalizePayrollUserId = (userId: any): string => {
+    if (!userId) return '';
+    if (typeof userId === 'object' && userId !== null && '_id' in userId) {
+      return (userId as any)._id.toString();
+    }
+    return String(userId);
+  };
+
+  const mergePayrollState = (prev: Payroll | null, next: Payroll | null): Payroll | null => {
+    if (!next) return null;
+    if (!next.users || !Array.isArray(next.users)) return next;
+
+    const prevUsersMap = new Map<string, UserPayroll>();
+    if (prev?.users) {
+      prev.users.forEach((u) => {
+        prevUsersMap.set(normalizePayrollUserId(u.userId), u);
+      });
+    }
+
+    const mergedUsers = next.users.map((u) => {
+      const id = normalizePayrollUserId(u.userId);
+      const prevUser = prevUsersMap.get(id);
+      const previousBalanceUSD =
+        u.previousBalanceUSD ??
+        prevUser?.previousBalanceUSD ??
+        previousMonthUSDRef.current[id] ??
+        0;
+
+      if (previousBalanceUSD !== 0) {
+        previousMonthUSDRef.current[id] = previousBalanceUSD;
+      }
+
+      return { ...u, previousBalanceUSD };
+    });
+
+    return { ...next, users: mergedUsers };
+  };
+
+  const updatePayrollFromApi = (newPayroll: Payroll | null) => {
+    setPayroll((prev) => mergePayrollState(prev, newPayroll));
+  };
+
   const getWorkingDays = (year: number, month: number): number => {
     const daysInMonth = new Date(year, month, 0).getDate();
     let workingDays = 0;
@@ -1356,7 +1400,7 @@ export default function PayrollPage() {
 
       if (response.ok) {
         const data = await response.json();
-        setPayroll(data.payroll);
+        updatePayrollFromApi(data.payroll);
         showNotification(`Автоматично додано ${usersToAdd.length} активних користувачів з попереднього місяця`, 'success');
       }
     } catch (error) {
@@ -1411,6 +1455,7 @@ export default function PayrollPage() {
       if (!silent) {
         setLoading(true);
       }
+      previousMonthUSDRef.current = {};
       const response = await fetch(`/api/payroll?year=${selectedYear}&month=${selectedMonth}`, {
         credentials: 'include',
       });
@@ -1422,7 +1467,6 @@ export default function PayrollPage() {
           usersCount: data.payroll?.users?.length || 0,
           percentageUsersCount: data.payroll?.percentageUsers?.length || 0
         });
-        setPayroll(data.payroll);
         
         // Переконуємося, що salaryType правильно відображається для всіх користувачів
         if (data.payroll && data.payroll.users && Array.isArray(data.payroll.users)) {
@@ -1477,9 +1521,18 @@ export default function PayrollPage() {
               markedDates: markedDatesObj,
               workedDays: recalculatedWorkedDays,
               absentDays: recalculatedAbsentDays,
+              calculatedAmountUSD: u.calculatedAmountUSD || 0, // Зберігаємо розраховану USD суму
+              previousBalanceUSD: u.previousBalanceUSD ?? 0, // Зберігаємо USD баланс з попереднього місяця
               // Перераховуємо receivedAmount з платежів для консистентності
               receivedAmount: calculateReceivedAmount(u.payments || [])
             };
+          });
+
+          data.payroll.users.forEach((u: UserPayroll) => {
+            const id = normalizePayrollUserId(u.userId);
+            if (u.previousBalanceUSD !== undefined && u.previousBalanceUSD !== null && u.previousBalanceUSD !== 0) {
+              previousMonthUSDRef.current[id] = u.previousBalanceUSD;
+            }
           });
         }
         
@@ -2140,8 +2193,8 @@ export default function PayrollPage() {
           if (syncResponse.ok) {
             const syncData = await syncResponse.json();
             if (syncData.payroll) {
-              // Оновлюємо payroll, але не викликаємо fetchPayroll, щоб уникнути циклу
-              setPayroll(syncData.payroll);
+              // Оновлюємо payroll, зберігаючи обчислені USD-залишки з попереднього місяця
+              updatePayrollFromApi(syncData.payroll);
               if (syncData.payroll.percentageUsers) {
                 // Переконуємося, що manualPreviousBalance правильно завантажується
                 const updatedUsers = syncData.payroll.percentageUsers.map((u: any) => ({
@@ -2429,7 +2482,7 @@ export default function PayrollPage() {
           salaryType: 'fixed' as 'fixed' | 'daily',
           salary: 0,
           salaryCurrency: 'UAH' as 'UAH' | 'USD',
-          salaryUSD: 0,
+          salaryUSD: (user as any).salaryUSD || 0, // Використовуємо базову ставку з User
           hourlyRate: 0,
           workedHours: 0,
           workedDays: 0,
@@ -2487,7 +2540,8 @@ export default function PayrollPage() {
                 u.salaryType = prevSalaryType as 'fixed' | 'daily';
                 u.salary = previousUserData.salary || 0;
                 u.salaryCurrency = previousUserData.salaryCurrency || 'UAH';
-                u.salaryUSD = previousUserData.salaryUSD || 0;
+                // Не копіюємо salaryUSD з попереднього місяця - це базова ставка користувача
+                // вона має бути в даних користувача, а не переноситися з попереднього місяця
                 u.hourlyRate = previousUserData.hourlyRate !== undefined && previousUserData.hourlyRate !== null ? previousUserData.hourlyRate : 0;
                 u.workedHours = previousUserData.workedHours !== undefined && previousUserData.workedHours !== null ? previousUserData.workedHours : 0;
                 u.receivedAmount = previousUserData.receivedAmount || 0;
@@ -2512,7 +2566,7 @@ export default function PayrollPage() {
             salaryType: normalizedSalaryType,
             salary: u.salary,
             salaryCurrency: u.salaryCurrency || 'UAH',
-            salaryUSD: u.salaryUSD || 0,
+            salaryUSD: (user as any).salaryUSD || 0, // Використовуємо базову ставку з User
             hourlyRate: u.hourlyRate !== undefined && u.hourlyRate !== null ? u.hourlyRate : 0,
             workedHours: u.workedHours !== undefined && u.workedHours !== null ? u.workedHours : 0,
             workingDays: getWorkingDays(selectedYear, selectedMonth),
@@ -2541,7 +2595,7 @@ export default function PayrollPage() {
 
       if (response.ok) {
         const data = await response.json();
-        setPayroll(data.payroll);
+        updatePayrollFromApi(data.payroll);
         showNotification(`Додано ${newUsers.length} користувачів`, 'success');
       } else {
         const error = await response.json();
@@ -2704,9 +2758,9 @@ export default function PayrollPage() {
         }
         
         // Оновлюємо стан з даними, які повернув сервер
-        setPayroll(data.payroll);
+        updatePayrollFromApi(data.payroll);
         
-        // Дані вже оновлені через setPayroll(data.payroll) вище
+        // Дані вже оновлені через updatePayrollFromApi вище
         // Перевантаження не потрібне, оскільки сервер повертає актуальні дані
         
         // Закриваємо діалог
@@ -2966,7 +3020,7 @@ export default function PayrollPage() {
               const payrollYear = (data.payroll as any).year;
               const payrollMonth = (data.payroll as any).month;
               if (payrollYear === selectedYear && payrollMonth === selectedMonth) {
-                setPayroll(data.payroll);
+                updatePayrollFromApi(data.payroll);
                 if (isPercentageUser && data.payroll?.percentageUsers) {
                   // Фільтруємо користувачів з нульовим балансом
                   const filteredUsers = data.payroll.percentageUsers.filter((user: any) => {
@@ -3159,7 +3213,7 @@ export default function PayrollPage() {
             setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
             // Оновлюємо стан з даними, поверненими з сервера
             if (data.payroll) {
-              setPayroll(data.payroll);
+              updatePayrollFromApi(data.payroll);
             }
             showNotification('Користувача видалено з відомості', 'success');
           } else {
@@ -3280,7 +3334,7 @@ export default function PayrollPage() {
               
               // Оновлюємо дані з сервера, якщо вони повернуті
               if (data.payroll) {
-                setPayroll(data.payroll);
+                updatePayrollFromApi(data.payroll);
               }
               showNotification('Запис про отримання коштів видалено', 'success');
             } else {
@@ -3439,7 +3493,7 @@ export default function PayrollPage() {
             const data = await response.json();
             setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
             if (data.payroll) {
-              setPayroll(data.payroll);
+              updatePayrollFromApi(data.payroll);
               if (data.payroll.percentageUsers) {
                 // Фільтруємо користувачів з нульовим балансом
                 const filteredUsers = data.payroll.percentageUsers.filter((user: any) => {
@@ -3512,7 +3566,7 @@ export default function PayrollPage() {
             
             // Оновлюємо дані з сервера, якщо вони повернуті
             if (data.payroll) {
-              setPayroll(data.payroll);
+              updatePayrollFromApi(data.payroll);
               if (data.payroll.percentageUsers) {
                 // Фільтруємо користувачів з нульовим балансом
                 const filteredUsers = data.payroll.percentageUsers.filter((user: any) => {
@@ -3604,7 +3658,7 @@ export default function PayrollPage() {
       if (response.ok) {
         const data = await response.json();
         if (data.payroll) {
-          setPayroll(data.payroll);
+          updatePayrollFromApi(data.payroll);
           if (data.payroll.percentageUsers) {
             // Переконуємося, що manualPreviousBalance правильно завантажується
             const updatedUsers = data.payroll.percentageUsers.map((u: any) => ({
@@ -3718,7 +3772,11 @@ export default function PayrollPage() {
     }
 
     // Розраховуємо balanceUSD з урахуванням залишку з попереднього місяця в USD
-    const previousBalanceUSD = user.previousBalanceUSD || 0;
+    const userId = normalizePayrollUserId(user.userId);
+    const previousBalanceUSD =
+      user.previousBalanceUSD ??
+      previousMonthUSDRef.current[userId] ??
+      0;
     const balanceUSD = calculatedAmountUSD + previousBalanceUSD - receivedAmountUSD;
 
     return {
@@ -6244,6 +6302,7 @@ export default function PayrollPage() {
                             
                             return {
                               ...updatedUser,
+                              previousBalanceUSD: u.previousBalanceUSD ?? updatedUser.previousBalanceUSD,
                               markedDates: userMarkedDatesObj,
                               workedDays: recalculatedWorkedDays,
                               absentDays: recalculatedAbsentDays
@@ -6876,7 +6935,10 @@ export default function PayrollPage() {
                               }
                               
                               if (uId === String(currentUserData.userId)) {
-                                return updatedUser;
+                                return {
+                                  ...updatedUser,
+                                  previousBalanceUSD: u.previousBalanceUSD ?? updatedUser.previousBalanceUSD
+                                };
                               }
                               return u;
                             });
