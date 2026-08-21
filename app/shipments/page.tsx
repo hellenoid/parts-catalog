@@ -533,13 +533,13 @@ export default function ShipmentsPage() {
     }
 
     setPage(0);
-    setShipments([]);
     setHasMore(true);
     setHasLoadedOnce(false);
     setLoading(true);
 
-    // Викликаємо loadShipments після скидання сторінки
-    loadShipments();
+    // Плавне оновлення даних при зміні фільтрів
+    // Не очищаємо shipments одразу, щоб показати старі дані поки завантажуються нові
+    loadShipments({ softRefresh: true });
     loadStats();
   }, [selectedSender, statusFilter, debouncedSearchTerm, recipientNameFilter, recipientPhoneFilter, recipientAddressFilter, dateFromFilter, dateToFilter, showArchive, shipmentType, isAuthenticated, userPermissions]);
 
@@ -762,11 +762,11 @@ export default function ShipmentsPage() {
     const softRefresh = options?.softRefresh ?? false;
     const requestId = ++loadRequestIdRef.current;
 
-    // Якщо це перша сторінка, встановлюємо loading і очищаємо дані
+    // Якщо це перша сторінка, встановлюємо loading
     if (page === 0) {
       setLoading(true);
+      // При softRefresh не очищаємо дані одразу, щоб показати старі поки завантажуються нові
       if (!softRefresh) {
-        // Очищаємо дані одразу, щоб не показувати старі при перемиканні фільтрів
         setShipments([]);
       }
     } else {
@@ -3403,12 +3403,14 @@ export default function ShipmentsPage() {
                   setDateFromFilter('');
                   setDateToFilter('');
                   setPage(0);
-                  setShipments([]);
                   setHasMore(true);
                   // Очищаємо localStorage
                   if (typeof window !== 'undefined') {
                     localStorage.removeItem('shipmentsFilters');
                   }
+                  // Плавне оновлення даних при очищенні фільтрів
+                  loadShipments({ softRefresh: true });
+                  loadStats();
                 }}
                 color="warning"
               >
@@ -3888,8 +3890,10 @@ export default function ShipmentsPage() {
                 setDateFromFilter('');
                 setDateToFilter('');
                 setPage(0);
-                setShipments([]);
                 setHasMore(true);
+                // Плавне оновлення даних при очищенні фільтрів
+                loadShipments({ softRefresh: true });
+                loadStats();
               }}
               disabled={!selectedSender && !statusFilter && !searchTerm && !recipientNameFilter && !recipientPhoneFilter && !recipientAddressFilter && !dateFromFilter && !dateToFilter}
               startIcon={<ClearIcon />}
