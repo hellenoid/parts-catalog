@@ -191,7 +191,16 @@ export async function GET(request: NextRequest) {
       // Часткове співпадіння для пошуку
       const phoneDigits = recipientPhone.replace(/\D/g, '');
       if (phoneDigits) {
-        filter.recipientPhone = { $regex: phoneDigits, $options: 'i' };
+        // Якщо є outgoingShipments, комбінуємо фільтри через $and
+        if (outgoingShipments && senderPhones.length > 0) {
+          filter.$and = filter.$and || [];
+          filter.$and.push(
+            { recipientPhone: { $regex: phoneDigits, $options: 'i' } },
+            { recipientPhone: { $nin: senderPhones } }
+          );
+        } else {
+          filter.recipientPhone = { $regex: phoneDigits, $options: 'i' };
+        }
       }
     } else if (incomingShipments) {
       // Для вхідних відправок: шукаємо відправки, де PhoneRecipient співпадає з номером телефону будь-якого відправника в базі даних
