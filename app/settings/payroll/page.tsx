@@ -558,14 +558,9 @@ export default function PayrollPage() {
         setTimeout(() => {
           checkAndAddAuctionUsers();
         }, 1000); // Затримка, щоб дані завантажилися
-      } else if (viewMode === 'percentage') {
-        // При перемиканні на відсотки оновлюємо дані з сервера
-        // щоб чіпи відображалися коректно після змін в інших режимах
-        // Примусово оновлюємо earnings для синхронізації виплат
-        console.log('🔄 ПЕРЕМИКАННЯ НА ВІДСОТКИ - примусове оновлення даних');
-        fetchEarnings(true);
-        fetchPayroll({ silent: true });
       }
+      // Примусове оновлення для 'percentage' видалено, щоб уникнути затримок при перемиканні вкладок
+      // Дані оновлюються через основний useEffect при зміні періоду
     }
   }, [viewMode, selectedYear, selectedMonth, userPermissions]);
 
