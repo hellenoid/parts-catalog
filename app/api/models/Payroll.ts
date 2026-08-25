@@ -206,6 +206,17 @@ const userPayrollSchema = new mongoose.Schema({
   markedDates: {
     type: mongoose.Schema.Types.Mixed,
     default: {}
+  },
+  // Баланс з попереднього місяця
+  previousBalance: {
+    type: Number,
+    default: 0
+  },
+  // Додаткова сума залишку, яку можна вручну додати (тільки якщо немає записів за попередній місяць)
+  manualPreviousBalance: {
+    type: Number,
+    default: 0,
+    min: 0
   }
 }, { _id: true });
 

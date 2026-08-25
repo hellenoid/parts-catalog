@@ -117,6 +117,9 @@ interface UserPayroll {
   autoFillDays?: boolean; // Автоматично проставляти дні при настанні поточної дати
   markedDates?: { [date: string]: 'worked' | 'absent' | 'half' }; // Відмічені дати: працював, не працював, пів дня
   previousBalanceUSD?: number; // USD баланс з попереднього місяця
+  calculatedAmountUSD?: number; // USD нараховано
+  balanceUSD?: number; // USD баланс
+  manualPreviousBalance?: number; // Додаткова сума залишку, введена вручну
 }
 
 interface AuctionUserPayroll {
@@ -3729,6 +3732,16 @@ export default function PayrollPage() {
       };
     }
 
+    // Якщо API вже повертає balanceUSD та calculatedAmountUSD, використовуємо їх
+    if (user.balanceUSD !== undefined && user.calculatedAmountUSD !== undefined) {
+      return {
+        calculatedAmountUSD: user.calculatedAmountUSD,
+        receivedAmountUSD: 0, // API не повертає receivedAmountUSD, але balanceUSD вже враховує отримані кошти
+        balanceUSD: user.balanceUSD,
+        previousBalanceUSD: user.previousBalanceUSD ?? 0
+      };
+    }
+
     // Нормалізуємо salaryType
     let normalizedSalaryType: 'fixed' | 'daily' = 'fixed';
     if (user.salaryType) {
@@ -3777,7 +3790,8 @@ export default function PayrollPage() {
       user.previousBalanceUSD ??
       previousMonthUSDRef.current[userId] ??
       0;
-    const balanceUSD = calculatedAmountUSD + previousBalanceUSD - receivedAmountUSD;
+    const manualPreviousBalance = (user as any).manualPreviousBalance || 0;
+    const balanceUSD = calculatedAmountUSD + previousBalanceUSD + manualPreviousBalance - receivedAmountUSD;
 
     return {
       calculatedAmountUSD,

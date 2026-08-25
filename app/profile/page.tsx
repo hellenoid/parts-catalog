@@ -833,6 +833,16 @@ export default function ProfilePage() {
       };
     }
 
+    // Якщо API вже повертає balanceUSD та calculatedAmountUSD, використовуємо їх
+    if (userPayroll.balanceUSD !== undefined && userPayroll.calculatedAmountUSD !== undefined) {
+      return {
+        calculatedAmountUSD: userPayroll.calculatedAmountUSD,
+        receivedAmountUSD: 0, // API не повертає receivedAmountUSD, але balanceUSD вже враховує отримані кошти
+        balanceUSD: userPayroll.balanceUSD,
+        previousBalanceUSD: userPayroll.previousBalanceUSD ?? 0
+      };
+    }
+
     // Нормалізуємо salaryType
     let normalizedSalaryType: 'fixed' | 'daily' = 'fixed';
     if (userPayroll.salaryType) {
@@ -875,13 +885,15 @@ export default function ProfilePage() {
       }, 0);
     }
 
-    // Розраховуємо balanceUSD
-    const balanceUSD = calculatedAmountUSD - receivedAmountUSD;
+    // Розраховуємо balanceUSD з урахуванням залишку з попереднього місяця
+    const previousBalanceUSD = (userPayroll.previousBalanceUSD || 0) + (userPayroll.manualPreviousBalance || 0);
+    const balanceUSD = calculatedAmountUSD + previousBalanceUSD - receivedAmountUSD;
 
     return {
       calculatedAmountUSD,
       receivedAmountUSD,
-      balanceUSD
+      balanceUSD,
+      previousBalanceUSD
     };
   };
 

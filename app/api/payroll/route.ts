@@ -93,6 +93,14 @@ export async function GET(request: NextRequest) {
       
       const previousPayroll: any = previousPayrollRaw;
       
+      // Отримуємо всі зарплатні відомості до попереднього місяця для правильного накопичення USD балансу
+      const allPreviousPayrolls = await Payroll.find({
+        $or: [
+          { year: { $lt: previousYear } },
+          { year: previousYear, month: { $lte: previousMonth } }
+        ]
+      }).sort({ year: 1, month: 1 }).lean();
+      
       // Імпортуємо mongoose для порівняння ObjectId
       const mongoose = await import('mongoose');
       
@@ -107,22 +115,23 @@ export async function GET(request: NextRequest) {
             }
           }
           
+          // Нормалізуємо userId поточного користувача
+          let uId: string;
+          if (!u.userId) {
+            uId = '';
+          } else if (typeof u.userId === 'object' && u.userId !== null && '_id' in u.userId) {
+            uId = (u.userId as any)._id.toString();
+          } else if (u.userId instanceof mongoose.Types.ObjectId) {
+            uId = u.userId.toString();
+          } else {
+            uId = String(u.userId);
+          }
+          
           // Отримуємо залишок з попереднього місяця для цього користувача
           let previousBalance = 0;
           if (previousPayroll && previousPayroll.users && Array.isArray(previousPayroll.users)) {
             const previousUserData = previousPayroll.users.find((pu: any) => {
-              let uId: string;
               let puId: string;
-              
-              // Нормалізуємо userId поточного користувача
-              if (!u.userId) return false;
-              if (typeof u.userId === 'object' && u.userId !== null && '_id' in u.userId) {
-                uId = (u.userId as any)._id.toString();
-              } else if (u.userId instanceof mongoose.Types.ObjectId) {
-                uId = u.userId.toString();
-              } else {
-                uId = String(u.userId);
-              }
               
               // Нормалізуємо userId попереднього користувача
               if (!pu.userId) return false;
@@ -139,67 +148,74 @@ export async function GET(request: NextRequest) {
             
             if (previousUserData) {
               previousBalance = previousUserData.balance || 0;
-              
-              // Розраховуємо USD баланс з попереднього місяця
-              // Функція для розрахунку USD балансу (копія з payment/route.ts)
-              const calculateUSDBalance = (userPayrollData: any): number => {
-                if (!userPayrollData || !userPayrollData.salaryUSD || userPayrollData.salaryUSD <= 0) {
-                  return 0;
-                }
-
-                // Нормалізуємо salaryType
-                let normalizedSalaryType: 'fixed' | 'daily' = 'fixed';
-                if (userPayrollData.salaryType) {
-                  const salaryTypeStr = String(userPayrollData.salaryType).trim().toLowerCase();
-                  if (salaryTypeStr === 'daily' || salaryTypeStr === 'fixed') {
-                    normalizedSalaryType = salaryTypeStr;
-                  }
-                }
-
-                // Розраховуємо calculatedAmountUSD
-                let calculatedAmountUSD = 0;
-                if (normalizedSalaryType === 'daily') {
-                  calculatedAmountUSD = (userPayrollData.salaryUSD || 0) * (userPayrollData.workedDays || 0);
-                } else {
-                  calculatedAmountUSD = userPayrollData.salaryUSD > 0 && userPayrollData.workingDays > 0 
-                    ? (userPayrollData.salaryUSD / userPayrollData.workingDays) * (userPayrollData.workedDays || 0) 
-                    : 0;
-                }
-
-                // Застосовуємо округлення, якщо roundToTen встановлено
-                if (userPayrollData.roundToTen && calculatedAmountUSD > 0) {
-                  calculatedAmountUSD = Math.round(calculatedAmountUSD / 10) * 10;
-                }
-
-                // Розраховуємо receivedAmountUSD з payments
-                let receivedAmountUSD = 0;
-                if (userPayrollData.payments && Array.isArray(userPayrollData.payments)) {
-                  receivedAmountUSD = userPayrollData.payments.reduce((sum: number, payment: any) => {
-                    if (payment.originalCurrency === 'USD' && payment.exchangeRate) {
-                      const originalAmount = payment.amount / payment.exchangeRate;
-                      return sum + originalAmount;
-                    } else if (payment.currency === 'USD') {
-                      return sum + payment.amount;
-                    }
-                    return sum;
-                  }, 0);
-                }
-
-                // Розраховуємо balanceUSD
-                return calculatedAmountUSD - receivedAmountUSD;
-              };
-              
-              // Розраховуємо USD баланс попереднього місяця
-              const previousBalanceUSD = calculateUSDBalance(previousUserData);
-              
-              // Додаємо previousBalanceUSD до об'єкта user
-              u.previousBalanceUSD = previousBalanceUSD;
-            } else {
-              u.previousBalanceUSD = 0;
             }
-          } else {
-            u.previousBalanceUSD = 0;
           }
+          
+          // Розраховуємо накопичений USD баланс з усіх попередніх місяців
+          let cumulativeUSDBalance = 0;
+          let cumulativeManualBalance = 0;
+          
+          for (const prevPayroll of allPreviousPayrolls) {
+            const prevUserData = prevPayroll.users?.find((pu: any) => {
+              let puId: string;
+              if (!pu.userId) return false;
+              if (typeof pu.userId === 'object' && pu.userId !== null && '_id' in pu.userId) {
+                puId = (pu.userId as any)._id.toString();
+              } else if (pu.userId instanceof mongoose.Types.ObjectId) {
+                puId = pu.userId.toString();
+              } else {
+                puId = String(pu.userId);
+              }
+              return puId.trim() === uId.trim();
+            });
+            
+            if (prevUserData && prevUserData.salaryUSD && prevUserData.salaryUSD > 0) {
+              // Розраховуємо calculatedAmountUSD для цього місяця
+              let prevNormalizedSalaryType: 'fixed' | 'daily' = 'fixed';
+              if (prevUserData.salaryType) {
+                const prevSalaryTypeStr = String(prevUserData.salaryType).trim().toLowerCase();
+                if (prevSalaryTypeStr === 'daily' || prevSalaryTypeStr === 'fixed') {
+                  prevNormalizedSalaryType = prevSalaryTypeStr;
+                }
+              }
+              
+              let prevCalculatedAmountUSD = 0;
+              if (prevNormalizedSalaryType === 'daily') {
+                prevCalculatedAmountUSD = (prevUserData.salaryUSD || 0) * (prevUserData.workedDays || 0);
+              } else {
+                prevCalculatedAmountUSD = prevUserData.salaryUSD > 0 && prevUserData.workingDays > 0 
+                  ? (prevUserData.salaryUSD / prevUserData.workingDays) * (prevUserData.workedDays || 0)
+                  : 0;
+              }
+              
+              if (prevUserData.roundToTen && prevCalculatedAmountUSD > 0) {
+                prevCalculatedAmountUSD = Math.round(prevCalculatedAmountUSD / 10) * 10;
+              }
+              
+              // Розраховуємо receivedAmountUSD
+              let prevReceivedAmountUSD = 0;
+              if (prevUserData.payments && Array.isArray(prevUserData.payments)) {
+                prevReceivedAmountUSD = prevUserData.payments.reduce((sum: number, payment: any) => {
+                  if (payment.originalCurrency === 'USD' && payment.exchangeRate) {
+                    const originalAmount = payment.amount / payment.exchangeRate;
+                    return sum + originalAmount;
+                  } else if (payment.currency === 'USD') {
+                    return sum + payment.amount;
+                  }
+                  return sum;
+                }, 0);
+              }
+              
+              // Додаємо manualPreviousBalance для цього місяця
+              cumulativeManualBalance += prevUserData.manualPreviousBalance || 0;
+              
+              // Накопичуємо USD баланс
+              cumulativeUSDBalance += prevCalculatedAmountUSD - prevReceivedAmountUSD;
+            }
+          }
+          
+          // previousBalanceUSD - це накопичений USD баланс з усіх попередніх місяців
+          u.previousBalanceUSD = cumulativeUSDBalance + cumulativeManualBalance;
           
           // Перераховуємо calculatedAmount для поточного місяця з урахуванням робочих днів до поточної дати
           const currentDate = new Date();
@@ -284,6 +300,44 @@ export async function GET(request: NextRequest) {
           let totalAmount = recalculatedAmount + previousBalance;
           let recalculatedBalance = totalAmount - (u.receivedAmount || 0);
           
+          // Розраховуємо USD суми для поточного місяця
+          let calculatedAmountUSD = 0;
+          let receivedAmountUSD = 0;
+          let balanceUSD = 0;
+          
+          if (u.salaryUSD && u.salaryUSD > 0) {
+            // Розраховуємо calculatedAmountUSD
+            if (normalizedSalaryType === 'daily') {
+              calculatedAmountUSD = (u.salaryUSD || 0) * recalculatedWorkedDays;
+            } else {
+              calculatedAmountUSD = u.salaryUSD > 0 && totalWorkingDaysInMonth > 0 
+                ? (u.salaryUSD / totalWorkingDaysInMonth) * recalculatedWorkedDays 
+                : 0;
+            }
+            
+            // Застосовуємо округлення, якщо roundToTen встановлено
+            if (roundToTen && calculatedAmountUSD > 0) {
+              calculatedAmountUSD = Math.round(calculatedAmountUSD / 10) * 10;
+            }
+            
+            // Розраховуємо receivedAmountUSD з payments
+            if (u.payments && Array.isArray(u.payments)) {
+              receivedAmountUSD = u.payments.reduce((sum: number, payment: any) => {
+                if (payment.originalCurrency === 'USD' && payment.exchangeRate) {
+                  const originalAmount = payment.amount / payment.exchangeRate;
+                  return sum + originalAmount;
+                } else if (payment.currency === 'USD') {
+                  return sum + payment.amount;
+                }
+                return sum;
+              }, 0);
+            }
+            
+            // Розраховуємо balanceUSD з урахуванням залишку з попереднього місяця
+            const totalPreviousBalanceUSD = (u.previousBalanceUSD || 0) + (u.manualPreviousBalance || 0);
+            balanceUSD = calculatedAmountUSD + totalPreviousBalanceUSD - receivedAmountUSD;
+          }
+          
           console.log('GET: Перерахунок для користувача:', {
             userName: u.userName || 'невідомо',
             payrollYear,
@@ -316,6 +370,8 @@ export async function GET(request: NextRequest) {
             absentDays: recalculatedAbsentDays,
             calculatedAmount: recalculatedAmount, // Використовуємо перерахований calculatedAmount
             balance: recalculatedBalance, // Використовуємо перерахований баланс
+            calculatedAmountUSD, // USD нараховано
+            balanceUSD, // USD баланс
             payments: paymentsWithExchangeRate // Зберігаємо payments з exchangeRate
           };
         });

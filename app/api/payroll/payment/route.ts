@@ -170,8 +170,8 @@ export async function POST(request: NextRequest) {
       }
     };
 
-    // Функція для розрахунку USD балансу
-    const calculateUSDBalance = (userPayrollData: any): number => {
+    // Функція для розрахунку USD балансу з урахуванням залишку з попереднього місяця
+    const calculateUSDBalance = (userPayrollData: any, previousBalanceUSD: number = 0, manualPreviousBalance: number = 0): number => {
       if (!userPayrollData || !userPayrollData.salaryUSD || userPayrollData.salaryUSD <= 0) {
         return 0;
       }
@@ -214,12 +214,9 @@ export async function POST(request: NextRequest) {
         }, 0);
       }
 
-      // Розраховуємо balanceUSD з урахуванням залишку з попереднього місяця
-      // Для USD балансу також потрібно врахувати залишок з попереднього місяця в USD
-      // Але залишок з попереднього місяця в грн, тому потрібно його конвертувати
-      // Поки що просто додаємо calculatedAmountUSD до попереднього балансу (якщо він в USD)
-      // Але насправді previousBalance в грн, тому для USD балансу не враховуємо його
-      return calculatedAmountUSD - receivedAmountUSD;
+      // Розраховуємо balanceUSD з урахуванням залишку з попереднього місяця в USD
+      const totalPreviousBalanceUSD = previousBalanceUSD + manualPreviousBalance;
+      return calculatedAmountUSD + totalPreviousBalanceUSD - receivedAmountUSD;
     };
 
     // Отримуємо залишок з попереднього місяця (потрібно для розрахунку балансу)
@@ -236,6 +233,9 @@ export async function POST(request: NextRequest) {
     });
 
     let previousBalance = 0;
+    let previousBalanceUSD = 0;
+    let manualPreviousBalance = 0;
+    
     if (previousPayroll) {
       const previousUserData = previousPayroll.users.find((u: any) => {
         let uId: string;
@@ -251,6 +251,46 @@ export async function POST(request: NextRequest) {
       });
       if (previousUserData) {
         previousBalance = previousUserData.balance || 0;
+        manualPreviousBalance = previousUserData.manualPreviousBalance || 0;
+        
+        // Розраховуємо previousBalanceUSD з попереднього місяця
+        if (previousUserData.salaryUSD && previousUserData.salaryUSD > 0) {
+          let normalizedSalaryType: 'fixed' | 'daily' = 'fixed';
+          if (previousUserData.salaryType) {
+            const salaryTypeStr = String(previousUserData.salaryType).trim().toLowerCase();
+            if (salaryTypeStr === 'daily' || salaryTypeStr === 'fixed') {
+              normalizedSalaryType = salaryTypeStr;
+            }
+          }
+          
+          let calculatedAmountUSD = 0;
+          if (normalizedSalaryType === 'daily') {
+            calculatedAmountUSD = (previousUserData.salaryUSD || 0) * (previousUserData.workedDays || 0);
+          } else {
+            calculatedAmountUSD = previousUserData.salaryUSD > 0 && previousUserData.workingDays > 0 
+              ? (previousUserData.salaryUSD / previousUserData.workingDays) * (previousUserData.workedDays || 0)
+              : 0;
+          }
+          
+          if (previousUserData.roundToTen && calculatedAmountUSD > 0) {
+            calculatedAmountUSD = Math.round(calculatedAmountUSD / 10) * 10;
+          }
+          
+          let receivedAmountUSD = 0;
+          if (previousUserData.payments && Array.isArray(previousUserData.payments)) {
+            receivedAmountUSD = previousUserData.payments.reduce((sum: number, payment: any) => {
+              if (payment.originalCurrency === 'USD' && payment.exchangeRate) {
+                const originalAmount = payment.amount / payment.exchangeRate;
+                return sum + originalAmount;
+              } else if (payment.currency === 'USD') {
+                return sum + payment.amount;
+              }
+              return sum;
+            }, 0);
+          }
+          
+          previousBalanceUSD = calculatedAmountUSD - receivedAmountUSD;
+        }
       }
     }
 
@@ -334,7 +374,7 @@ export async function POST(request: NextRequest) {
       // Списуємо з USD балансу (не більше ніж є, якщо баланс позитивний)
       if (hasMixedCurrencies) {
         // Розраховуємо поточний USD баланс (без урахування поточної виплати)
-        const currentUSDBalance = calculateUSDBalance(userPayroll);
+        const currentUSDBalance = calculateUSDBalance(userPayroll, previousBalanceUSD, manualPreviousBalance);
         // Списуємо з USD балансу (не більше ніж є, якщо баланс позитивний)
         // Але завжди записуємо виплату, навіть якщо баланс від'ємний
         usdAmountToDeduct = currentUSDBalance > 0 
@@ -375,7 +415,7 @@ export async function POST(request: NextRequest) {
       
       if (remainingUAH > 0.01) { // Якщо є залишок після списання з грн
         // Розраховуємо поточний USD баланс (без урахування поточної виплати)
-        const currentUSDBalance = calculateUSDBalance(userPayroll);
+        const currentUSDBalance = calculateUSDBalance(userPayroll, previousBalanceUSD, manualPreviousBalance);
         
         console.log('Перевірка USD балансу для залишку:', {
           remainingUAH,
