@@ -16,6 +16,8 @@ export default function RootLayout({
     <html lang="uk">
       <head>
         <link rel="icon" href="/favicon.ico" />
+        <link rel="manifest" href="/manifest.json" />
+        <meta name="theme-color" content="#00FF00" />
       </head>
       <body suppressHydrationWarning>
         <Providers>

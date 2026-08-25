@@ -1,0 +1,18 @@
+{
+  "name": "Каталог AT",
+  "short_name": "Каталог AT",
+  "description": "Каталог запчастин та автомобілів",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#00FF00",
+  "theme_color": "#00FF00",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "any",
+      "type": "image/x-icon",
+      "purpose": "any maskable"
+    }
+  ]
+}
