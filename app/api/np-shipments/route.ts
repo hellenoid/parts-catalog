@@ -61,13 +61,28 @@ function parseDate(dateValue: any): Date | null {
 }
 
 // Перевірка повноти даних отримувача з API (для нових записів)
+// Підтримує як TrackingDocument API, так і InternetDocument.getDocumentList
 function isShipmentDataValid(shipmentData: any): boolean {
+  // Для TrackingDocument API
+  if (shipmentData.RecipientFullName && shipmentData.PhoneRecipient) {
+    return !!(
+      shipmentData.RecipientFullName.trim() !== '' &&
+      shipmentData.PhoneRecipient.trim() !== '' &&
+      (shipmentData.AnnouncedPrice || 0) > 0
+    );
+  }
+
+  // Для InternetDocument.getDocumentList
+  const recipientFullName = shipmentData.RecipientFullName || shipmentData.RecipientDescription;
+  const recipientPhone = shipmentData.RecipientsPhone || shipmentData.RecipientContactPhone || shipmentData.PhoneRecipient;
+  const announcedPrice = shipmentData.AnnouncedPrice || shipmentData.Cost || shipmentData.CostOnSite;
+
   return !!(
-    shipmentData.RecipientFullName &&
-    shipmentData.RecipientFullName.trim() !== '' &&
-    shipmentData.PhoneRecipient &&
-    shipmentData.PhoneRecipient.trim() !== '' &&
-    (shipmentData.AnnouncedPrice || 0) > 0
+    recipientFullName &&
+    recipientFullName.trim() !== '' &&
+    recipientPhone &&
+    recipientPhone.trim() !== '' &&
+    (parseFloat(announcedPrice) || 0) > 0
   );
 }
 
@@ -165,41 +180,32 @@ async function findExistingShipmentForSender(sender: any, docNumber: string, fin
 async function processShipments(allShipments: any[], sender: any) {
   const savedShipments = [];
   const updatedShipments = [];
-  
+
   for (const shipmentData of allShipments) {
     // Витягуємо дані з TrackingDocument API
     const docNumber = shipmentData.Number || shipmentData.DocumentNumber || shipmentData.IntDocNumber || '';
     const docRef = shipmentData.DocumentRef || shipmentData.Ref || '';
-    
+
     // Якщо немає documentNumber, пропускаємо
     if (!docNumber || docNumber.trim() === '') {
       continue;
     }
-    
+
     // Якщо немає documentRef, генеруємо його
     const finalDocRef = docRef || `temp_${docNumber}_${Date.now()}`;
-    
+
     // Витягуємо дату створення з різних можливих полів API
     // TrackingDocument API може повертати дату під різними назвами
-    const dateCreatedValue = shipmentData.DateCreated || 
-                             shipmentData.Date || 
-                             shipmentData.CreatedDate || 
+    const dateCreatedValue = shipmentData.DateCreated ||
+                             shipmentData.Date ||
+                             shipmentData.CreatedDate ||
                              shipmentData.DateTimeCreated ||
                              shipmentData.CreationDate ||
                              shipmentData.DateTime ||
                              shipmentData.DateCreatedEW ||
                              shipmentData.DateCreatedEW ||
                              shipmentData.DateTimeCreatedEW;
-    
-    // Логуємо для діагностики
-    if (process.env.NODE_ENV === 'development') {
-      const allDateKeys = Object.keys(shipmentData).filter(k => 
-        k.toLowerCase().includes('date') || 
-        k.toLowerCase().includes('created') ||
-        k.toLowerCase().includes('time')
-      );
-    }
-    
+
     const isDataValid = isShipmentDataValid(shipmentData);
 
     // Для існуючих записів завжди оновлюємо статус, навіть якщо API повернув неповні дані отримувача
@@ -218,39 +224,44 @@ async function processShipments(allShipments: any[], sender: any) {
     }
     
     // Формуємо документ для збереження з усіма полями TrackingDocument API
+    // Підтримує як TrackingDocument API, так і InternetDocument.getDocumentList
     const shipmentDoc: any = {
       senderId: sender._id,
       senderName: sender.name,
       documentNumber: docNumber,
       documentRef: finalDocRef,
-      status: shipmentData.Status || shipmentData.StatusName || 'Невідомий',
-      statusCode: shipmentData.StatusCode || 0,
+      status: shipmentData.Status || shipmentData.StatusName || shipmentData.StateName || 'Невідомий',
+      statusCode: shipmentData.StatusCode || shipmentData.StateId || 0,
       isActual: true,
       isArchived: false,
-      // Основні поля
-      recipientFullName: shipmentData.RecipientFullName || '',
+      // Основні поля - підтримує обидва API
+      // Для getDocumentList справжнє ім'я отримувача в RecipientContactPerson, а не в RecipientDescription
+      recipientFullName: shipmentData.RecipientContactPerson || shipmentData.RecipientFullName || shipmentData.RecipientDescription || '',
       recipientFullNameEW: shipmentData.RecipientFullNameEW || '',
-      recipientPhone: shipmentData.PhoneRecipient || shipmentData.RecipientPhone || '',
-      cityRecipient: shipmentData.CityRecipient || '',
+      recipientPhone: shipmentData.RecipientContactPhone || shipmentData.RecipientsPhone || shipmentData.PhoneRecipient || shipmentData.RecipientPhone || '',
+      cityRecipient: shipmentData.CityRecipientDescription || shipmentData.CityRecipient || '',
       cityRecipientRef: shipmentData.CityRecipientRef || '',
-      recipientAddress: shipmentData.RecipientAddress || '',
-      warehouseRecipient: shipmentData.WarehouseRecipient || '',
-      warehouseRecipientNumber: shipmentData.WarehouseRecipientNumber || '',
-      warehouseRecipientRef: shipmentData.WarehouseRecipientRef || '',
-      senderFullName: shipmentData.SenderFullName || '',
+      recipientAddress: shipmentData.RecipientAddressDescription || shipmentData.RecipientAddress || '',
+      warehouseRecipient: shipmentData.RecipientAddressDescription || shipmentData.WarehouseRecipient || '',
+      // Для getDocumentList номер відділення в SettlmentAddressData.RecipientWarehouseNumber
+      warehouseRecipientNumber: shipmentData.SettlmentAddressData?.RecipientWarehouseNumber || shipmentData.RecipientWarehouseNumber || shipmentData.WarehouseRecipientNumber || '',
+      warehouseRecipientRef: shipmentData.RecipientWarehouseRef || shipmentData.WarehouseRecipientRef || '',
+      senderFullName: shipmentData.SenderContactPerson || shipmentData.SenderFullName || shipmentData.SenderDescription || '',
       senderFullNameEW: shipmentData.SenderFullNameEW || '',
-      senderPhone: shipmentData.SenderPhone || '',
-      citySender: shipmentData.CitySender || '',
+      senderPhone: shipmentData.SendersPhone || shipmentData.SenderPhone || '',
+      citySender: shipmentData.CitySenderDescription || shipmentData.CitySender || '',
       citySenderRef: shipmentData.CitySenderRef || '',
-      senderAddress: shipmentData.SenderAddress || '',
+      senderAddress: shipmentData.SenderAddressDescription || shipmentData.SenderAddress || '',
       warehouseSender: shipmentData.WarehouseSender || '',
-      warehouseSenderRef: shipmentData.WarehouseSenderRef || '',
+      warehouseSenderRef: shipmentData.SenderWarehouseRef || shipmentData.WarehouseSenderRef || '',
       // Фінансові поля
-      cost: shipmentData.CostOnSite || shipmentData.Cost || 0,
-      announcedPrice: shipmentData.AnnouncedPrice || 0,
-      redeliverySum: shipmentData.RedeliverySum || 0,
+      // Для getDocumentList вартість доставки може бути в Cost або інших полях
+      cost: shipmentData.Cost || shipmentData.CostOnSite || 0,
+      announcedPrice: shipmentData.Cost || shipmentData.AnnouncedPrice || 0,
+      redeliverySum: shipmentData.BackwardDeliverySum || shipmentData.RedeliverySum || 0,
       afterpaymentOnGoodsCost: shipmentData.AfterpaymentOnGoodsCost || 0,
-      documentCost: shipmentData.DocumentCost || 0,
+      // documentCost використовується для відображення "Вартість доставки" в UI
+      documentCost: shipmentData.CostOnSite || shipmentData.Cost || shipmentData.DocumentCost || 0,
       storagePrice: shipmentData.StoragePrice || 0,
       // Дати (з валідацією) - використовуємо знайдене значення dateCreatedValue з правильним парсингом
       dateCreated: parseDate(dateCreatedValue),
@@ -260,6 +271,7 @@ async function processShipments(allShipments: any[], sender: any) {
       dateReturnCargo: parseDate(shipmentData.DateReturnCargo),
       lastTransactionDateTimeGM: parseDate(shipmentData.LastTransactionDateTimeGM),
       estimatedDeliveryDate: parseDate(shipmentData.EstimatedDeliveryDate),
+      scheduledDeliveryDate: parseDate(shipmentData.ScheduledDeliveryDate),
       // Інші поля
       cargoDescription: shipmentData.CargoDescription || '',
       weight: shipmentData.Weight || 0,
@@ -753,7 +765,7 @@ async function processShipments(allShipments: any[], sender: any) {
   // Оновлюємо час останньої синхронізації
   sender.lastSyncAt = new Date();
   await sender.save();
-  
+
   return NextResponse.json({
     success: true,
     message: `Завантажено ${allShipments.length} відправлень`,
@@ -828,17 +840,22 @@ export async function POST(request: NextRequest) {
 
     // Перевіряємо, чи використовувати автоматичне отримання відправок через getDocumentList
     const useAutoFetch = sender.useAutoFetch || false;
-    const autoFetchDays = sender.autoFetchDays || 7;
 
-    if (useAutoFetch) {
-      // Автоматичне отримання відправок через getDocumentList
-      const dateTo = new Date();
-      const dateFrom = new Date(dateTo.getTime() - autoFetchDays * 24 * 60 * 60 * 1000);
+    // Якщо в запиті передані dateFrom та dateTo, використовуємо їх
+    // Це пріоритет над useAutoFetch - користувач хоче завантажити за конкретним діапазон
+    if (dateFrom && dateTo) {
+      // Ручний діапазон дат
+      // Перетворюємо дати з формату YYYY-MM-DD в dd.mm.YYYY для API Нової Пошти
+      const formatDate = (dateStr: string) => {
+        const [year, month, day] = dateStr.split('-');
+        return `${day}.${month}.${year}`;
+      };
 
-      const dateFromFormatted = dateFrom.toISOString().split('T')[0];
-      const dateToFormatted = dateTo.toISOString().split('T')[0];
+      const dateFromFormatted = formatDate(dateFrom);
+      const dateToFormatted = formatDate(dateTo);
 
-      const allShipments: any[] = [];
+      // Крок 1: Отримуємо тільки номери відправок через getDocumentList
+      const documentNumbers: string[] = [];
       let currentPage = 1;
       let hasMore = true;
       const PAGE_SIZE = 100;
@@ -882,16 +899,19 @@ export async function POST(request: NextRequest) {
           }
 
           const shipments = Array.isArray(data.data) ? data.data : [];
-          allShipments.push(...shipments);
+
+          // Збираємо тільки номери відправок
+          shipments.forEach((s: any) => {
+            const docNumber = s.IntDocNumber || s.Number || s.DocumentNumber;
+            if (docNumber && !documentNumbers.includes(docNumber)) {
+              documentNumbers.push(docNumber);
+            }
+          });
 
           if (shipments.length < PAGE_SIZE) {
             hasMore = false;
           } else {
             currentPage++;
-          }
-
-          if (process.env.NODE_ENV === 'development') {
-            console.log(`Завантажено ${allShipments.length} відправок через getDocumentList`);
           }
         } catch (err: any) {
           console.error('Помилка getDocumentList:', err.message);
@@ -899,10 +919,228 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      if (allShipments.length === 0) {
+      if (documentNumbers.length === 0) {
         return NextResponse.json({
           success: true,
           message: 'Відправок не знайдено за вказаний період',
+          saved: 0,
+          updated: 0,
+          total: 0
+        });
+      }
+
+      // Крок 2: Отримуємо повні дані через TrackingDocument API
+      // Використовуємо існуючу логіку для отримання даних по номерах
+      const allShipments: any[] = [];
+      const BATCH_SIZE = 100;
+
+      for (let i = 0; i < documentNumbers.length; i += BATCH_SIZE) {
+        const batch = documentNumbers.slice(i, i + BATCH_SIZE);
+
+        const body = {
+          apiKey: sender.apiKey,
+          modelName: 'TrackingDocument',
+          calledMethod: 'getStatusDocuments',
+          methodProperties: {
+            Documents: batch.map((docNumber: string) => ({
+              DocumentNumber: docNumber
+            }))
+          }
+        };
+
+        try {
+          const res = await fetch('https://api.novaposhta.ua/v2.0/json/', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: JSON.stringify(body)
+          });
+
+          const responseText = await res.text();
+
+          if (responseText.trim().startsWith('<')) {
+            console.error('getStatusDocuments повернув HTML:', responseText.substring(0, 500));
+            continue;
+          }
+
+          const data = JSON.parse(responseText);
+
+          if (!data.success || !data.data) {
+            console.error('getStatusDocuments помилка:', data.errors || data);
+            continue;
+          }
+
+          const shipments = Array.isArray(data.data) ? data.data : [];
+          allShipments.push(...shipments);
+        } catch (err: any) {
+          console.error('Помилка getStatusDocuments:', err.message);
+        }
+      }
+
+      if (allShipments.length === 0) {
+        return NextResponse.json({
+          success: true,
+          message: 'Не вдалося отримати дані відправок',
+          saved: 0,
+          updated: 0,
+          total: 0
+        });
+      }
+
+      return await processShipments(allShipments, sender);
+    }
+
+    // useAutoFetch використовується тільки для автоматичної синхронізації
+    // Для ручної синхронізації (через кнопку "Синхронізувати всі ЕН") завжди використовуємо номери ЕН
+    // Перевіряємо, чи це автоматична синхронізація (через cron або internal request)
+    const isAutoSync = isInternalRequest || request.headers.get('X-Auto-Sync') === 'true';
+
+    if (useAutoFetch && isAutoSync) {
+      // Автоматичне отримання відправок через getDocumentList за останній день
+      const dateTo = new Date();
+      const dateFrom = new Date(dateTo.getTime() - 1 * 24 * 60 * 60 * 1000); // 1 день
+
+      // Перетворюємо дати в формат dd.mm.YYYY для API Нової Пошти
+      const formatDate = (date: Date) => {
+        const day = String(date.getDate()).padStart(2, '0');
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const year = date.getFullYear();
+        return `${day}.${month}.${year}`;
+      };
+
+      const dateFromFormatted = formatDate(dateFrom);
+      const dateToFormatted = formatDate(dateTo);
+
+      // Крок 1: Отримуємо тільки номери відправок через getDocumentList
+      const documentNumbers: string[] = [];
+      let currentPage = 1;
+      let hasMore = true;
+      const PAGE_SIZE = 100;
+
+      while (hasMore) {
+        const body = {
+          apiKey: sender.apiKey,
+          modelName: 'InternetDocument',
+          calledMethod: 'getDocumentList',
+          methodProperties: {
+            DateTimeFrom: dateFromFormatted,
+            DateTimeTo: dateToFormatted,
+            Page: String(currentPage),
+            Limit: String(PAGE_SIZE),
+            GetFullList: '1'
+          }
+        };
+
+        try {
+          const res = await fetch('https://api.novaposhta.ua/v2.0/json/', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: JSON.stringify(body)
+          });
+
+          const responseText = await res.text();
+
+          if (responseText.trim().startsWith('<')) {
+            console.error('getDocumentList повернув HTML:', responseText.substring(0, 500));
+            break;
+          }
+
+          const data = JSON.parse(responseText);
+
+          if (!data.success || !data.data) {
+            console.error('getDocumentList помилка:', data.errors || data);
+            break;
+          }
+
+          const shipments = Array.isArray(data.data) ? data.data : [];
+
+          // Збираємо тільки номери відправок
+          shipments.forEach((s: any) => {
+            const docNumber = s.IntDocNumber || s.Number || s.DocumentNumber;
+            if (docNumber && !documentNumbers.includes(docNumber)) {
+              documentNumbers.push(docNumber);
+            }
+          });
+
+          if (shipments.length < PAGE_SIZE) {
+            hasMore = false;
+          } else {
+            currentPage++;
+          }
+        } catch (err: any) {
+          console.error('Помилка getDocumentList:', err.message);
+          break;
+        }
+      }
+
+      if (documentNumbers.length === 0) {
+        return NextResponse.json({
+          success: true,
+          message: 'Відправок не знайдено за вказаний період',
+          saved: 0,
+          updated: 0,
+          total: 0
+        });
+      }
+
+      // Крок 2: Отримуємо повні дані через TrackingDocument API
+      const allShipments: any[] = [];
+      const BATCH_SIZE = 100;
+
+      for (let i = 0; i < documentNumbers.length; i += BATCH_SIZE) {
+        const batch = documentNumbers.slice(i, i + BATCH_SIZE);
+
+        const body = {
+          apiKey: sender.apiKey,
+          modelName: 'TrackingDocument',
+          calledMethod: 'getStatusDocuments',
+          methodProperties: {
+            Documents: batch.map((docNumber: string) => ({
+              DocumentNumber: docNumber
+            }))
+          }
+        };
+
+        try {
+          const res = await fetch('https://api.novaposhta.ua/v2.0/json/', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: JSON.stringify(body)
+          });
+
+          const responseText = await res.text();
+
+          if (responseText.trim().startsWith('<')) {
+            console.error('getStatusDocuments повернув HTML:', responseText.substring(0, 500));
+            continue;
+          }
+
+          const data = JSON.parse(responseText);
+
+          if (!data.success || !data.data) {
+            console.error('getStatusDocuments помилка:', data.errors || data);
+            continue;
+          }
+
+          const shipments = Array.isArray(data.data) ? data.data : [];
+          allShipments.push(...shipments);
+        } catch (err: any) {
+          console.error('Помилка getStatusDocuments:', err.message);
+        }
+      }
+
+      if (allShipments.length === 0) {
+        return NextResponse.json({
+          success: true,
+          message: 'Не вдалося отримати дані відправок',
           saved: 0,
           updated: 0,
           total: 0

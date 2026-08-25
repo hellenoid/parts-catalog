@@ -61,6 +61,7 @@ import {
   Tune as TuneIcon,
   People as PeopleIcon,
   CalendarToday as CalendarTodayIcon,
+  CalendarMonth as CalendarMonthIcon,
   ImportExport as ImportExportIcon,
   Archive as ArchiveIcon,
   Unarchive as UnarchiveIcon,
@@ -273,7 +274,7 @@ export default function ShipmentsPage() {
   // Діалоги
   const [senderDialogOpen, setSenderDialogOpen] = useState(false);
   const [editingSender, setEditingSender] = useState<Sender | null>(null);
-  const [senderForm, setSenderForm] = useState({ name: '', apiKey: '', phoneNumber: '', documentNumbers: [] as string[], isActive: true, syncIntervalMinutes: 30, useAutoFetch: false, autoFetchDays: 7 });
+  const [senderForm, setSenderForm] = useState({ name: '', apiKey: '', phoneNumber: '', documentNumbers: [] as string[], isActive: true, syncIntervalMinutes: 30, useAutoFetch: false });
   const [documentNumbersInput, setDocumentNumbersInput] = useState('');
   const [shipmentDetailsOpen, setShipmentDetailsOpen] = useState(false);
   const [selectedShipment, setSelectedShipment] = useState<Shipment | null>(null);
@@ -282,7 +283,14 @@ export default function ShipmentsPage() {
   const [addDocumentNumbersDialogOpen, setAddDocumentNumbersDialogOpen] = useState(false);
   const [addDocumentNumbersText, setAddDocumentNumbersText] = useState('');
   const [currentAddSenderId, setCurrentAddSenderId] = useState<string | null>(null);
-  
+
+  // Діалог для синхронізації за діапазоном дат
+  const [dateRangeDialogOpen, setDateRangeDialogOpen] = useState(false);
+  const [dateRangeSender, setDateRangeSender] = useState<Sender | null>(null);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [useDateRange, setUseDateRange] = useState(false);
+
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
   
@@ -376,7 +384,7 @@ export default function ShipmentsPage() {
           if (filters.showArchive !== undefined) setShowArchive(filters.showArchive);
           if (filters.shipmentType) setShipmentType(filters.shipmentType);
         } catch (error) {
-          console.error('Помилка завантаження фільтрів з localStorage:', error);
+          // Помилка завантаження фільтрів з localStorage
         }
       }
     }
@@ -587,7 +595,6 @@ export default function ShipmentsPage() {
       }
     } catch (error) {
       // Критична помилка завантаження статистики
-      console.error('Помилка завантаження статистики:', error);
     }
   };
 
@@ -639,11 +646,9 @@ export default function ShipmentsPage() {
       if (data.success) {
         setReportData(data.data || {});
       } else {
-        console.error('Error in report response:', data.error);
         setReportData({});
       }
     } catch (error) {
-      console.error('Помилка завантаження даних звіту:', error);
       showNotification('Помилка завантаження даних звіту', 'error');
     } finally {
       setLoadingReport(false);
@@ -679,15 +684,12 @@ export default function ShipmentsPage() {
             shipments: result.shipments
           });
         } else {
-          console.error('Помилка в даних відправок:', result);
           showNotification('Помилка завантаження відправок', 'error');
         }
       } else {
-        console.error('Помилка запиту відправок:', response.status, response.statusText);
         showNotification('Помилка завантаження відправок', 'error');
       }
     } catch (error) {
-      console.error('Помилка завантаження відправок:', error);
       showNotification('Помилка завантаження відправок', 'error');
     }
   };
@@ -719,7 +721,7 @@ export default function ShipmentsPage() {
         }
       }
     } catch (error) {
-      console.error('Failed to load available years:', error);
+      // Failed to load available years
     }
   };
 
@@ -762,7 +764,6 @@ export default function ShipmentsPage() {
       }
     } catch (error) {
       // Критична помилка завантаження відправників
-      console.error('Помилка завантаження відправників:', error);
     }
   };
 
@@ -1014,20 +1015,20 @@ export default function ShipmentsPage() {
     if (silent && document.visibilityState === 'hidden') {
       return;
     }
-    
+
     if (syncing === senderId) {
       return;
     }
-    
+
     setSyncing(senderId);
     try {
       const requestBody: any = { senderId };
-      
+
       // Якщо передано номери документів, додаємо їх до запиту
       if (documentNumbers && documentNumbers.length > 0) {
         requestBody.documentNumbers = documentNumbers;
       }
-      
+
       let response: Response;
       try {
         response = await fetch('/api/np-shipments', {
@@ -1051,17 +1052,17 @@ export default function ShipmentsPage() {
         }
         throw fetchError;
       }
-      
+
       if (response.status === 401) {
         // Токен застарів або невалідний, перенаправляємо на сторінку входу
         router.push('/login');
         return;
       }
-      
+
       // Перевіряємо, чи запит успішний перед обробкою відповіді
       let syncSuccessful = false;
       let syncData: any = null;
-      
+
       if (response.ok) {
         try {
           syncData = await response.json();
@@ -1073,12 +1074,12 @@ export default function ShipmentsPage() {
           return;
         }
       }
-      
+
       if (syncSuccessful && syncData) {
         const saved = syncData.saved || 0;
         const updated = syncData.updated || 0;
         const total = saved + updated;
-        
+
         // Оновлюємо дані без повного перезавантаження (тільки якщо не пропущено)
         if (skipUpdate) {
           scheduleReloadAfterSync();
@@ -1087,13 +1088,13 @@ export default function ShipmentsPage() {
           try {
             // Невелика затримка, щоб БД встигла оновитися після синхронізації
             await new Promise(resolve => setTimeout(resolve, 500));
-            
+
             // Отримуємо тільки оновлені відправки для конкретного відправника
             const params = new URLSearchParams();
             params.append('senderId', senderId);
             params.append('limit', '100'); // Отримуємо останні 100 відправок для цього відправника
             params.append('includeLastCreatedOnTheBasisNumber', 'true');
-            
+
             // Застосовуємо поточні фільтри для отримання відповідних відправок
             if (selectedSender) {
               params.append('senderId', selectedSender);
@@ -1105,55 +1106,30 @@ export default function ShipmentsPage() {
                 params.append('status', statusFilter);
               }
             }
-            if (debouncedSearchTerm) {
-              params.append('documentNumber', debouncedSearchTerm);
+            if (searchTerm) {
+              params.append('search', searchTerm);
             }
-            if (recipientNameFilter) {
-              params.append('recipientFullName', recipientNameFilter);
-            }
-            if (recipientPhoneFilter) {
-              params.append('recipientPhone', recipientPhoneFilter);
-            }
-            if (recipientAddressFilter) {
-              params.append('recipientAddress', recipientAddressFilter);
-            }
-            if (dateFromFilter) {
-              params.append('dateFrom', dateFromFilter);
-            }
-            if (dateToFilter) {
-              params.append('dateTo', dateToFilter);
-            }
-            if (showArchive) {
-              params.append('includeArchived', 'true');
-            }
-            
-            const updateResponse = await fetch(`/api/shipments?${params}`);
-            if (updateResponse.ok) {
-              const updateData = await updateResponse.json();
-              const newShipments = updateData.shipments || [];
-              
-              // Оновлюємо стан додаванням нових відправок та оновленням існуючих
+
+            const shipmentsResponse = await fetch(`/api/shipments?${params.toString()}`);
+            if (shipmentsResponse.ok) {
+              const shipmentsData = await shipmentsResponse.json();
+              const newShipments = shipmentsData.shipments || [];
+
+              // Додаємо нові відправки до існуючого списку
               setShipments(prevShipments => {
-                const existingIds = new Set(prevShipments.map((s: Shipment) => s._id));
                 const updatedShipments = [...prevShipments];
-                
-                // Оновлюємо існуючі відправки
+                const existingIds = new Set(prevShipments.map(s => s._id));
+
                 newShipments.forEach((newShipment: Shipment) => {
-                  const existingIndex = updatedShipments.findIndex(
-                    (s: Shipment) => s._id === newShipment._id
-                  );
-                  if (existingIndex >= 0) {
-                    // Оновлюємо існуючу відправку
-                    updatedShipments[existingIndex] = newShipment;
-                  } else if (!existingIds.has(newShipment._id)) {
+                  if (!existingIds.has(newShipment._id)) {
                     // Додаємо нову відправку на початок списку
                     updatedShipments.unshift(newShipment);
                   }
                 });
-                
+
                 return updatedShipments;
               });
-              
+
               // Оновлюємо статистику та відправників без перезавантаження сторінки
               await Promise.all([
                 loadStats().catch(() => {}),
@@ -1162,10 +1138,9 @@ export default function ShipmentsPage() {
             }
           } catch (updateError: any) {
             // Помилка оновлення даних не критична - синхронізація вже пройшла успішно
-            console.error('Помилка плавного оновлення:', updateError);
           }
         }
-        
+
         if (!silent) {
           let message = 'Синхронізація завершена:';
           if (total > 0) {
@@ -1176,7 +1151,7 @@ export default function ShipmentsPage() {
           } else {
             message += ' Відправлень не знайдено';
           }
-          
+
           showNotification(
             message,
             'success',
@@ -1192,52 +1167,168 @@ export default function ShipmentsPage() {
         }
         const errorMessage = error.error || error.errors?.[0] || error.errorCodes?.[0] || 'Невідома помилка';
         let errorDetails = error.details ? ` (${error.details})` : '';
-        
+
         // Додаємо troubleshooting інформацію, якщо є
         if (error.troubleshooting && Array.isArray(error.troubleshooting)) {
           errorDetails += '\n\n' + error.troubleshooting.join('\n');
         }
-        
-        // Додаємо suggestion, якщо є
-        if (error.suggestion) {
-          errorDetails += '\n\n' + error.suggestion;
-        }
-        
-        // Додаємо альтернативу, якщо є
-        if (error.alternative) {
-          errorDetails += '\n\nАльтернатива: ' + error.alternative;
-        }
-        
-        const fullErrorMessage = `${errorMessage}${errorDetails}`;
-        
-        // Логуємо помилку без виклику console.error, щоб уникнути показу вікна помилки в Next.js
-        
-        // Для автоматичної синхронізації не показуємо повідомлення користувачу
+
         if (!silent) {
           showNotification(
-            fullErrorMessage,
+            `Помилка синхронізації: ${errorMessage}${errorDetails}`,
             'error',
-            15000 // Збільшуємо час відображення для детальних повідомлень
+            10000
           );
-        } else {
-          // Для автоматичної синхронізації тільки логуємо помилку
-          }
+        }
       }
     } catch (error: any) {
-      const errorMessage = error.message || 'Мережева помилка';
-      
-      // Логуємо помилку без виклику console.error, щоб уникнути показу вікна помилки в Next.js
-      
-      // Для автоматичної синхронізації не показуємо повідомлення користувачу
       if (!silent) {
         showNotification(
-          `Помилка синхронізації: ${errorMessage}`,
+          `Помилка: ${error.message || 'Мережева помилка'}`,
           'error',
           10000
         );
-      } else {
-        // Для автоматичної синхронізації тільки логуємо помилку
       }
+    } finally {
+      setSyncing(null);
+    }
+  };
+
+  const handleSyncByDateRange = async () => {
+    if (!dateRangeSender || !dateFrom) {
+      showNotification('Будь ласка, заповніть дату', 'error');
+      return;
+    }
+
+    if (useDateRange && !dateTo) {
+      showNotification('Будь ласка, заповніть дату до', 'error');
+      return;
+    }
+
+    setSyncing(dateRangeSender._id);
+    try {
+      const requestBody: any = {
+        senderId: dateRangeSender._id,
+        dateFrom,
+        dateTo: useDateRange ? dateTo : dateFrom // Якщо діапазон вимкнено, використовуємо dateFrom як dateTo
+      };
+
+      const response = await fetch('/api/np-shipments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody),
+        signal: AbortSignal.timeout(300000) // 5 хвилин timeout
+      });
+
+      if (response.status === 401) {
+        router.push('/login');
+        return;
+      }
+
+      if (response.ok) {
+        const syncData = await response.json();
+        const saved = syncData.saved || 0;
+        const updated = syncData.updated || 0;
+        const total = saved + updated;
+
+        setDateRangeDialogOpen(false);
+        setDateFrom('');
+        setDateTo('');
+        setUseDateRange(false);
+
+        // Плавне оновлення даних без повного перезавантаження
+        try {
+          const params = new URLSearchParams();
+          params.append('limit', '200');
+          params.append('includeLastCreatedOnTheBasisNumber', 'true');
+
+          // Застосовуємо поточні фільтри
+          if (selectedSender) {
+            params.append('senderId', selectedSender);
+          }
+          if (statusFilter) {
+            if (statusFilter === 'in_transit') {
+              params.append('status', '^(Відправлення прямує|Відправлення у|Дата доставки перенесена)');
+            } else {
+              params.append('status', statusFilter);
+            }
+          }
+          if (debouncedSearchTerm) {
+            params.append('documentNumber', debouncedSearchTerm);
+          }
+          if (recipientNameFilter) {
+            params.append('recipientFullName', recipientNameFilter);
+          }
+          if (recipientPhoneFilter) {
+            params.append('recipientPhone', recipientPhoneFilter);
+          }
+          if (recipientAddressFilter) {
+            params.append('recipientAddress', recipientAddressFilter);
+          }
+          if (dateFromFilter) {
+            params.append('dateFrom', dateFromFilter);
+          }
+          if (dateToFilter) {
+            params.append('dateTo', dateToFilter);
+          }
+          if (showArchive) {
+            params.append('includeArchived', 'true');
+          }
+
+          const updateResponse = await fetch(`/api/shipments?${params}`);
+          if (updateResponse.ok) {
+            const updateData = await updateResponse.json();
+            const newShipments = updateData.shipments || [];
+
+            // Оновлюємо стан додаванням нових відправок та оновленням існуючих
+            setShipments(prevShipments => {
+              const existingIds = new Set(prevShipments.map((s: Shipment) => s._id));
+              const updatedShipments = [...prevShipments];
+
+              // Оновлюємо існуючі відправки
+              newShipments.forEach((newShipment: Shipment) => {
+                const existingIndex = updatedShipments.findIndex(
+                  (s: Shipment) => s._id === newShipment._id
+                );
+                if (existingIndex >= 0) {
+                  updatedShipments[existingIndex] = newShipment;
+                } else if (!existingIds.has(newShipment._id)) {
+                  updatedShipments.unshift(newShipment);
+                }
+              });
+
+              return updatedShipments;
+            });
+
+            // Оновлюємо статистику та відправників без перезавантаження сторінки
+            await Promise.all([
+              loadStats().catch(() => {}),
+              loadSenders().catch(() => {})
+            ]);
+          }
+        } catch (updateError: any) {
+          // Якщо плавне оновлення не вдалося, перезавантажуємо звичайним способом
+          await loadShipments();
+          await loadStats();
+        }
+
+        let message = 'Синхронізація завершена:';
+        if (total > 0) {
+          const parts = [];
+          if (saved > 0) parts.push(`${saved} нових`);
+          if (updated > 0) parts.push(`${updated} оновлено`);
+          message += ` ${parts.join(', ')};`
+        } else {
+          message += ' Відправлень не знайдено';
+        }
+
+        showNotification(message, 'success', 6000);
+      } else {
+        const error = await response.json();
+        showNotification(`Помилка: ${error.error || 'Невідома помилка'}`, 'error', 10000);
+      }
+    } catch (error: any) {
+      showNotification(`Помилка: ${error.message || 'Мережева помилка'}`, 'error', 10000);
     } finally {
       setSyncing(null);
     }
@@ -2026,7 +2117,7 @@ export default function ShipmentsPage() {
         setWarehouseOptions(data.data);
       }
     } catch (error: any) {
-      console.error('Помилка завантаження відділень:', error);
+      // Помилка завантаження відділень
     } finally {
       setLoadingWarehouses(false);
     }
@@ -2082,7 +2173,6 @@ export default function ShipmentsPage() {
         }
       }
     } catch (error: any) {
-      console.error('Помилка завантаження адрес:', error);
       // Якщо не вдалося завантажити адреси, використовуємо адресу за замовчуванням
       if (defaultRef) {
         setSelectedReturnAddress(defaultRef);
@@ -2288,28 +2378,59 @@ export default function ShipmentsPage() {
       
       return { hasDuplicates: false, duplicates: [] };
     } catch (error) {
-      console.error('Помилка перевірки дублікатів:', error);
       return { hasDuplicates: false, duplicates: [] };
     }
   };
 
-  const handleOpenSenderDialog = (sender?: Sender) => {
+  const handleOpenSenderDialog = async (sender?: Sender) => {
     if (sender) {
-      setEditingSender(sender);
-      setSenderForm({ 
-        name: sender.name, 
-        apiKey: sender.apiKey, 
-        phoneNumber: sender.phoneNumber || '',
-        documentNumbers: sender.documentNumbers || [],
-        isActive: sender.isActive,
-        syncIntervalMinutes: sender.syncIntervalMinutes || 30,
-        useAutoFetch: sender.useAutoFetch || false,
-        autoFetchDays: sender.autoFetchDays || 7
-      });
-      setDocumentNumbersInput((sender.documentNumbers || []).join('\n'));
+      // Отримуємо свіжі дані відправника з API
+      try {
+        const response = await fetch(`/api/senders/${sender._id}`);
+        if (response.ok) {
+          const freshSender = await response.json();
+          setEditingSender(freshSender);
+          setSenderForm({
+            name: freshSender.name,
+            apiKey: freshSender.apiKey,
+            phoneNumber: freshSender.phoneNumber || '',
+            documentNumbers: freshSender.documentNumbers || [],
+            isActive: freshSender.isActive,
+            syncIntervalMinutes: freshSender.syncIntervalMinutes || 30,
+            useAutoFetch: freshSender.useAutoFetch || false
+          });
+          setDocumentNumbersInput((freshSender.documentNumbers || []).join('\n'));
+        } else {
+          // Якщо не вдалося отримати свіжі дані, використовуємо переданий об'єкт
+          setEditingSender(sender);
+          setSenderForm({
+            name: sender.name,
+            apiKey: sender.apiKey,
+            phoneNumber: sender.phoneNumber || '',
+            documentNumbers: sender.documentNumbers || [],
+            isActive: sender.isActive,
+            syncIntervalMinutes: sender.syncIntervalMinutes || 30,
+            useAutoFetch: sender.useAutoFetch || false
+          });
+          setDocumentNumbersInput((sender.documentNumbers || []).join('\n'));
+        }
+      } catch (error) {
+        // При помилці використовуємо переданий об'єкт
+        setEditingSender(sender);
+        setSenderForm({
+          name: sender.name,
+          apiKey: sender.apiKey,
+          phoneNumber: sender.phoneNumber || '',
+          documentNumbers: sender.documentNumbers || [],
+          isActive: sender.isActive,
+          syncIntervalMinutes: sender.syncIntervalMinutes || 30,
+          useAutoFetch: sender.useAutoFetch || false
+        });
+        setDocumentNumbersInput((sender.documentNumbers || []).join('\n'));
+      }
     } else {
       setEditingSender(null);
-      setSenderForm({ name: '', apiKey: '', phoneNumber: '', documentNumbers: [], isActive: true, syncIntervalMinutes: 30, useAutoFetch: false, autoFetchDays: 7 });
+      setSenderForm({ name: '', apiKey: '', phoneNumber: '', documentNumbers: [], isActive: true, syncIntervalMinutes: 30, useAutoFetch: false });
       setDocumentNumbersInput('');
     }
     setSenderDialogOpen(true);
@@ -2419,7 +2540,6 @@ export default function ShipmentsPage() {
         setOrderItemsDialogOpen(false);
       }
     } catch (error) {
-      console.error('Помилка завантаження товарів замовлення:', error);
       showNotification('Помилка завантаження товарів замовлення', 'error');
       setOrderItemsDialogOpen(false);
     } finally {
@@ -2611,7 +2731,6 @@ export default function ShipmentsPage() {
               }
             } catch (updateError) {
               // Помилка оновлення даних не критична
-              console.error('Помилка плавного оновлення після додавання номерів:', updateError);
             }
           } else {
             const syncError = await syncResponse.json();
@@ -2622,9 +2741,6 @@ export default function ShipmentsPage() {
             );
           }
         } catch (syncError: any) {
-          if (process.env.NODE_ENV === 'development') {
-            console.log('Помилка синхронізації після додавання номерів:', syncError);
-          }
           showNotification(
             `Помилка синхронізації: ${syncError.message || 'Мережева помилка'}`,
             'error',
@@ -2633,9 +2749,6 @@ export default function ShipmentsPage() {
         }
       } else {
         const error = await response.json();
-        if (process.env.NODE_ENV === 'development') {
-          console.log('Помилка додавання номерів:', error);
-        }
         showNotification(
           `Помилка: ${error.error || 'Невідома помилка'}`,
           'error'
@@ -2700,14 +2813,22 @@ export default function ShipmentsPage() {
       
       const url = editingSender ? `/api/senders/${editingSender._id}` : '/api/senders';
       const method = editingSender ? 'PUT' : 'POST';
-      
+
+      // Формуємо тіло запиту з усіма необхідними полями
+      const requestBody = {
+        name: senderForm.name,
+        apiKey: senderForm.apiKey,
+        phoneNumber: senderForm.phoneNumber,
+        documentNumbers: documentNumbers,
+        isActive: senderForm.isActive,
+        syncIntervalMinutes: senderForm.syncIntervalMinutes,
+        useAutoFetch: senderForm.useAutoFetch
+      };
+
       const response = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...senderForm,
-          documentNumbers
-        })
+        body: JSON.stringify(requestBody)
       });
       
       if (response.status === 401) {
@@ -2724,11 +2845,11 @@ export default function ShipmentsPage() {
           if (editingSender) {
             return prevSenders.map(s =>
               s._id === editingSender._id
-                ? { ...s, ...updatedSender, useAutoFetch: senderForm.useAutoFetch, autoFetchDays: senderForm.autoFetchDays }
+                ? { ...s, ...updatedSender }
                 : s
             );
           } else {
-            return [...prevSenders, { ...updatedSender, useAutoFetch: senderForm.useAutoFetch, autoFetchDays: senderForm.autoFetchDays }];
+            return [...prevSenders, updatedSender];
           }
         });
         
@@ -2856,7 +2977,6 @@ export default function ShipmentsPage() {
                 }
               } catch (updateError) {
                 // Помилка оновлення даних не критична
-                console.error('Помилка плавного оновлення після синхронізації нових номерів:', updateError);
               }
             } else {
               const syncError = await syncResponse.json();
@@ -2867,9 +2987,6 @@ export default function ShipmentsPage() {
               );
             }
           } catch (syncError: any) {
-            if (process.env.NODE_ENV === 'development') {
-              console.log('Помилка синхронізації після збереження відправника:', syncError);
-            }
             showNotification(
               `Помилка синхронізації: ${syncError.message || 'Мережева помилка'}`,
               'error',
@@ -2930,9 +3047,6 @@ export default function ShipmentsPage() {
         );
       }
     } catch (error: any) {
-      if (process.env.NODE_ENV === 'development') {
-        console.log('Помилка видалення:', error);
-      }
       showNotification(
         `Помилка видалення відправника: ${error.message || 'Мережева помилка'}`,
         'error',
@@ -3105,16 +3219,10 @@ export default function ShipmentsPage() {
           }
         } catch (error: any) {
           // Ігноруємо помилки завантаження статусу (не критично)
-          if (process.env.NODE_ENV === 'development') {
-            console.log(`Помилка завантаження статусу для ${newShipmentNumber}:`, error);
-          }
         }
       }
     } catch (error: any) {
       // Ігноруємо помилки синхронізації нових накладних (не критично)
-      if (process.env.NODE_ENV === 'development') {
-        console.log(`Помилка синхронізації нової накладної ${newShipmentNumber}:`, error);
-      }
     }
   };
 
@@ -3458,7 +3566,7 @@ export default function ShipmentsPage() {
                           // Невелика затримка між синхронізаціями, щоб не перевантажити API
                           await new Promise(resolve => setTimeout(resolve, 500));
                         } catch (error) {
-                          console.error(`Помилка синхронізації відправника ${sender.name}:`, error);
+                          // Помилка синхронізації відправника
                         }
                       }
                       
@@ -3550,7 +3658,6 @@ export default function ShipmentsPage() {
                         isSyncingRef.current = false;
                       } catch (updateError: any) {
                         isSyncingRef.current = false;
-                        console.error('Помилка плавного оновлення після масової синхронізації:', updateError);
                       }
                     } catch (error) {
                       showNotification('Помилка синхронізації', 'error');
@@ -4004,16 +4111,34 @@ export default function ShipmentsPage() {
                               <IconButton
                                 onClick={() => {
                                   handleSync(sender._id);
-                                  setSendersMenuOpen(false);
                                 }}
                                 disabled={syncingAll || syncing === sender._id || !sender.isActive || !sender.documentNumbers || sender.documentNumbers.length === 0}
                                 color="primary"
                                 size="small"
                               >
-                                <SyncIcon 
+                                <SyncIcon
                                   fontSize="small"
                                   sx={syncing === sender._id ? ANIMATIONS.spinReverse : {}}
                                 />
+                              </IconButton>
+                            </span>
+                          </Tooltip>
+                        )}
+                        {(userPermissions?.shipmentsView || userPermissions?.shipmentsEdit || userPermissions?.shipments) && (
+                          <Tooltip title="Завантажити ЕН за датою">
+                            <span>
+                              <IconButton
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDateRangeSender(sender);
+                                  setDateRangeDialogOpen(true);
+                                  setSendersMenuOpen(false);
+                                }}
+                                disabled={syncing === sender._id || !sender.isActive}
+                                color="info"
+                                size="small"
+                              >
+                                <CalendarMonthIcon fontSize="small" />
                               </IconButton>
                             </span>
                           </Tooltip>
@@ -4998,107 +5123,6 @@ export default function ShipmentsPage() {
               label="Автоматичне отримання відправок через API"
               sx={{ mt: 1 }}
             />
-            {senderForm.useAutoFetch && (
-              <TextField
-                label="Кількість днів для отримання відправок"
-                type="number"
-                value={senderForm.autoFetchDays}
-                onChange={(e) => {
-                  const value = parseInt(e.target.value, 10);
-                  if (!isNaN(value) && value >= 1 && value <= 365) {
-                    setSenderForm({ ...senderForm, autoFetchDays: value });
-                  }
-                }}
-                fullWidth
-                inputProps={{ min: 1, max: 365 }}
-                helperText="Кількість днів для отримання відправок через getDocumentList (1-365). За замовчуванням: 7 днів"
-                sx={{ mt: 1 }}
-              />
-            )}
-            <Box>
-              {(userPermissions?.shipmentsEdit || userPermissions?.shipments) && (
-                <>
-                  <TextField
-                    label="Додати номери ЕН"
-                    multiline
-                    rows={3}
-                    value={documentNumbersInput}
-                    onChange={(e) => setDocumentNumbersInput(e.target.value)}
-                    fullWidth
-                    helperText="Введіть номери ЕН, розділені комою або новим рядком"
-                    placeholder="59001500599822, 59001500593093"
-                    sx={{ mb: 2 }}
-                  />
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    onClick={handleAddDocumentNumber}
-                    startIcon={<AddIcon />}
-                    sx={{ mb: 2 }}
-                  >
-                    Додати до списку
-                  </Button>
-                </>
-              )}
-              
-              {senderForm.documentNumbers && senderForm.documentNumbers.length > 0 && (
-                <Box sx={{ mt: 2 }}>
-                  <Typography variant="subtitle2" sx={{ mb: 1 }}>
-                    Список ЕН номерів для синхронізації ({senderForm.documentNumbers.length}):
-                  </Typography>
-                  <Box sx={{ 
-                    maxHeight: 200, 
-                    overflowY: 'auto', 
-                    border: '1px solid', 
-                    borderColor: 'divider', 
-                    borderRadius: 1,
-                    p: 1
-                  }}>
-                    <Stack spacing={0.5}>
-                      {senderForm.documentNumbers.map((docNumber) => (
-                        <Box
-                          key={docNumber}
-                          sx={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            p: 1,
-                            bgcolor: 'background.paper',
-                            borderRadius: 0.5,
-                            '&:hover': {
-                              bgcolor: 'action.hover'
-                            }
-                          }}
-                        >
-                          <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
-                            {docNumber}
-                          </Typography>
-                          {(userPermissions?.shipmentsEdit || userPermissions?.shipments) && (
-                            <IconButton
-                              size="small"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleRemoveDocumentNumber(docNumber);
-                              }}
-                              color="error"
-                            >
-                              <CloseIcon fontSize="small" />
-                            </IconButton>
-                          )}
-                        </Box>
-                      ))}
-                    </Stack>
-                  </Box>
-                  {editingSender?.excludedDocumentNumbers && editingSender.excludedDocumentNumbers.length > 0 && (
-                    <Box sx={{ mt: 2 }}>
-                      <Typography variant="caption" color="text.secondary">
-                        Виключені з синхронізації ({editingSender.excludedDocumentNumbers.length}): {editingSender.excludedDocumentNumbers.join(', ')}
-                      </Typography>
-                    </Box>
-                  )}
-                </Box>
-              )}
-            </Box>
             <FormControlLabel
               control={
                 <Switch
@@ -5117,6 +5141,71 @@ export default function ShipmentsPage() {
               Зберегти
             </Button>
           )}
+        </DialogActions>
+      </Dialog>
+
+      {/* Діалог для синхронізації за діапазоном дат */}
+      <Dialog
+        open={dateRangeDialogOpen}
+        onClose={() => {
+          setDateRangeDialogOpen(false);
+          setDateRangeSender(null);
+          setDateFrom('');
+          setDateTo('');
+          setUseDateRange(false);
+        }}
+        maxWidth="sm"
+      >
+        <DialogTitle>
+          Завантажити ЕН за датою
+        </DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <Typography variant="body2" color="text.secondary">
+              Відправник: {dateRangeSender?.name}
+            </Typography>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={useDateRange}
+                  onChange={(e) => setUseDateRange(e.target.checked)}
+                />
+              }
+              label="Використовувати діапазон дат"
+            />
+            <TextField
+              label={useDateRange ? "Дата від" : "Дата"}
+              type="date"
+              fullWidth
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              InputLabelProps={{ shrink: true }}
+            />
+            {useDateRange && (
+              <TextField
+                label="Дата до"
+                type="date"
+                fullWidth
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                InputLabelProps={{ shrink: true }}
+              />
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => {
+            setDateRangeDialogOpen(false);
+            setDateRangeSender(null);
+            setDateFrom('');
+            setDateTo('');
+            setUseDateRange(false);
+          }}>
+            Скасувати
+          </Button>
+          <Button onClick={handleSyncByDateRange} variant="contained" disabled={syncing === dateRangeSender?._id || !dateFrom || (useDateRange && !dateTo)}>
+            {syncing === dateRangeSender?._id ? 'Завантаження...' : 'Завантажити'}
+          </Button>
         </DialogActions>
       </Dialog>
 
@@ -5402,7 +5491,7 @@ export default function ShipmentsPage() {
                                       }
                                     }
                                   } catch (error) {
-                                    console.error('Помилка пошуку міст:', error);
+                                    // Помилка пошуку міст
                                   } finally {
                                     setLoadingCities(false);
                                   }

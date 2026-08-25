@@ -58,16 +58,16 @@ export async function PUT(
     
     const { id } = await params;
     const body = await request.json();
-    
+
     const sender = await Sender.findById(id);
-    
+
     if (!sender) {
       return NextResponse.json(
         { error: 'Відправника не знайдено' },
         { status: 404 }
       );
     }
-    
+
     if (body.name !== undefined) {
       sender.name = body.name.trim();
     }
@@ -89,13 +89,13 @@ export async function PUT(
     if (body.useAutoFetch !== undefined) {
       sender.useAutoFetch = body.useAutoFetch;
     }
-    if (body.autoFetchDays !== undefined) {
-      sender.autoFetchDays = body.autoFetchDays;
-    }
 
     await sender.save();
-    
-    return NextResponse.json(sender);
+
+    // Отримуємо свіжий об'єкт з бази з усіма полями
+    const updatedSender = await Sender.findById(id).lean();
+
+    return NextResponse.json(updatedSender);
   } catch (error: any) {
     console.error('Помилка оновлення відправника:', error);
     return NextResponse.json(

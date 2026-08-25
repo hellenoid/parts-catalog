@@ -10,7 +10,6 @@ export interface ISender extends Document {
   syncIntervalMinutes?: number; // Інтервал автоматичної синхронізації в хвилинах (за замовчуванням 30)
   lastSyncAt?: Date;
   useAutoFetch?: boolean; // Використовувати автоматичне отримання відправок через getDocumentList
-  autoFetchDays?: number; // Кількість днів для автоматичного отримання відправок (за замовчуванням 7)
   createdAt: Date;
   updatedAt: Date;
 }
@@ -55,15 +54,9 @@ const senderSchema: Schema = new Schema({
   useAutoFetch: {
     type: Boolean,
     default: false // За замовчуванням вимкнено
-  },
-  autoFetchDays: {
-    type: Number,
-    default: 7, // За замовчуванням 7 днів
-    min: 1, // Мінімум 1 день
-    max: 365 // Максимум 365 днів
   }
-}, { 
-  timestamps: true 
+}, {
+  timestamps: true
 });
 
 // Індекс для пошуку
