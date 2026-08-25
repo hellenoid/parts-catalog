@@ -825,7 +825,93 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    
+
+    // Перевіряємо, чи використовувати автоматичне отримання відправок через getDocumentList
+    const useAutoFetch = sender.useAutoFetch || false;
+    const autoFetchDays = sender.autoFetchDays || 7;
+
+    if (useAutoFetch) {
+      // Автоматичне отримання відправок через getDocumentList
+      const dateTo = new Date();
+      const dateFrom = new Date(dateTo.getTime() - autoFetchDays * 24 * 60 * 60 * 1000);
+
+      const dateFromFormatted = dateFrom.toISOString().split('T')[0];
+      const dateToFormatted = dateTo.toISOString().split('T')[0];
+
+      const allShipments: any[] = [];
+      let currentPage = 1;
+      let hasMore = true;
+      const PAGE_SIZE = 100;
+
+      while (hasMore) {
+        const body = {
+          apiKey: sender.apiKey,
+          modelName: 'InternetDocument',
+          calledMethod: 'getDocumentList',
+          methodProperties: {
+            DateTimeFrom: dateFromFormatted,
+            DateTimeTo: dateToFormatted,
+            Page: String(currentPage),
+            Limit: String(PAGE_SIZE),
+            GetFullList: '1'
+          }
+        };
+
+        try {
+          const res = await fetch('https://api.novaposhta.ua/v2.0/json/', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: JSON.stringify(body)
+          });
+
+          const responseText = await res.text();
+
+          if (responseText.trim().startsWith('<')) {
+            console.error('getDocumentList повернув HTML:', responseText.substring(0, 500));
+            break;
+          }
+
+          const data = JSON.parse(responseText);
+
+          if (!data.success || !data.data) {
+            console.error('getDocumentList помилка:', data.errors || data);
+            break;
+          }
+
+          const shipments = Array.isArray(data.data) ? data.data : [];
+          allShipments.push(...shipments);
+
+          if (shipments.length < PAGE_SIZE) {
+            hasMore = false;
+          } else {
+            currentPage++;
+          }
+
+          if (process.env.NODE_ENV === 'development') {
+            console.log(`Завантажено ${allShipments.length} відправок через getDocumentList`);
+          }
+        } catch (err: any) {
+          console.error('Помилка getDocumentList:', err.message);
+          break;
+        }
+      }
+
+      if (allShipments.length === 0) {
+        return NextResponse.json({
+          success: true,
+          message: 'Відправок не знайдено за вказаний період',
+          saved: 0,
+          updated: 0,
+          total: 0
+        });
+      }
+
+      return await processShipments(allShipments, sender);
+    }
+
     // Визначаємо, які номери документів використовувати
     // Логіка: якщо в запиті передано documentNumbers, використовуємо їх (пріоритет)
     // Інакше використовуємо номери з відправника

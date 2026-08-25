@@ -57,7 +57,9 @@ export async function POST(request: NextRequest) {
       phoneNumber: body.phoneNumber?.trim() || '',
       documentNumbers: body.documentNumbers || [],
       isActive: body.isActive !== undefined ? body.isActive : true,
-      syncIntervalMinutes: body.syncIntervalMinutes !== undefined ? body.syncIntervalMinutes : 30
+      syncIntervalMinutes: body.syncIntervalMinutes !== undefined ? body.syncIntervalMinutes : 30,
+      useAutoFetch: body.useAutoFetch !== undefined ? body.useAutoFetch : false,
+      autoFetchDays: body.autoFetchDays !== undefined ? body.autoFetchDays : 7
     });
     
     await sender.save();

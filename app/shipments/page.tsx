@@ -86,6 +86,8 @@ interface Sender {
   isActive: boolean;
   syncIntervalMinutes?: number; // Інтервал автоматичної синхронізації в хвилинах
   lastSyncAt?: string;
+  useAutoFetch?: boolean; // Використовувати автоматичне отримання відправок через getDocumentList
+  autoFetchDays?: number; // Кількість днів для автоматичного отримання відправок
 }
 
 interface Shipment {
@@ -271,7 +273,7 @@ export default function ShipmentsPage() {
   // Діалоги
   const [senderDialogOpen, setSenderDialogOpen] = useState(false);
   const [editingSender, setEditingSender] = useState<Sender | null>(null);
-  const [senderForm, setSenderForm] = useState({ name: '', apiKey: '', phoneNumber: '', documentNumbers: [] as string[], isActive: true, syncIntervalMinutes: 30 });
+  const [senderForm, setSenderForm] = useState({ name: '', apiKey: '', phoneNumber: '', documentNumbers: [] as string[], isActive: true, syncIntervalMinutes: 30, useAutoFetch: false, autoFetchDays: 7 });
   const [documentNumbersInput, setDocumentNumbersInput] = useState('');
   const [shipmentDetailsOpen, setShipmentDetailsOpen] = useState(false);
   const [selectedShipment, setSelectedShipment] = useState<Shipment | null>(null);
@@ -461,31 +463,37 @@ export default function ShipmentsPage() {
     
     // Створюємо окремий інтервал для кожного відправника
     senders.forEach(sender => {
-      if (sender.isActive && sender.documentNumbers && sender.documentNumbers.length > 0) {
+      // Синхронізація працює для відправників з documentNumbers або з useAutoFetch
+      const shouldSync = sender.isActive && (
+        (sender.documentNumbers && sender.documentNumbers.length > 0) ||
+        sender.useAutoFetch
+      );
+
+      if (shouldSync) {
         const intervalMinutes = sender.syncIntervalMinutes || 30; // За замовчуванням 30 хвилин
         const intervalMs = intervalMinutes * 60 * 1000;
-        
+
         // Функція для запуску синхронізації та встановлення наступного інтервалу
         const scheduleNextSync = () => {
           handleSync(sender._id, undefined, true, true); // silent + skipUpdate — один reload після всіх sync
-          
+
           // Встановлюємо наступну синхронізацію через інтервал
           const timeout = setTimeout(() => {
             scheduleNextSync();
           }, intervalMs);
-          
+
           timeouts.push(timeout);
         };
-        
+
         // Визначаємо, коли запустити наступну синхронізацію
         const now = new Date();
         const lastSync = sender.lastSyncAt ? new Date(sender.lastSyncAt) : null;
-        
+
         if (!lastSync) {
           scheduleNextSync();
         } else {
           const timeSinceLastSync = now.getTime() - lastSync.getTime();
-          
+
           if (timeSinceLastSync >= intervalMs * 2) {
             scheduleNextSync();
           } else if (timeSinceLastSync >= intervalMs) {
@@ -495,7 +503,7 @@ export default function ShipmentsPage() {
             const timeout = setTimeout(() => {
               scheduleNextSync();
             }, timeUntilNextSync);
-            
+
             timeouts.push(timeout);
           }
         }
@@ -2294,12 +2302,14 @@ export default function ShipmentsPage() {
         phoneNumber: sender.phoneNumber || '',
         documentNumbers: sender.documentNumbers || [],
         isActive: sender.isActive,
-        syncIntervalMinutes: sender.syncIntervalMinutes || 30
+        syncIntervalMinutes: sender.syncIntervalMinutes || 30,
+        useAutoFetch: sender.useAutoFetch || false,
+        autoFetchDays: sender.autoFetchDays || 7
       });
       setDocumentNumbersInput((sender.documentNumbers || []).join('\n'));
     } else {
       setEditingSender(null);
-      setSenderForm({ name: '', apiKey: '', phoneNumber: '', documentNumbers: [], isActive: true, syncIntervalMinutes: 30 });
+      setSenderForm({ name: '', apiKey: '', phoneNumber: '', documentNumbers: [], isActive: true, syncIntervalMinutes: 30, useAutoFetch: false, autoFetchDays: 7 });
       setDocumentNumbersInput('');
     }
     setSenderDialogOpen(true);
@@ -2318,18 +2328,16 @@ export default function ShipmentsPage() {
     // Перевіряємо дублікати перед додаванням
     const currentSenderId = editingSender?._id;
     const duplicateCheck = await checkForDuplicates(numbers, currentSenderId);
-    
+
     if (duplicateCheck.hasDuplicates) {
+      const duplicateCount = duplicateCheck.duplicates.length;
       showNotification(
-        `⚠️ Знайдено дублікати номерів накладних:\n${duplicateCheck.duplicates.map((d: any) => 
-            `• ${d.number} - вже існує у відправника "${d.existingSender}"`
-          ).join('\n')}\n\nБудь ласка, видаліть ці номери з поточного списку.`,
-        'error',
-        15000
+        `ℹ️ Знайдено ${duplicateCount} номерів, які вже існують. Вони будуть оновлені при синхронізації.`,
+        'info',
+        5000
       );
-      return;
     }
-    
+
     // Оновлюємо список у формі (додаємо тільки нові номери)
     const updatedList = [...new Set([...senderForm.documentNumbers, ...numbers])];
     setSenderForm({
@@ -2457,7 +2465,9 @@ export default function ShipmentsPage() {
           phoneNumber: sender.phoneNumber || '',
           documentNumbers: updatedNumbers,
           isActive: sender.isActive,
-          syncIntervalMinutes: sender.syncIntervalMinutes || 30
+          syncIntervalMinutes: sender.syncIntervalMinutes || 30,
+          useAutoFetch: sender.useAutoFetch || false,
+          autoFetchDays: sender.autoFetchDays || 7
         })
       });
       
@@ -2669,14 +2679,12 @@ export default function ShipmentsPage() {
         const duplicateCheck = await checkForDuplicates(documentNumbers, editingSender?._id);
 
         if (duplicateCheck.hasDuplicates) {
+          const duplicateCount = duplicateCheck.duplicates.length;
           showNotification(
-            `⚠️ Знайдено дублікати номерів накладних:\n${duplicateCheck.duplicates.map((d: any) =>
-              `• ${d.number} - вже існує у відправника "${d.existingSender}" з коректними даними`
-            ).join('\n')}\n\nБудь ласка, видаліть ці номери з поточного списку.`,
-            'error',
-            15000
+            `ℹ️ Знайдено ${duplicateCount} номерів, які вже існують. Вони будуть оновлені при синхронізації.`,
+            'info',
+            5000
           );
-          return;
         }
       }
 
@@ -2716,11 +2724,11 @@ export default function ShipmentsPage() {
           if (editingSender) {
             return prevSenders.map(s =>
               s._id === editingSender._id
-                ? { ...s, ...updatedSender }
+                ? { ...s, ...updatedSender, useAutoFetch: senderForm.useAutoFetch, autoFetchDays: senderForm.autoFetchDays }
                 : s
             );
           } else {
-            return [...prevSenders, updatedSender];
+            return [...prevSenders, { ...updatedSender, useAutoFetch: senderForm.useAutoFetch, autoFetchDays: senderForm.autoFetchDays }];
           }
         });
         
@@ -2874,8 +2882,6 @@ export default function ShipmentsPage() {
             'success'
           );
         }
-        
-        loadSenders();
       } else {
         const error = await response.json();
         showNotification(
@@ -4982,6 +4988,33 @@ export default function ShipmentsPage() {
               inputProps={{ min: 1, max: 1440 }}
               helperText="Інтервал автоматичної синхронізації в хвилинах (1-1440). За замовчуванням: 30 хвилин"
             />
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={senderForm.useAutoFetch}
+                  onChange={(e) => setSenderForm({ ...senderForm, useAutoFetch: e.target.checked })}
+                />
+              }
+              label="Автоматичне отримання відправок через API"
+              sx={{ mt: 1 }}
+            />
+            {senderForm.useAutoFetch && (
+              <TextField
+                label="Кількість днів для отримання відправок"
+                type="number"
+                value={senderForm.autoFetchDays}
+                onChange={(e) => {
+                  const value = parseInt(e.target.value, 10);
+                  if (!isNaN(value) && value >= 1 && value <= 365) {
+                    setSenderForm({ ...senderForm, autoFetchDays: value });
+                  }
+                }}
+                fullWidth
+                inputProps={{ min: 1, max: 365 }}
+                helperText="Кількість днів для отримання відправок через getDocumentList (1-365). За замовчуванням: 7 днів"
+                sx={{ mt: 1 }}
+              />
+            )}
             <Box>
               {(userPermissions?.shipmentsEdit || userPermissions?.shipments) && (
                 <>

@@ -86,7 +86,13 @@ export async function PUT(
     if (body.syncIntervalMinutes !== undefined) {
       sender.syncIntervalMinutes = body.syncIntervalMinutes;
     }
-    
+    if (body.useAutoFetch !== undefined) {
+      sender.useAutoFetch = body.useAutoFetch;
+    }
+    if (body.autoFetchDays !== undefined) {
+      sender.autoFetchDays = body.autoFetchDays;
+    }
+
     await sender.save();
     
     return NextResponse.json(sender);
