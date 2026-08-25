@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.13.069",
+  "version": "2.13.070",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
@@ -42,7 +42,7 @@
     "@hello-pangea/dnd": "^18.0.1",
     "@mui/icons-material": "^5.18.0",
     "@mui/material": "^5.18.0",
-    "@prisma/client": "^6.19.2",
+    "@prisma/client": "^7.9.1",
     "@supabase/supabase-js": "^2.100.0",
     "@types/dotenv": "^6.1.1",
     "@types/jsonwebtoken": "^9.0.10",
@@ -115,11 +115,11 @@
     "@types/react-dom": "^18.3.7",
     "@types/react-image-gallery": "^1.2.4",
     "eslint": "^9.39.2",
-    "postcss": "^8.5.23",
     "eslint-config-next": "^16.1.3",
     "mkcert": "^3.2.0",
     "next-pwa": "^5.6.0",
-    "prisma": "^6.19.2",
+    "postcss": "^8.5.23",
+    "prisma": "^6.12.0",
     "ts-loader": "^9.5.4",
     "typescript": "^5.9.3"
   },

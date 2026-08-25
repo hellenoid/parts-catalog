@@ -49,7 +49,7 @@ export default function ParseCasesAdminPage() {
 
   return (
     <div style={{ maxWidth: 1200, margin: "40px auto", padding: 24 }}>
-      <style jsx>{`
+      <style>{`
         @media (max-width: 600px) {
           .responsive-table-wrapper {
             padding: 0;
