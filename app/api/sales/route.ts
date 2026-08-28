@@ -4,6 +4,7 @@ import Sale from '@/app/api/models/Sale';
 import Part from '@/app/api/models/Part';
 import { verifyToken } from '@/app/api/lib/auth';
 import { bumpOrdCounterAfterDuplicate, generateUniqueSaleNumber } from '@/app/api/lib/saleNumber';
+import { syncPayrollForSaleDates } from '@/lib/payroll-sync';
 
 export async function GET(request: NextRequest) {
   try {
@@ -403,6 +404,12 @@ export async function POST(request: NextRequest) {
 
     // Оптимізовано: видалено зайві DB запити (findByIdAndUpdate та findById)
     // paymentInfo зберігається через save(), тому додаткові запити не потрібні
+
+    try {
+      await syncPayrollForSaleDates(savedSaleObject.saleDate);
+    } catch (syncError) {
+      console.error('Помилка синхронізації payroll після створення продажу:', syncError);
+    }
 
     return NextResponse.json(savedSaleObject, { status: 201 });
   } catch (error: any) {

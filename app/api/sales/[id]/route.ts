@@ -3,6 +3,7 @@ import connect from '../../lib/mongodb';
 import Sale from '../../models/Sale';
 import Part from '../../models/Part';
 import { verifyToken } from '../../lib/auth';
+import { syncPayrollForSaleDates } from '@/lib/payroll-sync';
 
 export async function GET(
   request: NextRequest,
@@ -339,6 +340,12 @@ export async function PUT(
       });
     }
 
+    try {
+      await syncPayrollForSaleDates(existingSale.saleDate, updatedSaleObject.saleDate);
+    } catch (syncError) {
+      console.error('Помилка синхронізації payroll після оновлення продажу:', syncError);
+    }
+
     // Повертаємо оновлене замовлення
     return NextResponse.json(updatedSaleObject);
   } catch (error: any) {
@@ -376,16 +383,24 @@ export async function DELETE(
     }
 
     await connect();
-    
-    const sale = await Sale.findByIdAndDelete(id);
-    
+
+    const sale = await Sale.findById(id).lean();
     if (!sale) {
       return NextResponse.json({ error: 'Продаж не знайдено' }, { status: 404 });
+    }
+
+    await Sale.findByIdAndDelete(id);
+
+    try {
+      await syncPayrollForSaleDates(sale.saleDate);
+    } catch (syncError) {
+      console.error('Помилка синхронізації payroll після видалення продажу:', syncError);
     }
     
     return NextResponse.json({ 
       success: true, 
-      message: 'Продаж успішно видалено' 
+      message: 'Продаж успішно видалено',
+      saleDate: sale.saleDate,
     });
   } catch (error: any) {
     console.error('Помилка при видаленні продажу:', error);

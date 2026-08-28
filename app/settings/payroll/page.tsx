@@ -70,6 +70,7 @@ import {
   sumExtraAndPercentPartsFromItems,
 } from '../../../lib/sales-calculations';
 import { fetchUsers, showNotification } from '../../lib/api';
+import { notifyPayrollDataUpdated, subscribePayrollUpdates } from '@/lib/payroll-events';
 import VersionFooter from '../../components/VersionFooter';
 import UserSelectionDialog from '../../components/UserSelectionDialog';
 import ConfirmDialog from '../../components/ConfirmDialog';
@@ -313,6 +314,7 @@ export default function PayrollPage() {
   const prevWorkedDaysRef = useRef<{userId: string, year: number, month: number, workedDays: number, absentDays: number} | null>(null); // Відстежуємо попередні значення для уникнення нескінченних циклів
   const hasUserEditedCalendarRef = useRef<{userId: string, year: number, month: number} | null>(null); // Відстежуємо, чи користувач вже редагував календар
   const lastFetchedEarningsRef = useRef<{year: number, month: number} | null>(null); // Відстежуємо останній завантажений період
+  const isHandlingPayrollEventRef = useRef(false);
   const userAbsenceCache = useRef<Map<string, boolean>>(new Map()); // Кеш для зберігання результатів перевірки відсутності користувачів у попередніх місяцях
   const [userAbsenceStates, setUserAbsenceStates] = useState<Map<string, boolean | null>>(new Map()); // Стан відсутності користувачів для UI
 
@@ -327,36 +329,70 @@ export default function PayrollPage() {
 
   const mergePayrollState = (prev: Payroll | null, next: Payroll | null): Payroll | null => {
     if (!next) return null;
-    if (!next.users || !Array.isArray(next.users)) return next;
+    
+    // Обробка users (працівники зі ставкою)
+    let mergedUsers = next.users;
+    if (next.users && Array.isArray(next.users)) {
+      const prevUsersMap = new Map<string, UserPayroll>();
+      if (prev?.users) {
+        prev.users.forEach((u) => {
+          prevUsersMap.set(normalizePayrollUserId(u.userId), u);
+        });
+      }
 
-    const prevUsersMap = new Map<string, UserPayroll>();
-    if (prev?.users) {
-      prev.users.forEach((u) => {
-        prevUsersMap.set(normalizePayrollUserId(u.userId), u);
+      mergedUsers = next.users.map((u) => {
+        const id = normalizePayrollUserId(u.userId);
+        const prevUser = prevUsersMap.get(id);
+        const previousBalanceUSD =
+          u.previousBalanceUSD ??
+          prevUser?.previousBalanceUSD ??
+          previousMonthUSDRef.current[id] ??
+          0;
+
+        if (previousBalanceUSD !== 0) {
+          previousMonthUSDRef.current[id] = previousBalanceUSD;
+        }
+
+        return { ...u, previousBalanceUSD };
       });
     }
 
-    const mergedUsers = next.users.map((u) => {
-      const id = normalizePayrollUserId(u.userId);
-      const prevUser = prevUsersMap.get(id);
-      const previousBalanceUSD =
-        u.previousBalanceUSD ??
-        prevUser?.previousBalanceUSD ??
-        previousMonthUSDRef.current[id] ??
-        0;
-
-      if (previousBalanceUSD !== 0) {
-        previousMonthUSDRef.current[id] = previousBalanceUSD;
+    // Обробка percentageUsers (працівники з відсотком)
+    let mergedPercentageUsers = next.percentageUsers;
+    if (next.percentageUsers && Array.isArray(next.percentageUsers)) {
+      const prevPercentageUsersMap = new Map<string, PercentageUserPayroll>();
+      if (prev?.percentageUsers) {
+        prev.percentageUsers.forEach((u) => {
+          prevPercentageUsersMap.set(normalizePayrollUserId(u.userId), u);
+        });
       }
 
-      return { ...u, previousBalanceUSD };
-    });
+      mergedPercentageUsers = next.percentageUsers.map((u) => {
+        const id = normalizePayrollUserId(u.userId);
+        const prevUser = prevPercentageUsersMap.get(id);
+        
+        // Зберігаємо важливі поля з попереднього стану, якщо вони відсутні в новому
+        return {
+          ...u,
+          manualPreviousBalance: u.manualPreviousBalance ?? prevUser?.manualPreviousBalance ?? 0,
+          balance: u.balance ?? prevUser?.balance ?? 0
+        };
+      });
+    }
 
-    return { ...next, users: mergedUsers };
+    return { 
+      ...next, 
+      users: mergedUsers,
+      percentageUsers: mergedPercentageUsers
+    };
   };
 
-  const updatePayrollFromApi = (newPayroll: Payroll | null) => {
+  const updatePayrollFromApi = (newPayroll: Payroll | null, options?: { notify?: boolean }) => {
     setPayroll((prev) => mergePayrollState(prev, newPayroll));
+    
+    if (options?.notify !== false && typeof window !== 'undefined' && newPayroll) {
+      notifyPayrollDataUpdated(newPayroll.year, newPayroll.month);
+    }
   };
 
   const getWorkingDays = (year: number, month: number): number => {
@@ -778,6 +814,33 @@ export default function PayrollPage() {
       }, 100);
     }
   }, [selectedYear, selectedMonth, userPermissions, clearAllCaches]);
+
+  // Слухаємо оновлення продажів/payroll (та сама вкладка та інші вкладки)
+  useEffect(() => {
+    const unsubscribe = subscribePayrollUpdates(({ year, month }, source) => {
+      if (selectedYear !== year || selectedMonth !== month || isHandlingPayrollEventRef.current) {
+        return;
+      }
+
+      isHandlingPayrollEventRef.current = true;
+      lastFetchedEarningsRef.current = null;
+
+      const finish = () => {
+        window.setTimeout(() => {
+          isHandlingPayrollEventRef.current = false;
+        }, 300);
+      };
+
+      if (source === 'sales') {
+        void fetchPayroll({ silent: true, skipEarningsSync: true }).finally(finish);
+        return;
+      }
+
+      void fetchPayroll({ silent: true, skipEarningsSync: true }).finally(finish);
+    });
+
+    return unsubscribe;
+  }, [selectedYear, selectedMonth]);
 
   // Видаляємо дублюючий useEffect, який може спричиняти рекурсію з fetchPayroll
 
@@ -1446,8 +1509,9 @@ export default function PayrollPage() {
   // Не завантажуємо курси автоматично - вони мають бути збережені в БД при створенні виплати
   // Користувач може ввести курс вручну через діалог, якщо він не встановлений
 
-  const fetchPayroll = async (options?: { silent?: boolean }) => {
+  const fetchPayroll = async (options?: { silent?: boolean; skipEarningsSync?: boolean }) => {
     const silent = options?.silent === true;
+    const skipEarningsSync = options?.skipEarningsSync === true;
     console.log('💼 fetchPayroll викликана:', { selectedYear, selectedMonth, silent });
     try {
       if (!silent) {
@@ -1568,13 +1632,13 @@ export default function PayrollPage() {
           });
           setPercentagePayroll(filteredUsers);
           
-          // Завжди синхронізуємо дані з earnings для працівників з відсотковою оплатою
-          // щоб переконатися, що calculatedAmount актуальний незалежно від режиму перегляду
-          // Використовуємо forceRefresh = true, щоб завжди оновлювати данні
-          // ВИДАЛЕНО захист від оновлення при наявності виплат - це призводило до проблем з відображенням чіпів
-          setTimeout(() => {
-            fetchEarnings(true); // Примусове оновлення даних
-          }, 100);
+          if (!skipEarningsSync) {
+            // Завжди синхронізуємо дані з earnings для працівників з відсотковою оплатою
+            // щоб переконатися, що calculatedAmount актуальний незалежно від режиму перегляду
+            setTimeout(() => {
+              fetchEarnings(true);
+            }, 100);
+          }
         } else {
           setPercentagePayroll([]);
         }
@@ -1592,7 +1656,8 @@ export default function PayrollPage() {
     }
   };
 
-  const fetchEarnings = async (forceRefresh: boolean = false) => {
+  const fetchEarnings = async (forceRefresh: boolean = false, options?: { silent?: boolean }) => {
+    const silent = options?.silent === true;
     console.log('🔍 fetchEarnings викликана:', { 
       forceRefresh, 
       selectedYear, 
@@ -1630,7 +1695,9 @@ export default function PayrollPage() {
     
     try {
       earningsLoadingRef.current = true;
-      setEarningsLoading(true);
+      if (!silent) {
+        setEarningsLoading(true);
+      }
       
       // Завантажуємо дані з /api/sales з пагінацією для отримання всіх записів
       const startDate = new Date(selectedYear, selectedMonth - 1, 1);
@@ -2191,8 +2258,8 @@ export default function PayrollPage() {
           if (syncResponse.ok) {
             const syncData = await syncResponse.json();
             if (syncData.payroll) {
-              // Оновлюємо payroll, зберігаючи обчислені USD-залишки з попереднього місяця
-              updatePayrollFromApi(syncData.payroll);
+              updatePayrollFromApi(syncData.payroll, { notify: false });
+              
               if (syncData.payroll.percentageUsers) {
                 // Переконуємося, що manualPreviousBalance правильно завантажується
                 const updatedUsers = syncData.payroll.percentageUsers.map((u: any) => ({
@@ -2235,7 +2302,9 @@ export default function PayrollPage() {
       showNotification('Помилка завантаження заробітку', 'error');
       setEarnings([]);
     } finally {
-      setEarningsLoading(false);
+      if (!silent) {
+        setEarningsLoading(false);
+      }
       earningsLoadingRef.current = false;
       // Зберігаємо інформацію про останнє завантаження (без viewMode, оскільки earnings тепер незалежні від режиму)
       lastFetchedEarningsRef.current = {
@@ -3013,6 +3082,12 @@ export default function PayrollPage() {
           
           if (isEditing) {
             showNotification('Виплату успішно оновлено', 'success');
+            
+            // Сповіщаємо профіль про оновлення даних при редагуванні виплат
+            if (typeof window !== 'undefined') {
+              notifyPayrollDataUpdated(selectedYear, selectedMonth);
+            }
+            
             // Оновлюємо дані відомості лише якщо API повернув відомість за обраний період (інакше перезавантажуємо поточний місяць)
             if (data.payroll) {
               const payrollYear = (data.payroll as any).year;
@@ -3047,6 +3122,11 @@ export default function PayrollPage() {
         
       if (addedCount > 0) {
         showNotification(`Додано ${addedCount} ${addedCount === 1 ? 'запис' : addedCount < 5 ? 'записи' : 'записів'} про отримання коштів`, 'success');
+        
+        // Сповіщаємо профіль про оновлення даних при додаванні виплат
+        if (typeof window !== 'undefined') {
+          notifyPayrollDataUpdated(selectedYear, selectedMonth);
+        }
       }
         
       setPaymentDialogOpen(false);
@@ -3334,6 +3414,12 @@ export default function PayrollPage() {
               if (data.payroll) {
                 updatePayrollFromApi(data.payroll);
               }
+              
+              // Сповіщаємо профіль про оновлення даних при видаленні виплати
+              if (typeof window !== 'undefined') {
+                notifyPayrollDataUpdated(selectedYear, selectedMonth);
+              }
+              
               showNotification('Запис про отримання коштів видалено', 'success');
             } else {
               const error = await response.json();
@@ -3574,6 +3660,12 @@ export default function PayrollPage() {
                 setPercentagePayroll(filteredUsers);
               }
             }
+            
+            // Сповіщаємо профіль про оновлення даних при видаленні виплати працівника з відсотком
+            if (typeof window !== 'undefined') {
+              notifyPayrollDataUpdated(selectedYear, selectedMonth);
+            }
+            
             showNotification('Запис про отримання коштів видалено', 'success');
           } else {
             const error = await response.json();
@@ -3706,6 +3798,11 @@ export default function PayrollPage() {
         
         // Перезавантажуємо дані для переконання, що все синхронізовано
         await fetchPayroll();
+        
+        // Сповіщаємо профіль про оновлення даних для очищення кешу
+        if (typeof window !== 'undefined') {
+          notifyPayrollDataUpdated(selectedYear, selectedMonth);
+        }
       } else {
         const error = await response.json();
         showNotification(error.error || 'Помилка збереження', 'error');

@@ -78,10 +78,17 @@ export async function GET(request: NextRequest) {
         });
 
         if (userPercentage) {
-          console.log(`Відомість ${payroll.year}-${payroll.month}: нараховано ${userPercentage.calculatedAmount || 0}, виплачено ${userPercentage.receivedAmount || 0}`);
+          const manualPreviousBalance = userPercentage.manualPreviousBalance !== undefined && userPercentage.manualPreviousBalance !== null
+            ? parseFloat(String(userPercentage.manualPreviousBalance)) || 0
+            : 0;
+          
+          console.log(`Відомість ${payroll.year}-${payroll.month}: нараховано ${userPercentage.calculatedAmount || 0}, manualPreviousBalance ${manualPreviousBalance}, виплачено ${userPercentage.receivedAmount || 0}`);
           
           // Додаємо нараховану суму за місяць
           totalPercentageBalance += userPercentage.calculatedAmount || 0;
+          
+          // Додаємо manualPreviousBalance
+          totalPercentageBalance += manualPreviousBalance;
           
           // Віднімаємо виплати
           if (userPercentage.payments && Array.isArray(userPercentage.payments)) {
@@ -156,16 +163,23 @@ export async function GET(request: NextRequest) {
         };
       }
 
+      // Перераховуємо баланс з урахуванням manualPreviousBalance та popереднього місяця
+      const manualPreviousBalance = userPercentage.manualPreviousBalance !== undefined && userPercentage.manualPreviousBalance !== null
+        ? parseFloat(String(userPercentage.manualPreviousBalance)) || 0
+        : 0;
+      
+      const recalculatedBalance = (userPercentage.calculatedAmount || 0) + previousMonthBalance + manualPreviousBalance - (userPercentage.receivedAmount || 0);
+
       const currentMonthPayments = userPercentage.payments && Array.isArray(userPercentage.payments)
         ? userPercentage.payments.reduce((sum: number, payment: any) => sum + (payment.amount || 0), 0)
         : 0;
 
-      console.log(`Дані за ${targetYear}-${targetMonth}: нараховано ${userPercentage.calculatedAmount || 0}, баланс у відомості ${userPercentage.balance || 0}, залишок за попередні періоди ${userPercentage.manualPreviousBalance || 0}, виплати за місяць ${currentMonthPayments}`);
+      console.log(`Дані за ${targetYear}-${targetMonth}: нараховано ${userPercentage.calculatedAmount || 0}, баланс у відомості ${userPercentage.balance || 0}, залишок за попередні періоди ${manualPreviousBalance}, виплати за місяць ${currentMonthPayments}, перерахований баланс ${recalculatedBalance}`);
 
       return {
         calculatedAmount: userPercentage.calculatedAmount || 0,
-        balance: userPercentage.balance || 0,
-        manualPreviousBalance: userPercentage.manualPreviousBalance || 0,
+        balance: recalculatedBalance, // Використовуємо перерахований баланс
+        manualPreviousBalance: manualPreviousBalance,
         payments: userPercentage.payments || [],
         currentMonthPayments
       };

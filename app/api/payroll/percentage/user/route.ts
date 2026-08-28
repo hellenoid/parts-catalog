@@ -88,6 +88,47 @@ export async function GET(request: NextRequest) {
         console.log(`Створено запис для користувача ${targetUser._id} у відомості ${year}-${month}`);
       }
 
+      // Перераховуємо баланс з урахуванням попереднього місяця та manualPreviousBalance
+      let previousBalance = 0;
+      let previousMonth = parseInt(month) - 1;
+      let previousYear = parseInt(year);
+      if (previousMonth === 0) {
+        previousMonth = 12;
+        previousYear = year ? parseInt(year) - 1 : previousYear - 1;
+      }
+
+      const previousPayroll = await Payroll.findOne({
+        year: previousYear,
+        month: previousMonth
+      }).lean();
+
+      if (previousPayroll && previousPayroll.percentageUsers) {
+        const targetUserId = targetUser._id.toString();
+        const previousUserData = previousPayroll.percentageUsers.find((pu: any) => {
+          const puId = typeof pu.userId === 'object' && pu.userId !== null && '_id' in pu.userId
+            ? (pu.userId as any)._id.toString()
+            : String(pu.userId);
+          return puId === targetUserId;
+        });
+
+        if (previousUserData) {
+          previousBalance = previousUserData.balance || 0;
+        }
+      }
+
+      // Перераховуємо баланс: previousBalance + manualPreviousBalance + calculatedAmount - receivedAmount
+      const manualPreviousBalance = userPercentage.manualPreviousBalance !== undefined && userPercentage.manualPreviousBalance !== null
+        ? parseFloat(String(userPercentage.manualPreviousBalance)) || 0
+        : 0;
+      const recalculatedBalance = (userPercentage.calculatedAmount || 0) + previousBalance + manualPreviousBalance - (userPercentage.receivedAmount || 0);
+
+      // Оновлюємо баланс в об'єкті, який повертаємо
+      userPercentage = {
+        ...userPercentage,
+        balance: recalculatedBalance,
+        manualPreviousBalance: manualPreviousBalance
+      };
+
       return NextResponse.json({
         payroll: {
           year: payroll.year,
@@ -152,6 +193,47 @@ export async function GET(request: NextRequest) {
         userPercentage = newUserPercentage;
         console.log(`Створено запис для користувача ${currentUser._id} у відомості ${currentYear}-${currentMonth}`);
       }
+
+    // Перераховуємо баланс з урахуванням попереднього місяця та manualPreviousBalance
+    let previousBalance = 0;
+    let previousMonth = currentMonth - 1;
+    let previousYear = currentYear;
+    if (previousMonth === 0) {
+      previousMonth = 12;
+      previousYear = currentYear - 1;
+    }
+
+    const previousPayroll = await Payroll.findOne({
+      year: previousYear,
+      month: previousMonth
+    }).lean();
+
+    if (previousPayroll && previousPayroll.percentageUsers) {
+      const currentUserId = currentUser._id.toString();
+      const previousUserData = previousPayroll.percentageUsers.find((pu: any) => {
+        const puId = typeof pu.userId === 'object' && pu.userId !== null && '_id' in pu.userId
+          ? (pu.userId as any)._id.toString()
+          : String(pu.userId);
+        return puId === currentUserId;
+      });
+
+      if (previousUserData) {
+        previousBalance = previousUserData.balance || 0;
+      }
+    }
+
+    // Перераховуємо баланс: previousBalance + manualPreviousBalance + calculatedAmount - receivedAmount
+    const manualPreviousBalance = userPercentage.manualPreviousBalance !== undefined && userPercentage.manualPreviousBalance !== null
+      ? parseFloat(String(userPercentage.manualPreviousBalance)) || 0
+      : 0;
+    const recalculatedBalance = (userPercentage.calculatedAmount || 0) + previousBalance + manualPreviousBalance - (userPercentage.receivedAmount || 0);
+
+    // Оновлюємо баланс в об'єкті, який повертаємо
+    userPercentage = {
+      ...userPercentage,
+      balance: recalculatedBalance,
+      manualPreviousBalance: manualPreviousBalance
+    };
 
     return NextResponse.json({
       payroll: {

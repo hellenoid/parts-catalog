@@ -92,6 +92,7 @@ import ScrollToTop from '../components/ScrollToTop';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { formatDate } from '../lib/date-utils';
 import { getPartDisplayName } from '../lib/part-display-name';
+import { notifySalePayrollUpdated } from '@/lib/payroll-events';
 import SalesReportModal from '../reports/sales/SalesReportModal';
 
 // Універсальна функція для нормалізації ID до рядка
@@ -3790,6 +3791,10 @@ export default function SalesPage() {
       if (response.ok) {
         const savedSale = await response.json();
         showNotification(editingSale ? 'Продаж оновлено' : 'Продаж створено', 'success');
+
+        if (savedSale?.saleDate) {
+          notifySalePayrollUpdated(savedSale.saleDate);
+        }
         
         // Optimistic update - immediately update the local state
         const saleWithInvoiceData = await loadInvoiceDataForSale(savedSale);
@@ -4086,6 +4091,11 @@ export default function SalesPage() {
         const savedSale = await response.json();
         showNotification(editingSale ? 'Продаж оновлено' : 'Продаж створено', 'success');
         
+        // Сповіщаємо про оновлення даних відсотків для очищення кешу в профілі
+        if (savedSale?.saleDate) {
+          notifySalePayrollUpdated(savedSale.saleDate);
+        }
+        
         // Optimistic update - immediately update the local state
         const saleWithInvoiceData = await loadInvoiceDataForSale(savedSale);
         if (editingSale) {
@@ -4375,7 +4385,11 @@ export default function SalesPage() {
       });
 
       if (response.ok) {
+        const result = await response.json();
         showNotification('Продаж видалено', 'success');
+        if (result?.saleDate) {
+          notifySalePayrollUpdated(result.saleDate);
+        }
         deleteSaleOptimistically(saleToDelete);
       } else {
         showNotification('Помилка при видаленні продажу', 'error');
@@ -4424,6 +4438,9 @@ export default function SalesPage() {
       if (response.ok) {
         const updatedSale = await response.json();
         showNotification('Замовлення повернуто в роботу', 'success');
+        if (updatedSale?.saleDate) {
+          notifySalePayrollUpdated(updatedSale.saleDate);
+        }
         const saleWithInvoiceData = await loadInvoiceDataForSale(updatedSale);
         updateSaleOptimistically(saleWithInvoiceData);
         setEditingSale(updatedSale);
@@ -4683,6 +4700,9 @@ export default function SalesPage() {
       if (response.ok) {
         const updatedSale = await response.json();
         showNotification('Угоду видано', 'success');
+        if (updatedSale?.saleDate) {
+          notifySalePayrollUpdated(updatedSale.saleDate);
+        }
         const saleWithInvoiceData = await loadInvoiceDataForSale(updatedSale);
         updateSaleOptimistically(saleWithInvoiceData);
         setEditingSale(updatedSale);

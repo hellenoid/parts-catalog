@@ -71,6 +71,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Проходимо по всіх місяцях і розраховуємо накопичений баланс
+    let cumulativeBalance = 0;
     for (const payroll of allPayrolls) {
       console.log(`\nОбробка відомості за ${payroll.year}-${payroll.month}`);
       
@@ -85,10 +86,30 @@ export async function GET(request: NextRequest) {
         console.log(`Знайдено дані користувача:`);
         console.log(`  Calculated: ${userPercentage.calculatedAmount || 0}`);
         console.log(`  Balance: ${userPercentage.balance || 0}`);
+        console.log(`  ManualPreviousBalance: ${userPercentage.manualPreviousBalance || 0}`);
         console.log(`  Payments: ${userPercentage.payments?.length || 0} записів`);
         
-        // Додаємо нараховану суму за місяць
-        totalPercentageBalance += userPercentage.calculatedAmount || 0;
+        // Перераховуємо баланс з урахуванням накопиченого балансу та manualPreviousBalance
+        const manualPreviousBalance = userPercentage.manualPreviousBalance !== undefined && userPercentage.manualPreviousBalance !== null
+          ? parseFloat(String(userPercentage.manualPreviousBalance)) || 0
+          : 0;
+        
+        const calculatedAmount = userPercentage.calculatedAmount || 0;
+        const receivedAmount = userPercentage.receivedAmount || 0;
+        
+        // Накопичений баланс + нараховано + manualPreviousBalance - виплати
+        const monthlyBalance = cumulativeBalance + calculatedAmount + manualPreviousBalance - receivedAmount;
+        
+        // Оновлюємо накопичений баланс для наступного місяця
+        cumulativeBalance = monthlyBalance;
+        
+        console.log(`  Monthly balance calculation: ${cumulativeBalance} + ${calculatedAmount} + ${manualPreviousBalance} - ${receivedAmount} = ${monthlyBalance}`);
+        
+        // Додаємо нараховану суму за місяць до загального підрахунку
+        totalPercentageBalance += calculatedAmount;
+        
+        // Додаємо manualPreviousBalance до загального підрахунку
+        totalPercentageBalance += manualPreviousBalance;
         
         // Віднімаємо виплати
         if (userPercentage.payments && Array.isArray(userPercentage.payments)) {

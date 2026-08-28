@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { subscribePayrollUpdates } from '@/lib/payroll-events';
 import dynamic from 'next/dynamic';
 import {
   Box,
@@ -140,6 +141,7 @@ export default function ProfilePage() {
   const [currentUserRole, setCurrentUserRole] = useState<string | null>(null);
   // Кеш для даних та станів завантаження
   const [dataCache, setDataCache] = useState<{ [key: string]: any }>({});
+  const dataCacheRef = useRef<{ [key: string]: any }>({});
   const [loadingStates, setLoadingStates] = useState<{ [key: string]: boolean }>({});
   const [auctionsCumulativeBalance, setAuctionsCumulativeBalance] = useState<number>(0);
   const [collapsedSections, setCollapsedSections] = useState<{ [key: string]: boolean }>({
@@ -147,12 +149,12 @@ export default function ProfilePage() {
     percentagePayments: true
   });
 
-  // Рік починається з 2022 і автоматично додаються наступні
-  // Додаємо +1 рік вперед для можливості планування
+  // Рік починається з 2022, максимум поточний рік
   const currentYear = isClient ? new Date().getFullYear() : 2024; // Фоллбек на 2024 для SSR
+  const currentMonth = isClient ? new Date().getMonth() + 1 : 1; // Поточний місяць (1-12)
   const startYear = 2022;
-  const maxYear = selectedYear ? Math.max(selectedYear + 1, selectedYear) : currentYear + 1;
-  const years = selectedYear ? Array.from({ length: maxYear - startYear + 1 }, (_, i) => startYear + i).reverse() : [];
+  const maxYear = currentYear; // Обмежуємо поточним роком
+  const years = Array.from({ length: maxYear - startYear + 1 }, (_, i) => startYear + i).reverse();
 
   useEffect(() => {
     fetchUserProfile();
@@ -160,18 +162,51 @@ export default function ProfilePage() {
     fetchAllUsers();
   }, []);
 
+  const clearCacheForPeriod = (year: number, month: number) => {
+    const newCache = { ...dataCacheRef.current };
+    Object.keys(newCache).forEach(key => {
+      if (key.includes(`${year}_${month}`)) {
+        delete newCache[key];
+      }
+    });
+    dataCacheRef.current = newCache;
+    setDataCache(newCache);
+  };
+
+  const refreshPayrollData = async (forceRefresh = true, silent = false) => {
+    if (!selectedYear || !selectedMonth) return;
+
+    const userId = selectedUserId;
+    await Promise.all([
+      fetchPayrollData(userId, forceRefresh, silent),
+      fetchPercentageData(userId, forceRefresh, silent),
+      fetchEarningsData(userId, forceRefresh, silent),
+      fetchFullBalanceData(userId, forceRefresh),
+      fetchMonthlyBalanceData(userId, forceRefresh),
+      fetchAuctionsData(userId, forceRefresh),
+      fetchRestoredData(userId, forceRefresh),
+    ]);
+  };
+
+  // Слухаємо оновлення payroll/продажів (та сама вкладка та інші вкладки)
   useEffect(() => {
-    // Очищуємо кеш при зміні року/місяця для актуальності даних
+    const unsubscribe = subscribePayrollUpdates(async ({ year, month }) => {
+      console.log('🔄 Отримано подію оновлення payroll:', { year, month, selectedYear, selectedMonth, selectedUserId });
+
+      clearCacheForPeriod(year, month);
+
+      if (selectedYear === year && selectedMonth === month) {
+        await refreshPayrollData(true, true);
+      }
+    });
+
+    return unsubscribe;
+  }, [selectedYear, selectedMonth, selectedUserId]);
+
+  useEffect(() => {
+    // Очищаємо кеш при зміні року/місяця для актуальності даних
     if (selectedYear && selectedMonth) {
-      setDataCache(prev => {
-        const filtered = Object.keys(prev).filter(key => 
-          !key.includes(`${selectedYear}_${selectedMonth}`)
-        );
-        return filtered.reduce((acc, key) => {
-          acc[key] = prev[key];
-          return acc;
-        }, {} as any);
-      });
+      clearCacheForPeriod(selectedYear, selectedMonth);
     }
 
     // Очищуємо накопичувальний баланс при зміні користувача
@@ -314,7 +349,7 @@ export default function ProfilePage() {
     for (let month = 1; month < selectedMonth; month++) {
       const key = `auctions_balance_${selectedYear}_${month}`;
       
-      if (!dataCache[key]) {
+      if (!dataCacheRef.current[key]) {
         // Завантажуємо дані за попередній місяць
         try {
           const startDate = new Date(selectedYear, month - 1, 1);
@@ -354,14 +389,15 @@ export default function ProfilePage() {
             const monthBalance = monthRewards - monthPayments;
             
             // Кешуємо результат
-            setDataCache(prev => ({ ...prev, [key]: monthBalance }));
+            dataCacheRef.current = { ...dataCacheRef.current, [key]: monthBalance };
+            setDataCache({ ...dataCacheRef.current });
             totalBalance += monthBalance;
           }
         } catch (error) {
           console.error(`Error loading balance for ${selectedYear}-${month}:`, error);
         }
       } else {
-        totalBalance += dataCache[key];
+        totalBalance += dataCacheRef.current[key];
       }
     }
     
@@ -369,25 +405,25 @@ export default function ProfilePage() {
   };
 
   // Проста функція кешування
-  const fetchWithCache = async (key: string, fetchFn: () => Promise<any>) => {
-    // Перевіряємо кеш
-    if (dataCache[key]) {
+  const fetchWithCache = async (key: string, fetchFn: () => Promise<any>, forceRefresh = false) => {
+    if (!forceRefresh && dataCacheRef.current[key]) {
       console.log(`📦 Кеш для ${key}: використано з пам'яті`);
-      return dataCache[key];
+      return dataCacheRef.current[key];
     }
 
-    // Перевіряємо, чи вже завантажується
-    if (loadingStates[key]) {
+    if (!forceRefresh && loadingStates[key]) {
       console.log(`⏳ Кеш для ${key}: вже завантажується`);
-      return null; // Повертаємо null, якщо вже завантажується
+      return null;
     }
 
-    console.log(`🔄 Кеш для ${key}: початок завантаження`);
+    console.log(`🔄 Кеш для ${key}: початок завантаження${forceRefresh ? ' (примусово)' : ''}`);
     setLoadingStates(prev => ({ ...prev, [key]: true }));
 
     try {
       const data = await fetchFn();
-      setDataCache(prev => ({ ...prev, [key]: data }));
+      const newCache = { ...dataCacheRef.current, [key]: data };
+      dataCacheRef.current = newCache;
+      setDataCache(newCache);
       console.log(`✅ Кеш для ${key}: завантажено успішно`);
       return data;
     } catch (error) {
@@ -398,7 +434,7 @@ export default function ProfilePage() {
     }
   };
 
-  const fetchPayrollData = async (userId?: string | null) => {
+  const fetchPayrollData = async (userId?: string | null, forceRefresh = false, silent = false) => {
     if (!selectedYear || !selectedMonth) return;
     
     const key = `payroll_${userId || 'current'}_${selectedYear}_${selectedMonth}`;
@@ -406,18 +442,18 @@ export default function ProfilePage() {
       ? `/api/payroll/user?year=${selectedYear}&month=${selectedMonth}&userId=${userId}`
       : `/api/payroll/user?year=${selectedYear}&month=${selectedMonth}`;
     
-    setPayrollLoading(true);
+    if (!silent) setPayrollLoading(true);
     const data = await fetchWithCache(key, () => fetch(url, {
       method: 'GET',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-    }).then(res => res.ok ? res.json() : null));
+    }).then(res => res.ok ? res.json() : null), forceRefresh);
     
     if (data) setPayrollData(data);
-    setPayrollLoading(false);
+    if (!silent) setPayrollLoading(false);
   };
 
-  const fetchPercentageData = async (userId?: string | null) => {
+  const fetchPercentageData = async (userId?: string | null, forceRefresh = false, silent = false) => {
     if (!selectedYear || !selectedMonth) return;
     
     const key = `percentage_${userId || 'current'}_${selectedYear}_${selectedMonth}`;
@@ -427,20 +463,20 @@ export default function ProfilePage() {
     
     console.log('🔍 fetchPercentageData викликано:', { key, url, userId, selectedYear, selectedMonth });
     
-    setPercentageLoading(true);
+    if (!silent) setPercentageLoading(true);
     const data = await fetchWithCache(key, () => fetch(url, {
       method: 'GET',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-    }).then(res => res.ok ? res.json() : null));
+    }).then(res => res.ok ? res.json() : null), forceRefresh);
     
     console.log('📊 fetchPercentageData отримав дані:', { key, data });
     
     if (data) setPercentageData(data);
-    setPercentageLoading(false);
+    if (!silent) setPercentageLoading(false);
   };
 
-  const fetchEarningsData = async (userId?: string | null) => {
+  const fetchEarningsData = async (userId?: string | null, forceRefresh = false, silent = false) => {
     if (!selectedYear || !selectedMonth) return;
     
     const key = `earnings_${userId || 'current'}_${selectedYear}_${selectedMonth}`;
@@ -450,17 +486,17 @@ export default function ProfilePage() {
     
     console.log('🔍 fetchEarningsData викликано:', { key, url, userId, selectedYear, selectedMonth });
     
-    setEarningsLoading(true);
+    if (!silent) setEarningsLoading(true);
     const data = await fetchWithCache(key, () => fetch(url, {
       method: 'GET',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-    }).then(res => res.ok ? res.json() : null));
+    }).then(res => res.ok ? res.json() : null), forceRefresh);
     
     console.log('📊 fetchEarningsData отримав дані:', { key, data });
     
     if (data) setEarningsData(data);
-    setEarningsLoading(false);
+    if (!silent) setEarningsLoading(false);
   };
 
   // Функція для синхронізації даних відсотків з earnings в percentageUsers
@@ -590,26 +626,15 @@ export default function ProfilePage() {
         
         if (syncResponse.ok) {
           console.log('✅ Дані відсотків успішно синхронізовано для профілю');
-          // Оновлюємо кеш, щоб отримати свіжі дані
-          setDataCache(prev => {
-            const filtered = Object.keys(prev).filter(key => 
-              key.includes(`percentage_${selectedUserId || 'current'}_${selectedYear}_${selectedMonth}`) ||
-              key.includes(`fullBalance_${selectedUserId || 'current'}_${selectedYear}_${selectedMonth}`) ||
-              key.includes(`monthlyBalance_${selectedUserId || 'current'}_${selectedYear}_${selectedMonth}`) ||
-              key.includes(`earnings_${selectedUserId || 'current'}_${selectedYear}_${selectedMonth}`)
-            );
-            return filtered.reduce((acc, key) => {
-              acc[key] = prev[key];
-              return acc;
-            }, {} as any);
-          });
-          // Примусово перезавантажуємо дані earnings та percentage
+          clearCacheForPeriod(selectedYear, selectedMonth);
           if (selectedUserId) {
-            fetchEarningsData(selectedUserId);
-            fetchPercentageData(selectedUserId);
+            fetchEarningsData(selectedUserId, true);
+            fetchPercentageData(selectedUserId, true);
+            fetchPayrollData(selectedUserId, true);
           } else {
-            fetchEarningsData();
-            fetchPercentageData();
+            fetchEarningsData(undefined, true);
+            fetchPercentageData(undefined, true);
+            fetchPayrollData(undefined, true);
           }
         } else {
           console.log('❌ Помилка синхронізації даних відсотків');
@@ -620,7 +645,7 @@ export default function ProfilePage() {
     }
   };
 
-  const fetchFullBalanceData = async (userId?: string | null) => {
+  const fetchFullBalanceData = async (userId?: string | null, forceRefresh = false) => {
     if (!selectedYear || !selectedMonth) return;
     
     const key = `fullBalance_${userId || 'current'}_${selectedYear}_${selectedMonth}`;
@@ -632,12 +657,12 @@ export default function ProfilePage() {
       method: 'GET',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-    }).then(res => res.ok ? res.json() : null));
+    }).then(res => res.ok ? res.json() : null), forceRefresh);
     
     if (data) setFullBalanceData(data);
   };
 
-  const fetchMonthlyBalanceData = async (userId?: string | null) => {
+  const fetchMonthlyBalanceData = async (userId?: string | null, forceRefresh = false) => {
     if (!selectedYear || !selectedMonth) return;
     
     const key = `monthlyBalance_${userId || 'current'}_${selectedYear}_${selectedMonth}`;
@@ -649,12 +674,12 @@ export default function ProfilePage() {
       method: 'GET',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-    }).then(res => res.ok ? res.json() : null));
+    }).then(res => res.ok ? res.json() : null), forceRefresh);
     
     if (data) setMonthlyBalanceData(data);
   };
 
-  const fetchAuctionsData = async (userId?: string | null) => {
+  const fetchAuctionsData = async (userId?: string | null, forceRefresh = false) => {
     if (!selectedYear || !selectedMonth) return;
     
     // Формуємо дати для фільтрації
@@ -674,7 +699,7 @@ export default function ProfilePage() {
       method: 'GET',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-    }).then(res => res.ok ? res.json() : null));
+    }).then(res => res.ok ? res.json() : null), forceRefresh);
     
     console.log('📊 ОТРИМАНО ДАНІ АУКЦІОНІВ ДЛЯ ПРОФІЛЮ:', { 
       key, 
@@ -690,7 +715,7 @@ export default function ProfilePage() {
     setAuctionsLoading(false);
   };
 
-  const fetchRestoredData = async (userId?: string | null) => {
+  const fetchRestoredData = async (userId?: string | null, forceRefresh = false) => {
     if (!selectedYear || !selectedMonth) return;
     
     // Формуємо дати для фільтрації
@@ -709,7 +734,7 @@ export default function ProfilePage() {
       method: 'GET',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-    }).then(res => res.ok ? res.json() : null));
+    }).then(res => res.ok ? res.json() : null), forceRefresh);
     
     console.log('📊 ОТРИМАНО ДАНІ ВІДНОВЛЕНИХ АВТО ДЛЯ ПРОФІЛЮ:', { 
       key, 
@@ -1544,11 +1569,20 @@ export default function ProfilePage() {
                       {[
                         'Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень',
                         'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'
-                      ].map((month, index) => (
-                        <MenuItem key={index + 1} value={index + 1}>
-                          {month}
-                        </MenuItem>
-                      ))}
+                      ]
+                        .map((month, index) => {
+                          const monthNumber = index + 1;
+                          // Якщо обрано поточний рік, показуємо тільки місяці до поточного включно
+                          if (selectedYear === currentYear && monthNumber > currentMonth) {
+                            return null;
+                          }
+                          return (
+                            <MenuItem key={monthNumber} value={monthNumber}>
+                              {month}
+                            </MenuItem>
+                          );
+                        })
+                        .filter(Boolean)}
                     </Select>
                   </FormControl>
                 </Box>
@@ -2623,3 +2657,7 @@ export default function ProfilePage() {
     </Box>
   );
 }
+
+
+
+

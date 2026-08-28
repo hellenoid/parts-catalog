@@ -444,7 +444,7 @@ export async function GET(request: NextRequest) {
           }
         }
         
-        // Обробляємо percentageUsers - переконуємося, що manualPreviousBalance правильно завантажується
+        // Обробляємо percentageUsers - перераховуємо баланс з урахуванням попереднього місяця та manualPreviousBalance
         if (payroll && payroll.percentageUsers && Array.isArray(payroll.percentageUsers)) {
           payroll.percentageUsers = payroll.percentageUsers.map((u: any) => {
             // Переконуємося, що manualPreviousBalance є числом
@@ -452,11 +452,97 @@ export async function GET(request: NextRequest) {
               ? parseFloat(u.manualPreviousBalance) || 0
               : 0;
             
+            // Нормалізуємо userId
+            let uId: string;
+            if (!u.userId) {
+              uId = '';
+            } else if (typeof u.userId === 'object' && u.userId !== null && '_id' in u.userId) {
+              uId = (u.userId as any)._id.toString();
+            } else if (u.userId instanceof mongoose.Types.ObjectId) {
+              uId = u.userId.toString();
+            } else {
+              uId = String(u.userId);
+            }
+            
+            // Отримуємо залишок з попереднього місяця для цього користувача
+            let previousBalance = 0;
+            if (previousPayroll && previousPayroll.percentageUsers && Array.isArray(previousPayroll.percentageUsers)) {
+              const previousUserData = previousPayroll.percentageUsers.find((pu: any) => {
+                let puId: string;
+                
+                // Нормалізуємо userId попереднього користувача
+                if (!pu.userId) return false;
+                if (typeof pu.userId === 'object' && pu.userId !== null && '_id' in pu.userId) {
+                  puId = (pu.userId as any)._id.toString();
+                } else if (pu.userId instanceof mongoose.Types.ObjectId) {
+                  puId = pu.userId.toString();
+                } else {
+                  puId = String(pu.userId);
+                }
+                
+                return uId.trim() === puId.trim();
+              });
+              
+              if (previousUserData) {
+                previousBalance = previousUserData.balance || 0;
+              }
+            }
+            
+            // Перераховуємо баланс: previousBalance + manualPreviousBalance + calculatedAmount - receivedAmount
+            const recalculatedBalance = (u.calculatedAmount || 0) + previousBalance + manualPreviousBalance - (u.receivedAmount || 0);
+            
             return {
               ...u,
-              manualPreviousBalance: manualPreviousBalance
+              manualPreviousBalance: manualPreviousBalance,
+              balance: recalculatedBalance
             };
           });
+          
+          // Оновлюємо баланси в базі даних для percentageUsers
+          if (payrollDoc && payrollDoc.percentageUsers) {
+            let needsPercentageUpdate = false;
+            payroll.percentageUsers.forEach((u: any) => {
+              // Нормалізуємо userId для пошуку
+              let uId: string;
+              if (!u.userId) return;
+              if (typeof u.userId === 'object' && u.userId !== null && '_id' in u.userId) {
+                uId = (u.userId as any)._id.toString();
+              } else if (u.userId instanceof mongoose.Types.ObjectId) {
+                uId = u.userId.toString();
+              } else {
+                uId = String(u.userId);
+              }
+              
+              // Знаходимо користувача в базі даних
+              const dbUser = payrollDoc.percentageUsers.find((pu: any) => {
+                let puId: string;
+                if (!pu.userId) return false;
+                if (typeof pu.userId === 'object' && pu.userId !== null && '_id' in pu.userId) {
+                  puId = (pu.userId as any)._id.toString();
+                } else if (pu.userId instanceof mongoose.Types.ObjectId) {
+                  puId = pu.userId.toString();
+                } else {
+                  puId = String(pu.userId);
+                }
+                return uId.trim() === puId.trim();
+              });
+              
+              if (dbUser) {
+                // Оновлюємо баланс, якщо він відрізняється
+                if (dbUser.balance !== u.balance || dbUser.manualPreviousBalance !== u.manualPreviousBalance) {
+                  dbUser.balance = u.balance;
+                  dbUser.manualPreviousBalance = u.manualPreviousBalance;
+                  needsPercentageUpdate = true;
+                }
+              }
+            });
+            
+            if (needsPercentageUpdate) {
+              payrollDoc.markModified('percentageUsers');
+              await payrollDoc.save();
+              console.log('GET: Оновлено баланси в базі даних для percentageUsers', payrollYear, payrollMonth);
+            }
+          }
         }
       }
       
