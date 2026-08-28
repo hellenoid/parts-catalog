@@ -4846,7 +4846,7 @@ export default function SalesPage() {
     }
   };
 
-  const copyOrderToGoogleSheets = async (table: 1 | 2) => {
+  const copyOrderToGoogleSheets = async (table: '1a' | '1b' | 2) => {
     try {
       if (!editingSale) {
         showNotification('Спочатку збережіть або відкрийте замовлення', 'error');
@@ -4898,20 +4898,55 @@ export default function SalesPage() {
         const qty = (item.quantity || 1) - (item.returnedQuantity || 0);
         return {
           ...item,
-          effectiveQuantity: qty > 0 ? qty : item.quantity || 1
+          effectiveQuantity: qty > 0 ? qty : 0
         };
       });
 
-      const sum1USD = effectiveItems.reduce((sum, item) => {
+      // Розрахунок компонентів суми для Суми #1 (як в інтерфейсі)
+      const sum1 = effectiveItems.reduce((sum, item) => {
         const price1 = item.price1 ?? item.price ?? 0;
+        return sum + (price1 * item.effectiveQuantity);
+      }, 0);
+      const sum2 = effectiveItems.reduce((sum, item) => {
         const price2 = item.price2 ?? 0;
+        return sum + (price2 * item.effectiveQuantity);
+      }, 0);
+      const totalExtra = effectiveItems.reduce((sum, item) => {
         const priceExtra = item.priceExtra ?? 0;
         const priceExtraPlus = item.priceExtraPlus ?? 0;
-        return sum + (price1 + price2 + priceExtra + priceExtraPlus) * item.effectiveQuantity;
+        return sum + ((priceExtra + priceExtraPlus) * item.effectiveQuantity);
       }, 0);
 
       const usdRateToUse = usdRate && usdRate > 0 ? usdRate : 0;
-      const sum1UAH = usdRateToUse > 0 ? Math.round(sum1USD * usdRateToUse) : 0;
+      
+      // Розрахунок Суми #1 з урахуванням declaredValue (як в інтерфейсі)
+      let sum1UAH;
+      let totalSumUAH; // Загальна сума (Всього)
+      
+      if (declaredValue && declaredValue > 0 && usdRateToUse > 0) {
+        // Розподіляємо declaredValue пропорційно між sum1, sum2, totalExtra
+        const sumExtraPlus = effectiveItems.reduce((sum, item) => {
+          const priceExtraPlus = item.priceExtraPlus ?? 0;
+          return sum + (priceExtraPlus * item.effectiveQuantity);
+        }, 0);
+        
+        const orderValueExtraPlus = Math.round(sumExtraPlus * usdRateToUse);
+        const declaredValueWithoutExtraPlus = declaredValue - orderValueExtraPlus;
+        const totalWeight = sum1 + sum2 + totalExtra;
+        
+        if (totalWeight > 0 && declaredValueWithoutExtraPlus > 0) {
+          sum1UAH = Math.round(declaredValueWithoutExtraPlus * (sum1 / totalWeight));
+        } else {
+          sum1UAH = 0;
+        }
+        
+        // Загальна сума = declaredValue
+        totalSumUAH = declaredValue;
+      } else {
+        // Якщо declaredValue не встановлено, використовуємо стандартний розрахунок
+        sum1UAH = usdRateToUse > 0 ? Math.round(sum1 * usdRateToUse) : 0;
+        totalSumUAH = usdRateToUse > 0 ? Math.round((sum1 + sum2 + totalExtra) * usdRateToUse) : 0;
+      }
 
       const prepaymentUAH =
         paymentInfo?.prepaymentAmount && paymentInfo.prepaymentAmount > 0
@@ -4991,42 +5026,46 @@ export default function SalesPage() {
 
       let text = '';
 
-      if (table === 1) {
-        const note1Parts: string[] = [];
-        if (deliveryMethod === 'self-pickup') {
-          note1Parts.push('Самовивіз');
-        } else if (recipientFullName) {
-          note1Parts.push(recipientFullName);
-        }
-        if (saleItems.length > 0 && saleItems[0].brandModel) {
-          note1Parts.push(saleItems[0].brandModel as string);
-        }
-        const note1 = note1Parts.join(' ');
+      // Спільні змінні для Таблиць 1a та 1b
+      const note1Parts: string[] = [];
+      if (deliveryMethod === 'self-pickup') {
+        note1Parts.push('Самовивіз');
+      } else if (recipientFullName) {
+        note1Parts.push(recipientFullName);
+      }
+      if (saleItems.length > 0 && saleItems[0].brandModel) {
+        note1Parts.push(saleItems[0].brandModel as string);
+      }
+      const note1 = note1Parts.join(' ');
 
-        // Примітка в другій частині: номер накладної (НП) або номер замовлення (Самовивіз) — логіка як у робочому 123, + fallback з invoiceData
-        const note2 =
-          deliveryMethod === 'self-pickup'
-            ? editingSale.saleNumber
-              ? editingSale.saleNumber.replace(/^#/, '')
-              : ''
-            : (mainInvoice?.documentNumber ?? (editingSale as any)?.invoiceData?.[0]?.documentNumber ?? '');
+      // Примітка в другій частині: номер накладної (НП) або номер замовлення (Самовивіз) — логіка як у робочому 123, + fallback з invoiceData
+      const note2 =
+        deliveryMethod === 'self-pickup'
+          ? editingSale.saleNumber
+            ? editingSale.saleNumber.replace(/^#/, '')
+            : ''
+          : (mainInvoice?.documentNumber ?? (editingSale as any)?.invoiceData?.[0]?.documentNumber ?? '');
 
+      // Друга частина: якщо "Надходження" порожнє — і "Дата" порожня; при заповнених — додаємо дату отримання та Витрати
+      const income2 = totalAfterpayment ? totalAfterpayment.toString().replace('.', ',') : '';
+      const date2 = totalAfterpayment ? shipmentDate : '';
+      const hasSecondBlock = !!(totalAfterpayment && shipmentDate);
+      const receiptDateForTable1 = receiptDateTimeRaw ? formatDate(receiptDateTimeRaw) : '';
+      const expenses2 = hasSecondBlock ? totalAfterpayment.toString().replace('.', ',') : '';
+
+      if (table === '1a') {
         // Перша частина: "Дата" — завжди з замовлення (orderDate). "Надходження": НП = передоплата, Самовивіз = Сума #1; якщо 0 — показуємо "0"
+        // Особливий випадок для НП: якщо Сума угоди > Сума #1 і є Контроль оплати, то використовуємо Сума #1 - Контроль оплати
         const prepaymentFirstBlock =
           deliveryMethod === 'nova-poshta'
-            ? Math.max(0, (declaredValue ?? 0) - (totalAfterpayment ?? 0))
+            ? (declaredValue && declaredValue > sum1UAH && totalAfterpayment > 0
+                ? Math.max(0, sum1UAH - totalAfterpayment)
+                : Math.max(0, (declaredValue ?? 0) - (totalAfterpayment ?? 0)))
             : sum1UAH ?? 0;
         const income1Value = prepaymentFirstBlock > 0 || (deliveryMethod === 'self-pickup' && sum1UAH) ? (prepaymentFirstBlock || sum1UAH || 0) : 0;
         const income1 = income1Value.toString().replace('.', ',');
         // Перша дата — як у Таблиці 2: самовивіз = дата замовлення, НП = дата накладної
         const date1 = (deliveryMethod === 'self-pickup' ? orderDate : shipmentDate) || '';
-
-        // Друга частина: якщо "Надходження" порожнє — і "Дата" порожня; при заповнених — додаємо дату отримання та Витрати
-        const income2 = totalAfterpayment ? totalAfterpayment.toString().replace('.', ',') : '';
-        const date2 = totalAfterpayment ? shipmentDate : '';
-        const hasSecondBlock = !!(totalAfterpayment && shipmentDate);
-        const receiptDateForTable1 = receiptDateTimeRaw ? formatDate(receiptDateTimeRaw) : '';
-        const expenses2 = hasSecondBlock ? totalAfterpayment.toString().replace('.', ',') : '';
 
         const row = [
           date1,
@@ -5045,12 +5084,23 @@ export default function SalesPage() {
         ];
 
         text = row.join('\t');
+      } else if (table === '1b') {
+        // Таблиця 1b: специфічні дані для окремого відстеження
+        const row = [
+          receiptDateForTable1,     // 1. Дата отримання
+          expenses2,                 // 2. Витрати (накладений платіж)
+          '',                        // 3. Порожня
+          '',                        // 4. Порожня
+          `${note1} ${note2}`.trim() // 5. Примітка 1 + Примітка 2
+        ];
+
+        text = row.join('\t');
       } else {
         const rows: string[] = [];
-        // У Таблицю 2 потрапляють лише позиції з заповненою Ціною #1
+        // У Таблицю 2 потрапляють лише позиції з заповненою Ціною #1 та не повернуті (effectiveQuantity > 0)
         const itemsForTable2 = effectiveItems.filter(item => {
           const p = item.price1 ?? item.price ?? 0;
-          return p > 0;
+          return p > 0 && item.effectiveQuantity > 0;
         });
 
         itemsForTable2.forEach((item, index) => {
@@ -5092,8 +5142,8 @@ export default function SalesPage() {
               : '';
 
           const totalSumUAHForRow =
-            index === 0 && sum1UAH
-              ? sum1UAH.toString().replace('.', ',')
+            index === 0 && totalSumUAH
+              ? totalSumUAH.toString().replace('.', ',')
               : '';
 
           let paymentForm = '';
@@ -5158,8 +5208,10 @@ export default function SalesPage() {
       }
 
       showNotification(
-        table === 1
-          ? 'Рядок для Таблиці 1 скопійовано у буфер обміну'
+        table === '1a'
+          ? 'Рядок для Таблиці 1a скопійовано у буфер обміну'
+          : table === '1b'
+          ? 'Рядок для Таблиці 1b скопійовано у буфер обміну'
           : 'Рядки для Таблиці 2 скопійовано у буфер обміну',
         'success'
       );
@@ -5169,8 +5221,12 @@ export default function SalesPage() {
     }
   };
 
-  const handleCopyOrderToGoogleSheetsTable1 = async () => {
-    await copyOrderToGoogleSheets(1);
+  const handleCopyOrderToGoogleSheetsTable1a = async () => {
+    await copyOrderToGoogleSheets('1a');
+  };
+
+  const handleCopyOrderToGoogleSheetsTable1b = async () => {
+    await copyOrderToGoogleSheets('1b');
   };
 
   const handleCopyOrderToGoogleSheetsTable2 = async () => {
@@ -6910,11 +6966,20 @@ export default function SalesPage() {
                   <Button
                     variant="outlined"
                     color="secondary"
-                    onClick={handleCopyOrderToGoogleSheetsTable1}
+                    onClick={handleCopyOrderToGoogleSheetsTable1a}
                     size={isMobile ? 'small' : 'medium'}
                     sx={{ mr: { xs: 0, sm: 1 } }}
                   >
-                    Sheets – Таблиця 1
+                    Sheets – Таблиця 1a
+                  </Button>
+                  <Button
+                    variant="outlined"
+                    color="secondary"
+                    onClick={handleCopyOrderToGoogleSheetsTable1b}
+                    size={isMobile ? 'small' : 'medium'}
+                    sx={{ mr: { xs: 0, sm: 1 } }}
+                  >
+                    Sheets – Таблиця 1b
                   </Button>
                   <Button
                     variant="outlined"
