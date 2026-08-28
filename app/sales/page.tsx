@@ -82,7 +82,8 @@ import {
   LocalShipping as LocalShippingIcon,
   Inventory as InventoryIcon,
   Tune as TuneIcon,
-  MoreVert as MoreVertIcon
+  MoreVert as MoreVertIcon,
+  SmartToy as SmartToyIcon
 } from '@mui/icons-material';
 import ContextMenu from '../../components/ui/ContextMenu';
 import { useAuth } from '../hooks/useAuth';
@@ -926,6 +927,7 @@ export default function SalesPage() {
   }>>([]);
   const [addItemDialogOpen, setAddItemDialogOpen] = useState(false);
   const [addItemDialogKey, setAddItemDialogKey] = useState(0);
+  const [partRecognitionDialogOpen, setPartRecognitionDialogOpen] = useState(false);
   const [deliveryMethod, setDeliveryMethod] = useState<string>('');
   const [websiteSalesSplit, setWebsiteSalesSplit] = useState<boolean>(false);
   const [users, setUsers] = useState<Array<{ _id: string; name: string }>>([]);
@@ -7935,7 +7937,17 @@ export default function SalesPage() {
               }
             }}>
               {editingSale?.status !== 'completed' && (
-              <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
+              <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mb: 2 }}>
+                <Button
+                  variant="text"
+                  startIcon={<SmartToyIcon />}
+                  sx={{ textTransform: 'none' }}
+                  onClick={() => {
+                    setPartRecognitionDialogOpen(true);
+                  }}
+                >
+                  Розпізнати
+                </Button>
                 <Button
                   variant="text"
                   startIcon={<AddIcon />}
@@ -8683,6 +8695,34 @@ export default function SalesPage() {
             onCloseDialog={() => setAddItemDialogOpen(false)}
           />
       </Dialog>
+
+      {/* Діалог розпізнавання запчастин */}
+      <PartRecognitionDialog
+        open={partRecognitionDialogOpen}
+        onClose={() => setPartRecognitionDialogOpen(false)}
+        existingSaleItems={saleItems}
+        onAddRecognized={(items) => {
+          const newItems = items.map((item, index) => {
+            const uniqueId = `${generateStableId('sale-item')}-${Date.now()}-${index}`;
+            return {
+              id: uniqueId,
+              partId: item.partId, // Додаємо partId для запчастин з бази
+              itemNumber: item.itemNumber,
+              name: item.name,
+              brandModel: item.brandModel || '', // Використовуємо brandModel з запчастини
+              quantity: item.quantity,
+              price: item.price,
+              price1: item.price,
+              pricePercent: 7,
+              available: item.available // Додаємо інформацію про доступну кількість
+            };
+          });
+
+          setSaleItems(prev => [...prev, ...newItems]);
+          markOrderDirty();
+          showNotification(`Додано ${newItems.length} запчастин`, 'success');
+        }}
+      />
 
       {/* Діалог вибору накладної */}
       <Dialog
@@ -11392,5 +11432,447 @@ function AddItemToSaleDialog({
       )}
       </DialogContent>
     </>
+  );
+}
+
+// Функція для парсингу різних форматів запчастин
+function parsePartsInput(input: string): Array<{ itemNumber: string; name: string; quantity: number; price: number }> {
+  const items: Array<{ itemNumber: string; name: string; quantity: number; price: number }> = [];
+  const lines = input.split('\n').filter(line => line.trim());
+  
+  for (const line of lines) {
+    const trimmedLine = line.trim();
+    if (!trimmedLine) continue;
+    
+    // Формат 1: "44641-25$" - номер і ціна (цифровий номер)
+    const format1Match = trimmedLine.match(/^#?(\d+[A-Za-z0-9]*)-(\d+)\$$/);
+    if (format1Match) {
+      items.push({
+        itemNumber: format1Match[1],
+        name: '',
+        quantity: 1,
+        price: parseFloat(format1Match[2])
+      });
+      continue;
+    }
+    
+    // Формат 2: "стоп-20" - текстовий номер і ціна (ручне введення)
+    const format2Match = trimmedLine.match(/^([a-zA-Zа-яА-ЯёЁіїІєЄґҐ]+[a-zA-Zа-яА-ЯёЁіїІєЄґҐ0-9-]*)-(\d+)\$$/);
+    if (format2Match) {
+      items.push({
+        itemNumber: format2Match[1],
+        name: format2Match[1], // Для ручного введення назва = номер
+        quantity: 1,
+        price: parseFloat(format2Match[2])
+      });
+      continue;
+    }
+    
+    // Формат 2a: "молдінг лівий 50" - текст і ціна без $ (ручне введення)
+    const format2aMatch = trimmedLine.match(/^([a-zA-Zа-яА-ЯёЁіїІєЄґҐ\s]+)\s+(\d+)$/);
+    if (format2aMatch) {
+      items.push({
+        itemNumber: format2aMatch[1].trim(),
+        name: format2aMatch[1].trim(),
+        quantity: 1,
+        price: parseFloat(format2aMatch[2])
+      });
+      continue;
+    }
+    
+    // Формат 2b: "молдінг" - просто текст без ціни (ручне введення)
+    const format2bMatch = trimmedLine.match(/^([a-zA-Zа-яА-ЯёЁіїІєЄґҐ\s]+)$/);
+    if (format2bMatch) {
+      items.push({
+        itemNumber: format2bMatch[1].trim(),
+        name: format2bMatch[1].trim(),
+        quantity: 1,
+        price: 0
+      });
+      continue;
+    }
+    
+    // Формат 3: "Фонарь 53477-50" - назва, номер і ціна
+    const format3Match = trimmedLine.match(/^([^\d]+)\s+(\d+[A-Za-z0-9]*)-(\d+)$/);
+    if (format3Match) {
+      items.push({
+        itemNumber: format3Match[2],
+        name: format3Match[1].trim(),
+        quantity: 1,
+        price: parseFloat(format3Match[3])
+      });
+      continue;
+    }
+    
+    // Формат 4: "40547 газовий упор капота Лів. $20" - номер, назва і ціна
+    const format4Match = trimmedLine.match(/^(\d+[A-Za-z0-9]*)\s+(.+?)\s+\$(\d+)$/);
+    if (format4Match) {
+      items.push({
+        itemNumber: format4Match[1],
+        name: format4Match[2].trim(),
+        quantity: 1,
+        price: parseFloat(format4Match[3])
+      });
+      continue;
+    }
+    
+    // Формат 5: "57855 докатка / запасне колесо (vin-9872) $70" - номер, назва з дужками і ціна
+    const format5Match = trimmedLine.match(/^(\d+[A-Za-z0-9]*)\s+(.+?)\s+\$(\d+)$/);
+    if (format5Match) {
+      items.push({
+        itemNumber: format5Match[1],
+        name: format5Match[2].trim(),
+        quantity: 1,
+        price: parseFloat(format5Match[3])
+      });
+      continue;
+    }
+    
+    // Загальний формат: спроба знайти номер і ціну в рядку
+    const numberMatch = trimmedLine.match(/(\d+[A-Za-z0-9]*)/);
+    const priceMatch = trimmedLine.match(/\$(\d+)/);
+    
+    if (numberMatch && priceMatch) {
+      const name = trimmedLine
+        .replace(numberMatch[0], '')
+        .replace(/\$\d+/, '')
+        .replace(/\(.*?\)/, '')
+        .trim();
+      
+      items.push({
+        itemNumber: numberMatch[1],
+        name: name,
+        quantity: 1,
+        price: parseFloat(priceMatch[1])
+      });
+    }
+  }
+  
+  return items;
+}
+
+// Компонент для розпізнавання запчастин
+function PartRecognitionDialog({
+  open,
+  onClose,
+  onAddRecognized,
+  existingSaleItems = []
+}: {
+  open: boolean;
+  onClose: () => void;
+  onAddRecognized: (items: Array<{ itemNumber: string; name: string; quantity: number; price: number; partId?: string; fromDatabase?: boolean; brandModel?: string; available?: number }>) => void;
+  existingSaleItems?: Array<{ itemNumber?: string }>;
+}) {
+  const [inputText, setInputText] = useState('');
+  const [recognizedItems, setRecognizedItems] = useState<Array<{ itemNumber: string; name: string; quantity: number; price: number; partId?: string; fromDatabase?: boolean; brandModel?: string; available?: number }>>([]);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [prtCounterReady, setPrtCounterReady] = useState(false);
+  const nextPrtNumberRef = useRef(0);
+  
+  // Функція для отримання максимального PRT-номера з існуючих товарів
+  const getMaxPrtFromExistingItems = useCallback(() => {
+    let max = 0;
+    for (const item of existingSaleItems) {
+      const match = (item.itemNumber || '').match(/^PRT-(\d+)$/i);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (num > max) {
+          max = num;
+        }
+      }
+    }
+    return max;
+  }, [existingSaleItems]);
+  
+  // Функція для генерації PRT-номерів
+  const generatePrtNumber = useCallback((): string => {
+    nextPrtNumberRef.current += 1;
+    return `PRT-${nextPrtNumberRef.current}`;
+  }, []);
+  
+  // Завантаження максимального PRT-номера при відкритті діалогу
+  useEffect(() => {
+    if (!open) return;
+    
+    const initializePrtCounter = async () => {
+      try {
+        // Отримуємо максимальний номер з сервера
+        const response = await fetch('/api/sales?maxPrtNumber=true', {
+          credentials: 'include'
+        });
+        let serverMax = 0;
+        if (response.ok) {
+          const data = await response.json();
+          serverMax = data.maxPrtNumber || 0;
+        }
+        
+        // Отримуємо максимальний номер з існуючих товарів у замовленні
+        const existingMax = getMaxPrtFromExistingItems();
+        
+        // Встановлюємо лічильник на максимум з двох джерел
+        nextPrtNumberRef.current = Math.max(serverMax, existingMax);
+        setPrtCounterReady(true);
+      } catch (error) {
+        console.error('Помилка при ініціалізації лічильника PRT:', error);
+        // У разі помилки використовуємо тільки існуючі товари
+        nextPrtNumberRef.current = getMaxPrtFromExistingItems();
+        setPrtCounterReady(true);
+      }
+    };
+    
+    initializePrtCounter();
+  }, [open, getMaxPrtFromExistingItems]);
+
+  const handleRecognize = async () => {
+    setIsProcessing(true);
+    setRecognizedItems([]); // Очищаємо попередні результати перед новим розпізнаванням
+    
+    // Парсинг тексту та розпізнавання запчастин
+    const parsedItems = parsePartsInput(inputText);
+    
+    // Розділяємо на номери для пошуку в базі та ручні записи
+    const itemsToSearch: string[] = [];
+    const manualItems: Array<{ itemNumber: string; name: string; quantity: number; price: number }> = [];
+    
+    parsedItems.forEach(item => {
+      // Якщо номер починається з цифри - шукаємо в базі
+      if (/^\d/.test(item.itemNumber)) {
+        itemsToSearch.push(item.itemNumber);
+      } else {
+        // Ручне введення (наприклад "стоп-20")
+        manualItems.push(item);
+      }
+    });
+    
+    // Шукаємо запчастини в базі
+    const databaseItems: Array<{ itemNumber: string; name: string; quantity: number; price: number; partId?: string; fromDatabase?: boolean; brandModel?: string; available?: number }> = [];
+    
+    if (itemsToSearch.length > 0) {
+      try {
+        // Пошук кожного номера окремо
+        const searchPromises = itemsToSearch.map(async (itemNumber) => {
+          try {
+            const response = await fetch(`/api/parts?itemNumber=${encodeURIComponent(itemNumber)}&limit=1`, {
+              credentials: 'include'
+            });
+            if (response.ok) {
+              const data = await response.json();
+              const parts = data.parts || [];
+              if (parts.length > 0) {
+                const part = parts[0];
+                // Знаходимо відповідну ціну з парсингу
+                const parsedItem = parsedItems.find(p => p.itemNumber === itemNumber);
+                
+                // Формуємо назву з номером донора
+                let name = getPartDisplayName(part);
+                if (part.donorNumber && part.donorNumber.trim() !== '') {
+                  if (!name.includes(`(${part.donorNumber})`) && !name.includes(`(vin-${part.donorNumber})`)) {
+                    name = `${name} (vin-${part.donorNumber})`;
+                  }
+                }
+                
+                // Формуємо марку і модель
+                const brandModel = part.brand && part.model 
+                  ? `${part.brand} ${part.model}`.trim()
+                  : (part.brand || part.model || '');
+                
+                // Отримуємо доступну кількість
+                const availableQuantity = part.availability?.free ?? 0;
+                
+                return {
+                  itemNumber: part.itemNumber,
+                  name: name,
+                  quantity: parsedItem?.quantity || 1,
+                  price: parsedItem?.price || part.price || 0,
+                  partId: part._id,
+                  brandModel: brandModel,
+                  available: availableQuantity > 0 ? availableQuantity : undefined,
+                  fromDatabase: true
+                };
+              }
+            }
+            return null;
+          } catch (error) {
+            console.error(`Помилка пошуку запчастини ${itemNumber}:`, error);
+            return null;
+          }
+        });
+        
+        const results = await Promise.all(searchPromises);
+        results.forEach(result => {
+          if (result) {
+            databaseItems.push(result);
+          }
+        });
+      } catch (error) {
+        console.error('Помилка пошуку запчастин:', error);
+      }
+    }
+    
+    // Додаємо ручні записи, яких не знайдено в базі
+    const lastItemBrandModel = existingSaleItems.length > 0 
+      ? (existingSaleItems[existingSaleItems.length - 1] as any).brandModel || ''
+      : '';
+    
+    manualItems.forEach(item => {
+      databaseItems.push({
+        itemNumber: generatePrtNumber(), // Генеруємо PRT-номер для ручних записів
+        name: item.itemNumber, // Використовуємо оригінальний текст як назву
+        quantity: item.quantity,
+        price: item.price,
+        brandModel: lastItemBrandModel,
+        fromDatabase: false
+      });
+    });
+    
+    setRecognizedItems(databaseItems);
+    setIsProcessing(false);
+  };
+
+  const handleAddAll = () => {
+    if (recognizedItems.length > 0) {
+      onAddRecognized(recognizedItems);
+      setInputText('');
+      setRecognizedItems([]);
+      onClose();
+    }
+  };
+
+  const handleClose = () => {
+    setInputText('');
+    setRecognizedItems([]);
+    onClose();
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={handleClose}
+      maxWidth="md"
+      fullWidth
+      PaperProps={{
+        sx: {
+          borderRadius: 2
+        }
+      }}
+    >
+      <DialogTitle>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Typography variant="h6">Розпізнавання запчастин</Typography>
+          <IconButton onClick={handleClose} size="small">
+            <CloseIcon />
+          </IconButton>
+        </Box>
+      </DialogTitle>
+      <DialogContent sx={{ p: 2 }}>
+        <Box sx={{ mb: 2 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+            Вставте список запчастин для розпізнавання:
+          </Typography>
+          <TextField
+            fullWidth
+            multiline
+            rows={8}
+            placeholder="Наприклад:
+44641-25$
+44642-25$
+45358-5$
+Кріплення 39400-20"
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            sx={{ 
+              fontFamily: 'monospace',
+              fontSize: '0.875rem'
+            }}
+          />
+        </Box>
+        
+        <Box sx={{ display: 'flex', gap: 1, mb: 2 }}>
+          <Button
+            variant="contained"
+            onClick={handleRecognize}
+            disabled={!inputText.trim() || isProcessing}
+            startIcon={isProcessing ? <CircularProgress size={20} /> : <SearchIcon />}
+          >
+            Розпізнати
+          </Button>
+          <Button
+            variant="outlined"
+            onClick={() => {
+              setInputText('');
+              setRecognizedItems([]);
+            }}
+            disabled={!inputText.trim()}
+          >
+            Очистити
+          </Button>
+        </Box>
+
+        {recognizedItems.length > 0 && (
+          <Box sx={{ mt: 2 }}>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>
+              Розпізнано {recognizedItems.length} запчастин:
+            </Typography>
+            <Box sx={{ 
+              bgcolor: 'grey.50', 
+              borderRadius: 1, 
+              p: 1, 
+              maxHeight: 300, 
+              overflowY: 'auto' 
+            }}>
+              {recognizedItems.map((item, index) => (
+                <Box 
+                  key={index} 
+                  sx={{ 
+                    display: 'flex', 
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    p: 1,
+                    borderBottom: index < recognizedItems.length - 1 ? '1px solid' : 'none',
+                    borderColor: 'divider',
+                    borderRadius: 0.5
+                  }}
+                >
+                  <Box sx={{ flex: 1 }}>
+                    <Typography variant="body2" fontWeight={600}>
+                      {item.itemNumber}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {item.name}
+                    </Typography>
+                  </Box>
+                  <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
+                    <Chip 
+                      size="small" 
+                      label={item.fromDatabase ? 'З бази' : 'Ручне'} 
+                      color={item.fromDatabase ? 'success' : 'warning'}
+                      variant="outlined"
+                    />
+                    <Typography variant="body2">
+                      {item.quantity} шт
+                    </Typography>
+                    <Typography variant="body2" fontWeight={600}>
+                      ${item.price}
+                    </Typography>
+                  </Box>
+                </Box>
+              ))}
+            </Box>
+          </Box>
+        )}
+      </DialogContent>
+      <DialogActions sx={{ p: 2, pt: 0 }}>
+        <Button onClick={handleClose}>
+          Скасувати
+        </Button>
+        <Button
+          variant="contained"
+          onClick={handleAddAll}
+          disabled={recognizedItems.length === 0}
+        >
+          Додати все ({recognizedItems.length})
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }
