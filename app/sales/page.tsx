@@ -2383,16 +2383,39 @@ export default function SalesPage() {
     setTempSelectedInvoiceData([]);
     setFoundInvoiceInOtherSale(null);
     
-    // Дані для invoiceToSaleMap завантажуються в loadSales та loadSalesRange
-    // Перевіряємо, чи потрібно оновити дані для поточного замовлення
-    if (editingSale && editingSale.invoiceIds && editingSale.invoiceIds.length > 0) {
-      // Видаляємо накладні поточного замовлення з usedInvoiceIds
-      const currentSaleIds = editingSale.invoiceIds.map(id => normalizeId(id));
-      setUsedInvoiceIds(prev => {
-        const newSet = new Set(prev);
-        currentSaleIds.forEach(id => newSet.delete(id));
-        return newSet;
+    // Перезавантажуємо usedInvoiceIds з сервера при відкритті діалогу
+    // Це гарантує, що ми маємо актуальні дані про використані накладні
+    try {
+      const response = await fetch('/api/sales?hasInvoices=true', {
+        credentials: 'include',
       });
+      if (response.ok) {
+        const data = await response.json();
+        const usedIds = new Set<string>();
+        const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
+        (data.sales || []).forEach((sale: Sale) => {
+          if (sale.invoiceIds && sale.invoiceIds.length > 0) {
+            sale.invoiceIds.forEach((id: any) => {
+              // Нормалізуємо ID до рядка для безпечного порівняння
+              const normalizedId = normalizeId(id);
+
+              // Якщо це не поточна угода, яку редагуємо
+              if (!editingSale || sale._id !== editingSale._id) {
+                usedIds.add(normalizedId);
+                // Зберігаємо інформацію про замовлення для цієї накладної
+                invoiceMap.set(normalizedId, {
+                  saleNumber: sale.saleNumber,
+                  saleId: sale._id
+                });
+              }
+            });
+          }
+        });
+        setUsedInvoiceIds(usedIds);
+        setInvoiceToSaleMap(invoiceMap);
+      }
+    } catch (error) {
+      console.error('Помилка при завантаженні використаних накладних:', error);
     }
     // Відкриваємо діалог
     setInvoiceDialogOpen(true);
@@ -2579,6 +2602,48 @@ export default function SalesPage() {
     }
   };
 
+  // Ефект для оновлення usedInvoiceIds при зміні editingSale
+  useEffect(() => {
+    const updateUsedInvoiceIds = async () => {
+      try {
+        const response = await fetch('/api/sales?hasInvoices=true', {
+          credentials: 'include',
+        });
+        if (response.ok) {
+          const responseData = await response.json();
+          const salesData = responseData.sales || [];
+          
+          const usedIds = new Set<string>();
+          const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
+          
+          salesData.forEach((sale: any) => {
+            if (sale.invoiceIds && sale.invoiceIds.length > 0) {
+              sale.invoiceIds.forEach((id: any) => {
+                const normalizedId = normalizeId(id);
+                
+                // Якщо це не поточна угода, яку редагуємо
+                if (!editingSale || sale._id !== editingSale._id) {
+                  usedIds.add(normalizedId);
+                  invoiceMap.set(normalizedId, {
+                    saleNumber: sale.saleNumber,
+                    saleId: sale._id
+                  });
+                }
+              });
+            }
+          });
+
+          setUsedInvoiceIds(usedIds);
+          setInvoiceToSaleMap(invoiceMap);
+        }
+      } catch (error) {
+        console.error('Помилка при оновленні використаних накладних:', error);
+      }
+    };
+
+    updateUsedInvoiceIds();
+  }, [editingSale]);
+
   // Ефект для завантаження відправок при зміні фільтрів
   useEffect(() => {
     if (invoiceDialogOpen) {
@@ -2649,7 +2714,7 @@ export default function SalesPage() {
         debouncedLoadShipments();
       }
     }
-  }, [invoiceDateFilter, invoiceNumberFilter, invoicePhoneFilter, invoiceRecipientFilter, includeArchived, invoiceDialogOpen, editingSale, justSaved]);
+  }, [invoiceDateFilter, invoiceNumberFilter, invoicePhoneFilter, invoiceRecipientFilter, includeArchived, invoiceDialogOpen, justSaved]);
 
   // Завантаження діапазону продажів
   const loadSalesRange = useCallback(async (startIndex: number, stopIndex: number) => {
@@ -11352,6 +11417,7 @@ function AddItemToSaleDialog({
                     loading={loadingPartNames}
                     value={item.name || null}
                     inputValue={nameSearchQueries[index] || ''}
+                    filterOptions={(options) => options}
                     onInputChange={(_, newValue, reason) => {
                       setNameSearchQueries({ ...nameSearchQueries, [index]: newValue });
                       // Оновлюємо значення тільки при введенні тексту, не при виборі зі списку
