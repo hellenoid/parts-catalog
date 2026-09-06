@@ -5139,11 +5139,13 @@ export default function SalesPage() {
       const expenses2 = hasSecondBlock ? totalAfterpayment.toString().replace('.', ',') : '';
 
       if (table === '1a') {
-        // Перша частина: "Дата" — завжди з замовлення (orderDate). "Надходження": завжди Сума #1
+        // Перша частина: "Дата" — завжди з замовлення (orderDate). "Надходження": НП = передоплата, Самовивіз = Сума #1
         // Особливий випадок для НП: якщо Сума угоди > Сума #1 і є Контроль оплати, то використовуємо Сума #1 - Контроль оплати
         const income1Value =
-          deliveryMethod === 'nova-poshta' && declaredValue && declaredValue > sum1UAH && totalAfterpayment > 0
-            ? Math.max(0, sum1UAH - totalAfterpayment)
+          deliveryMethod === 'nova-poshta'
+            ? (declaredValue && declaredValue > sum1UAH && totalAfterpayment > 0
+                ? Math.max(0, sum1UAH - totalAfterpayment)
+                : Math.max(0, (declaredValue ?? 0) - (totalAfterpayment ?? 0)))
             : sum1UAH ?? 0;
         const income1 = income1Value.toString().replace('.', ',');
         // Перша дата — як у Таблиці 2: самовивіз = дата замовлення, НП = дата накладної
@@ -5224,8 +5226,8 @@ export default function SalesPage() {
               : '';
 
           const totalSumUAHForRow =
-            index === 0 && totalSumUAH
-              ? totalSumUAH.toString().replace('.', ',')
+            index === 0 && sum1UAH
+              ? sum1UAH.toString().replace('.', ',')
               : '';
 
           let paymentForm = '';
