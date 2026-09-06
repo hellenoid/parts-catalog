@@ -7045,36 +7045,56 @@ export default function SalesPage() {
                 </Button>
               )}
               {/* Кнопки експорту для Google Sheets */}
-              {editingSale && (
-                <>
-                  <Button
-                    variant="outlined"
-                    color="secondary"
-                    onClick={handleCopyOrderToGoogleSheetsTable1a}
-                    size={isMobile ? 'small' : 'medium'}
-                    sx={{ mr: { xs: 0, sm: 1 } }}
-                  >
-                    Sheets – Таблиця 1a
-                  </Button>
-                  <Button
-                    variant="outlined"
-                    color="secondary"
-                    onClick={handleCopyOrderToGoogleSheetsTable1b}
-                    size={isMobile ? 'small' : 'medium'}
-                    sx={{ mr: { xs: 0, sm: 1 } }}
-                  >
-                    Sheets – Таблиця 1b
-                  </Button>
-                  <Button
-                    variant="outlined"
-                    color="secondary"
-                    onClick={handleCopyOrderToGoogleSheetsTable2}
-                    size={isMobile ? 'small' : 'medium'}
-                  >
-                    Sheets – Таблиця 2
-                  </Button>
-                </>
-              )}
+              {editingSale && (() => {
+                // Розраховуємо Суму #1 для перевірки активності кнопок
+                const sum1 = saleItems.reduce((sum, item) => {
+                  const price1 = item.price1 ?? item.price ?? 0;
+                  const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                  return sum + (price1 * Math.max(0, effectiveQuantity));
+                }, 0);
+
+                const totalAfterpayment = (selectedInvoiceData || []).reduce((sum, inv) => {
+                  const v = inv.afterpaymentOnGoodsCost || 0;
+                  return sum + v;
+                }, 0);
+
+                const isSum1Zero = sum1 <= 0;
+                const hasAfterpayment = totalAfterpayment > 0;
+
+                return (
+                  <>
+                    <Button
+                      variant="outlined"
+                      color="secondary"
+                      onClick={handleCopyOrderToGoogleSheetsTable1a}
+                      size={isMobile ? 'small' : 'medium'}
+                      sx={{ mr: { xs: 0, sm: 1 } }}
+                      disabled={isSum1Zero}
+                    >
+                      Sheets – Таблиця 1a
+                    </Button>
+                    <Button
+                      variant="outlined"
+                      color="secondary"
+                      onClick={handleCopyOrderToGoogleSheetsTable1b}
+                      size={isMobile ? 'small' : 'medium'}
+                      sx={{ mr: { xs: 0, sm: 1 } }}
+                      disabled={isSum1Zero || !hasAfterpayment}
+                    >
+                      Sheets – Таблиця 1b
+                    </Button>
+                    <Button
+                      variant="outlined"
+                      color="secondary"
+                      onClick={handleCopyOrderToGoogleSheetsTable2}
+                      size={isMobile ? 'small' : 'medium'}
+                      disabled={isSum1Zero}
+                    >
+                      Sheets – Таблиця 2
+                    </Button>
+                  </>
+                );
+              })()}
               {/* Кнопка "Створити", "Видати" або "Повернути в роботу" */}
               {editingSale && editingSale.saleNumber ? (
                 // Показуємо "Повернути в роботу" для виданих (completed) та скасованих (cancelled) замовлень
