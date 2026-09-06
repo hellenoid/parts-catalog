@@ -5148,8 +5148,8 @@ export default function SalesPage() {
                 : Math.max(0, (declaredValue ?? 0) - (totalAfterpayment ?? 0)))
             : sum1UAH ?? 0;
         const income1 = income1Value.toString().replace('.', ',');
-        // Перша дата — як у Таблиці 2: самовивіз = дата замовлення, НП = дата накладної
-        const date1 = (deliveryMethod === 'self-pickup' ? orderDate : shipmentDate) || '';
+        // Перша дата — завжди дата замовлення
+        const date1 = orderDate || '';
 
         const row = [
           date1,
@@ -5242,9 +5242,9 @@ export default function SalesPage() {
           const price1 = item.price1 ?? item.price ?? 0;
           const pricePerRowUSD = price1 * item.effectiveQuantity;
 
-          // При Самовивозі використовуємо дату замовлення в першому рядку; при НП — дати накладної/отримання
+          // Перша дата — завжди дата замовлення
           const dateCol = index === 0
-            ? (deliveryMethod === 'self-pickup' ? (orderDate || '') : (shipmentDate || ''))
+            ? (orderDate || '')
             : '';
           const shipmentDateShortCol = index === 0
             ? (deliveryMethod === 'self-pickup' ? (orderDateMonthShort || '') : (shipmentDateMonthShort || ''))
