@@ -104,6 +104,20 @@ const normalizeId = (id: any): string => {
   }
 };
 
+// Функція для додавання міток China до назви та моделі авто
+const addChinaLabels = (name: string, brandModel: string, manufacturer?: string): { name: string; brandModel: string } => {
+  // Робимо першу букву малою
+  const lowerName = name.length > 0 ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+  
+  if (manufacturer === 'China') {
+    return {
+      name: `${lowerName} (china)`,
+      brandModel: `${brandModel} (Китай)`
+    };
+  }
+  return { name: lowerName, brandModel };
+};
+
 // Утиліта для генерації стабільних ID без Date.now() та Math.random()
 let idCounter = 0;
 const generateStableId = (prefix: string = 'id'): string => {
@@ -3140,7 +3154,9 @@ export default function SalesPage() {
                 partId: partId,
                 itemNumber: part.itemNumber || '',
                 name: getPartDisplayName(part),
-                brandModel: part.brandModel || '',
+                brandModel: part.brand && part.model 
+                  ? `${part.brand} ${part.model}`.trim()
+                  : (part.brand || part.model || part.brandModel || ''),
                 quantity: 1,
                 price: part.price || 0,
                 price1: part.price || 0,
@@ -3152,6 +3168,15 @@ export default function SalesPage() {
                 returnedQuantity: 0,
                 isExtraManuallySet: false
               };
+
+              // Додаємо мітки China, якщо виробник China
+              const { name: nameWithChina, brandModel: brandModelWithChina } = addChinaLabels(
+                item.name,
+                item.brandModel || '',
+                part.manufacturer
+              );
+              item.name = nameWithChina;
+              item.brandModel = brandModelWithChina;
               itemsToLoad.push(item);
             }
           } catch (error) {
@@ -3192,7 +3217,7 @@ export default function SalesPage() {
           } = {
             id: `manual-${fullSale._id}-${index}`,
             itemNumber: manualItem.itemNumber || '',
-            name: manualItem.name || '',
+            name: manualItem.name ? manualItem.name.charAt(0).toLowerCase() + manualItem.name.slice(1) : '',
             brandModel: manualItem.brandModel || '',
             quantity: manualItem.quantity || 1,
             price: itemPrice,
@@ -10968,14 +10993,17 @@ function AddItemToSaleDialog({
         ? `${part.brand} ${part.model}`.trim()
         : (part.brand || part.model || '');
       
+      // Додаємо мітки China, якщо виробник China
+      const { name: nameWithChina, brandModel: brandModelWithChina } = addChinaLabels(name, brandModel, part.manufacturer);
+      
       // Отримуємо доступну кількість з каталогу
       const availableQuantity = part.availability?.free ?? 0;
       
       return {
       partId: part._id,
       itemNumber: part.itemNumber,
-        name: name,
-        brandModel: brandModel,
+        name: nameWithChina,
+        brandModel: brandModelWithChina,
       quantity: 1,
       price: part.price || 0,
       available: availableQuantity > 0 ? availableQuantity : undefined
@@ -11019,7 +11047,7 @@ function AddItemToSaleDialog({
       
       return {
         itemNumber,
-        name: item.name,
+        name: item.name.charAt(0).toLowerCase() + item.name.slice(1),
         brandModel: lastItemBrandModel,
         quantity: item.quantity,
         price: item.price
@@ -11846,16 +11874,19 @@ function PartRecognitionDialog({
                   ? `${part.brand} ${part.model}`.trim()
                   : (part.brand || part.model || '');
                 
+                // Додаємо мітки China, якщо виробник China
+                const { name: nameWithChina, brandModel: brandModelWithChina } = addChinaLabels(name, brandModel, part.manufacturer);
+                
                 // Отримуємо доступну кількість
                 const availableQuantity = part.availability?.free ?? 0;
                 
                 return {
                   itemNumber: part.itemNumber,
-                  name: name,
+                  name: nameWithChina,
                   quantity: parsedItem?.quantity || 1,
                   price: parsedItem?.price || part.price || 0,
                   partId: part._id,
-                  brandModel: brandModel,
+                  brandModel: brandModelWithChina,
                   available: availableQuantity > 0 ? availableQuantity : undefined,
                   fromDatabase: true
                 };

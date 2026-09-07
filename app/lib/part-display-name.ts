@@ -20,7 +20,10 @@ export function getPartDisplayName(part: PartNameSource, options?: { capitalize?
   const suffix = getPartPositionSideSuffix(part);
   let name = suffix ? `${baseName} ${suffix}`.trim() : baseName.trim();
 
-  if (options?.capitalize && name.length > 0) {
+  // За замовчуванням робимо першу букву малою, якщо не вказано capitalize
+  if (!options?.capitalize && name.length > 0) {
+    name = name.charAt(0).toLowerCase() + name.slice(1);
+  } else if (options?.capitalize && name.length > 0) {
     name = name.charAt(0).toUpperCase() + name.slice(1);
   }
 
