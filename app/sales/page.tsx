@@ -1031,6 +1031,7 @@ export default function SalesPage() {
   const [isUsdRateManual, setIsUsdRateManual] = useState(false); // Чи курс USD встановлено вручну
   const [isDeclaredValueManual, setIsDeclaredValueManual] = useState(false); // Чи declaredValue встановлено вручну
   const [justSaved, setJustSaved] = useState(false);
+  const isSavingRef = useRef(false); // Прапорець, що зараз відбувається збереження (використовуємо ref, щоб не викликати useEffect)
   const [isAutoCalculating, setIsAutoCalculating] = useState(false); // Прапорець автоматичного розрахунку (блокує відстеження змін)
   const [isLoadingOrder, setIsLoadingOrder] = useState(false); // Прапорець завантаження замовлення (блокуєче автоматичний перерахунок)
   const [isOrderJustLoaded, setIsOrderJustLoaded] = useState(false); // Прапорець, що замовлення щойно завантажено (блокує перерахунок Екстра одразу після завантаження)
@@ -3432,6 +3433,7 @@ export default function SalesPage() {
         usdRate: fullSale.usdRate ?? null,
         paymentInfo: normalizePaymentInfoSnapshot(fullSale.paymentInfo)
       };
+      
       setInitialFormData(initialFormDataValue);
       resetOrderBaseline();
       
@@ -3757,14 +3759,19 @@ export default function SalesPage() {
   };
 
   const handleSaveAndClose = async () => {
+    // Блокуємо відстеження змін під час збереження
+    isSavingRef.current = true;
+
     // Перевіряємо обов'язкові поля
     if (!formData.saleDate) {
       showNotification('Заповніть всі обов\'язкові поля', 'error');
+      isSavingRef.current = false;
       return;
     }
 
     if (saleItems.length === 0) {
       showNotification('Додайте хоча б один товар до угоди', 'error');
+      isSavingRef.current = false;
       return;
     }
 
@@ -3773,6 +3780,7 @@ export default function SalesPage() {
     
     if (totalAmount <= 0 && !hasReturnedItems) {
       showNotification('Сума угоди повинна бути більше нуля', 'error');
+      isSavingRef.current = false;
       return;
     }
 
@@ -3861,7 +3869,7 @@ export default function SalesPage() {
           status: finalStatus, // Використовуємо визначений статус (може бути "cancelled" якщо всі товари повернені)
           paymentMethod: formData.paymentMethod || undefined,
         paymentInfo: paymentInfo !== undefined ? (paymentInfo !== null ? paymentInfo : null) : undefined,
-          notes: formData.notes || undefined,
+          notes: (formData.notes && formData.notes.trim() !== '') ? formData.notes : null, // Порожній коментар передається як null для видалення з БД
         // Явно передаємо declaredValue та usdRate, навіть якщо вони 0
         // Перевіряємо, чи значення існує (включно з 0)
         // Якщо значення є (навіть 0), передаємо його, інакше null
@@ -3993,7 +4001,7 @@ export default function SalesPage() {
             customerName: savedSale.customerName || formData.customerName || '',
             customerPhone: savedSale.customerPhone || formData.customerPhone || '',
             customerEmail: savedSale.customerEmail || formData.customerEmail || '',
-            notes: savedSale.notes || formData.notes || ''
+            notes: savedSale.notes || ''
           },
           deliveryMethod: savedSale.deliveryMethod || deliveryMethod,
           responsibleUserId: savedSale.responsibleUserId || responsibleUserId,
@@ -4039,6 +4047,11 @@ export default function SalesPage() {
         // Ховаємо кнопку "Зберегти" тільки після успішного збереження
         setHasChanges(false);
         
+        // Знімаємо прапорець збереження з невеликою затримкою
+        setTimeout(() => {
+          isSavingRef.current = false;
+        }, 100);
+        
         // Закриваємо діалог підтвердження та основний діалог після збереження
         setConfirmDialogOpen(false);
         // Використовуємо setTimeout, щоб переконатися, що hasChanges оновився перед закриттям
@@ -4050,23 +4063,30 @@ export default function SalesPage() {
         showNotification(error.error || 'Помилка при збереженні', 'error');
         revertOptimisticUpdate();
         setHasChanges(true); // Показуємо кнопку "Зберегти" знову при помилці
+        isSavingRef.current = false; // Знімаємо прапорець збереження при помилці
       }
     } catch (error) {
       console.error('Помилка при збереженні продажу:', error);
       showNotification('Помилка при збереженні продажу', 'error');
-      revertOptimisticUpdate();
+        revertOptimisticUpdate();
       setHasChanges(true); // Показуємо кнопку "Зберегти" знову при помилці
+      isSavingRef.current = false; // Знімаємо прапорець збереження при помилці
     }
   };
 
   const handleSave = async () => {
+    // Блокуємо відстеження змін під час збереження
+    isSavingRef.current = true;
+
     if (!formData.saleDate) {
       showNotification('Заповніть всі обов\'язкові поля', 'error');
+      isSavingRef.current = false;
       return;
     }
 
     if (saleItems.length === 0) {
       showNotification('Додайте хоча б один товар до угоди', 'error');
+      isSavingRef.current = false;
       return;
     }
 
@@ -4075,6 +4095,7 @@ export default function SalesPage() {
     
     if (totalAmount <= 0 && !hasReturnedItems) {
       showNotification('Сума угоди повинна бути більше нуля', 'error');
+      isSavingRef.current = false;
       return;
     }
 
@@ -4164,7 +4185,7 @@ export default function SalesPage() {
           status: finalStatus, // Використовуємо визначений статус (може бути "cancelled" якщо всі товари повернені)
           paymentMethod: formData.paymentMethod || undefined,
         paymentInfo: paymentInfo !== undefined ? (paymentInfo !== null ? paymentInfo : null) : undefined,
-          notes: formData.notes || undefined,
+          notes: (formData.notes && formData.notes.trim() !== '') ? formData.notes : null,
         // Явно передаємо declaredValue та usdRate, навіть якщо вони 0
         // Перевіряємо, чи значення існує (включно з 0)
         // Якщо значення є (навіть 0), передаємо його, інакше null
@@ -4343,7 +4364,7 @@ export default function SalesPage() {
             customerName: savedSale.customerName || formData.customerName || '',
             customerPhone: savedSale.customerPhone || formData.customerPhone || '',
             customerEmail: savedSale.customerEmail || formData.customerEmail || '',
-            notes: savedSale.notes || formData.notes || ''
+            notes: savedSale.notes || ''
           },
           deliveryMethod: savedSale.deliveryMethod || deliveryMethod,
           responsibleUserId: normalizeIdForCompare(savedSale.responsibleUserId || responsibleUserId),
@@ -4362,6 +4383,11 @@ export default function SalesPage() {
         setInitialFormData(updatedInitialFormData);
         resetOrderBaseline();
         
+        // Знімаємо прапорець збереження з невеликою затримкою, щоб useEffect не спрацював
+        setTimeout(() => {
+          isSavingRef.current = false;
+        }, 100);
+        
         // Не закриваємо діалог - залишаємо відкритим для редагування
       } else {
         let errorData;
@@ -4378,6 +4404,7 @@ export default function SalesPage() {
         revertOptimisticUpdate();
         setJustSaved(false); // Скидаємо прапорець при помилці
         setHasChanges(true); // Показуємо кнопку "Зберегти" знову при помилці
+        isSavingRef.current = false; // Знімаємо прапорець збереження при помилці
       }
     } catch (error) {
       console.error('Помилка при збереженні продажу:', error);
@@ -4385,6 +4412,7 @@ export default function SalesPage() {
       revertOptimisticUpdate();
       setJustSaved(false); // Скидаємо прапорець при помилці
       setHasChanges(true); // Показуємо кнопку "Зберегти" знову при помилці
+      isSavingRef.current = false; // Знімаємо прапорець збереження при помилці
     }
   };
 
@@ -4638,7 +4666,7 @@ export default function SalesPage() {
               customerName: updatedSale.customerName || formData.customerName || '',
               customerPhone: updatedSale.customerPhone || formData.customerPhone || '',
               customerEmail: updatedSale.customerEmail || formData.customerEmail || '',
-              notes: updatedSale.notes || formData.notes || ''
+              notes: updatedSale.notes || ''
             },
             deliveryMethod: updatedSale.deliveryMethod || deliveryMethod,
             responsibleUserId: updatedSale.responsibleUserId || responsibleUserId,
@@ -4789,7 +4817,7 @@ export default function SalesPage() {
           status: 'completed', // Видаємо угоду
           paymentMethod: formData.paymentMethod || undefined,
           paymentInfo: paymentInfo !== undefined ? (paymentInfo !== null ? paymentInfo : null) : undefined,
-          notes: formData.notes || undefined,
+          notes: (formData.notes && formData.notes.trim() !== '') ? formData.notes : null,
           declaredValue: declaredValue !== null && declaredValue !== undefined ? declaredValue : null,
           usdRate: usdRate !== null && usdRate !== undefined ? usdRate : null
         }),
@@ -4900,7 +4928,7 @@ export default function SalesPage() {
               customerName: updatedSale.customerName || formData.customerName || '',
               customerPhone: updatedSale.customerPhone || formData.customerPhone || '',
               customerEmail: updatedSale.customerEmail || formData.customerEmail || '',
-              notes: updatedSale.notes || formData.notes || ''
+              notes: updatedSale.notes || ''
             },
             deliveryMethod: updatedSale.deliveryMethod || deliveryMethod,
             responsibleUserId: updatedSale.responsibleUserId || responsibleUserId,
@@ -5419,9 +5447,9 @@ export default function SalesPage() {
     const hasFormDataChanges = 
       normalizeSaleDateForCompare(initialFormData.formData.saleDate) !== normalizeSaleDateForCompare(currentData.formData.saleDate) ||
       initialFormData.formData.customerName !== currentData.formData.customerName ||
-      initialFormData.formData.customerPhone !== currentData.formData.customerPhone ||
+      (initialFormData.formData.customerPhone || '') !== (currentData.formData.customerPhone || '') ||
       initialFormData.formData.customerEmail !== currentData.formData.customerEmail ||
-      initialFormData.formData.notes !== currentData.formData.notes;
+      (initialFormData.formData.notes || '') !== (currentData.formData.notes || '');
 
     // Порівнюємо saleItems детально з усіма полями
     const initialSaleItems = initialFormData.saleItems || [];
@@ -5505,6 +5533,11 @@ export default function SalesPage() {
       paymentInfoChanged;
 
     const hasChangesValue = hasFormDataChanges || hasOtherChanges;
+    
+    // Не встановлюємо hasChanges під час збереження
+    if (isSavingRef.current) {
+      return;
+    }
     
     if (hasChangesValue) {
       userEditedSinceBaselineRef.current = true;

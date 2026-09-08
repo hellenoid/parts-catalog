@@ -296,7 +296,7 @@ export async function POST(request: NextRequest) {
       amountInUSD: parseFloat(amountInUSD),
       status: status || 'pending',
       paymentMethod: paymentMethod || undefined,
-      notes: notes || undefined,
+      notes: (notes && notes.trim() !== '') ? notes : undefined,
       declaredValue: (declaredValue !== null && declaredValue !== undefined) ? Number(declaredValue) : undefined,
       usdRate: (usdRate !== null && usdRate !== undefined) ? Number(usdRate) : undefined,
       paymentInfo: paymentInfo !== undefined

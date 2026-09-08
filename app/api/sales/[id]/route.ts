@@ -183,7 +183,18 @@ export async function PUT(
         updateData.paymentInfo = paymentInfo;
       }
     }
-    if (notes !== undefined) updateData.notes = notes || undefined;
+    if (notes !== undefined) {
+      if (notes === null || notes === '') {
+        // Використовуємо $unset для видалення поля, якщо передано null або порожній рядок
+        if (!updateData.$unset) {
+          updateData.$unset = {};
+        }
+        updateData.$unset.notes = "";
+      } else {
+        // Якщо значення є (не порожнє), зберігаємо його
+        updateData.notes = notes;
+      }
+    }
     
     // Встановлюємо declaredValue та usdRate, якщо вони передані
     // Якщо значення передано (включно з 0), зберігаємо його як число
