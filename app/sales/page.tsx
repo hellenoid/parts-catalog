@@ -4036,6 +4036,9 @@ export default function SalesPage() {
         setInitialFormData(updatedInitialFormData);
         resetOrderBaseline();
         
+        // Ховаємо кнопку "Зберегти" тільки після успішного збереження
+        setHasChanges(false);
+        
         // Закриваємо діалог підтвердження та основний діалог після збереження
         setConfirmDialogOpen(false);
         // Використовуємо setTimeout, щоб переконатися, що hasChanges оновився перед закриттям
@@ -4046,11 +4049,13 @@ export default function SalesPage() {
         const error = await response.json();
         showNotification(error.error || 'Помилка при збереженні', 'error');
         revertOptimisticUpdate();
+        setHasChanges(true); // Показуємо кнопку "Зберегти" знову при помилці
       }
     } catch (error) {
       console.error('Помилка при збереженні продажу:', error);
       showNotification('Помилка при збереженні продажу', 'error');
       revertOptimisticUpdate();
+      setHasChanges(true); // Показуємо кнопку "Зберегти" знову при помилці
     }
   };
 
@@ -4180,6 +4185,9 @@ export default function SalesPage() {
       if (response.ok) {
         const savedSale = await response.json();
         showNotification(editingSale ? 'Продаж оновлено' : 'Продаж створено', 'success');
+        
+        // Ховаємо кнопку "Зберегти" тільки після успішного збереження
+        setHasChanges(false);
         
         // Сповіщаємо про оновлення даних відсотків для очищення кешу в профілі
         if (savedSale?.saleDate) {
@@ -4369,12 +4377,14 @@ export default function SalesPage() {
         showNotification(errorData.error || 'Помилка при збереженні', 'error');
         revertOptimisticUpdate();
         setJustSaved(false); // Скидаємо прапорець при помилці
+        setHasChanges(true); // Показуємо кнопку "Зберегти" знову при помилці
       }
     } catch (error) {
       console.error('Помилка при збереженні продажу:', error);
       showNotification('Помилка при збереженні продажу', 'error');
       revertOptimisticUpdate();
       setJustSaved(false); // Скидаємо прапорець при помилці
+      setHasChanges(true); // Показуємо кнопку "Зберегти" знову при помилці
     }
   };
 
