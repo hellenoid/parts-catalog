@@ -11664,6 +11664,90 @@ function parsePartsInput(input: string): Array<{ itemNumber: string; name: strin
       continue;
     }
     
+    // Формат 1a: "Ручка #62512-70$" - назва, номер і ціна з #
+    const format1aMatch = trimmedLine.match(/^([^\d#]+)\s+#(\d+[A-Za-z0-9]*)-(\d+)\$$/);
+    if (format1aMatch) {
+      items.push({
+        itemNumber: format1aMatch[2],
+        name: format1aMatch[1].trim(),
+        quantity: 1,
+        price: parseFloat(format1aMatch[3])
+      });
+      continue;
+    }
+    
+    // Формат 1b: "Ручка #62512-70" - назва, номер і ціна з # без $
+    const format1bMatch = trimmedLine.match(/^([^\d#]+)\s+#(\d+[A-Za-z0-9]*)-(\d+)$/);
+    if (format1bMatch) {
+      items.push({
+        itemNumber: format1bMatch[2],
+        name: format1bMatch[1].trim(),
+        quantity: 1,
+        price: parseFloat(format1bMatch[3])
+      });
+      continue;
+    }
+    
+    // Формат 1c: "Ручка #62512" - назва і номер з # без ціни
+    const format1cMatch = trimmedLine.match(/^([^\d#]+)\s+#(\d+[A-Za-z0-9]*)$/);
+    if (format1cMatch) {
+      items.push({
+        itemNumber: format1cMatch[2],
+        name: format1cMatch[1].trim(),
+        quantity: 1,
+        price: 0
+      });
+      continue;
+    }
+    
+    // Формат 1d: "Ручка 62512-70$" - назва, номер і ціна без #
+    const format1dMatch = trimmedLine.match(/^([^\d]+)\s+(\d+[A-Za-z0-9]*)-(\d+)\$$/);
+    if (format1dMatch) {
+      items.push({
+        itemNumber: format1dMatch[2],
+        name: format1dMatch[1].trim(),
+        quantity: 1,
+        price: parseFloat(format1dMatch[3])
+      });
+      continue;
+    }
+    
+    // Формат 1e: "Ручка 62512-70" - назва, номер і ціна без # і без $
+    const format1eMatch = trimmedLine.match(/^([^\d]+)\s+(\d+[A-Za-z0-9]*)-(\d+)$/);
+    if (format1eMatch) {
+      items.push({
+        itemNumber: format1eMatch[2],
+        name: format1eMatch[1].trim(),
+        quantity: 1,
+        price: parseFloat(format1eMatch[3])
+      });
+      continue;
+    }
+    
+    // Формат 1f: "Ручка #62512 70$" - назва, номер і ціна без дефісу
+    const format1fMatch = trimmedLine.match(/^([^\d#]+)\s+#(\d+[A-Za-z0-9]*)\s+(\d+)\$$/);
+    if (format1fMatch) {
+      items.push({
+        itemNumber: format1fMatch[2],
+        name: format1fMatch[1].trim(),
+        quantity: 1,
+        price: parseFloat(format1fMatch[3])
+      });
+      continue;
+    }
+    
+    // Формат 1g: "Ручка #62512 70" - назва, номер і ціна без дефісу і без $
+    const format1gMatch = trimmedLine.match(/^([^\d#]+)\s+#(\d+[A-Za-z0-9]*)\s+(\d+)$/);
+    if (format1gMatch) {
+      items.push({
+        itemNumber: format1gMatch[2],
+        name: format1gMatch[1].trim(),
+        quantity: 1,
+        price: parseFloat(format1gMatch[3])
+      });
+      continue;
+    }
+    
     // Формат 2: "стоп-20" - текстовий номер і ціна (ручне введення)
     const format2Match = trimmedLine.match(/^([a-zA-Zа-яА-ЯёЁіїІєЄґҐ]+[a-zA-Zа-яА-ЯёЁіїІєЄґҐ0-9-]*)-(\d+)\$$/);
     if (format2Match) {
