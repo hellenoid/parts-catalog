@@ -91,7 +91,7 @@ import { useNotificationContext } from '../contexts/NotificationContext';
 import ScrollToTop from '../components/ScrollToTop';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { formatDate } from '../lib/date-utils';
-import { getPartDisplayName } from '../lib/part-display-name';
+import { getPartDisplayName, normalizeFirstLetter } from '../lib/part-display-name';
 import { notifySalePayrollUpdated } from '@/lib/payroll-events';
 import SalesReportModal from '../reports/sales/SalesReportModal';
 
@@ -106,8 +106,8 @@ const normalizeId = (id: any): string => {
 
 // Функція для додавання міток China до назви та моделі авто
 const addChinaLabels = (name: string, brandModel: string, manufacturer?: string): { name: string; brandModel: string } => {
-  // Робимо першу букву малою
-  const lowerName = name.length > 0 ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+  // Нормалізуємо першу букву
+  const lowerName = normalizeFirstLetter(name);
   
   if (manufacturer === 'China') {
     return {
@@ -3217,7 +3217,7 @@ export default function SalesPage() {
           } = {
             id: `manual-${fullSale._id}-${index}`,
             itemNumber: manualItem.itemNumber || '',
-            name: manualItem.name ? manualItem.name.charAt(0).toLowerCase() + manualItem.name.slice(1) : '',
+            name: normalizeFirstLetter(manualItem.name || ''),
             brandModel: manualItem.brandModel || '',
             quantity: manualItem.quantity || 1,
             price: itemPrice,
@@ -11057,7 +11057,7 @@ function AddItemToSaleDialog({
       
       return {
         itemNumber,
-        name: item.name.charAt(0).toLowerCase() + item.name.slice(1),
+        name: normalizeFirstLetter(item.name),
         brandModel: lastItemBrandModel,
         quantity: item.quantity,
         price: item.price
@@ -11669,7 +11669,7 @@ function parsePartsInput(input: string): Array<{ itemNumber: string; name: strin
     if (format1aMatch) {
       items.push({
         itemNumber: format1aMatch[2],
-        name: format1aMatch[1].trim(),
+        name: normalizeFirstLetter(format1aMatch[1].trim()),
         quantity: 1,
         price: parseFloat(format1aMatch[3])
       });
@@ -11681,7 +11681,7 @@ function parsePartsInput(input: string): Array<{ itemNumber: string; name: strin
     if (format1bMatch) {
       items.push({
         itemNumber: format1bMatch[2],
-        name: format1bMatch[1].trim(),
+        name: normalizeFirstLetter(format1bMatch[1].trim()),
         quantity: 1,
         price: parseFloat(format1bMatch[3])
       });
@@ -11693,7 +11693,7 @@ function parsePartsInput(input: string): Array<{ itemNumber: string; name: strin
     if (format1cMatch) {
       items.push({
         itemNumber: format1cMatch[2],
-        name: format1cMatch[1].trim(),
+        name: normalizeFirstLetter(format1cMatch[1].trim()),
         quantity: 1,
         price: 0
       });
@@ -11705,7 +11705,7 @@ function parsePartsInput(input: string): Array<{ itemNumber: string; name: strin
     if (format1dMatch) {
       items.push({
         itemNumber: format1dMatch[2],
-        name: format1dMatch[1].trim(),
+        name: normalizeFirstLetter(format1dMatch[1].trim()),
         quantity: 1,
         price: parseFloat(format1dMatch[3])
       });
@@ -11717,7 +11717,7 @@ function parsePartsInput(input: string): Array<{ itemNumber: string; name: strin
     if (format1eMatch) {
       items.push({
         itemNumber: format1eMatch[2],
-        name: format1eMatch[1].trim(),
+        name: normalizeFirstLetter(format1eMatch[1].trim()),
         quantity: 1,
         price: parseFloat(format1eMatch[3])
       });
@@ -11729,7 +11729,7 @@ function parsePartsInput(input: string): Array<{ itemNumber: string; name: strin
     if (format1fMatch) {
       items.push({
         itemNumber: format1fMatch[2],
-        name: format1fMatch[1].trim(),
+        name: normalizeFirstLetter(format1fMatch[1].trim()),
         quantity: 1,
         price: parseFloat(format1fMatch[3])
       });
@@ -11741,7 +11741,7 @@ function parsePartsInput(input: string): Array<{ itemNumber: string; name: strin
     if (format1gMatch) {
       items.push({
         itemNumber: format1gMatch[2],
-        name: format1gMatch[1].trim(),
+        name: normalizeFirstLetter(format1gMatch[1].trim()),
         quantity: 1,
         price: parseFloat(format1gMatch[3])
       });
@@ -11765,7 +11765,7 @@ function parsePartsInput(input: string): Array<{ itemNumber: string; name: strin
     if (format2aMatch) {
       items.push({
         itemNumber: format2aMatch[1].trim(),
-        name: format2aMatch[1].trim(),
+        name: normalizeFirstLetter(format2aMatch[1].trim()),
         quantity: 1,
         price: parseFloat(format2aMatch[2])
       });
@@ -11777,7 +11777,7 @@ function parsePartsInput(input: string): Array<{ itemNumber: string; name: strin
     if (format2bMatch) {
       items.push({
         itemNumber: format2bMatch[1].trim(),
-        name: format2bMatch[1].trim(),
+        name: normalizeFirstLetter(format2bMatch[1].trim()),
         quantity: 1,
         price: 0
       });
@@ -11789,7 +11789,7 @@ function parsePartsInput(input: string): Array<{ itemNumber: string; name: strin
     if (format3Match) {
       items.push({
         itemNumber: format3Match[2],
-        name: format3Match[1].trim(),
+        name: normalizeFirstLetter(format3Match[1].trim()),
         quantity: 1,
         price: parseFloat(format3Match[3])
       });
@@ -11801,7 +11801,7 @@ function parsePartsInput(input: string): Array<{ itemNumber: string; name: strin
     if (format4Match) {
       items.push({
         itemNumber: format4Match[1],
-        name: format4Match[2].trim(),
+        name: normalizeFirstLetter(format4Match[2].trim()),
         quantity: 1,
         price: parseFloat(format4Match[3])
       });
@@ -11813,7 +11813,7 @@ function parsePartsInput(input: string): Array<{ itemNumber: string; name: strin
     if (format5Match) {
       items.push({
         itemNumber: format5Match[1],
-        name: format5Match[2].trim(),
+        name: normalizeFirstLetter(format5Match[2].trim()),
         quantity: 1,
         price: parseFloat(format5Match[3])
       });
@@ -11833,7 +11833,7 @@ function parsePartsInput(input: string): Array<{ itemNumber: string; name: strin
       
       items.push({
         itemNumber: numberMatch[1],
-        name: name,
+        name: normalizeFirstLetter(name),
         quantity: 1,
         price: parseFloat(priceMatch[1])
       });
