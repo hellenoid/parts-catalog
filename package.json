@@ -144,6 +144,7 @@
     "dompurify": "^3.4.12",
     "undici": "^7.28.0",
     "brace-expansion": "^5.0.8",
-    "sharp": "^0.35.4"
+    "sharp": "^0.35.4",
+    "deepmerge-ts": ">=8.0.0"
   }
 }
