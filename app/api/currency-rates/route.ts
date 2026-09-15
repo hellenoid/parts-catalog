@@ -14,6 +14,7 @@ export async function GET(request: NextRequest) {
     const date = searchParams.get('date') || '';
     const dateFrom = searchParams.get('dateFrom') || '';
     const dateTo = searchParams.get('dateTo') || '';
+    const rateType = searchParams.get('rateType') || 'sell'; // 'buy' або 'sell', за замовчуванням 'sell'
     
     // Якщо вказана конкретна дата, повертаємо курс за цю дату
     if (date) {
@@ -29,7 +30,12 @@ export async function GET(request: NextRequest) {
         // Формуємо об'єкт з курсами для зручної роботи
         const rateMap: any = {};
         rates.forEach(rate => {
-          rateMap[rate.currency] = rate.sellRate; // Для всіх валют використовуємо курс продажу
+          // Вибираємо тип курсу на основі параметра rateType
+          if (rateType === 'buy') {
+            rateMap[rate.currency] = rate.buyRate;
+          } else {
+            rateMap[rate.currency] = rate.sellRate;
+          }
         });
         
         return NextResponse.json({

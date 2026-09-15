@@ -410,18 +410,18 @@ export default function PayrollPage() {
     return workingDays;
   };
 
-  const getExchangeRateForDate = async (date: Date | string): Promise<number | null> => {
+  const getExchangeRateForDate = async (date: Date | string, rateType: 'buy' | 'sell' = 'sell'): Promise<number | null> => {
     try {
       const dateObj = typeof date === 'string' ? new Date(date) : date;
       const dateStr = dateObj.toISOString().split('T')[0];
       
-      const response = await fetch(`/api/currency-rates?date=${dateStr}`, {
+      const response = await fetch(`/api/currency-rates?date=${dateStr}&rateType=${rateType}`, {
         credentials: 'include',
       });
       
       if (response.ok) {
         const data = await response.json();
-        // API повертає об'єкт з rates, де rates.USD містить курс купівлі USD
+        // API повертає об'єкт з rates, де rates.USD містить курс відповідного типу
         return data.rates?.USD || null;
       }
       
@@ -1140,10 +1140,13 @@ export default function PayrollPage() {
     const targetCurrency = isPercentageUser ? 'UAH' : 'USD';
     const paymentsWithTargetCurrency = multiplePayments.filter(p => p.currency === targetCurrency && p.date);
     
+    // Визначаємо тип курсу: для працівників з відсотком - купівля (buy), для працівників на ставці - продаж (sell)
+    const rateType = isPercentageUser ? 'buy' : 'sell';
+    
     // Для кожної такої виплати завантажуємо курс на її дату
     paymentsWithTargetCurrency.forEach(async (payment) => {
       if (payment.date) {
-        const rate = await getExchangeRateForDate(payment.date);
+        const rate = await getExchangeRateForDate(payment.date, rateType);
         if (rate && rate > 0) {
           // Оновлюємо курс, якщо він ще не встановлений або відрізняється
           const currentRate = parseFloat(exchangeRate) || 0;
@@ -7128,9 +7131,16 @@ export default function PayrollPage() {
                           newPayments[index].date = e.target.value;
                           setMultiplePayments(newPayments);
                           
-                          // Якщо валюта USD, завантажуємо курс
-                          if (payment.currency === 'USD' && e.target.value) {
-                            const rate = await getExchangeRateForDate(e.target.value);
+                          // Визначаємо, чи це працівник з відсотком
+                          const isPercentageUser = paymentUser && !('salaryType' in paymentUser);
+                          
+                          // Для працівників з відсотком: курс потрібен для UAH (конвертація UAH → USD)
+                          // Для працівників на ставці: курс потрібен для USD (конвертація USD → UAH)
+                          const shouldLoadRate = isPercentageUser ? payment.currency === 'UAH' : payment.currency === 'USD';
+                          
+                          if (shouldLoadRate && e.target.value) {
+                            const rateType = isPercentageUser ? 'buy' : 'sell';
+                            const rate = await getExchangeRateForDate(e.target.value, rateType);
                             if (rate && rate > 0) {
                               setExchangeRate(rate.toFixed(2));
                             }
@@ -7190,9 +7200,16 @@ export default function PayrollPage() {
                             newPayments[index].date = parsedDate;
                             setMultiplePayments(newPayments);
                             
-                            // Якщо валюта USD, завантажуємо курс
-                            if (payment.currency === 'USD') {
-                              const rate = await getExchangeRateForDate(parsedDate);
+                            // Визначаємо, чи це працівник з відсотком
+                            const isPercentageUser = paymentUser && !('salaryType' in paymentUser);
+                            
+                            // Для працівників з відсотком: курс потрібен для UAH (конвертація UAH → USD)
+                            // Для працівників на ставці: курс потрібен для USD (конвертація USD → UAH)
+                            const shouldLoadRate = isPercentageUser ? payment.currency === 'UAH' : payment.currency === 'USD';
+                            
+                            if (shouldLoadRate) {
+                              const rateType = isPercentageUser ? 'buy' : 'sell';
+                              const rate = await getExchangeRateForDate(parsedDate, rateType);
                               if (rate && rate > 0) {
                                 setExchangeRate(rate.toFixed(2));
                               }
