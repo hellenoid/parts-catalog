@@ -56,6 +56,7 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
 }) => {
   const theme = useTheme();
   const tbodyRef = useRef<HTMLTableSectionElement>(null);
+  const lastScrollTopRef = useRef(0); // Для відстеження змін скролу
   
   // Ініціалізуємо з мінімальним діапазоном, щоб уникнути проблем при великих totalCount
   const [visibleRange, setVisibleRange] = useState(() => {
@@ -103,9 +104,11 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
     }
 
     if (pagesToLoad.length > 0) {
-      // Завантажуємо всі сторінки паралельно без затримок для швидшого завантаження
-      pagesToLoad.forEach((pageNum) => {
-        onLoadRangeRef.current(pageNum * itemsPerPage, Math.min((pageNum + 1) * itemsPerPage - 1, totalCount - 1));
+      // Завантажуємо сторінки з затримкою для зменшення "смикання"
+      requestAnimationFrame(() => {
+        pagesToLoad.forEach((pageNum) => {
+          onLoadRangeRef.current(pageNum * itemsPerPage, Math.min((pageNum + 1) * itemsPerPage - 1, totalCount - 1));
+        });
       });
     }
   }, [itemsPerPage, totalCount]);
@@ -233,10 +236,10 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
     const visibleRowsCount = Math.ceil(containerHeight / itemHeight);
     const initialEnd = Math.min(totalCount - 1, visibleRowsCount + 5); // Тільки трохи більше видимих
     setVisibleRange({ start: 0, end: initialEnd });
-    // Викликаємо loadRange через setTimeout, щоб уникнути проблем з залежностями
-    setTimeout(() => {
+    // Викликаємо loadRange через requestAnimationFrame для кращої продуктивності
+    requestAnimationFrame(() => {
       loadRange(0, initialEnd);
-    }, 0);
+    });
   }, [totalCount, containerHeight, itemHeight, loadRange]); // Додаємо loadRange
 
   // Зберігаємо останню версію loadRange в ref
@@ -256,10 +259,16 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
 
       const scrollTop = (tableContainer as HTMLElement).scrollTop || 0;
       const clientHeight = (tableContainer as HTMLElement).clientHeight || containerHeight;
-      const scrollHeight = (tableContainer as HTMLElement).scrollHeight || 0;
       
-      // Збільшуємо буфер для кращого завантаження при прокрутці
-      const buffer = 20; // Збільшено з 10 до 20 для кращої продуктивності
+      // Перевіряємо, чи зміна скролу значна (щоб уникнути дрібних оновлень)
+      const scrollDelta = Math.abs(scrollTop - lastScrollTopRef.current);
+      if (scrollDelta < 5) { // Поріг 5px для ігнорування дрібних змін
+        return;
+      }
+      lastScrollTopRef.current = scrollTop;
+      
+      // Зменшуємо буфер для меншого "смикання"
+      const buffer = 10;
       
       // Обчислюємо видимий діапазон на основі scrollTop
       const start = Math.max(0, Math.floor(scrollTop / itemHeight) - buffer);
@@ -269,8 +278,9 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
       if (start < 0 || end < start || end >= totalCount) return;
       
       setVisibleRange(prev => {
-        // Оновлюємо тільки якщо діапазон змінився
-        if (prev.start !== start || prev.end !== end) {
+        // Оновлюємо тільки якщо діапазон змінився значно (щоб уникнути дрібних оновлень)
+        const threshold = 5; // Поріг для ігнорування дрібних змін
+        if (Math.abs(prev.start - start) > threshold || Math.abs(prev.end - end) > threshold) {
           return { start, end };
         }
         return prev;
@@ -279,30 +289,15 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
 
     const tableContainer = tbody.closest('.MuiTableContainer-root');
     if (tableContainer) {
-      // Використовуємо простий throttle для оптимізації
-      let lastScrollTime = 0;
-      let timeoutId: NodeJS.Timeout | null = null;
-      const throttleDelay = 50; // Зменшено до 50мс для швидшого реагування
+      // Використовуємо простий throttle за допомогою requestAnimationFrame
+      let rafId: number | null = null;
       
       const throttledHandleScroll = () => {
-        const now = Date.now();
-        if (now - lastScrollTime >= throttleDelay) {
-          lastScrollTime = now;
-          handleScroll();
-          // Очищаємо timeout якщо він був встановлений
-          if (timeoutId) {
-            clearTimeout(timeoutId);
-            timeoutId = null;
-          }
-        } else {
-          // Якщо не пройшло достатньо часу, викликаємо через setTimeout
-          if (!timeoutId) {
-            timeoutId = setTimeout(() => {
-              handleScroll();
-              timeoutId = null;
-              lastScrollTime = Date.now();
-            }, throttleDelay - (now - lastScrollTime));
-          }
+        if (rafId === null) {
+          rafId = requestAnimationFrame(() => {
+            handleScroll();
+            rafId = null;
+          });
         }
       };
 
@@ -311,8 +306,8 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
       handleScroll();
       
       return () => {
-        if (timeoutId) {
-          clearTimeout(timeoutId);
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
         }
         tableContainer.removeEventListener('scroll', throttledHandleScroll);
       };

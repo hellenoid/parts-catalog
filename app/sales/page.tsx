@@ -1331,16 +1331,20 @@ export default function SalesPage() {
 
   // Debounce пошуку для API-запитів
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearchTerm(searchTerm.trim()), 300);
+    const timer = setTimeout(() => setDebouncedSearchTerm(searchTerm.trim()), 500); // Збільшено до 500мс для менших оновлень
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
-  // Очищаємо список одразу при введенні пошуку, щоб не показувати старі записи
+  // Очищаємо список при зміні пошуку, щоб не показувати старі записи
   useEffect(() => {
     if (searchTerm.trim()) {
-      setSales([]);
-      setLoadedPages(new Set());
-      setLoadingPages(new Set());
+      // Використовуємо debounce для менших оновлень
+      const timer = setTimeout(() => {
+        setSales([]);
+        setLoadedPages(new Set());
+        setLoadingPages(new Set());
+      }, 300);
+      return () => clearTimeout(timer);
     }
   }, [searchTerm]);
 
@@ -6007,7 +6011,7 @@ export default function SalesPage() {
   });
   
   return filtered;
-  }, [sales, statusFilter, paymentMethodFilter, deliveryMethodFilter, responsibleFilter, dateFromFilter, dateToFilter, searchTerm, partsCache]);
+  }, [sales, statusFilter, paymentMethodFilter, deliveryMethodFilter, responsibleFilter, dateFromFilter, dateToFilter, debouncedSearchTerm, partsCache]);
 
   const canEdit = userPermissions?.sales || userPermissions?.salesEdit;
 
