@@ -5066,30 +5066,47 @@ export default function SalesPage() {
       }, 0);
 
       const usdRateToUse = usdRate && usdRate > 0 ? usdRate : 0;
-      
-      // Розрахунок Суми #1 з урахуванням declaredValue (як в інтерфейсі)
+
+      // Розрахунок Суми #1 та загальної суми - логіка як в інтерфейсі
       let sum1UAH;
-      let totalSumUAH; // Загальна сума (Всього)
-      
+      let totalSumUAH;
+
       if (declaredValue && declaredValue > 0 && usdRateToUse > 0) {
-        // Розподіляємо declaredValue пропорційно між sum1, sum2, totalExtra
+        // Розподіляємо declaredValue пропорційно між sum1, sum2, totalExtra (як в інтерфейсі)
         const sumExtraPlus = effectiveItems.reduce((sum, item) => {
           const priceExtraPlus = item.priceExtraPlus ?? 0;
           return sum + (priceExtraPlus * item.effectiveQuantity);
         }, 0);
-        
+
         const orderValueExtraPlus = Math.round(sumExtraPlus * usdRateToUse);
         const declaredValueWithoutExtraPlus = declaredValue - orderValueExtraPlus;
         const totalWeight = sum1 + sum2 + totalExtra;
-        
+
         if (totalWeight > 0 && declaredValueWithoutExtraPlus > 0) {
-          sum1UAH = Math.round(declaredValueWithoutExtraPlus * (sum1 / totalWeight));
+          let orderValue1 = Math.round(declaredValueWithoutExtraPlus * (sum1 / totalWeight));
+          let orderValue2 = Math.round(declaredValueWithoutExtraPlus * (sum2 / totalWeight));
+          let orderValueExtra = Math.round(declaredValueWithoutExtraPlus * (totalExtra / totalWeight));
+
+          // Коригуємо останній компонент, щоб сума точно дорівнювала declaredValueWithoutExtraPlus
+          const adjustedSum = orderValue1 + orderValue2 + orderValueExtra;
+          const finalDifference = declaredValueWithoutExtraPlus - adjustedSum;
+          if (finalDifference !== 0) {
+            // Додаємо залишок до найбільшого компонента
+            if (orderValue1 >= orderValue2 && orderValue1 >= orderValueExtra) {
+              orderValue1 += finalDifference;
+            } else if (orderValue2 >= orderValue1 && orderValue2 >= orderValueExtra) {
+              orderValue2 += finalDifference;
+            } else {
+              orderValueExtra += finalDifference;
+            }
+          }
+
+          sum1UAH = orderValue1;
+          totalSumUAH = declaredValue;
         } else {
           sum1UAH = 0;
+          totalSumUAH = declaredValue;
         }
-        
-        // Загальна сума = declaredValue
-        totalSumUAH = declaredValue;
       } else {
         // Якщо declaredValue не встановлено, використовуємо стандартний розрахунок
         sum1UAH = usdRateToUse > 0 ? Math.round(sum1 * usdRateToUse) : 0;
@@ -5195,15 +5212,17 @@ export default function SalesPage() {
           : (mainInvoice?.documentNumber ?? (editingSale as any)?.invoiceData?.[0]?.documentNumber ?? '');
 
       // Друга частина: якщо "Надходження" порожнє — і "Дата" порожня; при заповнених — додаємо дату отримання та Витрати
-      const income2 = totalAfterpayment ? totalAfterpayment.toString().replace('.', ',') : '';
-      const date2 = totalAfterpayment ? shipmentDate : '';
-      const hasSecondBlock = !!(totalAfterpayment && shipmentDate);
+      // Обмежуємо накладений платіж значенням Суми #1
+      const limitedAfterpayment = totalAfterpayment ? Math.min(totalAfterpayment, sum1UAH ?? 0) : 0;
+      const income2 = limitedAfterpayment ? limitedAfterpayment.toString().replace('.', ',') : '';
+      const date2 = limitedAfterpayment ? shipmentDate : '';
+      const hasSecondBlock = !!(limitedAfterpayment && shipmentDate);
       const receiptDateForTable1 = receiptDateTimeRaw ? formatDate(receiptDateTimeRaw) : '';
-      const expenses2 = hasSecondBlock ? totalAfterpayment.toString().replace('.', ',') : '';
+      const expenses2 = hasSecondBlock ? limitedAfterpayment.toString().replace('.', ',') : '';
 
       if (table === '1a') {
-        // Перша частина: "Дата" — завжди з замовлення (orderDate). "Надходження": завжди Сума #1
-        const income1Value = sum1UAH ?? 0;
+        // Перша частина: "Дата" — завжди з замовлення (orderDate). "Надходження": Сума #1 - Накладений платіж
+        const income1Value = Math.max(0, (sum1UAH ?? 0) - (totalAfterpayment ?? 0));
         const income1 = income1Value.toString().replace('.', ',');
         // Перша дата — завжди дата замовлення
         const date1 = orderDate || '';
@@ -5274,12 +5293,14 @@ export default function SalesPage() {
               : [recipientPhone, recipientFullName].filter(Boolean).join(' ');
 
           // Предоплата ГРН = Общая сумма ГРН − Наложенные платежи ГРН (тільки в першому рядку); якщо 0 — комірка порожня
-          const prepaymentValue = index === 0 ? Math.max(0, (sum1UAH || 0) - (totalAfterpayment || 0)) : 0;
+          // Обмежуємо накладений платіж значенням Суми #1
+          const limitedAfterpayment = totalAfterpayment ? Math.min(totalAfterpayment, sum1UAH ?? 0) : 0;
+          const prepaymentValue = index === 0 ? Math.max(0, (sum1UAH || 0) - limitedAfterpayment) : 0;
           const prepaymentForRow = index === 0 && prepaymentValue > 0 ? prepaymentValue.toString().replace('.', ',') : '';
 
           const afterpaymentForRow =
-            index === 0 && totalAfterpayment
-              ? totalAfterpayment.toString().replace('.', ',')
+            index === 0 && limitedAfterpayment
+              ? limitedAfterpayment.toString().replace('.', ',')
               : '';
 
           const totalSumUAHForRow =
