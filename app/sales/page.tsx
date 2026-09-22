@@ -83,7 +83,8 @@ import {
   Inventory as InventoryIcon,
   Tune as TuneIcon,
   MoreVert as MoreVertIcon,
-  SmartToy as SmartToyIcon
+  SmartToy as SmartToyIcon,
+  SwapHoriz as SwapHorizIcon
 } from '@mui/icons-material';
 import ContextMenu from '../../components/ui/ContextMenu';
 import { useAuth } from '../hooks/useAuth';
@@ -1415,10 +1416,11 @@ export default function SalesPage() {
   useEffect(() => {
     // Завантажуємо курс тільки для НОВОГО замовлення або якщо курс встановлено вручну
     // Для існуючого замовлення курс повинен залишатись збереженим
-    if (formData.saleDate && !editingSale) {
+    // Додатково перевіряємо, чи не йде процес завантаження існуючого замовлення
+    if (formData.saleDate && !editingSale && !isLoadingOrder) {
       loadUsdRateForDate(formData.saleDate);
     }
-  }, [formData.saleDate, editingSale, isUsdRateManual, loadUsdRateForDate]);
+  }, [formData.saleDate, editingSale, isUsdRateManual, loadUsdRateForDate, isLoadingOrder]);
 
   // Завантаження курсу USD за дату замовлення для підказки (завжди завантажуємо за датою)
   useEffect(() => {
@@ -8675,8 +8677,48 @@ export default function SalesPage() {
                     </Box>
                             <Box sx={{ 
                               width: '1px', 
-                              bgcolor: 'divider'
-                            }}></Box>
+                              bgcolor: 'divider',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center'
+                            }}>
+                              <IconButton
+                                size="small"
+                                onClick={() => {
+                                  // Перемикаємо значення між price1 і price2 без зміни курсу
+                                  const price1Value = item.price1 ?? item.price ?? 0;
+                                  const price2Value = item.price2 ?? 0;
+                                  
+                                  // Отримуємо поточний прапорець ручного встановлення курсу
+                                  const currentIsUsdRateManual = isUsdRateManual;
+                                  
+                                  setSaleItems(prevItems => 
+                                    prevItems.map(pItem => 
+                                      pItem.id === item.id 
+                                        ? { 
+                                            ...pItem, 
+                                            price1: price2Value,
+                                            price2: price1Value,
+                                            price: price2Value || pItem.price, // Оновлюємо основну ціну
+                                            pricePercent: pItem.pricePercent ?? 7 
+                                          }
+                                        : pItem
+                                    )
+                                  );
+                                  
+                                  // Відновлюємо прапорець ручного встановлення курсу, щоб уникнути перерахунку
+                                  setIsUsdRateManual(currentIsUsdRateManual);
+                                }}
+                                sx={{ 
+                                  width: '20px', 
+                                  height: '20px',
+                                  mx: 0.5
+                                }}
+                                title="Перемкнути ціни #1 і #2"
+                              >
+                                <SwapHorizIcon fontSize="small" />
+                              </IconButton>
+                            </Box>
                             <Box sx={{ flex: 1, textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                               <EditablePrice
                                 value={item.price2 ?? 0}
@@ -8957,7 +8999,13 @@ export default function SalesPage() {
         open={partRecognitionDialogOpen}
         onClose={() => setPartRecognitionDialogOpen(false)}
         existingSaleItems={saleItems}
+        usdRate={usdRate}
         onAddRecognized={(items) => {
+          // Обчислюємо загальну суму в грн з priceInUAH
+          const totalUAHFromRecognition = items.reduce((sum, item) => {
+            return sum + (item.priceInUAH || 0);
+          }, 0);
+          
           const newItems = items.map((item, index) => {
             const uniqueId = `${generateStableId('sale-item')}-${Date.now()}-${index}`;
             return {
@@ -8975,8 +9023,15 @@ export default function SalesPage() {
           });
 
           setSaleItems(prev => [...prev, ...newItems]);
+          
+          // Якщо є сума в грн від розпізнавання, оновлюємо Сума угоди (грн)
+          if (totalUAHFromRecognition > 0) {
+            setDeclaredValue(totalUAHFromRecognition);
+            setIsDeclaredValueManual(true); // Позначаємо як ручне встановлення
+          }
+          
           markOrderDirty();
-          showNotification(`Додано ${newItems.length} запчастин`, 'success');
+          showNotification(`Додано ${newItems.length} запчастин${totalUAHFromRecognition > 0 ? `, сумою ${totalUAHFromRecognition} грн` : ''}`, 'success');
         }}
       />
 
@@ -11696,16 +11751,54 @@ function AddItemToSaleDialog({
 }
 
 // Функція для парсингу різних форматів запчастин
-function parsePartsInput(input: string): Array<{ itemNumber: string; name: string; quantity: number; price: number }> {
-  const items: Array<{ itemNumber: string; name: string; quantity: number; price: number }> = [];
+function parsePartsInput(input: string): Array<{ itemNumber: string; name: string; quantity: number; price: number; priceInUAH?: number }> {
+  const items: Array<{ itemNumber: string; name: string; quantity: number; price: number; priceInUAH?: number }> = [];
   const lines = input.split('\n').filter(line => line.trim());
   
   for (const line of lines) {
     const trimmedLine = line.trim();
     if (!trimmedLine) continue;
     
-    // Формат 1: "44641-25$" - номер і ціна (цифровий номер)
-    const format1Match = trimmedLine.match(/^#?(\d+[A-Za-z0-9]*)-(\d+)\$$/);
+    // Формат 0: "59675" - лише номер (ціна буде взята з бази)
+    const format0Match = trimmedLine.match(/^#?(\d+[A-Za-z0-9]*)$/);
+    if (format0Match) {
+      items.push({
+        itemNumber: format0Match[1],
+        name: '',
+        quantity: 1,
+        price: 0 // Ціна буде взята з бази
+      });
+      continue;
+    }
+    
+    // Формат 0a: "59675-150 грн" або "59538 - 1000 грн" або "59675-150грн" - номер і ціна в грн (ціна ігнорується для USD, але зберігається для підсумку)
+    const format0aMatch = trimmedLine.match(/^#?(\d+[A-Za-z0-9]*)\s*-\s*(\d+)\s*(грн|uah)?$/i);
+    if (format0aMatch) {
+      items.push({
+        itemNumber: format0aMatch[1],
+        name: '',
+        quantity: 1,
+        price: 0, // Ціна ігнорується для USD, буде взята з бази
+        priceInUAH: parseFloat(format0aMatch[2]) // Зберігаємо ціну в грн для підсумку
+      });
+      continue;
+    }
+    
+    // Формат 0b: "59675-150грн" - номер і ціна в грн без пробілу
+    const format0bMatch = trimmedLine.match(/^#?(\d+[A-Za-z0-9]*)-(\d+)(грн|uah)$/i);
+    if (format0bMatch) {
+      items.push({
+        itemNumber: format0bMatch[1],
+        name: '',
+        quantity: 1,
+        price: 0, // Ціна ігнорується для USD, буде взята з бази
+        priceInUAH: parseFloat(format0bMatch[2]) // Зберігаємо ціну в грн для підсумку
+      });
+      continue;
+    }
+    
+    // Формат 1: "44641-25$" або "44641 - 25$" - номер і ціна в USD
+    const format1Match = trimmedLine.match(/^#?(\d+[A-Za-z0-9]*)\s*-\s*(\d+)\s*\$$/);
     if (format1Match) {
       items.push({
         itemNumber: format1Match[1],
@@ -11900,15 +11993,17 @@ function PartRecognitionDialog({
   open,
   onClose,
   onAddRecognized,
-  existingSaleItems = []
+  existingSaleItems = [],
+  usdRate = null
 }: {
   open: boolean;
   onClose: () => void;
-  onAddRecognized: (items: Array<{ itemNumber: string; name: string; quantity: number; price: number; partId?: string; fromDatabase?: boolean; brandModel?: string; available?: number }>) => void;
+  onAddRecognized: (items: Array<{ itemNumber: string; name: string; quantity: number; price: number; priceInUAH?: number; partId?: string; fromDatabase?: boolean; brandModel?: string; available?: number }>) => void;
   existingSaleItems?: Array<{ itemNumber?: string }>;
+  usdRate?: number | null;
 }) {
   const [inputText, setInputText] = useState('');
-  const [recognizedItems, setRecognizedItems] = useState<Array<{ itemNumber: string; name: string; quantity: number; price: number; partId?: string; fromDatabase?: boolean; brandModel?: string; available?: number }>>([]);
+  const [recognizedItems, setRecognizedItems] = useState<Array<{ itemNumber: string; name: string; quantity: number; price: number; priceInUAH?: number; partId?: string; fromDatabase?: boolean; brandModel?: string; available?: number }>>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [prtCounterReady, setPrtCounterReady] = useState(false);
   const nextPrtNumberRef = useRef(0);
@@ -11976,7 +12071,7 @@ function PartRecognitionDialog({
     
     // Розділяємо на номери для пошуку в базі та ручні записи
     const itemsToSearch: string[] = [];
-    const manualItems: Array<{ itemNumber: string; name: string; quantity: number; price: number }> = [];
+    const manualItems: Array<{ itemNumber: string; name: string; quantity: number; price: number; priceInUAH?: number }> = [];
     
     parsedItems.forEach(item => {
       // Якщо номер починається з цифри - шукаємо в базі
@@ -11989,7 +12084,7 @@ function PartRecognitionDialog({
     });
     
     // Шукаємо запчастини в базі
-    const databaseItems: Array<{ itemNumber: string; name: string; quantity: number; price: number; partId?: string; fromDatabase?: boolean; brandModel?: string; available?: number }> = [];
+    const databaseItems: Array<{ itemNumber: string; name: string; quantity: number; price: number; priceInUAH?: number; partId?: string; fromDatabase?: boolean; brandModel?: string; available?: number }> = [];
     
     if (itemsToSearch.length > 0) {
       try {
@@ -12026,11 +12121,20 @@ function PartRecognitionDialog({
                 // Отримуємо доступну кількість
                 const availableQuantity = part.availability?.free ?? 0;
                 
+                // Якщо є ціна в грн і курс, конвертуємо в USD
+                let finalPrice = parsedItem?.price || part.price || 0;
+                if (parsedItem?.priceInUAH && usdRate && usdRate > 0) {
+                  const priceInUSD = parsedItem.priceInUAH / usdRate;
+                  // Кратність $0.25 - округлюємо до найближчого 0.25
+                  finalPrice = Math.round(priceInUSD * 4) / 4;
+                }
+                
                 return {
                   itemNumber: part.itemNumber,
                   name: nameWithChina,
                   quantity: parsedItem?.quantity || 1,
-                  price: parsedItem?.price || part.price || 0,
+                  price: finalPrice,
+                  priceInUAH: parsedItem?.priceInUAH, // Зберігаємо оригінальну ціну в грн
                   partId: part._id,
                   brandModel: brandModelWithChina,
                   available: availableQuantity > 0 ? availableQuantity : undefined,
@@ -12067,6 +12171,7 @@ function PartRecognitionDialog({
         name: item.itemNumber, // Використовуємо оригінальний текст як назву
         quantity: item.quantity,
         price: item.price,
+        priceInUAH: item.priceInUAH, // Додаємо ціну в грн якщо є
         brandModel: lastItemBrandModel,
         fromDatabase: false
       });
