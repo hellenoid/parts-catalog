@@ -8710,13 +8710,18 @@ export default function SalesPage() {
                                   setIsUsdRateManual(currentIsUsdRateManual);
                                 }}
                                 sx={{ 
-                                  width: '20px', 
-                                  height: '20px',
-                                  mx: 0.5
+                                  width: '16px', 
+                                  height: '16px',
+                                  mx: 0.5,
+                                  color: 'text.secondary',
+                                  '&:hover': {
+                                    color: 'primary.main',
+                                    backgroundColor: 'action.hover'
+                                  }
                                 }}
-                                title="Перемкнути ціни #1 і #2"
+                                title="Перемістити ціну"
                               >
-                                <SwapHorizIcon fontSize="small" />
+                                <SwapHorizIcon sx={{ fontSize: '14px' }} />
                               </IconButton>
                             </Box>
                             <Box sx={{ flex: 1, textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
