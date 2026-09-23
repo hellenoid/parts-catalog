@@ -11802,6 +11802,19 @@ function parsePartsInput(input: string): Array<{ itemNumber: string; name: strin
       continue;
     }
     
+    // Формат 0c: "44624- телевізор 6795грн" - номер, назва і ціна в грн без пробілу між назвою та ціною
+    const format0cMatch = trimmedLine.match(/^#?(\d+[A-Za-z0-9]*)-(.+?)\s*(\d+)(грн|uah)$/i);
+    if (format0cMatch) {
+      items.push({
+        itemNumber: format0cMatch[1],
+        name: format0cMatch[2].trim(),
+        quantity: 1,
+        price: 0, // Ціна ігнорується для USD, буде взята з бази
+        priceInUAH: parseFloat(format0cMatch[3]) // Зберігаємо ціну в грн для підсумку
+      });
+      continue;
+    }
+    
     // Формат 1: "44641-25$" або "44641 - 25$" - номер і ціна в USD
     const format1Match = trimmedLine.match(/^#?(\d+[A-Za-z0-9]*)\s*-\s*(\d+)\s*\$$/);
     if (format1Match) {
