@@ -104,6 +104,17 @@ export async function POST(request: Request) {
     // Оновлюємо базу даних
     const result = await updateDatabase(parts);
 
+    try {
+      const { refreshPublicXmlFeedsInBackground } = await import('../lib/xml-export-generator');
+      const { connectToDatabase } = await import('../../lib/mongodb');
+      const db = await connectToDatabase();
+      if (db) {
+        void refreshPublicXmlFeedsInBackground(db);
+      }
+    } catch {
+      // ignore
+    }
+
     return NextResponse.json({
       message: 'Синхронізацію успішно завершено',
       ...result

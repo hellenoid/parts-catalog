@@ -53,6 +53,7 @@ service-account.json
 temp-backup/
 public/exports/
 public/uploads/
+data/xml-exports/
 
 # HTTPS certificates (локальні сертифікати)
 certs/

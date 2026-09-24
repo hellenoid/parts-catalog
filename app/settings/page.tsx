@@ -29,7 +29,8 @@ import {
   FileDownload as FileDownloadIcon,
   AccountBalance as AccountBalanceIcon,
   CurrencyExchange as CurrencyExchangeIcon,
-  MonetizationOn as MonetizationOnIcon
+  MonetizationOn as MonetizationOnIcon,
+  Code as CodeIcon
 } from '@mui/icons-material';
 import { Buttons } from '../components/buttons';
 import VersionFooter from '../components/VersionFooter';
@@ -366,6 +367,25 @@ const ToolsPage = () => {
                   </CardContent>
                   <CardActions>
                     <Link href="/admin/export-config" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+
+              <Grid item xs={12} md={6}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <CodeIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Налаштування експорту XML</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Створення XML прайс-листів з налаштуванням полів та посилань для маркетплейсів
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/admin/xml-export-config" passHref>
                       <Buttons.Custom type="primary" text="Відкрити" />
                     </Link>
                   </CardActions>

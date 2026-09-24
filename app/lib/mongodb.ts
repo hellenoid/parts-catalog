@@ -174,7 +174,8 @@ export async function connectToDatabase() {
     maxPoolSize: 10,
     serverSelectionTimeoutMS: 30000,
     connectTimeoutMS: 30000,
-    socketTimeoutMS: 45000,
+    socketTimeoutMS: 300000, // XML/CSV експорт великих каталогів
+    maxPoolSize: 16,
     family: 4,
     retryWrites: true,
     tls: connectionUri.startsWith('mongodb://') && !connectionUri.startsWith('mongodb+srv://'),
