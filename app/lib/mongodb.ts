@@ -171,11 +171,10 @@ export async function connectToDatabase() {
 
   const opts: mongoose.ConnectOptions = {
     bufferCommands: false,
-    maxPoolSize: 10,
+    maxPoolSize: 16,
     serverSelectionTimeoutMS: 30000,
     connectTimeoutMS: 30000,
     socketTimeoutMS: 300000, // XML/CSV експорт великих каталогів
-    maxPoolSize: 16,
     family: 4,
     retryWrites: true,
     tls: connectionUri.startsWith('mongodb://') && !connectionUri.startsWith('mongodb+srv://'),

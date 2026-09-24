@@ -76,6 +76,7 @@ export async function POST(
     // Прогрів кешу фіда у фоні, щоб маркетплейс одразу отримував швидку відповідь
     void import('../../../lib/xml-export-generator')
       .then(({ generateXmlExport }) =>
+        // @ts-expect-error - Mongoose's Db type is compatible but has duplicate mongodb types
         generateXmlExport(db, config, linkData.filters, { forceRefresh: true })
       )
       .catch((error) => console.error('Failed to warm new XML feed:', error));

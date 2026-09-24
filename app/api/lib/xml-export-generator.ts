@@ -324,7 +324,7 @@ function splitObjectIdRange(firstId: ObjectId, lastId: ObjectId, parts: number) 
 
   for (let i = 0; i < parts; i++) {
     const from = startN + step * BigInt(i);
-    const to = i === parts - 1 ? endN + 1n : startN + step * BigInt(i + 1);
+    const to = i === parts - 1 ? endN + BigInt(1) : startN + step * BigInt(i + 1);
     bounds.push({
       from: ObjectId.createFromHexString(from.toString(16).padStart(24, '0')),
       to: ObjectId.createFromHexString(to.toString(16).padStart(24, '0')),

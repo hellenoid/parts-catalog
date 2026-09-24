@@ -29,6 +29,7 @@ export async function GET(
     const forceRefresh = searchParams.get('refresh') === '1';
     const warmOnly = searchParams.get('warm') === '1';
 
+    // @ts-expect-error - Mongoose's Db type is compatible but has duplicate mongodb types
     const { xml, fromCache, generatedAt } = await generateXmlExport(db, config, undefined, {
       forceRefresh,
     });

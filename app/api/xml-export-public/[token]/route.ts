@@ -87,6 +87,7 @@ export async function HEAD(
     const { db, config, filters } = resolved as Exclude<Awaited<ReturnType<typeof resolveFeed>>, { error: NextResponse }>;
     const forceRefresh = new URL(req.url).searchParams.get('refresh') === '1';
 
+    // @ts-expect-error - Mongoose's Db type is compatible but has duplicate mongodb types
     const result = await generateXmlExport(db, config, filters, {
       forceRefresh,
       staleWhileRevalidate: !forceRefresh,
@@ -143,6 +144,7 @@ export async function GET(
     const { db, config, filters } = resolved as Exclude<Awaited<ReturnType<typeof resolveFeed>>, { error: NextResponse }>;
     const forceRefresh = new URL(req.url).searchParams.get('refresh') === '1';
 
+    // @ts-expect-error - Mongoose's Db type is compatible but has duplicate mongodb types
     const result = await generateXmlExport(db, config, filters, {
       forceRefresh,
       staleWhileRevalidate: !forceRefresh,

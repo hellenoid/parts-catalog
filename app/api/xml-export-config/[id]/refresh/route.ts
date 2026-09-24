@@ -27,6 +27,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string) {
     }
 
     // Повний XML для ручного завантаження
+    // @ts-expect-error - Mongoose's Db type is compatible but has duplicate mongodb types
     const main = await generateXmlExport(db, config, undefined, { forceRefresh: true });
 
     // Усі активні публічні посилання (токени) цієї конфігурації
@@ -45,6 +46,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string) {
             filterValue: link.filters.filterValue,
           }
         : undefined;
+      // @ts-expect-error - Mongoose's Db type is compatible but has duplicate mongodb types
       await generateXmlExport(db, config, filters, { forceRefresh: true });
     }
 
