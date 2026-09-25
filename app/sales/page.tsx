@@ -5554,12 +5554,12 @@ export default function SalesPage() {
       paymentInfoChanged;
 
     const hasChangesValue = hasFormDataChanges || hasOtherChanges;
-    
-    // Не встановлюємо hasChanges під час збереження
-    if (isSavingRef.current) {
+
+    // Не встановлюємо hasChanges під час збереження, завантаження або автоматичних розрахунків
+    if (isSavingRef.current || isLoadingOrder || loadingShipments || isAutoCalculating || justSaved) {
       return;
     }
-    
+
     if (hasChangesValue) {
       userEditedSinceBaselineRef.current = true;
       setHasChanges(true);
