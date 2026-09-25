@@ -886,17 +886,19 @@ export default function SalesPage() {
 
   // Функції для безпечного оновлення товарів за ID
   const updateSaleItem = useCallback((itemId: string, updates: Partial<typeof saleItems[0]>) => {
+    markOrderDirty(); // Показуємо кнопку "Зберегти" при будь-яких змінах товарів
+
     setSaleItems(prevItems => {
-      const updatedItems = prevItems.map(item => 
+      const updatedItems = prevItems.map(item =>
         item.id === itemId ? { ...item, ...updates } : item
       );
-      
+
       // % від продажу та інші поля поза ціною/кількістю не змінюють суму угоди для ліміту declaredValue
       const updateAffectsLineTotalForCap = Object.keys(updates).some((key) =>
         ['price', 'price1', 'price2', 'priceExtra', 'priceExtraPlus', 'quantity', 'returnedQuantity'].includes(key)
       );
-      
-      // Перевіряємо, чи зміна цін не порушує баланс сум
+
+      // При зміні цін/кількості автоматично оновлюємо суму угоди та перераховуємо Екстра
       if (usdRate && usdRate > 0 && declaredValue && declaredValue > 0 && updateAffectsLineTotalForCap) {
         // Обчислюємо нову загальну суму товарів (без Екстра та Екстра+)
         const newTotalSum = updatedItems.reduce((sum, item) => {
@@ -906,21 +908,28 @@ export default function SalesPage() {
           const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
           return sum + ((price1 + price2) * Math.max(0, effectiveQuantity));
         }, 0);
-        
+
         const newTotalInUAH = Math.round(newTotalSum * usdRate);
-        
-        // Якщо нова сума перевищує declaredValue, скасовуємо зміну
-        if (newTotalInUAH > declaredValue) {
-          console.warn(`Попередження: зміна ціни призведе до перевищення суми угоди (${newTotalInUAH} > ${declaredValue} грн). Зміну скасовано.`);
-          return prevItems; // Повертаємо попередній стан
+
+        // Автоматично оновлюємо суму угоди при зміні цін товарів
+        setDeclaredValue(newTotalInUAH);
+
+        // Якщо зміна торкається price1, price2, quantity або returnedQuantity, перераховуємо Екстра
+        const updateAffectsExtra = Object.keys(updates).some((key) =>
+          ['price', 'price1', 'price2', 'quantity', 'returnedQuantity'].includes(key)
+        );
+
+        if (updateAffectsExtra) {
+          return recalculateExtra(updatedItems, usdRate, newTotalInUAH);
         }
       }
-      
+
       return updatedItems;
     });
   }, [usdRate, declaredValue]);
 
   const removeSaleItem = useCallback((itemId: string) => {
+    markOrderDirty(); // Показуємо кнопку "Зберегти" при видаленні товару
     setSaleItems(prevItems => prevItems.filter(item => item.id !== itemId));
   }, []);
 
@@ -1073,6 +1082,7 @@ export default function SalesPage() {
   const prepaymentValueBeforeBlurRef = useRef<number>(0);
   const isMountedRef = useRef(true);
   const userEditedSinceBaselineRef = useRef(false);
+  const dirtyOverrideRef = useRef(false); // Примусове відстеження змін на короткий час
 
   // Встановлюємо isMountedRef при монтуванні та демонтажі компонента
   useEffect(() => {
@@ -1084,6 +1094,7 @@ export default function SalesPage() {
 
   const resetOrderBaseline = useCallback(() => {
     userEditedSinceBaselineRef.current = false;
+    dirtyOverrideRef.current = false; // Скидаємо примусове відстеження
     setHasChanges(false);
   }, []);
 
@@ -1091,7 +1102,13 @@ export default function SalesPage() {
   const markOrderDirty = useCallback(() => {
     if (isLoadingOrder) return;
     userEditedSinceBaselineRef.current = true;
+    dirtyOverrideRef.current = true; // Примусове відстеження на короткий час
     setHasChanges(true);
+    
+    // Автоматично скидаємо примусове відстеження через 3 секунди
+    setTimeout(() => {
+      dirtyOverrideRef.current = false;
+    }, 3000);
   }, [isLoadingOrder]);
   
   // Функція для отримання курсу USD за дату
@@ -4119,7 +4136,11 @@ export default function SalesPage() {
         // Знімаємо прапорець збереження з невеликою затримкою
         setTimeout(() => {
           isSavingRef.current = false;
-        }, 100);
+          // Якщо користувач встиг змінити документ під час блокування — показуємо «Зберегти»
+          if (userEditedSinceBaselineRef.current) {
+            setHasChanges(true);
+          }
+        }, 50);
         
         // Закриваємо діалог підтвердження та основний діалог після збереження
         setConfirmDialogOpen(false);
@@ -4457,7 +4478,17 @@ export default function SalesPage() {
         // Знімаємо прапорець збереження з невеликою затримкою, щоб useEffect не спрацював
         setTimeout(() => {
           isSavingRef.current = false;
-        }, 100);
+          // Якщо користувач встиг змінити документ під час блокування — показуємо «Зберегти»
+          if (userEditedSinceBaselineRef.current) {
+            setHasChanges(true);
+          }
+          // Додаткова перевірка через короткий час, щоб гарантувати відображення кнопки
+          setTimeout(() => {
+            if (userEditedSinceBaselineRef.current) {
+              setHasChanges(true);
+            }
+          }, 25);
+        }, 50);
         
         // Не закриваємо діалог - залишаємо відкритим для редагування
       } else {
@@ -5618,14 +5649,23 @@ export default function SalesPage() {
 
     // Не встановлюємо hasChanges під час збереження, завантаження або автоматичних розахунків
     if (isSavingRef.current || isLoadingOrder || loadingShipments || isAutoCalculating) {
+      // Запам'ятовуємо зміни — після зняття блокування (isSavingRef) кнопка має з'явитися
+      if (hasChangesValue) {
+        userEditedSinceBaselineRef.current = true;
+      }
       return;
     }
 
     if (hasChangesValue) {
       userEditedSinceBaselineRef.current = true;
       setHasChanges(true);
-    } else if (userEditedSinceBaselineRef.current) {
+    } else if (userEditedSinceBaselineRef.current || dirtyOverrideRef.current) {
+      // Якщо користувач вносив зміни раніше або є примусове відстеження - показуємо кнопку
+      // Це може статися, якщо зміни були скасовані або синхронізовані
       setHasChanges(true);
+    } else {
+      // Немає змін і користувач не вносив змін - ховаємо кнопку
+      setHasChanges(false);
     }
   }, [formData, deliveryMethod, responsibleUserId, websiteSalesSplit, saleItems, selectedInvoiceData, editingSale, initialFormData, declaredValue, usdRate, paymentInfo, isLoadingOrder, loadingShipments, isAutoCalculating]);
 
@@ -7333,14 +7373,17 @@ export default function SalesPage() {
                             size="small"
                             onClick={async () => {
                               if (formData.saleDate) {
+                                // Примусово встановлюємо прапорець зміни перед завантаженням курсу
+                                dirtyOverrideRef.current = true;
+                                
                                 // Завантажуємо курс з БД на дату замовлення
                                 const rate = await fetchUsdRateByDate(formData.saleDate, false);
                                 if (isMountedRef.current) {
                                   setUsdRate(rate);
                                   setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
                                   resetCourseByDateNextRef.current = false; // Скидаємо референс
-                                  // Позначаємо, що зміни внесені користувачем
-                                  userEditedSinceBaselineRef.current = true;
+                                  // Показуємо «Зберегти» одразу після зміни
+                                  markOrderDirty();
                                 }
 
                                 // Перераховуємо Екстра якщо є сума угоди
@@ -7372,6 +7415,7 @@ export default function SalesPage() {
                             setUsdRate(roundedValue);
                             setIsUsdRateManual(true);
                             setIsOrderJustLoaded(false); // Скидаємо прапорець завантаження при ручній зміні курсу
+                            markOrderDirty();
                             
                             // При ручному введенні курсу перераховуємо Екстра:
                             // Екстра = ("Сума угоди (грн)" / "Курс $") - (price1 + price2 + priceExtraPlus)
@@ -7480,8 +7524,8 @@ export default function SalesPage() {
                                   // Курс $ = "Сума угоди (грн)" ÷ (price1 + price2 + priceExtraPlus)
                                   
                                   const resetDeclaredValue = () => {
-                                    // Позначаємо, що зміни внесені користувачем
-                                    userEditedSinceBaselineRef.current = true;
+                                    // Показуємо «Зберегти» одразу (не чекаємо useEffect — після збереження isSavingRef ще блокує)
+                                    markOrderDirty();
 
                                     // Перераховуємо значення з накладної безпосередньо в обробнику
                                     let currentInvoiceValue: number | null = null;
@@ -7620,6 +7664,7 @@ export default function SalesPage() {
                           value={declaredValue ?? 0}
                           onChange={(newValue) => {
                             const roundedValue = Math.round(newValue);
+                            markOrderDirty();
                             
                             // Для Нової Пошти з відправкою: просто встановлюємо declaredValue та курс БЕЗ змін Екстра
                             if (deliveryMethod === 'nova-poshta' && selectedInvoiceData.length > 0) {
@@ -8232,7 +8277,10 @@ export default function SalesPage() {
                   multiline
                   rows={4}
                   value={formData.notes}
-                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                  onChange={(e) => {
+                    setFormData({ ...formData, notes: e.target.value });
+                    markOrderDirty();
+                  }}
                   size="small"
                 />
               </Box>
@@ -8427,16 +8475,8 @@ export default function SalesPage() {
                               <IconButton
                                 size="small"
                                 onClick={() => {
-                                  setSaleItems(prevItems => 
-                                    prevItems.map(pItem => 
-                                      pItem.id === item.id 
-                                        ? { 
-                                            ...pItem,
-                                            returnedQuantity: Math.max(0, Math.min(pItem.quantity, (pItem.returnedQuantity || 0) + ((pItem.returnedQuantity || 0) < pItem.quantity ? 1 : -1)))
-                                          }
-                                        : pItem
-                                    )
-                                  );
+                                  const newReturnedQuantity = Math.max(0, Math.min(item.quantity, (item.returnedQuantity || 0) + ((item.returnedQuantity || 0) < item.quantity ? 1 : -1)));
+                                  updateSaleItem(item.id, { returnedQuantity: newReturnedQuantity });
                                 }}
                                 color={(item.returnedQuantity || 0) > 0 ? "success" : "warning"}
                                 disabled={(item.returnedQuantity || 0) >= item.quantity && (item.returnedQuantity || 0) === 0}
@@ -8589,16 +8629,8 @@ export default function SalesPage() {
                             borderRadius: '50%'
                           }}
                           onClick={() => {
-                            setSaleItems(prevItems => 
-                              prevItems.map(pItem => 
-                                pItem.id === item.id 
-                                  ? { 
-                                      ...pItem,
-                                      returnedQuantity: Math.max(0, Math.min(pItem.quantity, (pItem.returnedQuantity || 0) + ((pItem.returnedQuantity || 0) < pItem.quantity ? 1 : -1)))
-                                    }
-                                  : pItem
-                              )
-                            );
+                            const newReturnedQuantity = Math.max(0, Math.min(item.quantity, (item.returnedQuantity || 0) + ((item.returnedQuantity || 0) < item.quantity ? 1 : -1)));
+                            updateSaleItem(item.id, { returnedQuantity: newReturnedQuantity });
                           }}
                           color={(item.returnedQuantity || 0) > 0 ? "success" : "warning"}
                           disabled={(item.returnedQuantity || 0) >= item.quantity && (item.returnedQuantity || 0) === 0}
@@ -8724,19 +8756,11 @@ export default function SalesPage() {
                                 selectedInvoiceData={selectedInvoiceData}
                                 saleItems={saleItems}
                         onChange={(newPrice) => {
-                          // Просто оновлюємо price1 без recalculateExtra
-                          setSaleItems(prevItems => 
-                            prevItems.map(pItem => 
-                              pItem.id === item.id 
-                                ? { 
-                                    ...pItem, 
-                                    price1: newPrice, 
-                                    price: pItem.price || newPrice,
-                                    pricePercent: pItem.pricePercent ?? 7 
-                                  }
-                                : pItem
-                            )
-                          );
+                          updateSaleItem(item.id, {
+                            price1: newPrice,
+                            price: item.price || newPrice,
+                            pricePercent: item.pricePercent ?? 7
+                          });
                         }}  
                                 sx={{ width: '100%' }}
                       />
@@ -8754,24 +8778,18 @@ export default function SalesPage() {
                                   // Перемикаємо значення між price1 і price2 без зміни курсу
                                   const price1Value = item.price1 ?? item.price ?? 0;
                                   const price2Value = item.price2 ?? 0;
-                                  
+
                                   // Отримуємо поточний прапорець ручного встановлення курсу
                                   const currentIsUsdRateManual = isUsdRateManual;
-                                  
-                                  setSaleItems(prevItems => 
-                                    prevItems.map(pItem => 
-                                      pItem.id === item.id 
-                                        ? { 
-                                            ...pItem, 
-                                            price1: price2Value,
-                                            price2: price1Value,
-                                            price: price2Value || pItem.price, // Оновлюємо основну ціну
-                                            pricePercent: pItem.pricePercent ?? 7 
-                                          }
-                                        : pItem
-                                    )
-                                  );
-                                  
+
+                                  markOrderDirty();
+                                  updateSaleItem(item.id, {
+                                    price1: price2Value,
+                                    price2: price1Value,
+                                    price: price2Value || item.price,
+                                    pricePercent: item.pricePercent ?? 7
+                                  });
+
                                   // Відновлюємо прапорець ручного встановлення курсу, щоб уникнути перерахунку
                                   setIsUsdRateManual(currentIsUsdRateManual);
                                 }}
@@ -8800,18 +8818,10 @@ export default function SalesPage() {
                                 selectedInvoiceData={selectedInvoiceData}
                                 saleItems={saleItems}
                                 onChange={(newPrice) => {
-                                  // Просто оновлюємо price2 без recalculateExtra
-                                  setSaleItems(prevItems => 
-                                    prevItems.map(pItem => 
-                                      pItem.id === item.id 
-                                        ? { 
-                                            ...pItem, 
-                                            price2: newPrice, 
-                                            pricePercent: pItem.pricePercent ?? 7
-                                          }
-                                        : pItem
-                                    )
-                                  );
+                                  updateSaleItem(item.id, {
+                                    price2: newPrice,
+                                    pricePercent: item.pricePercent ?? 7
+                                  });
                                 }}
                                 sx={{ width: '100%' }}
                               />
@@ -8836,17 +8846,10 @@ export default function SalesPage() {
                               selectedInvoiceData={selectedInvoiceData}
                               saleItems={saleItems}
                               onChange={(newPrice) => {
-                                setSaleItems(prevItems => 
-                                  prevItems.map(pItem => 
-                                    pItem.id === item.id 
-                                      ? { 
-                                          ...pItem, 
-                                          priceExtra: newPrice,
-                                          isExtraManuallySet: newPrice === 0
-                                        }
-                                      : pItem
-                                  )
-                                );
+                                updateSaleItem(item.id, {
+                                  priceExtra: newPrice,
+                                  isExtraManuallySet: newPrice === 0
+                                });
                               }}
                               sx={{ width: '100%' }}
                             />
@@ -8870,16 +8873,9 @@ export default function SalesPage() {
                               selectedInvoiceData={selectedInvoiceData}
                               saleItems={saleItems}
                               onChange={(newPrice) => {
-                                setSaleItems(prevItems => 
-                                  prevItems.map(pItem => 
-                                    pItem.id === item.id 
-                                      ? { 
-                                          ...pItem, 
-                                          priceExtraPlus: newPrice
-                                        }
-                                      : pItem
-                                  )
-                                );
+                                updateSaleItem(item.id, {
+                                  priceExtraPlus: newPrice
+                                });
                               }}
                               sx={{ width: '100%' }}
                             />
