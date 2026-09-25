@@ -898,7 +898,7 @@ export default function SalesPage() {
         ['price', 'price1', 'price2', 'priceExtra', 'priceExtraPlus', 'quantity', 'returnedQuantity'].includes(key)
       );
 
-      // При зміні цін/кількості автоматично оновлюємо суму угоди та перераховуємо Екстра
+      // При зміні цін/кількості автоматично оновлюємо суму угоди або курс та перераховуємо Екстра
       if (usdRate && usdRate > 0 && declaredValue && declaredValue > 0 && updateAffectsLineTotalForCap) {
         // Обчислюємо нову загальну суму товарів (без Екстра та Екстра+)
         const newTotalSum = updatedItems.reduce((sum, item) => {
@@ -911,16 +911,38 @@ export default function SalesPage() {
 
         const newTotalInUAH = Math.round(newTotalSum * usdRate);
 
-        // Автоматично оновлюємо суму угоди при зміні цін товарів
-        setDeclaredValue(newTotalInUAH);
+        // Якщо є додані відправки, адаптуємо курс, а не суму угоди
+        // Сума угоди фіксується з накладної, але може бути змінена вручну
+        // Читаємо актуальне значення selectedInvoiceData напряму з стану
+        const hasInvoices = selectedInvoiceData && selectedInvoiceData.length > 0;
 
-        // Якщо зміна торкається price1, price2, quantity або returnedQuantity, перераховуємо Екстра
-        const updateAffectsExtra = Object.keys(updates).some((key) =>
-          ['price', 'price1', 'price2', 'quantity', 'returnedQuantity'].includes(key)
-        );
+        if (hasInvoices) {
+          // Адаптуємо курс до нової суми товарів при фіксованій сумі угоди
+          const newRate = declaredValue / newTotalSum;
+          const roundedRate = Math.round(newRate * 100) / 100;
+          setUsdRate(roundedRate);
+          setIsUsdRateManual(true); // Позначаємо курс як вручну встановлений
 
-        if (updateAffectsExtra) {
-          return recalculateExtra(updatedItems, usdRate, newTotalInUAH);
+          // Якщо зміна торкається price1, price2, quantity або returnedQuantity, перераховуємо Екстра
+          const updateAffectsExtra = Object.keys(updates).some((key) =>
+            ['price', 'price1', 'price2', 'quantity', 'returnedQuantity'].includes(key)
+          );
+
+          if (updateAffectsExtra) {
+            return recalculateExtra(updatedItems, roundedRate, declaredValue);
+          }
+        } else {
+          // Якщо немає відправок, автоматично оновлюємо суму угоди при зміні цін товарів
+          setDeclaredValue(newTotalInUAH);
+
+          // Якщо зміна торкається price1, price2, quantity або returnedQuantity, перераховуємо Екстра
+          const updateAffectsExtra = Object.keys(updates).some((key) =>
+            ['price', 'price1', 'price2', 'quantity', 'returnedQuantity'].includes(key)
+          );
+
+          if (updateAffectsExtra) {
+            return recalculateExtra(updatedItems, usdRate, newTotalInUAH);
+          }
         }
       }
 
@@ -1303,15 +1325,10 @@ export default function SalesPage() {
       params.append('skip', '0');
       params.append('total', 'true');
 
-      // Паралельне завантаження продажів та карти накладних для оптимізації
-      const [salesResponse, invoiceMapResponse] = await Promise.all([
-        fetch(`/api/sales?${params}`, {
-          credentials: 'include',
-        }),
-        fetch('/api/sales?hasInvoices=true', {
-          credentials: 'include',
-        })
-      ]);
+      // Завантажуємо тільки продажі з пагінацією
+      const salesResponse = await fetch(`/api/sales?${params}`, {
+        credentials: 'include',
+      });
 
       if (!salesResponse.ok) {
         const errorText = await salesResponse.text();
@@ -1329,29 +1346,27 @@ export default function SalesPage() {
         setTotalSalesCount(total);
       }
 
-      // Обробка карти накладних паралельно з завантаженням даних
+      // Створюємо карту накладних з завантажених даних
       const usedIds = new Set<string>();
       const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
 
-      if (invoiceMapResponse.ok) {
-        const invoiceData = await invoiceMapResponse.json();
-        invoiceData.sales?.forEach((sale: any) => {
-          if (sale.invoiceIds) {
-            sale.invoiceIds.forEach((id: string) => {
-              usedIds.add(normalizeId(id));
-              invoiceMap.set(normalizeId(id), {
-                saleNumber: sale.saleNumber,
-                saleId: sale._id
-              });
+      salesData.forEach((sale: any) => {
+        if (sale.invoiceIds) {
+          sale.invoiceIds.forEach((id: string) => {
+            usedIds.add(normalizeId(id));
+            invoiceMap.set(normalizeId(id), {
+              saleNumber: sale.saleNumber,
+              saleId: sale._id
             });
-          }
-        });
-        if (isMountedRef.current) {
-          setUsedInvoiceIds(usedIds);
-          setInvoiceToSaleMap(invoiceMap);
-          // Оновлюємо кеш
-          setUsedInvoiceIdsCache({ usedIds, invoiceMap, timestamp: Date.now() });
+          });
         }
+      });
+
+      if (isMountedRef.current) {
+        setUsedInvoiceIds(usedIds);
+        setInvoiceToSaleMap(invoiceMap);
+        // Оновлюємо кеш
+        setUsedInvoiceIdsCache({ usedIds, invoiceMap, timestamp: Date.now() });
       }
 
       const salesWithInvoiceData = await loadInvoiceDataForSales(salesData);
@@ -1841,46 +1856,7 @@ export default function SalesPage() {
     if (!invoiceDialogOpen) {
       return;
     }
-    
-    // Перевіряємо, чи завантажені usedInvoiceIds перед фільтрацією
-    // Якщо usedInvoiceIds порожній, але діалог відкритий, завантажуємо їх
-    if (usedInvoiceIds.size === 0) {
-      try {
-        const response = await fetch('/api/sales?hasInvoices=true', {
-          credentials: 'include',
-        });
-        if (response.ok) {
-          const data = await response.json();
-          const usedIds = new Set<string>();
-          const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
-          (data.sales || []).forEach((sale: Sale) => {
-            if (sale.invoiceIds && sale.invoiceIds.length > 0) {
-              sale.invoiceIds.forEach((id: any) => {
-                // Нормалізуємо ID до рядка для безпечного порівняння
-                const normalizedId = normalizeId(id);
-                
-                // Якщо це не поточна угода, яку редагуємо
-                if (!editingSale || sale._id !== editingSale._id) {
-                  usedIds.add(normalizedId);
-                  // Зберігаємо інформацію про замовлення для цієї накладної
-                  invoiceMap.set(normalizedId, {
-                    saleNumber: sale.saleNumber,
-                    saleId: sale._id
-                  });
-                }
-              });
-            }
-          });
-          setUsedInvoiceIds(usedIds);
-          setInvoiceToSaleMap(invoiceMap);
-          // Оновлюємо кеш
-          setUsedInvoiceIdsCache({ usedIds, invoiceMap, timestamp: Date.now() });
-        }
-      } catch (error) {
-        console.error('Помилка при завантаженні використаних накладних:', error);
-      }
-    }
-    
+
     setLoadingShipments(true);
     try {
       const params = new URLSearchParams();
@@ -2472,48 +2448,8 @@ export default function SalesPage() {
     } else {
       // Завантажуємо usedInvoiceIds та відправки паралельно після відкриття діалогу
       // Це оптимізує відкриття діалогу - користувач бачить його відразу
-      Promise.all([
-        // Перезавантажуємо usedInvoiceIds з сервера при відкритті діалогу
-        // Це гарантує, що ми маємо актуальні дані про використані накладні
-        (async () => {
-          try {
-            const response = await fetch('/api/sales?hasInvoices=true', {
-              credentials: 'include',
-            });
-            if (response.ok) {
-              const data = await response.json();
-              const usedIds = new Set<string>();
-              const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
-              (data.sales || []).forEach((sale: Sale) => {
-                if (sale.invoiceIds && sale.invoiceIds.length > 0) {
-                  sale.invoiceIds.forEach((id: any) => {
-                    // Нормалізуємо ID до рядка для безпечного порівняння
-                    const normalizedId = normalizeId(id);
-
-                    // Якщо це не поточна угода, яку редагуємо
-                    if (!editingSale || sale._id !== editingSale._id) {
-                      usedIds.add(normalizedId);
-                      // Зберігаємо інформацію про замовлення для цієї накладної
-                      invoiceMap.set(normalizedId, {
-                        saleNumber: sale.saleNumber,
-                        saleId: sale._id
-                      });
-                    }
-                  });
-                }
-              });
-              setUsedInvoiceIds(usedIds);
-              setInvoiceToSaleMap(invoiceMap);
-              // Оновлюємо кеш
-              setUsedInvoiceIdsCache({ usedIds, invoiceMap, timestamp: now });
-            }
-          } catch (error) {
-            console.error('Помилка при завантаженні використаних накладних:', error);
-          }
-        })(),
-        // Завантажуємо відправки паралельно
-        loadShipments()
-      ]);
+      // Завантажуємо відправки паралельно
+      loadShipments();
     }
   };
 
@@ -2693,118 +2629,11 @@ export default function SalesPage() {
   };
 
   // Ефект для оновлення usedInvoiceIds при зміні editingSale
-  useEffect(() => {
-    const updateUsedInvoiceIds = async () => {
-      try {
-        const response = await fetch('/api/sales?hasInvoices=true', {
-          credentials: 'include',
-        });
-        if (response.ok) {
-          const responseData = await response.json();
-          const salesData = responseData.sales || [];
-
-          const usedIds = new Set<string>();
-          const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
-
-          salesData.forEach((sale: any) => {
-            if (sale.invoiceIds && sale.invoiceIds.length > 0) {
-              sale.invoiceIds.forEach((id: any) => {
-                const normalizedId = normalizeId(id);
-
-                // Якщо це не поточна угода, яку редагуємо
-                if (!editingSale || sale._id !== editingSale._id) {
-                  usedIds.add(normalizedId);
-                  invoiceMap.set(normalizedId, {
-                    saleNumber: sale.saleNumber,
-                    saleId: sale._id
-                  });
-                }
-              });
-            }
-          });
-
-          setUsedInvoiceIds(usedIds);
-          setInvoiceToSaleMap(invoiceMap);
-          // Оновлюємо кеш
-          setUsedInvoiceIdsCache({ usedIds, invoiceMap, timestamp: Date.now() });
-        }
-      } catch (error) {
-        console.error('Помилка при оновленні використаних накладних:', error);
-      }
-    };
-
-    // Завантажуємо тільки якщо діалог не відкритий (щоб уникнути дублювання)
-    if (!invoiceDialogOpen) {
-      updateUsedInvoiceIds();
-    }
-  }, [editingSale, invoiceDialogOpen]);
+  // Видалилено - usedInvoiceIds тепер будується з основного запиту продажів
 
   // Ефект для завантаження відправок при зміні фільтрів
   useEffect(() => {
     if (invoiceDialogOpen) {
-      // Завантажуємо використані накладні для перевірки
-      const fetchUsedInvoices = async () => {
-        try {
-          const response = await fetch('/api/sales?hasInvoices=true', {
-            credentials: 'include',
-          });
-          if (response.ok) {
-            const responseData = await response.json();
-
-            // API повертає { sales: [...] }
-            const salesData = responseData.sales || [];
-
-            // Перевіряємо чи salesData є масивом
-            if (!Array.isArray(salesData)) {
-              setUsedInvoiceIds(new Set());
-              return;
-            }
-
-
-            const usedIds = new Set<string>();
-            const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
-
-            salesData.forEach((sale: any) => {
-              if (sale.invoiceIds && sale.invoiceIds.length > 0) {
-                sale.invoiceIds.forEach((id: any) => {
-                  // Нормалізуємо ID до рядка для безпечного порівняння
-                  let normalizedId: string;
-                  if (id && typeof id === 'object' && id.toString) {
-                    normalizedId = id.toString();
-                  } else {
-                    normalizedId = String(id);
-                  }
-                  
-                  // Якщо це не поточна угода, яку редагуємо
-                  if (!editingSale || sale._id !== editingSale._id) {
-                    usedIds.add(normalizedId);
-                    // Зберігаємо інформацію про замовлення для цієї накладної
-                    invoiceMap.set(normalizedId, {
-                      saleNumber: sale.saleNumber,
-                      saleId: sale._id
-                    });
-                  }
-                });
-              }
-            });
-
-            setUsedInvoiceIds(usedIds);
-            setInvoiceToSaleMap(invoiceMap);
-            // Оновлюємо кеш
-            setUsedInvoiceIdsCache({ usedIds, invoiceMap, timestamp: Date.now() });
-          } else {
-            setUsedInvoiceIds(new Set());
-            setInvoiceToSaleMap(new Map());
-            // Оновлюємо кеш
-            setUsedInvoiceIdsCache({ usedIds: new Set(), invoiceMap: new Map(), timestamp: Date.now() });
-          }
-        } catch (error) {
-          console.error('Помилка при завантаженні використаних накладних:', error);
-          setUsedInvoiceIds(new Set());
-        }
-      };
-      fetchUsedInvoices();
-
       // При першому відкритті завантажуємо одразу, інакше з debounce
       const isFirstLoad = !invoiceDateFilter && !invoiceNumberFilter && !invoicePhoneFilter && !invoiceRecipientFilter && !includeArchived;
       
@@ -2843,31 +2672,6 @@ export default function SalesPage() {
     });
 
     try {
-      // Спочатку завантажуємо всі продажі з накладними для invoiceToSaleMap
-      const invoiceMapPromise = fetch('/api/sales?hasInvoices=true', {
-        credentials: 'include',
-      }).then(async (response) => {
-        if (response.ok) {
-          const data = await response.json();
-          const usedIds = new Set<string>();
-          const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
-          (data.sales || []).forEach((sale: Sale) => {
-            if (sale.invoiceIds && sale.invoiceIds.length > 0) {
-              sale.invoiceIds.forEach((id: any) => {
-                const normalizedId = normalizeId(id);
-                usedIds.add(normalizedId);
-                invoiceMap.set(normalizedId, {
-                  saleNumber: sale.saleNumber,
-                  saleId: sale._id
-                });
-              });
-            }
-          });
-          return { usedIds, invoiceMap };
-        }
-        return { usedIds: new Set<string>(), invoiceMap: new Map() };
-      });
-
       // Завантажуємо всі сторінки паралельно
       const loadPromises = pagesToLoad.map(async (pageNum) => {
         const params = new URLSearchParams();
@@ -2908,15 +2712,29 @@ export default function SalesPage() {
         return { pageNum, sales: [] };
       });
 
-      const [results, { usedIds, invoiceMap }] = await Promise.all([
-        Promise.all(loadPromises),
-        invoiceMapPromise
-      ]);
+      const results = await Promise.all(loadPromises);
 
-      // Оновлюємо invoiceToSaleMap та usedInvoiceIds з усіх продажів
+      // Створюємо карту накладних з завантажених даних
+      const usedIds = new Set<string>();
+      const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
+
+      results.forEach(({ sales: pageSales }) => {
+        pageSales.forEach((sale: Sale) => {
+          if (sale.invoiceIds && sale.invoiceIds.length > 0) {
+            sale.invoiceIds.forEach((id: any) => {
+              const normalizedId = normalizeId(id);
+              usedIds.add(normalizedId);
+              invoiceMap.set(normalizedId, {
+                saleNumber: sale.saleNumber,
+                saleId: sale._id
+              });
+            });
+          }
+        });
+      });
+
       setUsedInvoiceIds(usedIds);
       setInvoiceToSaleMap(invoiceMap);
-      // Оновлюємо кеш
       setUsedInvoiceIdsCache({ usedIds, invoiceMap, timestamp: Date.now() });
 
       // Оновлюємо стан
@@ -3786,10 +3604,9 @@ export default function SalesPage() {
       setIsLoadingOrder(false); // Для нового замовлення також встановлюємо false
       setIsOrderJustLoaded(false); // Для нового замовлення не встановлюємо прапорець
       setOriginalUsdRate(null);
-      resetCourseByDateNextRef.current = true; // Для нової угоди перший клік "Скинути курс" завжди бере курс на дату
-      
-      // Автоматично завантажуємо курс USD на поточну дату для нового замовлення
-      loadUsdRateForDate(currentDate);
+      resetCourseByDateNextRef.current = true; // Для нової угоди перший клік "Скинути курс" завантажує курс на дату
+
+      // Автоматично завантажуємо курс USD - спрацює через useEffect після setFormData
     }
     setOpenDialog(true);
   };
