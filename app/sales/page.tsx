@@ -1220,7 +1220,7 @@ export default function SalesPage() {
       if (sale.invoiceIds && sale.invoiceIds.length > 0) {
         const normalizedIds = sale.invoiceIds.map((id: any) => normalizeId(id));
         saleToInvoiceIdsMap.set(sale._id, normalizedIds);
-        normalizedIds.forEach(id => allInvoiceIds.add(id));
+        normalizedIds.forEach((id: string) => allInvoiceIds.add(id));
       }
     });
 
