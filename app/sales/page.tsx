@@ -285,6 +285,8 @@ function EditableText({ value, onChange, sx, disabled = false, placeholder = '' 
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
 
   useEffect(() => {
     setEditValue(value);
@@ -328,7 +330,7 @@ function EditableText({ value, onChange, sx, disabled = false, placeholder = '' 
     return (
       <TextField
         inputRef={inputRef}
-        size="small"
+        size={isMobile ? "medium" : "small"}
         value={editValue}
         onChange={handleChange}
         onBlur={handleBlur}
@@ -337,20 +339,27 @@ function EditableText({ value, onChange, sx, disabled = false, placeholder = '' 
         autoFocus
         disabled={disabled}
         placeholder={placeholder}
-        sx={{ ...sx, '& .MuiInputBase-input': { p: 1 } }}
+        sx={{ 
+          ...sx, 
+          '& .MuiInputBase-input': { 
+            p: isMobile ? 1.5 : 1,
+            fontSize: isMobile ? '1rem' : '0.875rem'
+          } 
+        }}
       />
     );
   }
 
   return (
     <Typography
-      variant="body2"
+      variant={isMobile ? "body1" : "body2"}
       onClick={handleClick}
       sx={{
         ...sx,
         cursor: disabled ? 'default' : 'pointer',
-        p: 1,
+        p: isMobile ? 1.5 : 1,
         color: !value || value.trim() === '' ? 'text.disabled' : 'text.primary',
+        fontSize: isMobile ? '1rem' : '0.875rem',
         '&:hover': {
           bgcolor: disabled ? 'transparent' : 'action.hover',
           borderRadius: 1
@@ -366,6 +375,8 @@ function EditableNumber({ value, onChange, sx, disabled = false, min = 1, max = 
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(String(value));
   const inputRef = useRef<HTMLInputElement>(null);
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
 
   useEffect(() => {
     setEditValue(String(value));
@@ -417,7 +428,7 @@ function EditableNumber({ value, onChange, sx, disabled = false, min = 1, max = 
     return (
       <TextField
         inputRef={inputRef}
-        size="small"
+        size={isMobile ? "medium" : "small"}
         value={editValue}
         onChange={handleChange}
         onBlur={handleBlur}
@@ -427,21 +438,30 @@ function EditableNumber({ value, onChange, sx, disabled = false, min = 1, max = 
         disabled={disabled}
         type="number"
         inputProps={{ min, max }}
-        sx={{ ...sx, '& .MuiInputBase-input': { p: 1, textAlign: 'center' }, width: '60px' }}
+        sx={{ 
+          ...sx, 
+          '& .MuiInputBase-input': { 
+            p: isMobile ? 1.5 : 1, 
+            textAlign: 'center',
+            fontSize: isMobile ? '1rem' : '0.875rem'
+          }, 
+          width: isMobile ? '80px' : '60px' 
+        }}
       />
     );
   }
 
   return (
     <Typography
-      variant="body2"
+      variant={isMobile ? "body1" : "body2"}
       onClick={handleClick}
       sx={{
         ...sx,
         cursor: disabled ? 'default' : 'pointer',
-        p: 1,
+        p: isMobile ? 1.5 : 1,
         textAlign: 'center',
         fontWeight: 600,
+        fontSize: isMobile ? '1rem' : '0.875rem',
         '&:hover': {
           bgcolor: disabled ? 'transparent' : 'action.hover',
           borderRadius: 1
@@ -471,6 +491,8 @@ const EditablePrice = React.memo(function EditablePrice({ value, onChange, sx, s
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(value.toString());
   const inputRef = useRef<HTMLInputElement>(null);
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
 
   useEffect(() => {
     setEditValue(value.toString());
@@ -685,7 +707,7 @@ const EditablePrice = React.memo(function EditablePrice({ value, onChange, sx, s
     return (
       <TextField
         inputRef={inputRef}
-        size="small"
+        size={isMobile ? "medium" : "small"}
         value={editValue}
         onChange={handleChange}
         onBlur={handleBlur}
@@ -693,7 +715,14 @@ const EditablePrice = React.memo(function EditablePrice({ value, onChange, sx, s
         onFocus={handleFocus}
         autoFocus
         disabled={disabled}
-        sx={{ ...sx, '& .MuiInputBase-input': { textAlign: 'right', p: 1 } }}
+        sx={{ 
+          ...sx, 
+          '& .MuiInputBase-input': { 
+            textAlign: 'right', 
+            p: isMobile ? 1.5 : 1,
+            fontSize: isMobile ? '1rem' : '0.875rem'
+          } 
+        }}
         inputProps={{ style: { textAlign: 'right' } }}
       />
     );
@@ -731,11 +760,12 @@ const EditablePrice = React.memo(function EditablePrice({ value, onChange, sx, s
         }}
       >
         <Typography
-          variant="body2"
+          variant={isMobile ? "body1" : "body2"}
           component="span"
           sx={{
-            p: 1,
-            color: value === 0 ? 'text.disabled' : 'text.primary'
+            p: isMobile ? 1.5 : 1,
+            color: value === 0 ? 'text.disabled' : 'text.primary',
+            fontSize: isMobile ? '1rem' : '0.875rem'
           }}
         >
           {showPercent ? `${value}%` : roundToInteger ? Math.round(value).toFixed(2) : value.toFixed(2)}
@@ -1083,6 +1113,8 @@ export default function SalesPage() {
   const [transferAmount, setTransferAmount] = useState<number>(0); // Сума грошового переказу
   const [focusedPaymentAmountField, setFocusedPaymentAmountField] = useState<string | null>(null);
   const [tooltipUsdRate, setTooltipUsdRate] = useState<number | null>(null); // Курс USD для підказок
+  // Мобільний layout - активний таб
+  const [mobileTab, setMobileTab] = useState<'items' | 'details' | 'payment'>('items');
   // Інформація про внесену оплату
   const [paymentInfo, setPaymentInfo] = useState<{
     types: Array<'cod' | 'fop' | 'transfer' | 'cash'>;
@@ -6999,8 +7031,8 @@ export default function SalesPage() {
           sx: {
             width: { xs: '100vw', sm: '95vw' },
             maxWidth: '1800px',
-            height: { xs: '100vh', sm: '90vh' },
-            maxHeight: { xs: '100vh', sm: '900px' },
+            height: { xs: '100dvh', sm: '90vh' },
+            maxHeight: { xs: '100dvh', sm: '900px' },
             m: { xs: 0, sm: 2 },
             borderRadius: { xs: 0, sm: 1 },
             display: 'flex',
@@ -7024,22 +7056,22 @@ export default function SalesPage() {
             alignItems: { xs: 'flex-start', sm: 'center' },
             flexDirection: { xs: 'column', sm: 'row' },
             gap: { xs: 1, sm: 0 },
-            p: { xs: 1.5, sm: 2 },
+            p: { xs: 1, sm: 2 },
             borderBottom: '1px solid',
             borderColor: 'divider',
             flexShrink: 0
           }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flex: 1, flexWrap: 'wrap' }}>
-            <Typography variant={isMobile ? "h6" : "h5"} component="h1" sx={{ fontWeight: 600 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, flex: 1, flexWrap: 'wrap' }}>
+            <Typography variant={isMobile ? "h6" : "h5"} component="h1" sx={{ fontWeight: 600, fontSize: { xs: '1.25rem', sm: '1.5rem' } }}>
                 Замовлення
             </Typography>
               {editingSale?.saleNumber && (
-                <Typography variant={isMobile ? "body1" : "h5"} component="span" color="text.secondary" sx={{ fontWeight: 600 }}>
+                <Typography variant={isMobile ? "body1" : "h5"} component="span" color="text.secondary" sx={{ fontWeight: 600, fontSize: { xs: '1rem', sm: '1.5rem' } }}>
                   {editingSale.saleNumber.replace(/^#/, '')}
                 </Typography>
               )}
             </Box>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.5, sm: 1 }, flexWrap: 'wrap', justifyContent: { xs: 'flex-end', sm: 'flex-start' }, width: { xs: '100%', sm: 'auto' } }}>
               {/* Кнопка "Зберегти" - показується якщо є зміни (включно з виданими замовленнями) */}
               {editingSale && hasChanges && (
                 <Button
@@ -7147,26 +7179,72 @@ export default function SalesPage() {
             </Box>
           </Box>
 
-          {/* Основний контент - три колонки на десктопі, вертикальний layout на мобільних */}
+          {/* Основний контент - три колонки на десктопі, таби на мобільних */}
           <Box sx={{ 
             display: 'flex', 
             flex: 1, 
             overflow: 'hidden', 
             flexDirection: { xs: 'column', md: 'row' }, 
             minHeight: 0,
-            maxHeight: '100%'
+            maxHeight: '100%',
+            height: { xs: 'auto', md: '100%' }
           }}>
+            {/* Мобільні таби - тільки на мобільних */}
+            {isMobile && (
+              <Box sx={{ 
+                display: 'flex', 
+                borderBottom: '1px solid', 
+                borderColor: 'divider',
+                bgcolor: 'background.paper',
+                flexShrink: 0
+              }}>
+                <Tab 
+                  label="Товари" 
+                  value="items"
+                  onClick={() => setMobileTab('items')}
+                  sx={{ 
+                    flex: 1, 
+                    minHeight: 48,
+                    color: mobileTab === 'items' ? 'primary' : 'text.secondary',
+                    fontWeight: mobileTab === 'items' ? 600 : 400
+                  }}
+                />
+                <Tab 
+                  label="Деталі" 
+                  value="details"
+                  onClick={() => setMobileTab('details')}
+                  sx={{ 
+                    flex: 1, 
+                    minHeight: 48,
+                    color: mobileTab === 'details' ? 'primary' : 'text.secondary',
+                    fontWeight: mobileTab === 'details' ? 600 : 400
+                  }}
+                />
+                <Tab 
+                  label="Оплата" 
+                  value="payment"
+                  onClick={() => setMobileTab('payment')}
+                  sx={{ 
+                    flex: 1, 
+                    minHeight: 48,
+                    color: mobileTab === 'payment' ? 'primary' : 'text.secondary',
+                    fontWeight: mobileTab === 'payment' ? 600 : 400
+                  }}
+                />
+              </Box>
+            )}
             {/* Ліва колонка - Форма */}
             <Box sx={{ 
               width: { xs: '100%', md: '450px' },
               borderRight: { xs: 'none', md: '1px solid' },
-              borderBottom: { xs: '1px solid', md: 'none' },
+              borderBottom: { xs: 'none', md: 'none' },
               borderColor: 'divider',
               overflowY: 'auto',
               overflowX: 'hidden',
-              p: { xs: 1.5, sm: 2 },
-              minHeight: 0,
-              height: '100%',
+              p: { xs: 1, sm: 2 },
+              minHeight: { xs: 'auto', md: 0 },
+              height: { xs: 'auto', md: '100%' },
+              maxHeight: { xs: 'none', md: '100%' },
               WebkitOverflowScrolling: 'touch',
               '&::-webkit-scrollbar': {
                 width: '8px'
@@ -7174,7 +7252,9 @@ export default function SalesPage() {
               '&::-webkit-scrollbar-thumb': {
                 backgroundColor: 'rgba(0,0,0,0.2)',
                 borderRadius: '4px'
-              }
+              },
+              // На мобільних приховуємо ліву колонку - використовуємо таби
+              display: { xs: 'none', md: 'block' }
             }}>
               {/* Курс та За курсом */}
               <Card sx={{ mb: 2, bgcolor: 'grey.50' }}>
@@ -8107,15 +8187,16 @@ export default function SalesPage() {
             <Box sx={{ 
               flex: 1, 
               borderRight: { xs: 'none', md: 'none' },
-              borderBottom: { xs: '1px solid', md: 'none' },
+              borderBottom: { xs: 'none', md: 'none' },
               borderColor: 'divider',
               overflowY: 'auto',
               overflowX: 'hidden',
-              p: { xs: 1.5, sm: 2 },
-              display: 'flex',
+              p: { xs: 1, sm: 2 },
+              display: { xs: mobileTab === 'items' ? 'flex' : 'none', md: 'flex' },
               flexDirection: 'column',
-              minHeight: 0,
-              height: '100%',
+              minHeight: { xs: 'auto', md: 0 },
+              height: { xs: 'auto', md: '100%' },
+              maxHeight: { xs: 'none', md: '100%' },
               WebkitOverflowScrolling: 'touch',
               '&::-webkit-scrollbar': {
                 width: '8px'
@@ -8126,11 +8207,27 @@ export default function SalesPage() {
               }
             }}>
               {editingSale?.status !== 'completed' && (
-              <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mb: 2 }}>
+              <Box sx={{ 
+                display: 'flex', 
+                justifyContent: 'flex-end', 
+                gap: 1, 
+                mb: 2,
+                position: { xs: 'sticky', sm: 'static' },
+                top: { xs: 0, sm: 'auto' },
+                zIndex: { xs: 10, sm: 1 },
+                bgcolor: { xs: 'background.paper', sm: 'transparent' },
+                py: { xs: 1, sm: 0 },
+                borderBottom: { xs: '1px solid', sm: 'none' },
+                borderColor: 'divider'
+              }}>
                 <Button
                   variant="text"
                   startIcon={<SmartToyIcon />}
-                  sx={{ textTransform: 'none' }}
+                  sx={{ 
+                    textTransform: 'none',
+                    fontSize: { xs: '0.875rem', sm: '1rem' },
+                    minWidth: { xs: 'auto', sm: 'auto' }
+                  }}
                   onClick={() => {
                     setPartRecognitionDialogOpen(true);
                   }}
@@ -8140,7 +8237,11 @@ export default function SalesPage() {
                 <Button
                   variant="text"
                   startIcon={<AddIcon />}
-                  sx={{ textTransform: 'none' }}
+                  sx={{ 
+                    textTransform: 'none',
+                    fontSize: { xs: '0.875rem', sm: '1rem' },
+                    minWidth: { xs: 'auto', sm: 'auto' }
+                  }}
                   onClick={() => {
                     setAddItemDialogKey((key) => key + 1);
                     setAddItemDialogOpen(true);
@@ -8271,11 +8372,11 @@ export default function SalesPage() {
                   {saleItems.map((item, index) => (
                     isMobile ? (
                       // Мобільна версія - картка
-                      <Card key={item.id} sx={{ mb: 1.5, '&:hover': { boxShadow: 2 } }}>
-                        <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
-                          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
-                            <Box sx={{ flex: 1, minWidth: 0 }}>
-                              <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                      <Card key={item.id} sx={{ mb: 2, '&:hover': { boxShadow: 2 } }}>
+                        <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+                          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 2 }}>
+                            <Box sx={{ flex: 1, minWidth: 0, pr: 1 }}>
+                              <Typography variant="body1" sx={{ fontWeight: 600, mb: 1, fontSize: '1rem' }}>
                                 {item.itemNumber}
                               </Typography>
                               <EditableText
@@ -8290,45 +8391,49 @@ export default function SalesPage() {
                             {/* Для виданих замовлень (completed або cancelled) показуємо кнопку повернення, для інших - видалення */}
                             {(editingSale?.status === 'completed' || editingSale?.status === 'cancelled') ? (
                               <IconButton
-                                size="small"
+                                size="medium"
                                 onClick={() => {
                                   const newReturnedQuantity = Math.max(0, Math.min(item.quantity, (item.returnedQuantity || 0) + ((item.returnedQuantity || 0) < item.quantity ? 1 : -1)));
                                   updateSaleItem(item.id, { returnedQuantity: newReturnedQuantity });
                                 }}
                                 color={(item.returnedQuantity || 0) > 0 ? "success" : "warning"}
                                 disabled={(item.returnedQuantity || 0) >= item.quantity && (item.returnedQuantity || 0) === 0}
+                                sx={{ width: 44, height: 44 }}
                               >
                                 {(item.returnedQuantity || 0) > 0 ? (
-                                  <AddIcon fontSize="small" />
+                                  <AddIcon />
                                 ) : (
-                                  <RemoveIcon fontSize="small" />
+                                  <RemoveIcon />
                                 )}
                               </IconButton>
                             ) : (
                               <IconButton
-                                size="small"
+                                size="medium"
                                 onClick={() => {
                                   removeSaleItem(item.id);
                                 }}
                                 color="error"
+                                sx={{ width: 44, height: 44 }}
                               >
-                                <DeleteIcon fontSize="small" />
+                                <DeleteIcon />
                               </IconButton>
                             )}
                           </Box>
-                          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                              <Typography variant="body2" color="text.secondary">
+                          
+                          {/* Кількість та ціна в одному рядку */}
+                          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: 1 }}>
+                              <Typography variant="body1" color="text.secondary" sx={{ fontSize: '0.9rem' }}>
                                 Кількість:
                               </Typography>
                               {/* Для виданих замовлень (completed або cancelled) показуємо тільки кількість, для інших - кнопки +/- */}
                               {(editingSale?.status === 'completed' || editingSale?.status === 'cancelled') ? (
                                 <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                                  <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                  <Typography variant="body1" sx={{ fontWeight: 600, fontSize: '1rem' }}>
                                     {item.quantity}
                                   </Typography>
                                   {(item.returnedQuantity || 0) > 0 && (
-                                    <Typography variant="caption" color="warning.main" sx={{ fontSize: '0.7rem' }}>
+                                    <Typography variant="caption" color="warning.main" sx={{ fontSize: '0.75rem' }}>
                                       Повернено: {item.returnedQuantity}
                                     </Typography>
                                   )}
@@ -8336,12 +8441,13 @@ export default function SalesPage() {
                               ) : (
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                                   <IconButton 
-                                    size="small"
+                                    size="medium"
                                     onClick={() => {
                                       if (item.quantity > 1) {
                                         updateSaleItem(item.id, { quantity: item.quantity - 1 });
                                       }
                                     }}
+                                    sx={{ width: 36, height: 36 }}
                                   >
                                     <RemoveIcon fontSize="small" />
                                   </IconButton>
@@ -8357,7 +8463,7 @@ export default function SalesPage() {
                                     max={item.available !== undefined ? item.available : Infinity}
                                   />
                                   <IconButton 
-                                    size="small"
+                                    size="medium"
                                     onClick={() => {
                                       const maxQuantity = item.available !== undefined ? item.available : Infinity;
                                       if (item.quantity < maxQuantity) {
@@ -8365,14 +8471,15 @@ export default function SalesPage() {
                                       }
                                     }}
                                     disabled={item.available !== undefined && item.quantity >= item.available}
+                                    sx={{ width: 36, height: 36 }}
                                   >
                                     <AddIcon fontSize="small" />
                                   </IconButton>
                                 </Box>
                               )}
                             </Box>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                              <Typography variant="body2" color="text.secondary">
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: 1 }}>
+                              <Typography variant="body1" color="text.secondary" sx={{ fontSize: '0.9rem' }}>
                                 Ціна:
                               </Typography>
                               <EditablePrice
@@ -8380,15 +8487,17 @@ export default function SalesPage() {
                                 onChange={(newPrice) => {
                                   updateSaleItem(item.id, { price: newPrice });
                                 }}
-                                sx={{ minWidth: '80px' }}
+                                sx={{ minWidth: '100px' }}
                                 selectedInvoiceData={selectedInvoiceData}
                                 saleItems={saleItems}
                               />
                             </Box>
                           </Box>
-                          <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, mt: 1 }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                              <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                          
+                          {/* % від продажу та сума % у $ */}
+                          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: 1 }}>
+                              <Typography variant="body1" color="text.secondary" sx={{ whiteSpace: 'nowrap', fontSize: '0.9rem' }}>
                                 % від продажу:
                               </Typography>
                               <EditablePrice
@@ -8403,14 +8512,14 @@ export default function SalesPage() {
                                   updateSaleItem(item.id, { pricePercent: newPrice });
                                 }}
                                 showPercent={true}
-                                sx={{ minWidth: '72px' }}
+                                sx={{ minWidth: '80px' }}
                               />
                             </Box>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                              <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: 1 }}>
+                              <Typography variant="body1" color="text.secondary" sx={{ whiteSpace: 'nowrap', fontSize: '0.9rem' }}>
                                 Сума % у $:
                               </Typography>
-                              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                              <Typography variant="body1" sx={{ fontWeight: 600, fontSize: '1rem' }}>
                                 {(() => {
                                   const price1 = item.price1 ?? item.price ?? 0;
                                   const price2 = item.price2 ?? 0;
@@ -8772,6 +8881,319 @@ export default function SalesPage() {
                 </Box>
               )}
             </Box>
+
+            {/* Мобільний блок деталей - тільки на мобільних */}
+            {isMobile && mobileTab === 'details' && (
+              <Box sx={{ 
+                p: 2, 
+                overflowY: 'auto',
+                maxHeight: 'calc(100vh - 150px)',
+                WebkitOverflowScrolling: 'touch'
+              }}>
+                {/* Курс та Сума угоди */}
+                <Card sx={{ mb: 2 }}>
+                  <CardContent sx={{ p: 2 }}>
+                    <Grid container spacing={2}>
+                      <Grid item xs={6}>
+                        <Typography variant="caption" color="text.secondary">
+                          Курс $
+                        </Typography>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                          <EditablePrice
+                            value={usdRate || 0}
+                            disabled={false}
+                            onChange={(newValue) => {
+                              const roundedValue = Math.round(newValue * 100) / 100;
+                              setUsdRate(roundedValue);
+                              setIsUsdRateManual(true);
+                              setIsOrderJustLoaded(false);
+                              markOrderDirty();
+                              setSaleItems(prevItems => {
+                                const recalculated = recalculateExtra(prevItems, roundedValue, declaredValue);
+                                return recalculated;
+                              });
+                            }}
+                            selectedInvoiceData={selectedInvoiceData}
+                            saleItems={saleItems}
+                            sx={{ flex: 1, fontSize: '1.25rem', fontWeight: 600 }}
+                          />
+                          <Typography variant="h6" sx={{ fontWeight: 600 }}>
+                            грн
+                          </Typography>
+                        </Box>
+                      </Grid>
+                      <Grid item xs={6}>
+                        <Typography variant="caption" color="text.secondary">
+                          Сума угоди (грн)
+                        </Typography>
+                        <EditablePrice
+                          value={declaredValue || 0}
+                          disabled={false}
+                          onChange={(newValue) => {
+                            setDeclaredValue(newValue);
+                            setIsDeclaredValueManual(true);
+                            markOrderDirty();
+                            if (usdRate && usdRate > 0 && newValue > 0) {
+                              setSaleItems(prevItems => {
+                                const recalculated = recalculateExtra(prevItems, usdRate, newValue);
+                                return recalculated;
+                              });
+                            }
+                          }}
+                          sx={{ fontSize: '1.25rem', fontWeight: 600 }}
+                        />
+                      </Grid>
+                    </Grid>
+                  </CardContent>
+                </Card>
+
+                {/* Клієнт */}
+                <Card sx={{ mb: 2 }}>
+                  <CardContent sx={{ p: 2 }}>
+                    <TextField
+                      fullWidth
+                      label="Клієнт"
+                      value={formData.customerName}
+                      onChange={(e) => {
+                        setFormData({ ...formData, customerName: e.target.value });
+                        markOrderDirty();
+                      }}
+                      size="small"
+                      sx={{ mb: 2 }}
+                    />
+                    <TextField
+                      fullWidth
+                      label="Телефон"
+                      value={formData.customerPhone}
+                      onChange={(e) => {
+                        setFormData({ ...formData, customerPhone: e.target.value });
+                        markOrderDirty();
+                      }}
+                      size="small"
+                      sx={{ mb: 2 }}
+                    />
+                    <TextField
+                      fullWidth
+                      label="Email"
+                      value={formData.customerEmail}
+                      onChange={(e) => {
+                        setFormData({ ...formData, customerEmail: e.target.value });
+                        markOrderDirty();
+                      }}
+                      size="small"
+                    />
+                  </CardContent>
+                </Card>
+
+                {/* Спосіб доставки */}
+                <Card sx={{ mb: 2 }}>
+                  <CardContent sx={{ p: 2 }}>
+                    <FormControl fullWidth size="small">
+                      <InputLabel>Спосіб доставки</InputLabel>
+                      <Select
+                        value={deliveryMethod}
+                        onChange={(e) => {
+                          setDeliveryMethod(e.target.value);
+                          markOrderDirty();
+                        }}
+                        label="Спосіб доставки"
+                      >
+                        <MenuItem value="">Не вибрано</MenuItem>
+                        <MenuItem value="nova-poshta">Нова Пошта</MenuItem>
+                        <MenuItem value="self-pickup">Самовивіз</MenuItem>
+                      </Select>
+                    </FormControl>
+                  </CardContent>
+                </Card>
+
+                {/* Дата та Відповідальний */}
+                <Card sx={{ mb: 2 }}>
+                  <CardContent sx={{ p: 2 }}>
+                    <TextField
+                      fullWidth
+                      label="Дата"
+                      type="date"
+                      value={formData.saleDate}
+                      onChange={(e) => {
+                        setFormData({ ...formData, saleDate: e.target.value });
+                        markOrderDirty();
+                      }}
+                      size="small"
+                      sx={{ mb: 2 }}
+                      InputLabelProps={{ shrink: true }}
+                    />
+                    <FormControl fullWidth size="small">
+                      <InputLabel>Відповідальний</InputLabel>
+                      <Select
+                        value={responsibleUserId}
+                        onChange={(e) => {
+                          setResponsibleUserId(e.target.value);
+                          markOrderDirty();
+                        }}
+                        label="Відповідальний"
+                      >
+                        <MenuItem value="">Не вибрано</MenuItem>
+                        {users.map((user) => (
+                          <MenuItem key={user._id} value={user._id}>
+                            {user.name}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  </CardContent>
+                </Card>
+
+                {/* Коментар */}
+                <Card sx={{ mb: 2 }}>
+                  <CardContent sx={{ p: 2 }}>
+                    <TextField
+                      fullWidth
+                      label="Коментар до угоди"
+                      multiline
+                      rows={4}
+                      value={formData.notes}
+                      onChange={(e) => {
+                        setFormData({ ...formData, notes: e.target.value });
+                        markOrderDirty();
+                      }}
+                      size="small"
+                    />
+                  </CardContent>
+                </Card>
+              </Box>
+            )}
+
+            {/* Мобільний блок оплати - тільки на мобільних */}
+            {isMobile && mobileTab === 'payment' && (
+              <Box sx={{ 
+                p: 2, 
+                overflowY: 'auto',
+                maxHeight: 'calc(100vh - 150px)',
+                WebkitOverflowScrolling: 'touch'
+              }}>
+                {/* Суми */}
+                <Card sx={{ mb: 2 }}>
+                  <CardContent sx={{ p: 2 }}>
+                    <Grid container spacing={2}>
+                      <Grid item xs={4}>
+                        <Typography variant="caption" color="text.secondary">
+                          Сума угоди
+                        </Typography>
+                        <Typography variant="h6">
+                          ${totalAmount.toFixed(2)}
+                        </Typography>
+                      </Grid>
+                      <Grid item xs={4}>
+                        <Typography variant="caption" color="text.secondary">
+                          Повернено
+                        </Typography>
+                        <Typography variant="h6">
+                          ${saleItems.reduce((sum, item) => {
+                            const returnedQty = item.returnedQuantity || 0;
+                            const price1 = item.price1 ?? item.price ?? 0;
+                            const price2 = item.price2 ?? 0;
+                            return sum + returnedQty * (price1 + price2);
+                          }, 0).toFixed(2)}
+                        </Typography>
+                      </Grid>
+                      <Grid item xs={4}>
+                        <Typography variant="caption" color="text.secondary">
+                          Оплачено
+                        </Typography>
+                        <Typography variant="h6">
+                          ${isPaid && paymentInfo ? Math.max(0, totalAmount).toFixed(2) : '0.00'}
+                        </Typography>
+                      </Grid>
+                    </Grid>
+                  </CardContent>
+                </Card>
+
+                {/* Кнопка оплати */}
+                <Button
+                  variant="outlined"
+                  fullWidth
+                  sx={{ mb: 2 }}
+                  onClick={() => {
+                    if (isPaid) {
+                      setIsPaid(false);
+                      setPaymentInfo(null);
+                      setFormData(prev => ({ ...prev, paymentMethod: '' }));
+                      markOrderDirty();
+                      showNotification('Оплату повернено', 'success');
+                    } else {
+                      setPaymentTypes([]);
+                      setPrepaymentAmount(0);
+                      setPrepaymentSource('');
+                      setPrepaymentSenderId('');
+                      setControlAmount(null);
+                      setFopSenderId('');
+                      setCashAmountUAH(0);
+                      setCashAmountUSD(0);
+                      setTransferAmount(0);
+                      setFocusedPaymentAmountField(null);
+                      setPaymentDialogOpen(true);
+                    }
+                  }}
+                  disabled={false}
+                  color={isPaid ? 'error' : 'primary'}
+                >
+                  {isPaid ? 'Повернути оплату' : 'Внести оплату'}
+                </Button>
+
+                {/* Деталі оплати */}
+                {isPaid && paymentInfo && (
+                  <Card sx={{ mb: 2 }}>
+                    <CardContent sx={{ p: 2 }}>
+                      <Typography variant="subtitle2" sx={{ mb: 2, fontWeight: 600 }}>
+                        Деталі оплати
+                      </Typography>
+                      {paymentInfo.types.includes('cash') && (
+                        <Box sx={{ mb: 1 }}>
+                          <Typography variant="caption" color="text.secondary">
+                            Готівка
+                          </Typography>
+                          <Typography variant="body2">
+                            {paymentInfo.cashCurrency === 'USD' 
+                              ? `$${paymentInfo.cashAmountUSD?.toFixed(2) || 0}` 
+                              : `${paymentInfo.cashAmountUAH?.toFixed(2) || 0} грн`}
+                          </Typography>
+                        </Box>
+                      )}
+                      {paymentInfo.types.includes('transfer') && (
+                        <Box sx={{ mb: 1 }}>
+                          <Typography variant="caption" color="text.secondary">
+                            Переказ
+                          </Typography>
+                          <Typography variant="body2">
+                            ${paymentInfo.transferAmount?.toFixed(2) || 0}
+                          </Typography>
+                        </Box>
+                      )}
+                      {paymentInfo.types.includes('fop') && (
+                        <Box sx={{ mb: 1 }}>
+                          <Typography variant="caption" color="text.secondary">
+                            ФОП
+                          </Typography>
+                          <Typography variant="body2">
+                            {paymentInfo.fopSenderName || 'Невідомий'}
+                          </Typography>
+                        </Box>
+                      )}
+                      {paymentInfo.types.includes('cod') && (
+                        <Box sx={{ mb: 1 }}>
+                          <Typography variant="caption" color="text.secondary">
+                            Накладений платіж
+                          </Typography>
+                          <Typography variant="body2">
+                            ${paymentInfo.controlAmount?.toFixed(2) || 0}
+                          </Typography>
+                        </Box>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
+              </Box>
+            )}
           </Box>
         </Box>
       </Dialog>
@@ -8792,8 +9214,8 @@ export default function SalesPage() {
           sx: {
             width: { xs: '100vw', sm: '95%', md: '90%', lg: '85%' },
             maxWidth: { xs: '100vw', sm: '700px', md: '800px', lg: '900px' },
-            height: { xs: '100vh', sm: '90vh', md: '85vh' },
-            maxHeight: { xs: '100vh', sm: '90vh', md: '700px' },
+            height: { xs: '100dvh', sm: '90vh', md: '85vh' },
+            maxHeight: { xs: '100dvh', sm: '90vh', md: '700px' },
             m: { xs: 0, sm: 2 },
             borderRadius: { xs: 0, sm: 1 }
           }
@@ -8938,8 +9360,8 @@ export default function SalesPage() {
           sx: {
             width: { xs: '100vw', sm: '95%', md: '90%', lg: '85%' },
             maxWidth: '1600px',
-            height: { xs: '100vh', sm: '90vh', md: '85vh' },
-            maxHeight: { xs: '100vh', sm: '90vh', md: '900px' },
+            height: { xs: '100dvh', sm: '90vh', md: '85vh' },
+            maxHeight: { xs: '100dvh', sm: '90vh', md: '900px' },
             m: { xs: 0, sm: 2 },
             borderRadius: { xs: 0, sm: 1 }
           }
@@ -8974,7 +9396,7 @@ export default function SalesPage() {
             borderRight: { xs: 'none', md: '1px solid' },
             borderBottom: { xs: '1px solid', md: 'none' },
             borderColor: 'divider',
-            p: 2,
+            p: { xs: 1, md: 2 },
             display: 'flex',
             flexDirection: 'column',
             bgcolor: { xs: 'transparent', md: 'grey.50' },
@@ -9215,7 +9637,8 @@ export default function SalesPage() {
             display: 'flex', 
             flexDirection: 'column',
             overflow: 'hidden',
-            minHeight: { xs: '60%', md: 'auto' }
+            minHeight: { xs: '60%', md: 'auto' },
+            p: { xs: 1, md: 0 }
           }}>
             {(() => {
               // Перевіряємо, чи введений номер накладної вже доданий до замовлення
@@ -9570,8 +9993,8 @@ export default function SalesPage() {
         fullWidth
         PaperProps={{
           sx: {
-            m: { xs: 1, sm: 2 },
-            borderRadius: 2
+            m: { xs: 0, sm: 2 },
+            borderRadius: { xs: 0, sm: 2 }
           }
         }}
       >
