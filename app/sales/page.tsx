@@ -1098,6 +1098,7 @@ export default function SalesPage() {
   const [isLoadingOrder, setIsLoadingOrder] = useState(false); // Прапорець завантаження замовлення (блокуєче автоматичний перерахунок)
   const [isOrderJustLoaded, setIsOrderJustLoaded] = useState(false); // Прапорець, що замовлення щойно завантажено (блокує перерахунок Екстра одразу після завантаження)
   const [isPaid, setIsPaid] = useState(false); // Стан оплати замовлення
+  const [isFullOrderLoad, setIsFullOrderLoad] = useState(false); // Прапорець повного завантаження замовлення (блокує кнопку Зберегти)
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false); // Діалог внесення оплати
   // Стани для варіантів оплати
   const [paymentTypes, setPaymentTypes] = useState<Array<'cod' | 'fop' | 'transfer' | 'cash'>>([]); // Типи оплати (можна вибрати кілька)
@@ -1137,6 +1138,11 @@ export default function SalesPage() {
   const isMountedRef = useRef(true);
   const userEditedSinceBaselineRef = useRef(false);
   const dirtyOverrideRef = useRef(false); // Примусове відстеження змін на короткий час
+  const isPaymentDialogInitiatedRef = useRef(false); // Чи оплата була ініційована через діалог (захищає від скидання при завантаженні)
+  const usedInvoiceIdsRef = useRef<Set<string>>(new Set()); // Синхронна копія для фільтрації без race зі setState
+  const invoiceToSaleMapRef = useRef<Map<string, { saleNumber?: string; saleId: string }>>(new Map());
+  const usedInvoiceIdsCacheRef = useRef<{ usedIds: Set<string>; invoiceMap: Map<string, { saleNumber?: string; saleId: string }>; timestamp: number } | null>(null);
+  const USED_INVOICE_CACHE_DURATION = 5 * 60 * 1000;
 
   // Встановлюємо isMountedRef при монтуванні та демонтажі компонента
   useEffect(() => {
@@ -1152,9 +1158,101 @@ export default function SalesPage() {
     setHasChanges(false);
   }, []);
 
+  const applyUsedInvoiceMaps = useCallback((
+    usedIds: Set<string>,
+    invoiceMap: Map<string, { saleNumber?: string; saleId: string }>
+  ) => {
+    usedInvoiceIdsRef.current = usedIds;
+    invoiceToSaleMapRef.current = invoiceMap;
+    const cacheEntry = { usedIds, invoiceMap, timestamp: Date.now() };
+    usedInvoiceIdsCacheRef.current = cacheEntry;
+    setUsedInvoiceIds(usedIds);
+    setInvoiceToSaleMap(invoiceMap);
+    setUsedInvoiceIdsCache(cacheEntry);
+  }, []);
+
+  const registerSaleInvoices = useCallback((sale: { _id?: any; saleNumber?: string; invoiceIds?: any[] } | null | undefined) => {
+    if (!sale?.invoiceIds?.length) return;
+    const newUsedIds = new Set(usedInvoiceIdsRef.current);
+    const newInvoiceMap = new Map(invoiceToSaleMapRef.current);
+    const saleId = normalizeId(sale._id);
+    sale.invoiceIds.forEach((id: any) => {
+      const normalizedId = normalizeId(id);
+      newUsedIds.add(normalizedId);
+      newInvoiceMap.set(normalizedId, {
+        saleNumber: sale.saleNumber,
+        saleId,
+      });
+    });
+    applyUsedInvoiceMaps(newUsedIds, newInvoiceMap);
+  }, [applyUsedInvoiceMaps]);
+
+  const refreshUsedInvoiceIds = useCallback(async (force = false): Promise<{
+    usedIds: Set<string>;
+    invoiceMap: Map<string, { saleNumber?: string; saleId: string }>;
+  }> => {
+    const now = Date.now();
+    const cache = usedInvoiceIdsCacheRef.current;
+    if (
+      !force &&
+      cache &&
+      (now - cache.timestamp) < USED_INVOICE_CACHE_DURATION &&
+      cache.usedIds.size > 0
+    ) {
+      usedInvoiceIdsRef.current = cache.usedIds;
+      invoiceToSaleMapRef.current = cache.invoiceMap;
+      return { usedIds: cache.usedIds, invoiceMap: cache.invoiceMap };
+    }
+
+    const params = new URLSearchParams();
+    params.append('limit', '10000');
+    params.append('hasInvoices', 'true');
+    params.append('fields', 'invoiceIds,saleNumber,_id');
+
+    const response = await fetch(`/api/sales?${params}`, { credentials: 'include' });
+    if (!response.ok) {
+      return { usedIds: usedInvoiceIdsRef.current, invoiceMap: invoiceToSaleMapRef.current };
+    }
+
+    const data = await response.json();
+    const allSales = data.sales || [];
+    const fullUsedIds = new Set<string>();
+    const fullInvoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
+
+    allSales.forEach((sale: any) => {
+      if (sale.invoiceIds) {
+        sale.invoiceIds.forEach((id: any) => {
+          const normalizedId = normalizeId(id);
+          fullUsedIds.add(normalizedId);
+          fullInvoiceMap.set(normalizedId, {
+            saleNumber: sale.saleNumber,
+            saleId: normalizeId(sale._id),
+          });
+        });
+      }
+    });
+
+    applyUsedInvoiceMaps(fullUsedIds, fullInvoiceMap);
+    return { usedIds: fullUsedIds, invoiceMap: fullInvoiceMap };
+  }, [USED_INVOICE_CACHE_DURATION, applyUsedInvoiceMaps]);
+
+  const resetPaymentDialogFields = useCallback(() => {
+    setPaymentTypes([]);
+    setPrepaymentAmount(0);
+    setPrepaymentSource('');
+    setPrepaymentSenderId('');
+    setPrepaymentSenderName('');
+    setControlAmount(null);
+    setFopSenderId('');
+    setCashAmountUAH(0);
+    setCashAmountUSD(0);
+    setTransferAmount(0);
+    setFocusedPaymentAmountField(null);
+  }, []);
+
   // Позначає зміни від дій користувача
   const markOrderDirty = useCallback(() => {
-    if (isLoadingOrder) return;
+    if (isLoadingOrder || isFullOrderLoad) return;
     userEditedSinceBaselineRef.current = true;
     dirtyOverrideRef.current = true; // Примусове відстеження на короткий час
     setHasChanges(true);
@@ -1163,7 +1261,7 @@ export default function SalesPage() {
     setTimeout(() => {
       dirtyOverrideRef.current = false;
     }, 3000);
-  }, [isLoadingOrder]);
+  }, [isLoadingOrder, isFullOrderLoad]);
   
   // Функція для отримання курсу USD за дату
   const fetchUsdRateByDate = async (date: string, forceUpdate: boolean = false): Promise<number | null> => {
@@ -1357,7 +1455,7 @@ export default function SalesPage() {
       params.append('skip', '0');
       params.append('total', 'true');
 
-      // Завантажуємо тільки продажі з пагінацією
+      // Завантажуємо продажі з пагінацією
       const salesResponse = await fetch(`/api/sales?${params}`, {
         credentials: 'include',
       });
@@ -1378,28 +1476,8 @@ export default function SalesPage() {
         setTotalSalesCount(total);
       }
 
-      // Створюємо карту накладних з завантажених даних
-      const usedIds = new Set<string>();
-      const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
-
-      salesData.forEach((sale: any) => {
-        if (sale.invoiceIds) {
-          sale.invoiceIds.forEach((id: string) => {
-            usedIds.add(normalizeId(id));
-            invoiceMap.set(normalizeId(id), {
-              saleNumber: sale.saleNumber,
-              saleId: sale._id
-            });
-          });
-        }
-      });
-
-      if (isMountedRef.current) {
-        setUsedInvoiceIds(usedIds);
-        setInvoiceToSaleMap(invoiceMap);
-        // Оновлюємо кеш
-        setUsedInvoiceIdsCache({ usedIds, invoiceMap, timestamp: Date.now() });
-      }
+      // Карту використаних накладних тримаємо окремо (refreshUsedInvoiceIds),
+      // а не з пагінованого списку — інакше зайняті накладні «випадають» з карти
 
       const salesWithInvoiceData = await loadInvoiceDataForSales(salesData);
 
@@ -1445,12 +1523,13 @@ export default function SalesPage() {
     }
   }, [searchTerm]);
 
-  // Початкове завантаження продажів
+  // Початкове завантаження продажів та карти використаних накладних
   useEffect(() => {
     if (isAuthenticated && userPermissions && (userPermissions.sales || userPermissions.salesView)) {
       loadSales();
+      void refreshUsedInvoiceIds(false).catch(() => {});
     }
-  }, [isAuthenticated, userPermissions, loadSales]);
+  }, [isAuthenticated, userPermissions, loadSales, refreshUsedInvoiceIds]);
 
   // Helper to revert optimistic updates on error
   const revertOptimisticUpdate = () => {
@@ -1813,33 +1892,38 @@ export default function SalesPage() {
       return shipmentPhone === firstPhone && 
              shipmentDate === firstDate && 
              !isAlreadyAdded &&
-             !usedInvoiceIds.has(shipmentId);
+             !usedInvoiceIdsRef.current.has(shipmentId);
     });
     
     return otherShipments.length > 0;
   };
 
   // Нова логіка розрахунків відповідно до вимог
-  
+
   // Розрахунок для самовивозу та Нової Пошти без відправки (основна валюта $)
   useEffect(() => {
     // Не виконуємо під час завантаження замовлення
     if (isLoadingOrder || isOrderJustLoaded) {
       return;
     }
-    
+
     // Не виконуємо, якщо це ручна зміна declaredValue
     if (isDeclaredValueManual) {
       return;
     }
-    
+
+    // Не виконуємо для нового замовлення (без editingSale), щоб уникнути розрахунку з попередніх даних
+    if (!editingSale) {
+      return;
+    }
+
     // Для самовивозу та Нової Пошти без відправки розраховуємо "Сума угоди (грн)"
     // ВИКЛЮЧЕННЯ: Нова Пошта з відправкою - "Сума угоди (грн)" не змінюється автоматично
-    if ((deliveryMethod === 'self-pickup' || deliveryMethod === 'nova-poshta' || !deliveryMethod) && 
+    if ((deliveryMethod === 'self-pickup' || deliveryMethod === 'nova-poshta' || !deliveryMethod) &&
         usdRate && usdRate > 0 && !selectedInvoiceData?.length) {
-      
+
       setIsAutoCalculating(true);
-      
+
       const sum1 = saleItems.reduce((sum, item) => {
         const price1 = item.price1 ?? item.price ?? 0;
         const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
@@ -1961,22 +2045,16 @@ export default function SalesPage() {
           const isArchived = shipment.isArchived || shipment.status === 'archived';
           
           // Перевіряємо, чи накладна вже додана до іншого замовлення
-          const isInOtherSale = usedInvoiceIds.has(shipmentId);
-          
+          const isInOtherSale = usedInvoiceIdsRef.current.has(shipmentId);
+
           if (!includeArchived && !isInCurrentSale) {
             if (isArchived) {
               return false;
             }
           }
-          
-          // Для архівних відправлень показуємо їх навіть якщо вони додані до інших замовлень
-          // Це дозволяє користувачу бачити та додавати архівні відправлення
-          if (isArchived && includeArchived) {
-            // Показуємо архівні відправлення навіть якщо вони додані до інших замовлень
-            return true;
-          }
-          
-          // Якщо відправлення не архівне або includeArchived не встановлено, перевіряємо чи воно додане до іншого замовлення
+
+          // Якщо відправлення додане до іншого замовлення і не в поточному - не показуємо
+          // Це стосується як активних, так і архівних відправлень
           if (isInOtherSale && !isInCurrentSale) {
             return false;
           }
@@ -2140,7 +2218,7 @@ export default function SalesPage() {
             }));
             
             // Перевіряємо, чи накладна вже додана до іншого замовлення
-            const isInOtherSale = usedInvoiceIds.has(shipmentId);
+            const isInOtherSale = usedInvoiceIdsRef.current.has(shipmentId);
             
             // Якщо є lastCreatedOnTheBasisNumber, не показуємо незалежно від статусу
             // АЛЕ: якщо є пошук за конкретним номером накладної, показуємо відправку
@@ -2160,15 +2238,11 @@ export default function SalesPage() {
             }
             // Якщо includeArchived встановлено, показуємо всі відправлення незалежно від статусу архіву
             
-            // Для архівних відправлень показуємо їх навіть якщо вони додані до інших замовлень
-            // Це дозволяє користувачу бачити та додавати архівні відправлення
+            // Для архівних відправлень теж перевіряємо, чи вони додані до інших замовлень
             const isArchived = (shipment as any).isArchived || shipment.status === 'archived';
-            if (isArchived && includeArchived) {
-              // Показуємо архівні відправлення навіть якщо вони додані до інших замовлень
-              return true;
-            }
-            
-            // Якщо відправлення не архівне або includeArchived не встановлено, перевіряємо чи воно додане до іншого замовлення
+
+            // Якщо відправлення додане до іншого замовлення і не в поточному - не показуємо
+            // Це стосується як активних, так і архівних відправлень
             if (isInOtherSale && !isInCurrentSale) {
               return false;
             }
@@ -2191,7 +2265,7 @@ export default function SalesPage() {
             }
             const isArchived = s.isArchived || s.status === 'archived';
             // Вважаємо виключеними тільки неархівні, які додані до інших замовлень
-            return usedInvoiceIds.has(id) && !isArchived;
+            return usedInvoiceIdsRef.current.has(id) && !isArchived;
           }).length || 0;
           
           const archivedExcludedByOtherSale = allShipmentsData.shipments?.filter((s: any) => {
@@ -2207,7 +2281,7 @@ export default function SalesPage() {
             }
             const isArchived = s.isArchived || s.status === 'archived';
             // Архівні, які додані до інших замовлень, але все одно показуються
-            return usedInvoiceIds.has(id) && isArchived;
+            return usedInvoiceIdsRef.current.has(id) && isArchived;
           }).length || 0;
           
           setShipments(filteredShipments);// Видаляємо дублікати за _id перед встановленням стану
@@ -2267,7 +2341,7 @@ export default function SalesPage() {
                 matchingShipmentId = '';
               }
               
-              if (usedInvoiceIds.has(matchingShipmentId)) {
+              if (usedInvoiceIdsRef.current.has(matchingShipmentId)) {
                 // Накладна знайдена, але вже додана до іншого замовлення
                 const saleInfo = invoiceToSaleMap.get(matchingShipmentId);
                 setFoundInvoiceInOtherSale({
@@ -2324,7 +2398,7 @@ export default function SalesPage() {
                           shipmentId = '';
                         }
                         
-                        if (usedInvoiceIds.has(shipmentId)) {
+                        if (usedInvoiceIdsRef.current.has(shipmentId)) {
                           // Накладна в архіві і додана до іншого замовлення
                           const saleInfo = invoiceToSaleMap.get(shipmentId);
                           setFoundInvoiceInOtherSale({
@@ -2404,7 +2478,7 @@ export default function SalesPage() {
                     return false;
                   }
                     
-                    return !usedInvoiceIds.has(shipmentId);
+                    return !usedInvoiceIdsRef.current.has(shipmentId);
                   });
                   
                   if (archivedShipments.length > 0) {
@@ -2450,7 +2524,7 @@ export default function SalesPage() {
     [invoiceDateFilter, invoiceNumberFilter, invoicePhoneFilter, invoiceRecipientFilter, includeArchived]
   );
 
-  // Відкриття діалогу вибору накладной
+  // Відкриття діалогу вибору накладної
   const handleOpenInvoiceDialog = async () => {
     // Не встановлюємо дату автоматично
     setInvoiceDateFilter('');
@@ -2466,23 +2540,15 @@ export default function SalesPage() {
     // Відкриваємо діалог відразу для швидкості
     setInvoiceDialogOpen(true);
 
-    // Перевіряємо кеш для usedInvoiceIds (5 хвилин)
-    const now = Date.now();
-    const CACHE_DURATION = 5 * 60 * 1000;
-    const shouldUseCache = usedInvoiceIdsCache && (now - usedInvoiceIdsCache.timestamp) < CACHE_DURATION;
-
-    if (shouldUseCache) {
-      // Використовуємо кеш
-      setUsedInvoiceIds(usedInvoiceIdsCache.usedIds);
-      setInvoiceToSaleMap(usedInvoiceIdsCache.invoiceMap);
-      // Завантажуємо тільки відправки
-      loadShipments();
-    } else {
-      // Завантажуємо usedInvoiceIds та відправки паралельно після відкриття діалогу
-      // Це оптимізує відкриття діалогу - користувач бачить його відразу
-      // Завантажуємо відправки паралельно
-      loadShipments();
+    // Оновлюємо карту використаних накладних (з кешем) і лише потім вантажимо список
+    try {
+      await refreshUsedInvoiceIds(false);
+    } catch (error) {
+      console.error('Помилка при завантаженні всіх invoiceIds при відкритті діалогу:', error);
     }
+
+    // Завантажуємо відправки після оновлення ref — фільтр бачить актуальні used IDs
+    loadShipments();
   };
 
   // Додавання накладної до угоди
@@ -2808,8 +2874,17 @@ export default function SalesPage() {
 
   // Helper functions for optimistic updates
   const addSaleOptimistically = (newSale: Sale) => {
-    setSales(prevSales => [newSale, ...prevSales]);
-    setTotalSalesCount(prev => prev + 1);
+    const newId = normalizeId(newSale._id);
+    setSales(prevSales => {
+      const exists = prevSales.some(sale => sale && normalizeId(sale._id) === newId);
+      if (exists) {
+        // Якщо існує, оновлюємо його замість додавання
+        return prevSales.map(sale => (sale && normalizeId(sale._id) === newId ? { ...sale, ...newSale } : sale));
+      }
+      // Якщо не існує, додаємо на початок і збільшуємо лічильник
+      setTotalSalesCount(prev => prev + 1);
+      return [newSale, ...prevSales];
+    });
     // Не оновлюємо loadedPages, щоб уникнути перезавантаження
   };
 
@@ -2930,10 +3005,22 @@ export default function SalesPage() {
     if (tableContainerElementRef.current) {
       savedScrollPosition.current = tableContainerElementRef.current.scrollTop;
     }
-    
+
     if (sale) {
-      // Встановлюємо прапорець завантаження замовлення (блокує автоматичний перерахунок)
+      // Встановлюємо прапорці завантаження замовлення (блокують автоматичний перерахунок та кнопку Зберегти)
       setIsLoadingOrder(true);
+      setIsFullOrderLoad(true);
+      // Одразу скидаємо дані попереднього замовлення, щоб не підтягувались у новий діалог
+      isPaymentDialogInitiatedRef.current = false;
+      resetPaymentDialogFields();
+      setPaymentDialogOpen(false);
+      setPaymentInfo(null);
+      setIsPaid(false);
+      setSaleItems([]);
+      setSelectedInvoiceData([]);
+      setSelectedInvoices(new Set());
+      setDeclaredValue(null);
+      setUsdRate(null);
       // Завантажуємо повну інформацію про замовлення з бази даних
       try {
         const response = await fetch(`/api/sales/${sale._id}`, {
@@ -2980,12 +3067,17 @@ export default function SalesPage() {
                   ? (paymentInfoAny.cashCurrency as 'USD' | 'UAH')
                   : undefined
             };
-            setPaymentInfo(loadedPaymentInfo);
-            // Встановлюємо стан оплати на основі paymentInfo
-            setIsPaid(true);
+            // Не перезаписуємо оплату, якщо користувач щойно ініціював її через діалог
+            if (!isPaymentDialogInitiatedRef.current) {
+              setPaymentInfo(loadedPaymentInfo);
+              setIsPaid(true);
+            }
           } else {
-            setPaymentInfo(null);
-            setIsPaid(false);
+            // Не скидаємо оплату, якщо користувач щойно ініціював її через діалог
+            if (!isPaymentDialogInitiatedRef.current) {
+              setPaymentInfo(null);
+              setIsPaid(false);
+            }
           }
       setFormData({
             carId: fullSale.carId || '',
@@ -3209,52 +3301,42 @@ export default function SalesPage() {
             return String(id);
           });
           
-          // Завантажуємо накладні окремо за ID, щоб отримати і архівовані, і неархівовані
-          const shipmentPromises = invoiceIdsAsStrings.map(async (invoiceId: string) => {
-            try {
-              // Спочатку пробуємо завантажити напряму за ID з includeAll=true (працює для обох типів, включаючи архівні)
-              const response = await fetch(`/api/shipments/${invoiceId}?includeAll=true`, {
-            credentials: 'include',
-          });
-              
-              if (response.ok) {
-                const shipment = await response.json();
-                return shipment;
-              }
-              
-              // Якщо не знайдено напряму, пробуємо знайти через загальний запит
-              // Завантажуємо всі відправлення (і активні, і архівні)
-              let dataResponse = await fetch(`/api/shipments?limit=10000&includeAll=true`, {
-                credentials: 'include',
-              });
-              
-              if (dataResponse.ok) {
-                const data = await dataResponse.json();
-                const found = (data.shipments || []).find((s: any) => {
-                  // Нормалізуємо shipment._id для порівняння
-                  let shipmentId: string;
-                  if (s._id) {
-                    if (typeof s._id === 'object' && s._id !== null && 'toString' in s._id && typeof (s._id as any).toString === 'function') {
-                      shipmentId = (s._id as any).toString();
-                    } else {
-                      shipmentId = String(s._id);
-                    }
-                  } else {
-                    return false;
+          // Завантажуємо накладні одним batch запитом для оптимізації
+          let shipments: any[] = [];
+          try {
+            // Спочатку пробуємо завантажити всі накладні одним запитом
+            const response = await fetch(`/api/shipments?ids=${invoiceIdsAsStrings.join(',')}&includeAll=true`, {
+              credentials: 'include',
+            });
+
+            if (response.ok) {
+              const data = await response.json();
+              shipments = data.shipments || [];
+            } else {
+              // Якщо batch запит не спрацював, завантажуємо окремо
+              const shipmentPromises = invoiceIdsAsStrings.map(async (invoiceId: string) => {
+                try {
+                  const response = await fetch(`/api/shipments/${invoiceId}?includeAll=true`, {
+                    credentials: 'include',
+                  });
+
+                  if (response.ok) {
+                    const shipment = await response.json();
+                    return shipment;
                   }
-                  // Порівнюємо нормалізовані рядки
-                  return shipmentId === invoiceId;
-                });
-                if (found) return found;
-              }
-              
-              return null;
-            } catch (error) {
-              return null;
+
+                  return null;
+                } catch (error) {
+                  return null;
+                }
+              });
+
+              shipments = (await Promise.all(shipmentPromises)).filter(s => s !== null);
             }
-          });
-          
-          const shipments = (await Promise.all(shipmentPromises)).filter(s => s !== null);
+          } catch (error) {
+            console.error('Помилка завантаження накладних:', error);
+            shipments = [];
+          }
           
           loadedInvoiceData = shipments.map((shipment: any) => ({
             _id: String(shipment._id), // Зберігаємо як рядок для консистентності
@@ -3373,7 +3455,15 @@ export default function SalesPage() {
       
       setInitialFormData(initialFormDataValue);
       resetOrderBaseline();
-      
+
+      // Скидаємо прапорець ініціації оплати при завантаженні замовлення
+      isPaymentDialogInitiatedRef.current = false;
+
+      // Карту використаних накладних оновлюємо у фоні — не блокуємо відкриття замовлення
+      void refreshUsedInvoiceIds(false).catch((error) => {
+        console.error('Помилка при завантаженні всіх invoiceIds:', error);
+      });
+
       // Встановлюємо declaredValue та usdRate з fullSale, якщо вони є
       // Встановлюємо прапорці, щоб вони не перераховувались автоматично після завантаження
       // Завантажуємо навіть якщо значення 0
@@ -3439,8 +3529,8 @@ export default function SalesPage() {
             const updatedSale = await updateResponse.json();
             // Оновлюємо editingSale з новим статусом
             setEditingSale(updatedSale);
-            // Оновлюємо статус у списку замовлень
-            updateSaleOptimistically(updatedSale);
+            // Видаляємо оптимістичне оновлення, щоб уникнути дублювання при завантаженні
+            // Статус оновиться при наступному завантаженні списку
           }
         } catch (error) {
           // Помилка автоматичного оновлення статусу - пропускаємо
@@ -3449,7 +3539,17 @@ export default function SalesPage() {
       
       // Встановлюємо прапорець, що замовлення завантажується
       setIsLoadingOrder(false); // Завершуємо завантаження замовлення
+      setIsFullOrderLoad(false); // Знімаємо блокування кнопки Зберегти
       setIsOrderJustLoaded(true); // Встановлюємо прапорець, що замовлення щойно завантажено (блокуює перерахунок Екстра)
+      // Після короткої паузи дозволяємо порівняння змін і ховаємо «Зберегти», якщо даних не чіпали
+      setTimeout(() => {
+        if (isMountedRef.current) {
+          setIsOrderJustLoaded(false);
+          if (!userEditedSinceBaselineRef.current) {
+            resetOrderBaseline();
+          }
+        }
+      }, 400);
         } else {
           // Якщо не вдалося завантажити повну інформацію, використовуємо дані зі списку
           
@@ -3478,7 +3578,12 @@ export default function SalesPage() {
           };
           setInitialFormData(initialFormDataValue);
           resetOrderBaseline();
-          
+
+          // Скидаємо прапорець ініціації оплати при завантаженні замовлення
+          isPaymentDialogInitiatedRef.current = false;
+
+          // Не звужуємо usedInvoiceIds до поточного замовлення — інакше у виборі з'являться чужі накладні
+
           setEditingSale(sale);
           setWebsiteSalesSplit(!!sale.websiteSalesSplit);
           if (sale.paymentInfo) {
@@ -3505,16 +3610,31 @@ export default function SalesPage() {
                   ? (paymentInfoAny.cashCurrency as 'USD' | 'UAH')
                   : undefined
             };
-            setPaymentInfo(loadedPaymentInfo);
-            setIsPaid(true);
+            // Не перезаписуємо оплату, якщо користувач щойно ініціював її через діалог
+            if (!isPaymentDialogInitiatedRef.current) {
+              setPaymentInfo(loadedPaymentInfo);
+              setIsPaid(true);
+            }
           } else {
-            setPaymentInfo(null);
-            setIsPaid(false);
+            // Не скидаємо оплату, якщо користувач щойно ініціював її через діалог
+            if (!isPaymentDialogInitiatedRef.current) {
+              setPaymentInfo(null);
+              setIsPaid(false);
+            }
           }
           
           // Завершуємо завантаження замовлення
           setIsLoadingOrder(false);
+          setIsFullOrderLoad(false); // Знімаємо блокування кнопки Зберегти
           setIsOrderJustLoaded(true); // Встановлюємо прапорець, що замовлення щойно завантажено
+          setTimeout(() => {
+            if (isMountedRef.current) {
+              setIsOrderJustLoaded(false);
+              if (!userEditedSinceBaselineRef.current) {
+                resetOrderBaseline();
+              }
+            }
+          }, 400);
         }
       } catch (error) {
         console.error('Помилка завантаження замовлення:', error);
@@ -3546,7 +3666,12 @@ export default function SalesPage() {
         };
         setInitialFormData(initialFormDataValue);
         resetOrderBaseline();
-        
+
+        // Скидаємо прапорець ініціації оплати при завантаженні замовлення
+        isPaymentDialogInitiatedRef.current = false;
+
+        // Не звужуємо usedInvoiceIds до поточного замовлення — інакше у виборі з'являться чужі накладні
+
         setEditingSale(sale);
         setWebsiteSalesSplit(!!sale.websiteSalesSplit);
         if (sale.paymentInfo) {
@@ -3573,22 +3698,44 @@ export default function SalesPage() {
                 ? (paymentInfoAny.cashCurrency as 'USD' | 'UAH')
                 : undefined
           };
-          setPaymentInfo(loadedPaymentInfo);
-          setIsPaid(true);
+          // Не перезаписуємо оплату, якщо користувач щойно ініціював її через діалог
+          if (!isPaymentDialogInitiatedRef.current) {
+            setPaymentInfo(loadedPaymentInfo);
+            setIsPaid(true);
+          }
         } else {
-          setPaymentInfo(null);
-          setIsPaid(false);
+          // Не скидаємо оплату, якщо користувач щойно ініціював її через діалог
+          if (!isPaymentDialogInitiatedRef.current) {
+            setPaymentInfo(null);
+            setIsPaid(false);
+          }
         }
         
         // Завершуємо завантаження замовлення навіть у випадку помилки
         setIsLoadingOrder(false);
+        setIsFullOrderLoad(false); // Знімаємо блокування кнопки Зберегти
         setIsOrderJustLoaded(true); // Встановлюємо прапорець, що замовлення щойно завантажено
+        setTimeout(() => {
+          if (isMountedRef.current) {
+            setIsOrderJustLoaded(false);
+            if (!userEditedSinceBaselineRef.current) {
+              resetOrderBaseline();
+            }
+          }
+        }, 400);
       }
     } else {
       setEditingSale(null);
       setWebsiteSalesSplit(false);
       const currentDate = new Date().toISOString().split('T')[0]; // Поточна дата
-      
+
+      // Примусово скидаємо прапорець ініціації оплати для нового замовлення
+      isPaymentDialogInitiatedRef.current = false;
+      resetPaymentDialogFields();
+      setPaymentDialogOpen(false);
+
+      // НЕ очищаємо usedInvoiceIds — інакше у виборі накладних з'являться вже зайняті
+
       setFormData({
         carId: '',
         partIds: [],
@@ -3606,6 +3753,7 @@ export default function SalesPage() {
       setSaleItems([]);
       setSelectedInvoiceData([]);
       setSelectedInvoices(new Set());
+
       // Встановлюємо початкові дані для нового замовлення
       setInitialFormData({
         formData: {
@@ -3634,8 +3782,11 @@ export default function SalesPage() {
       setDeclaredValue(null);
       setOriginalDeclaredValue(null);
       setIsLoadingOrder(false); // Для нового замовлення також встановлюємо false
+      setIsFullOrderLoad(false); // Знімаємо блокування кнопки Зберегти для нового замовлення
       setIsOrderJustLoaded(false); // Для нового замовлення не встановлюємо прапорець
       setOriginalUsdRate(null);
+      setIsUsdRateManual(false);
+      setUsdRate(null);
       resetCourseByDateNextRef.current = true; // Для нової угоди перший клік "Скинути курс" завантажує курс на дату
 
       // Автоматично завантажуємо курс USD - спрацює через useEffect після setFormData
@@ -3678,12 +3829,16 @@ export default function SalesPage() {
     setOriginalDeclaredValue(null);
     setIsUsdRateManual(false);
     setIsLoadingOrder(false); // Скидаємо прапорець завантаження при закритті
+    setIsFullOrderLoad(false); // Скидаємо прапорець повного завантаження при закритті
     setIsOrderJustLoaded(false); // Скидаємо прапорець завантаження при закритті
     setUsdRate(null);
     setOriginalUsdRate(null);
     setOriginalDeclaredValue(null);
     resetCourseByDateNextRef.current = true; // Скидаємо для наступного відкриття
-    setUsedInvoiceIdsCache(null); // Скидаємо кеш при закритті діалогу
+    isPaymentDialogInitiatedRef.current = false;
+    resetPaymentDialogFields();
+    setPaymentDialogOpen(false);
+    // Карту використаних накладних не скидаємо — вона потрібна для наступного відкриття
     
     // Відновлюємо позицію скролу після закриття діалогу
     setTimeout(() => {
@@ -3825,14 +3980,17 @@ export default function SalesPage() {
         const savedSale = await response.json();
         showNotification(editingSale ? 'Продаж оновлено' : 'Продаж створено', 'success');
 
+        // Одразу реєструємо накладні цього замовлення як зайняті
+        registerSaleInvoices(savedSale);
+
         if (savedSale?.saleDate) {
           notifySalePayrollUpdated(savedSale.saleDate);
         }
-        
-        // Optimistic update - immediately update the local state
-        const saleWithInvoiceData = await loadInvoiceDataForSale(savedSale);
+
+        // Optimistic update - immediately update the local state without loading invoice data
+        // Invoice data will be loaded asynchronously in the background
         if (editingSale) {
-          updateSaleOptimistically(saleWithInvoiceData);
+          updateSaleOptimistically(savedSale);
           // Оновлюємо editingSale з новими даними (включаючи оновлений статус)
           setEditingSale(savedSale);
           
@@ -3877,9 +4035,25 @@ export default function SalesPage() {
             setSaleItems(updatedSaleItems);
           }
         } else {
-          addSaleOptimistically(saleWithInvoiceData);
+          addSaleOptimistically(savedSale);
         }
-        
+
+        // Load invoice data asynchronously in the background to avoid blocking the UI
+        // Завжди лише оновлюємо існуючий рядок — ніколи не додаємо другий раз
+        setTimeout(async () => {
+          const saleWithInvoiceData = await loadInvoiceDataForSale(savedSale);
+          const saleId = normalizeId(saleWithInvoiceData._id);
+          setSales(prevSales => {
+            const exists = prevSales.some(sale => sale && normalizeId(sale._id) === saleId);
+            if (exists) {
+              return prevSales.map(sale =>
+                sale && normalizeId(sale._id) === saleId ? saleWithInvoiceData : sale
+              );
+            }
+            return [saleWithInvoiceData, ...prevSales];
+          });
+        }, 100);
+
         // Оновлюємо declaredValue та usdRate на основі збережених даних
         if (savedSale.declaredValue !== undefined && savedSale.declaredValue !== null) {
           setDeclaredValue(savedSale.declaredValue);
@@ -3924,6 +4098,9 @@ export default function SalesPage() {
             setIsPaid(false);
           }
         }
+
+        // Скидаємо прапорець ініціації оплати після успішного збереження
+        isPaymentDialogInitiatedRef.current = false;
         
         // Оновлюємо initialFormData після збереження, щоб hasChanges став false
         // Використовуємо дані з сервера (savedSale) для коректного порівняння
@@ -4145,22 +4322,41 @@ export default function SalesPage() {
       if (response.ok) {
         const savedSale = await response.json();
         showNotification(editingSale ? 'Продаж оновлено' : 'Продаж створено', 'success');
-        
+
+        // Одразу реєструємо накладні цього замовлення як зайняті
+        registerSaleInvoices(savedSale);
+
         // Ховаємо кнопку "Зберегти" тільки після успішного збереження
         setHasChanges(false);
-        
+
         // Сповіщаємо про оновлення даних відсотків для очищення кешу в профілі
         if (savedSale?.saleDate) {
           notifySalePayrollUpdated(savedSale.saleDate);
         }
-        
-        // Optimistic update - immediately update the local state
-        const saleWithInvoiceData = await loadInvoiceDataForSale(savedSale);
+
+        // Optimistic update - immediately update the local state without loading invoice data
+        // Invoice data will be loaded asynchronously in the background
         if (editingSale) {
-          updateSaleOptimistically(saleWithInvoiceData);
+          updateSaleOptimistically(savedSale);
         } else {
-          addSaleOptimistically(saleWithInvoiceData);
+          addSaleOptimistically(savedSale);
         }
+
+        // Load invoice data asynchronously in the background to avoid blocking the UI
+        // Завжди лише оновлюємо існуючий рядок — ніколи не додаємо другий раз
+        setTimeout(async () => {
+          const saleWithInvoiceData = await loadInvoiceDataForSale(savedSale);
+          const saleId = normalizeId(saleWithInvoiceData._id);
+          setSales(prevSales => {
+            const exists = prevSales.some(sale => sale && normalizeId(sale._id) === saleId);
+            if (exists) {
+              return prevSales.map(sale =>
+                sale && normalizeId(sale._id) === saleId ? saleWithInvoiceData : sale
+              );
+            }
+            return [saleWithInvoiceData, ...prevSales];
+          });
+        }, 100);
         
         // Оновлюємо editingSale з новими даними (включно з saleNumber)
         setEditingSale(savedSale);
@@ -4205,46 +4401,8 @@ export default function SalesPage() {
           setSaleItems(syncedSaleItems);
         }
         
-        // Оновлюємо список використаних накладних після збереження
-        try {
-          const salesResponse = await fetch('/api/sales?limit=10000', {
-            credentials: 'include',
-          });
-          if (salesResponse.ok) {
-            const salesData = await salesResponse.json();
-            const usedIds = new Set<string>();
-            const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
-            (salesData.sales || []).forEach((sale: Sale) => {
-              if (sale.invoiceIds && sale.invoiceIds.length > 0) {
-                sale.invoiceIds.forEach((id: any) => {
-                  // Нормалізуємо ID до рядка для безпечного порівняння
-                  let normalizedId: string;
-                  if (id && typeof id === 'object' && id.toString) {
-                    normalizedId = id.toString();
-                  } else {
-                    normalizedId = String(id);
-                  }
-                  
-                  // Якщо це не поточна угода, яку редагуємо
-                  if (sale._id !== savedSale._id) {
-                    usedIds.add(normalizedId);
-                    // Зберігаємо інформацію про замовлення для цієї накладної
-                    invoiceMap.set(normalizedId, {
-                      saleNumber: sale.saleNumber,
-                      saleId: sale._id
-                    });
-                  }
-                });
-              }
-            });
-            setUsedInvoiceIds(usedIds);
-            setInvoiceToSaleMap(invoiceMap);
-            // Оновлюємо кеш
-            setUsedInvoiceIdsCache({ usedIds, invoiceMap, timestamp: Date.now() });
-          }
-        } catch (error) {
-          console.error('Помилка при оновленні використаних накладних:', error);
-        }
+        // Карту зайнятих накладних вже оновили через registerSaleInvoices —
+        // не тягнемо всі 10000 продажів після кожного збереження
         
         // Оновлюємо declaredValue та usdRate з збережених даних ПЕРЕД встановленням initialFormData
         // Це гарантує, що initialFormData містить актуальні значення
@@ -4291,7 +4449,10 @@ export default function SalesPage() {
             setIsPaid(false);
           }
         }
-        
+
+        // Скидаємо прапорець ініціації оплати після успішного збереження
+        isPaymentDialogInitiatedRef.current = false;
+
         const savedPaymentInfoSnapshot = normalizePaymentInfoSnapshot(savedSale.paymentInfo ?? paymentInfo);
         const syncedPaymentInfo = savedSale.paymentInfo
           ? savedPaymentInfoSnapshot
@@ -4602,7 +4763,10 @@ export default function SalesPage() {
           setPaymentInfo(null);
           setIsPaid(false);
         }
-        
+
+        // Скидаємо прапорець ініціації оплати після успішного збереження
+        isPaymentDialogInitiatedRef.current = false;
+
         // Оновлюємо початкові дані після повернення в роботу
         // Використовуємо setTimeout, щоб дати час useEffect завершитися та правильно встановити initialFormData
         // Використовуємо дані з сервера (updatedSale) для коректного порівняння
@@ -4863,7 +5027,10 @@ export default function SalesPage() {
           setPaymentInfo(null);
           setIsPaid(false);
         }
-        
+
+        // Скидаємо прапорець ініціації оплати після успішного збереження
+        isPaymentDialogInitiatedRef.current = false;
+
         // Оновлюємо початкові дані після видачі
         // Використовуємо setTimeout, щоб дати час useEffect завершитися та правильно встановити initialFormData
         // Використовуємо дані з сервера (updatedSale) для коректного порівняння
@@ -5347,10 +5514,10 @@ export default function SalesPage() {
   // Відстеження змін для показу кнопки "Зберегти"
   useEffect(() => {
     // Не перевіряємо зміни під час завантаження замовлення або автоматичного розрахунку
-    if (isLoadingOrder || isAutoCalculating) {
+    if (isLoadingOrder || isAutoCalculating || isFullOrderLoad || isOrderJustLoaded) {
       return;
     }
-    
+
     // Додатковий захист - не перевіряємо зміни під час завантаження відправлень
     if (loadingShipments) {
       return;
@@ -5367,11 +5534,10 @@ export default function SalesPage() {
         deliveryMethod !== '' || // Є спосіб доставки
         responsibleUserId !== '' || // Є відповідальний
         websiteSalesSplit || // Прапорець «Сайт»
+        (selectedInvoiceData && selectedInvoiceData.length > 0) ||
         normalizePaymentInfoSnapshot(paymentInfo) !== null // Внесена оплата
       );
-      if (hasAnyData) {
-        setHasChanges(true);
-      }
+      setHasChanges(!!hasAnyData);
       return;
     }
 
@@ -5508,15 +5674,13 @@ export default function SalesPage() {
     if (hasChangesValue) {
       userEditedSinceBaselineRef.current = true;
       setHasChanges(true);
-    } else if (userEditedSinceBaselineRef.current || dirtyOverrideRef.current) {
-      // Якщо користувач вносив зміни раніше або є примусове відстеження - показуємо кнопку
-      // Це може статися, якщо зміни були скасовані або синхронізовані
-      setHasChanges(true);
     } else {
-      // Немає змін і користувач не вносив змін - ховаємо кнопку
+      // Немає реальних змін відносно baseline — ховаємо кнопку
+      userEditedSinceBaselineRef.current = false;
+      dirtyOverrideRef.current = false;
       setHasChanges(false);
     }
-  }, [formData, deliveryMethod, responsibleUserId, websiteSalesSplit, saleItems, selectedInvoiceData, editingSale, initialFormData, declaredValue, usdRate, paymentInfo, isLoadingOrder, loadingShipments, isAutoCalculating]);
+  }, [formData, deliveryMethod, responsibleUserId, websiteSalesSplit, saleItems, selectedInvoiceData, editingSale, initialFormData, declaredValue, usdRate, paymentInfo, isLoadingOrder, loadingShipments, isAutoCalculating, isFullOrderLoad, isOrderJustLoaded]);
 
   // Функція для обчислення фактичної суми замовлення з урахуванням повернених товарів
   const calculateEffectiveAmount = (sale: Sale): number => {
@@ -7916,19 +8080,12 @@ export default function SalesPage() {
                     setFormData(prev => ({ ...prev, paymentMethod: '' }));
                     markOrderDirty();
                     showNotification('Оплату повернено', 'success');
+                    // Скидаємо прапорець ініціації оплати при поверненні
+                    isPaymentDialogInitiatedRef.current = false;
                   } else {
                     // Внесення оплати
-                    // Скидаємо попередні значення перед відкриттям діалогу
-                    setPaymentTypes([]);
-                    setPrepaymentAmount(0);
-                    setPrepaymentSource('');
-                    setPrepaymentSenderId('');
-                    setControlAmount(null);
-                    setFopSenderId('');
-                    setCashAmountUAH(0);
-                    setCashAmountUSD(0);
-                    setTransferAmount(0);
-                    setFocusedPaymentAmountField(null);
+                    isPaymentDialogInitiatedRef.current = true;
+                    resetPaymentDialogFields();
                     setPaymentDialogOpen(true);
                   }
                 }}
@@ -7949,8 +8106,11 @@ export default function SalesPage() {
                     value={formData.saleDate}
                     onChange={async (e) => {
                       const newDate = e.target.value;
-                      setFormData({ ...formData, saleDate: newDate });
-                      markOrderDirty();
+                      // Only mark dirty if value actually changed
+                      if (newDate !== formData.saleDate) {
+                        setFormData({ ...formData, saleDate: newDate });
+                        markOrderDirty();
+                      }
 
                       if (newDate) {
                         const rate = await fetchUsdRateByDate(newDate, true);
@@ -7978,8 +8138,11 @@ export default function SalesPage() {
                       value={responsibleUserId}
                       label="Відповідальний"
                       onChange={(e) => {
-                        setResponsibleUserId(e.target.value);
-                        markOrderDirty();
+                        const newValue = e.target.value;
+                        if (newValue !== responsibleUserId) {
+                          setResponsibleUserId(newValue);
+                          markOrderDirty();
+                        }
                       }}
                     >
                       <MenuItem value="">- Не вибраний -</MenuItem>
@@ -8005,8 +8168,11 @@ export default function SalesPage() {
                     value={deliveryMethod}
                     label="Спосіб доставки"
                     onChange={(e) => {
-                      setDeliveryMethod(e.target.value);
-                      markOrderDirty();
+                      const newValue = e.target.value;
+                      if (newValue !== deliveryMethod) {
+                        setDeliveryMethod(newValue);
+                        markOrderDirty();
+                      }
                     }}
                   >
                     <MenuItem value="">- Не вибрано -</MenuItem>
@@ -8175,8 +8341,11 @@ export default function SalesPage() {
                   rows={4}
                   value={formData.notes}
                   onChange={(e) => {
-                    setFormData({ ...formData, notes: e.target.value });
-                    markOrderDirty();
+                    const newValue = e.target.value;
+                    if (newValue !== formData.notes) {
+                      setFormData({ ...formData, notes: newValue });
+                      markOrderDirty();
+                    }
                   }}
                   size="small"
                 />
@@ -9120,17 +9289,11 @@ export default function SalesPage() {
                       setFormData(prev => ({ ...prev, paymentMethod: '' }));
                       markOrderDirty();
                       showNotification('Оплату повернено', 'success');
+                      // Скидаємо прапорець ініціації оплати при поверненні
+                      isPaymentDialogInitiatedRef.current = false;
                     } else {
-                      setPaymentTypes([]);
-                      setPrepaymentAmount(0);
-                      setPrepaymentSource('');
-                      setPrepaymentSenderId('');
-                      setControlAmount(null);
-                      setFopSenderId('');
-                      setCashAmountUAH(0);
-                      setCashAmountUSD(0);
-                      setTransferAmount(0);
-                      setFocusedPaymentAmountField(null);
+                      isPaymentDialogInitiatedRef.current = true;
+                      resetPaymentDialogFields();
                       setPaymentDialogOpen(true);
                     }
                   }}
@@ -9812,7 +9975,7 @@ export default function SalesPage() {
                       
                       const isSelected = tempSelectedInvoices.has(shipmentId);
                       const isAlreadyAdded = selectedInvoices.has(shipmentId);
-                      const isInOtherSale = usedInvoiceIds.has(shipmentId);
+                      const isInOtherSale = usedInvoiceIdsRef.current.has(shipmentId);
                       const isArchived = (shipment as any).isArchived || shipment.status === 'archived';
                       const isArchivedInOtherSale = isArchived && isInOtherSale;
                       return (
@@ -9977,17 +10140,8 @@ export default function SalesPage() {
         open={paymentDialogOpen}
         onClose={() => {
           setPaymentDialogOpen(false);
-          setFocusedPaymentAmountField(null);
-          // Скидаємо вибір при закритті
-          setPaymentTypes([]);
-          setPrepaymentAmount(0);
-          setPrepaymentSource('');
-          setPrepaymentSenderId('');
-          setControlAmount(null);
-          setFopSenderId('');
-          setCashAmountUAH(0);
-          setCashAmountUSD(0);
-          setTransferAmount(0);
+          isPaymentDialogInitiatedRef.current = false;
+          resetPaymentDialogFields();
         }}
         maxWidth="md"
         fullWidth
@@ -10006,17 +10160,8 @@ export default function SalesPage() {
             <IconButton
               onClick={() => {
                 setPaymentDialogOpen(false);
-                setFocusedPaymentAmountField(null);
-                // Скидаємо вибір при закритті
-                setPaymentTypes([]);
-                setPrepaymentAmount(0);
-                setPrepaymentSource('');
-                setPrepaymentSenderId('');
-                setControlAmount(null);
-                setFopSenderId('');
-                setCashAmountUAH(0);
-                setCashAmountUSD(0);
-                setTransferAmount(0);
+                isPaymentDialogInitiatedRef.current = false;
+                resetPaymentDialogFields();
               }}
               size="small"
             >
@@ -10400,17 +10545,8 @@ export default function SalesPage() {
           <Button
             onClick={() => {
               setPaymentDialogOpen(false);
-              setFocusedPaymentAmountField(null);
-              // Скидаємо вибір при закритті
-              setPaymentTypes([]);
-              setPrepaymentAmount(0);
-              setPrepaymentSource('');
-              setPrepaymentSenderId('');
-              setControlAmount(null);
-              setFopSenderId('');
-              setCashAmountUAH(0);
-              setCashAmountUSD(0);
-              setTransferAmount(0);
+              isPaymentDialogInitiatedRef.current = false;
+              resetPaymentDialogFields();
             }}
             sx={{
               px: 3,
@@ -10460,10 +10596,13 @@ export default function SalesPage() {
                   savedPaymentInfo.cashAmountUAH = cashAmountUAH || 0;
                   savedPaymentInfo.cashAmountUSD = cashAmountUSD || 0;
                 }
-                
+
                 setPaymentInfo(savedPaymentInfo);
                 setIsPaid(true);
                 markOrderDirty();
+
+                // Скидаємо прапорець ініціації оплати після успішного збереження
+                isPaymentDialogInitiatedRef.current = false;
                 
                 // Формуємо повідомлення про оплату
                 const paymentMessages: string[] = [];

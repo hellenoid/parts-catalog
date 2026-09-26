@@ -117,6 +117,39 @@ export async function GET(request: NextRequest) {
     // Валідація параметрів пагінації
     const validLimit = (getTotal && limit === 0) ? 0 : (!isNaN(limit) && limit > 0 && limit <= 10000 ? limit : 100);
     const validSkip = !isNaN(skip) && skip >= 0 ? skip : 0;
+
+    // Легка проєкція полів (наприклад fields=invoiceIds,saleNumber,_id для карти використаних накладних)
+    const fieldsParam = searchParams.get('fields');
+    const allowedFieldSet = new Set([
+      '_id',
+      'saleNumber',
+      'invoiceIds',
+      'status',
+      'saleDate',
+      'customerName',
+      'customerPhone',
+      'responsibleUserId',
+      'deliveryMethod',
+      'paymentMethod',
+      'amount',
+      'amountInUSD',
+      'createdAt',
+      'updatedAt',
+    ]);
+    let selectFields: string | undefined;
+    if (fieldsParam) {
+      const requested = fieldsParam
+        .split(',')
+        .map((f) => f.trim())
+        .filter((f) => f && allowedFieldSet.has(f));
+      if (requested.length > 0) {
+        // _id завжди повертається в mongoose select, але додаємо явно для ясності
+        if (!requested.includes('_id')) {
+          requested.unshift('_id');
+        }
+        selectFields = requested.join(' ');
+      }
+    }
     
     // Отримуємо загальну кількість (якщо потрібно)
     let total = 0;
@@ -124,11 +157,14 @@ export async function GET(request: NextRequest) {
       total = await Sale.countDocuments(query);
     }
     
-    const sales = await Sale.find(query)
+    let salesQuery = Sale.find(query)
       .sort({ saleDate: -1, createdAt: -1 })
       .skip(validSkip)
-      .limit(validLimit)
-      .lean();
+      .limit(validLimit);
+    if (selectFields) {
+      salesQuery = salesQuery.select(selectFields);
+    }
+    const sales = await salesQuery.lean();
     
     // Нормалізуємо invoiceIds до рядків для всіх замовлень
     const normalizedSales = sales.map((sale: any) => {
@@ -405,11 +441,10 @@ export async function POST(request: NextRequest) {
     // Оптимізовано: видалено зайві DB запити (findByIdAndUpdate та findById)
     // paymentInfo зберігається через save(), тому додаткові запити не потрібні
 
-    try {
-      await syncPayrollForSaleDates(savedSaleObject.saleDate);
-    } catch (syncError) {
+    // Синхронізацію payroll не блокуємо відповідь клієнту — вона може тривати довго
+    void syncPayrollForSaleDates(savedSaleObject.saleDate).catch((syncError) => {
       console.error('Помилка синхронізації payroll після створення продажу:', syncError);
-    }
+    });
 
     return NextResponse.json(savedSaleObject, { status: 201 });
   } catch (error: any) {

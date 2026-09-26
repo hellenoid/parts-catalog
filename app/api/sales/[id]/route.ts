@@ -351,11 +351,10 @@ export async function PUT(
       });
     }
 
-    try {
-      await syncPayrollForSaleDates(existingSale.saleDate, updatedSaleObject.saleDate);
-    } catch (syncError) {
+    // Синхронізацію payroll не блокуємо відповідь клієнту
+    void syncPayrollForSaleDates(existingSale.saleDate, updatedSaleObject.saleDate).catch((syncError) => {
       console.error('Помилка синхронізації payroll після оновлення продажу:', syncError);
-    }
+    });
 
     // Повертаємо оновлене замовлення
     return NextResponse.json(updatedSaleObject);
@@ -402,11 +401,9 @@ export async function DELETE(
 
     await Sale.findByIdAndDelete(id);
 
-    try {
-      await syncPayrollForSaleDates(sale.saleDate);
-    } catch (syncError) {
+    void syncPayrollForSaleDates(sale.saleDate).catch((syncError) => {
       console.error('Помилка синхронізації payroll після видалення продажу:', syncError);
-    }
+    });
     
     return NextResponse.json({ 
       success: true, 

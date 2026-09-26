@@ -23,25 +23,61 @@ function readOrdCounter(config: Record<string, unknown> | null | undefined, year
 }
 
 export async function getMaxOrdNumberFromSales(year: number): Promise<number> {
-  const sales = await Sale.find({
-    saleNumber: { $regex: `^#?${year}-ORD\\d+$`, $options: 'i' },
-  })
-    .select('saleNumber')
-    .lean();
+  // Aggregation замість завантаження всіх saleNumber у пам'ять
+  const result = await Sale.aggregate([
+    {
+      $match: {
+        saleNumber: { $regex: `^#?${year}-ORD\\d+$`, $options: 'i' },
+      },
+    },
+    {
+      $project: {
+        ordNum: {
+          $convert: {
+            input: {
+              $arrayElemAt: [
+                { $split: [{ $toUpper: '$saleNumber' }, 'ORD'] },
+                1,
+              ],
+            },
+            to: 'int',
+            onError: 0,
+            onNull: 0,
+          },
+        },
+      },
+    },
+    {
+      $group: {
+        _id: null,
+        max: { $max: '$ordNum' },
+      },
+    },
+  ]);
 
-  let max = 0;
-  for (const sale of sales) {
-    const match = String(sale.saleNumber).match(/ORD(\d+)$/i);
-    if (match) {
-      max = Math.max(max, parseInt(match[1], 10));
-    }
-  }
-
-  return max;
+  return result[0]?.max ?? 0;
 }
 
 export async function generateUniqueSaleNumber(year: number): Promise<string> {
   const counterKey = `lastOrdNumbers.${year}`;
+
+  // Спочатку пробуємо інкремент існуючого лічильника — без повного скану sales
+  const existingConfig = await SystemConfig.findOne({}).select('lastOrdNumbers').lean();
+  const existingCounter = readOrdCounter(existingConfig as Record<string, unknown> | null, year);
+
+  if (typeof existingCounter === 'number' && existingCounter > 0) {
+    const updatedConfig = await SystemConfig.findOneAndUpdate(
+      {},
+      { $inc: { [counterKey]: 1 } },
+      { new: true, lean: true, upsert: true }
+    );
+    const nextNum = readOrdCounter(updatedConfig as Record<string, unknown> | null, year);
+    if (typeof nextNum === 'number' && nextNum > 0) {
+      return `#${year}-ORD${nextNum}`;
+    }
+  }
+
+  // Fallback: лічильника немає — один раз синхронізуємо з max у sales
   const maxFromSales = await getMaxOrdNumberFromSales(year);
 
   await SystemConfig.updateOne(
@@ -56,7 +92,7 @@ export async function generateUniqueSaleNumber(year: number): Promise<string> {
     { new: true, lean: true, upsert: true }
   );
 
-  let nextNum = readOrdCounter(updatedConfig, year);
+  let nextNum = readOrdCounter(updatedConfig as Record<string, unknown> | null, year);
 
   if (typeof nextNum !== 'number' || nextNum <= maxFromSales) {
     nextNum = maxFromSales + 1;
