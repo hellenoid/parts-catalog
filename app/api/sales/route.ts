@@ -84,7 +84,6 @@ export async function GET(request: NextRequest) {
     }
     
     // Пошук по товарах (saleItems та manualItems)
-    // Оптимізовано: видалено пошук по номеру ЕН накладної для зменшення навантаження на БД
     if (search) {
       const searchRegex = new RegExp(search, 'i'); // case-insensitive пошук
       query.$or = [
@@ -98,10 +97,25 @@ export async function GET(request: NextRequest) {
         // Пошук в інших полях
         { customerName: searchRegex },
         { customerPhone: searchRegex },
-        { customerEmail: searchRegex },
         { saleNumber: searchRegex },
         { notes: searchRegex }
       ];
+
+      // Пошук по номеру накладної (ЕН)
+      // Перевіряємо чи search схожий на номер накладної (формат: 50000000000000 або 14-16 цифр)
+      const invoiceNumberRegex = /^\d{14,16}$/;
+      if (invoiceNumberRegex.test(search)) {
+        const Shipment = (await import('@/app/api/models/Shipment')).default;
+        const shipments = await Shipment.find({ documentNumber: search })
+          .select('_id')
+          .lean();
+        
+        if (shipments && shipments.length > 0) {
+          const shipmentIds = shipments.map((s: any) => s._id.toString());
+          // Додаємо пошук по invoiceIds
+          query.$or.push({ invoiceIds: { $in: shipmentIds } });
+        }
+      }
     }
     
     // Для hasInvoices=true за замовчуванням завантажуємо всі записи

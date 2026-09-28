@@ -1515,19 +1515,6 @@ export default function SalesPage() {
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
-  // Очищаємо список при зміні пошуку, щоб не показувати старі записи
-  useEffect(() => {
-    if (searchTerm.trim()) {
-      // Використовуємо debounce для менших оновлень
-      const timer = setTimeout(() => {
-        setSales([]);
-        setLoadedPages(new Set());
-        setLoadingPages(new Set());
-      }, 300);
-      return () => clearTimeout(timer);
-    }
-  }, [searchTerm]);
-
   // Початкове завантаження продажів та карти використаних накладних
   useEffect(() => {
     if (isAuthenticated && userPermissions && (userPermissions.sales || userPermissions.salesView)) {
