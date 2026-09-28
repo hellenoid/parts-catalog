@@ -1070,6 +1070,12 @@ export default function SalesPage() {
   }>>([]);
   const [usedInvoiceIds, setUsedInvoiceIds] = useState<Set<string>>(new Set()); // ID накладних, які вже додані до інших угод
   const [invoiceToSaleMap, setInvoiceToSaleMap] = useState<Map<string, { saleNumber?: string; saleId: string }>>(new Map()); // Мапа invoiceId -> sale info
+
+  // Синхронізуємо refs з початковим станом
+  useEffect(() => {
+    usedInvoiceIdsRef.current = usedInvoiceIds;
+    invoiceToSaleMapRef.current = invoiceToSaleMap;
+  }, [usedInvoiceIds, invoiceToSaleMap]);
   const [foundInvoiceInOtherSale, setFoundInvoiceInOtherSale] = useState<{ documentNumber: string; saleNumber?: string; isArchived?: boolean } | null>(null); // Накладна, яка вже додана до іншого замовлення
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [saleToDelete, setSaleToDelete] = useState<string | null>(null);
@@ -1207,7 +1213,6 @@ export default function SalesPage() {
     const params = new URLSearchParams();
     params.append('limit', '10000');
     params.append('hasInvoices', 'true');
-    params.append('fields', 'invoiceIds,saleNumber,_id');
 
     const response = await fetch(`/api/sales?${params}`, { credentials: 'include' });
     if (!response.ok) {
