@@ -1117,15 +1117,21 @@ export default function ShipmentsPage() {
 
               // Додаємо нові відправки до існуючого списку
               setShipments(prevShipments => {
-                const updatedShipments = [...prevShipments];
                 const existingIds = new Set(prevShipments.map(s => s._id));
+                const existingDocNumbers = new Set(prevShipments.map(s => s.documentNumber));
 
-                newShipments.forEach((newShipment: Shipment) => {
-                  if (!existingIds.has(newShipment._id)) {
-                    // Додаємо нову відправку на початок списку
-                    updatedShipments.unshift(newShipment);
-                  }
+                // Фільтруємо тільки дійсно нові відправки (яких немає ні за ID, ні за номером документу)
+                const trulyNewShipments = newShipments.filter((newShipment: Shipment) => {
+                  return !existingIds.has(newShipment._id) && 
+                         !existingDocNumbers.has(newShipment.documentNumber);
                 });
+
+                if (trulyNewShipments.length === 0) {
+                  return prevShipments; // Немає нових відправок, повертаємо поточний стан
+                }
+
+                // Додаємо нові відправки на початок списку
+                const updatedShipments = [...trulyNewShipments, ...prevShipments];
 
                 return updatedShipments;
               });
@@ -1283,16 +1289,19 @@ export default function ShipmentsPage() {
             // Оновлюємо стан додаванням нових відправок та оновленням існуючих
             setShipments(prevShipments => {
               const existingIds = new Set(prevShipments.map((s: Shipment) => s._id));
+              const existingDocNumbers = new Set(prevShipments.map((s: Shipment) => s.documentNumber));
               const updatedShipments = [...prevShipments];
 
-              // Оновлюємо існуючі відправки
+              // Оновлюємо існуючі відправки та додаємо нові
               newShipments.forEach((newShipment: Shipment) => {
                 const existingIndex = updatedShipments.findIndex(
                   (s: Shipment) => s._id === newShipment._id
                 );
                 if (existingIndex >= 0) {
+                  // Оновлюємо існуючу відправку
                   updatedShipments[existingIndex] = newShipment;
-                } else if (!existingIds.has(newShipment._id)) {
+                } else if (!existingIds.has(newShipment._id) && !existingDocNumbers.has(newShipment.documentNumber)) {
+                  // Додаємо тільки дійсно нову відправку (немає ні за ID, ні за номером документу)
                   updatedShipments.unshift(newShipment);
                 }
               });
@@ -1426,10 +1435,10 @@ export default function ShipmentsPage() {
             }
             showNotification(`Відправку оновлено: ${updatedShipment.status}`, 'success');
           };
-          
+
           if (updateResponse.ok) {
             const updatedShipment = await updateResponse.json();
-            
+
             if (updatedShipment && updatedShipment._id) {
               applyUpdatedShipment(updatedShipment);
             } else {
@@ -1444,14 +1453,14 @@ export default function ShipmentsPage() {
               includeLastCreatedOnTheBasisNumber: 'true',
               includeArchived: 'true'
             });
-            
+
             params.append('senderId', senderId);
-            
+
             const fallbackResponse = await fetch(`/api/shipments?${params}`);
             if (fallbackResponse.ok) {
               const fallbackData = await fallbackResponse.json();
               const fallbackShipment = fallbackData.shipments?.[0];
-              
+
               if (fallbackShipment) {
                 applyUpdatedShipment(fallbackShipment);
               } else {
@@ -1463,7 +1472,7 @@ export default function ShipmentsPage() {
           } else {
             showNotification('Відправку синхронізовано, але не вдалося завантажити оновлені дані', 'warning');
           }
-          
+
           // Оновлюємо статистику
           await loadStats();
         } catch (updateError) {
@@ -1551,12 +1560,6 @@ export default function ShipmentsPage() {
             // Якщо не вдалося отримати оновлене відправлення, це не критично
           }
         }
-        
-        showNotification(
-          `Дані накладної ${documentNumber} оновлено`,
-          'success',
-          6000
-        );
       } else {
         const error = await response.json();
         showNotification(
@@ -2707,9 +2710,10 @@ export default function ShipmentsPage() {
                 // Оновлюємо стан додаванням нових відправок та оновленням існуючих
                 setShipments(prevShipments => {
                   const existingIds = new Set(prevShipments.map((s: Shipment) => s._id));
+                  const existingDocNumbers = new Set(prevShipments.map((s: Shipment) => s.documentNumber));
                   const updatedShipments = [...prevShipments];
-                  
-                  // Оновлюємо існуючі відправки
+
+                  // Оновлюємо існуючі відправки та додаємо нові
                   newShipments.forEach((newShipment: Shipment) => {
                     const existingIndex = updatedShipments.findIndex(
                       (s: Shipment) => s._id === newShipment._id
@@ -2717,12 +2721,12 @@ export default function ShipmentsPage() {
                     if (existingIndex >= 0) {
                       // Оновлюємо існуючу відправку
                       updatedShipments[existingIndex] = newShipment;
-                    } else if (!existingIds.has(newShipment._id)) {
-                      // Додаємо нову відправку на початок списку
+                    } else if (!existingIds.has(newShipment._id) && !existingDocNumbers.has(newShipment.documentNumber)) {
+                      // Додаємо тільки дійсно нову відправку (немає ні за ID, ні за номером документу)
                       updatedShipments.unshift(newShipment);
                     }
                   });
-                  
+
                   return updatedShipments;
                 });
                 
@@ -2953,9 +2957,10 @@ export default function ShipmentsPage() {
                   // Оновлюємо стан додаванням нових відправок та оновленням існуючих
                   setShipments(prevShipments => {
                     const existingIds = new Set(prevShipments.map((s: Shipment) => s._id));
+                    const existingDocNumbers = new Set(prevShipments.map((s: Shipment) => s.documentNumber));
                     const updatedShipments = [...prevShipments];
-                    
-                    // Оновлюємо існуючі відправки
+
+                    // Оновлюємо існуючі відправки та додаємо нові
                     newShipments.forEach((newShipment: Shipment) => {
                       const existingIndex = updatedShipments.findIndex(
                         (s: Shipment) => s._id === newShipment._id
@@ -2963,12 +2968,12 @@ export default function ShipmentsPage() {
                       if (existingIndex >= 0) {
                         // Оновлюємо існуючу відправку
                         updatedShipments[existingIndex] = newShipment;
-                      } else if (!existingIds.has(newShipment._id)) {
-                        // Додаємо нову відправку на початок списку
+                      } else if (!existingIds.has(newShipment._id) && !existingDocNumbers.has(newShipment.documentNumber)) {
+                        // Додаємо тільки дійсно нову відправку (немає ні за ID, ні за номером документу)
                         updatedShipments.unshift(newShipment);
                       }
                     });
-                    
+
                     return updatedShipments;
                   });
                   
@@ -3402,10 +3407,8 @@ export default function ShipmentsPage() {
 
   // Функція для групування відправлень по датах
   const groupShipmentsByDate = (shipments: Shipment[]) => {
-    const groups: { date: string; dateValue: Date; shipments: Shipment[] }[] = [];
-    let currentDate: string | null = null;
-    let currentDateValue: Date | null = null;
-    let currentGroup: Shipment[] = [];
+    // Використовуємо Map для групування по даті (ключ - нормалізована дата як рядок)
+    const dateGroups = new Map<string, { date: string; dateValue: Date; shipments: Shipment[] }>();
 
     shipments.forEach((shipment) => {
       // Отримуємо дату відправлення
@@ -3414,40 +3417,30 @@ export default function ShipmentsPage() {
         : shipment.createdAt
           ? new Date(shipment.createdAt)
           : null;
-      
+
       const shipmentDate = shipmentDateObj
         ? formatDate(shipmentDateObj, { year: 'numeric', month: 'long', day: 'numeric' })
         : 'Без дати';
 
       // Нормалізуємо дату для порівняння (встановлюємо час на початок дня)
       const normalizedDate = shipmentDateObj ? new Date(shipmentDateObj.getFullYear(), shipmentDateObj.getMonth(), shipmentDateObj.getDate()) : null;
+      const dateKey = normalizedDate ? normalizedDate.getTime().toString() : 'no-date';
 
-      if (currentDate !== shipmentDate || (normalizedDate && currentDateValue && normalizedDate.getTime() !== currentDateValue.getTime())) {
-        if (currentGroup.length > 0 && currentDateValue) {
-          groups.push({ 
-            date: currentDate || 'Без дати', 
-            dateValue: currentDateValue,
-            shipments: currentGroup 
-          });
-        }
-        currentDate = shipmentDate;
-        currentDateValue = normalizedDate || new Date(0); // Якщо дати немає, використовуємо мінімальну дату
-        currentGroup = [shipment];
-      } else {
-        currentGroup.push(shipment);
+      // Якщо групи ще немає, створюємо її
+      if (!dateGroups.has(dateKey)) {
+        dateGroups.set(dateKey, {
+          date: shipmentDate,
+          dateValue: normalizedDate || new Date(0),
+          shipments: []
+        });
       }
+
+      // Додаємо відправку до відповідної групи
+      dateGroups.get(dateKey)!.shipments.push(shipment);
     });
 
-    if (currentGroup.length > 0 && currentDateValue) {
-      groups.push({ 
-        date: currentDate || 'Без дати', 
-        dateValue: currentDateValue,
-        shipments: currentGroup 
-      });
-    }
-
-    // Сортуємо групи за датою (від новіших до старіших, як і відправки)
-    groups.sort((a, b) => {
+    // Перетворюємо Map в масив і сортуємо за датою (від новіших до старіших)
+    const groups = Array.from(dateGroups.values()).sort((a, b) => {
       // "Без дати" завжди в кінці
       if (a.date === 'Без дати' && b.date !== 'Без дати') return 1;
       if (a.date !== 'Без дати' && b.date === 'Без дати') return -1;
@@ -3629,9 +3622,10 @@ export default function ShipmentsPage() {
                           // Оновлюємо стан додаванням нових відправок та оновленням існуючих
                           setShipments(prevShipments => {
                             const existingIds = new Set(prevShipments.map((s: Shipment) => s._id));
+                            const existingDocNumbers = new Set(prevShipments.map((s: Shipment) => s.documentNumber));
                             const updatedShipments = [...prevShipments];
-                            
-                            // Оновлюємо існуючі відправки
+
+                            // Оновлюємо існуючі відправки та додаємо нові
                             newShipments.forEach((newShipment: Shipment) => {
                               const existingIndex = updatedShipments.findIndex(
                                 (s: Shipment) => s._id === newShipment._id
@@ -3639,12 +3633,12 @@ export default function ShipmentsPage() {
                               if (existingIndex >= 0) {
                                 // Оновлюємо існуючу відправку
                                 updatedShipments[existingIndex] = newShipment;
-                              } else if (!existingIds.has(newShipment._id)) {
-                                // Додаємо нову відправку на початок списку
+                              } else if (!existingIds.has(newShipment._id) && !existingDocNumbers.has(newShipment.documentNumber)) {
+                                // Додаємо тільки дійсно нову відправку (немає ні за ID, ні за номером документу)
                                 updatedShipments.unshift(newShipment);
                               }
                             });
-                            
+
                             return updatedShipments;
                           });
                           
