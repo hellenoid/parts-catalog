@@ -12292,6 +12292,32 @@ function parsePartsInput(input: string): Array<{ itemNumber: string; name: strin
       continue;
     }
     
+    // Формат 0g: "49714 замок задніх дверей правий (vin-5738) 2000грн" - номер, назва, інформація в дужках і ціна в грн
+    const format0gMatch = trimmedLine.match(/^(\d+)\s+(.+?)\s+\((.+)\)\s*(\d+)(грн|uah)$/i);
+    if (format0gMatch) {
+      items.push({
+        itemNumber: format0gMatch[1],
+        name: `${format0gMatch[2].trim()} (${format0gMatch[3]})`,
+        quantity: 1,
+        price: 0, // Ціна ігнорується для USD, буде конвертована з грн
+        priceInUAH: parseFloat(format0gMatch[4])
+      });
+      continue;
+    }
+    
+    // Формат 0h: "привідний блок дверей лівий 750грн" - назва і ціна в грн без номера (ручне введення)
+    const format0hMatch = trimmedLine.match(/^([^\d]+)\s*(\d+)(грн|uah)$/i);
+    if (format0hMatch) {
+      items.push({
+        itemNumber: format0hMatch[1].trim(), // Назва як номер для ручного введення
+        name: format0hMatch[1].trim(),
+        quantity: 1,
+        price: 0,
+        priceInUAH: parseFloat(format0hMatch[2])
+      });
+      continue;
+    }
+    
     // Формат 1: "44641-25$" або "44641 - 25$" - номер і ціна в USD
     const format1Match = trimmedLine.match(/^#?(\d+[A-Za-z0-9]*)\s*-\s*(\d+)\s*\$$/);
     if (format1Match) {
