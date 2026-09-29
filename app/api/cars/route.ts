@@ -24,8 +24,8 @@ export async function GET(request: Request) {
       const escapedTerms = searchTerms.map(escapeRegex);
 
       const fieldsToSearch = [
-        'brand', 'modelName', 'donorNumber', 'vin', 'year', 'body', 'engine', 
-        'equipment', 'driveTrain', 'transmissionType', 'transmissionModel', 
+        'brand', 'modelName', 'donorNumber', 'vin', 'year', 'body', 'engine',
+        'equipment', 'driveTrain', 'transmissionType', 'transmissionModel',
         'color', 'status', 'steeringWheel', 'description', 'note', 'storage', 'supply'
       ];
 
@@ -39,7 +39,7 @@ export async function GET(request: Request) {
       if (carType) {
         if (carType === 'donor') {
           // Для донорів показуємо всі автомобілі (включно з тими, що не мають carType)
-          matchConditions.push({ 
+          matchConditions.push({
             $or: [
               { carType: 'donor' },
               { carType: { $exists: false } },
@@ -61,48 +61,39 @@ export async function GET(request: Request) {
         $and: matchConditions
       };
 
-      const scoreCalculation: any = {};
-      escapedTerms.forEach((term, index) => {
-        const conditions = fieldsToSearch.flatMap(field => {
-          const fieldVal = { $ifNull: [`$${field}`, ""] };
-          return [
-            { $cond: [{ $regexMatch: { input: fieldVal, regex: `^${term}$`, options: 'i' } }, 10, 0] }, // Exact match
-            { $cond: [{ $regexMatch: { input: fieldVal, regex: `^${term}`, options: 'i' } }, 5, 0] }, // Starts with
-          ];
-        });
-        scoreCalculation[`score_${index}`] = { $max: conditions };
-      });
-      
-      const totalScoreExpression = { $add: escapedTerms.map((_, index) => `$score_${index}`) };
-
       // Визначаємо сортування
-      let sortCriteria: any = { totalScore: -1, brand: 1, modelName: 1, year: -1, vin: 1 };
+      let sortCriteria: any = { brand: 1, modelName: 1, year: -1, vin: 1 };
       if (sortBy === 'date') {
-        sortCriteria = { totalScore: -1, createdAt: -1 };
+        sortCriteria = { createdAt: -1 };
       }
 
       const pipeline: any[] = [
         { $match: matchQuery },
-        { $addFields: scoreCalculation },
-        { $addFields: { totalScore: totalScoreExpression } },
-        // Додаємо lookup для підрахунку запчастин
-        {
-          $lookup: {
-            from: 'parts',
-            localField: 'donorNumber',
-            foreignField: 'donorNumber',
-            as: 'parts'
-          }
-        },
-        {
-          $addFields: {
-            partsCount: { $size: '$parts' }
-          }
-        },
         { $sort: sortCriteria },
         {
           $facet: {
-            cars: [{ $skip: skip }, { $limit: limit }],
+            cars: [
+              { $skip: skip },
+              { $limit: limit },
+              // Додаємо lookup для підрахунку запчастин (оптимізовано)
+              {
+                $lookup: {
+                  from: 'parts',
+                  localField: 'donorNumber',
+                  foreignField: 'donorNumber',
+                  as: 'parts',
+                  pipeline: [
+                    { $count: 'count' }
+                  ]
+                }
+              },
+              {
+                $addFields: {
+                  partsCount: { $ifNull: [{ $arrayElemAt: ['$parts.count', 0] }, 0] }
+                }
+              },
+              { $project: { parts: 0 } } // Прибираємо масив parts
+            ],
             totalCount: [{ $count: 'total' }]
           }
         }
@@ -163,20 +154,24 @@ export async function GET(request: Request) {
 
         const cars = await Car.aggregate([
             { $match: query },
-            // Додаємо lookup для підрахунку запчастин
+            // Додаємо lookup для підрахунку запчастин (оптимізовано)
             {
               $lookup: {
                 from: 'parts',
                 localField: 'donorNumber',
                 foreignField: 'donorNumber',
-                as: 'parts'
+                as: 'parts',
+                pipeline: [
+                  { $count: 'count' }
+                ]
               }
             },
             {
               $addFields: {
-                partsCount: { $size: '$parts' }
+                partsCount: { $ifNull: [{ $arrayElemAt: ['$parts.count', 0] }, 0] }
               }
             },
+            { $project: { parts: 0 } }, // Прибираємо масив parts
             { $sort: sortCriteria },
             { $skip: skip },
             { $limit: limit }

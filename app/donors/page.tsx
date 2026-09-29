@@ -48,7 +48,8 @@ export default function DonorsPage() {
   const [hasMore, setHasMore] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [totalCars, setTotalCars] = useState(0);
-  
+  const [skipSearchEffect, setSkipSearchEffect] = useState(true);
+
   const scrollTargetId = useRef<string | null>(null);
 
   const theme = useTheme();
@@ -145,28 +146,8 @@ export default function DonorsPage() {
       history.scrollRestoration = 'manual';
     }
 
-    const savedSearch = localStorage.getItem('donorUniversalSearch');
-    const savedSupply = localStorage.getItem('donorSelectedSupply');
-    
-    let initialSearch = '';
-    let initialSupply = 'all';
-    
-    if (savedSearch && savedSearch !== 'null') {
-      initialSearch = savedSearch;
-      setUniversalSearch(savedSearch);
-      setSearchInput(savedSearch);
-    }
-
-    if (savedSupply && savedSupply !== 'null') {
-      initialSupply = savedSupply;
-      setSelectedSupply(savedSupply);
-    }
-
     // Завантажуємо список поставок
     fetchSupplies();
-    
-    // Завантажуємо дані з відновленими параметрами
-    fetchCars(0, initialSearch, initialSupply);
 
     const savedTargetId = sessionStorage.getItem('donorScrollTargetId');
     if (savedTargetId) {
@@ -202,21 +183,49 @@ export default function DonorsPage() {
     }
   }, [universalSearch]);
 
-  // Ефект для початкового завантаження та скидання при пошуку
+  // Початкове завантаження даних
   useEffect(() => {
+    const savedSearch = localStorage.getItem('donorUniversalSearch');
+    const savedSupply = localStorage.getItem('donorSelectedSupply');
+
+    let initialSearch = '';
+    let initialSupply = 'all';
+
+    if (savedSearch && savedSearch !== 'null') {
+      initialSearch = savedSearch;
+      setUniversalSearch(savedSearch);
+      setSearchInput(savedSearch);
+    }
+
+    if (savedSupply && savedSupply !== 'null') {
+      initialSupply = savedSupply;
+      setSelectedSupply(savedSupply);
+    }
+
     setLoading(true);
     setCars([]);
     setPage(0);
     setHasMore(true);
-    
-    // Додаємо мінімальний час завантаження щоб скелетони встигли відобразитися
-    Promise.all([
-      fetchCars(0, universalSearch, selectedSupply),
-      new Promise(resolve => setTimeout(resolve, 500)) // Мінімум 500мс
-    ]).then(() => {
+
+    fetchCars(0, initialSearch, initialSupply).then(() => {
+      setLoading(false);
+      setSkipSearchEffect(false);
+    });
+  }, [fetchCars]);
+
+  // Ефект для скидання при пошуку
+  useEffect(() => {
+    if (skipSearchEffect) return;
+
+    setLoading(true);
+    setCars([]);
+    setPage(0);
+    setHasMore(true);
+
+    fetchCars(0, universalSearch, selectedSupply).then(() => {
       setLoading(false);
     });
-  }, [universalSearch, selectedSupply, fetchCars]);
+  }, [universalSearch, selectedSupply, fetchCars, skipSearchEffect]);
 
   // Ефект для відновлення скролу по ID
   useLayoutEffect(() => {
@@ -235,14 +244,6 @@ export default function DonorsPage() {
       scrollTargetId.current = null;
     }
   }, [loading, cars, hasMore, loadMore]);
-
-  useEffect(() => {
-    localStorage.setItem('donorUniversalSearch', universalSearch || '');
-  }, [universalSearch]);
-
-  useEffect(() => {
-    localStorage.setItem('donorSelectedSupply', selectedSupply || 'all');
-  }, [selectedSupply]);
 
   return (
     <CarListContainer>
