@@ -948,10 +948,15 @@ export default function SalesPage() {
 
         if (hasInvoices) {
           // Адаптуємо курс до нової суми товарів при фіксованій сумі угоди
-          const newRate = declaredValue / newTotalSum;
-          const roundedRate = Math.round(newRate * 100) / 100;
-          setUsdRate(roundedRate);
-          setIsUsdRateManual(true); // Позначаємо курс як вручну встановлений
+          // Не змінюємо курс, якщо сума товарів дорівнює 0 (наприклад, при повному поверненні)
+          let rateToUse = usdRate;
+          if (newTotalSum > 0) {
+            const newRate = declaredValue / newTotalSum;
+            const roundedRate = Math.round(newRate * 100) / 100;
+            setUsdRate(roundedRate);
+            setIsUsdRateManual(true); // Позначаємо курс як вручну встановлений
+            rateToUse = roundedRate;
+          }
 
           // Якщо зміна торкається price1, price2, quantity або returnedQuantity, перераховуємо Екстра
           const updateAffectsExtra = Object.keys(updates).some((key) =>
@@ -959,7 +964,7 @@ export default function SalesPage() {
           );
 
           if (updateAffectsExtra) {
-            return recalculateExtra(updatedItems, roundedRate, declaredValue);
+            return recalculateExtra(updatedItems, rateToUse, declaredValue);
           }
         } else {
           // Якщо немає відправок, автоматично оновлюємо суму угоди при зміні цін товарів
