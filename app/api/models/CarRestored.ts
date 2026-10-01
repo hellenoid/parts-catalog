@@ -1,6 +1,7 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
 export interface IExpense {
+  id?: string;
   date: Date;
   amount: number;
   currency: string;
@@ -141,6 +142,10 @@ const carRestoredSchema: Schema = new Schema({
     }
   }],
   expenses: [{
+    id: {
+      type: String,
+      trim: true
+    },
     date: {
       type: Date,
       required: true

@@ -152,6 +152,20 @@ const throttle = (func: () => void, limit: number) => {
   }
 }
 
+// Helper function to ensure expenses have unique IDs
+const ensureExpenseIds = (expenses: any[]): any[] => {
+  return expenses.map(expense => {
+    if (!expense.id) {
+      // Generate a unique ID for expenses without one
+      return {
+        ...expense,
+        id: `${new Date(expense.date).getTime()}-${Math.random().toString(36).substr(2, 9)}`
+      };
+    }
+    return expense;
+  });
+}
+
 // Компонент для відображення файлів в черзі завантаження з drag-and-drop
 const SortablePendingFileItem = ({ fileData, index, onPreview, onDelete }: {
   fileData: {file: File, previewUrl: string, id: number};
@@ -1818,16 +1832,16 @@ export default function RestoredPage() {
             : (car.cloudinaryImages || []),
           images: freshCar.images?.length ? freshCar.images : (car.images || []),
         });
-        setCarExpenses(freshCar.expenses || []);
+        setCarExpenses(ensureExpenseIds(freshCar.expenses || []));
       } else {
         // Fallback до локальних даних якщо сервер недоступний
         setSelectedCar(car);
-        setCarExpenses(car.expenses || []);
+        setCarExpenses(ensureExpenseIds(car.expenses || []));
       }
     } catch (error) {
       // Fallback до локальних даних
       setSelectedCar(car);
-      setCarExpenses(car.expenses || []);
+      setCarExpenses(ensureExpenseIds(car.expenses || []));
     }
     
     
@@ -2151,7 +2165,7 @@ export default function RestoredPage() {
       if (editingExpense) {
         // Редагуємо існуючу витрату
         const expenseIndex = updatedExpenses.findIndex(exp => 
-          exp._id === editingExpense._id
+          exp.id === editingExpense.id
         );
         if (expenseIndex !== -1) {
           // Перевіряємо чи дата валідна
@@ -2164,6 +2178,7 @@ export default function RestoredPage() {
             setExpenseForm(prev => ({ ...prev, date: expenseDate.toISOString().split('T')[0] }));
           }
           updatedExpenses[expenseIndex] = {
+            id: editingExpense.id,
             date: expenseDate,
             amount: amount,
             currency: expenseForm.currency,
@@ -2182,7 +2197,10 @@ export default function RestoredPage() {
           // Оновлюємо поле дати в формі
           setExpenseForm(prev => ({ ...prev, date: expenseDate.toISOString().split('T')[0] }));
         }
+        // Генеруємо унікальний ID для нової витрати
+        const uniqueId = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
         updatedExpenses.push({
+          id: uniqueId,
           date: expenseDate,
           amount: amount,
           currency: expenseForm.currency,
@@ -2209,11 +2227,11 @@ export default function RestoredPage() {
       if (response.ok) {
         const updatedCar = await response.json();
         setSelectedCar(updatedCar);
-        setCarExpenses(updatedCar.expenses || []);
-        
+        setCarExpenses(ensureExpenseIds(updatedCar.expenses || []));
+
         // Оновлюємо автомобіль в основному списку
-        setCars(prevCars => 
-          prevCars.map(car => 
+        setCars(prevCars =>
+          prevCars.map(car =>
             car._id === updatedCar._id ? updatedCar : car
           )
         );
@@ -2246,8 +2264,10 @@ export default function RestoredPage() {
     }
   };
   const handleEditExpense = (expense: any) => {
-    setEditingExpense(expense);
-    
+    // Ensure expense has an ID before editing
+    const expenseWithId = expense.id ? expense : { ...expense, id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}` };
+    setEditingExpense(expenseWithId);
+
     const date = expense.date ? (() => {
       const dateObj = new Date(expense.date);
       return !isNaN(dateObj.getTime()) ? dateObj.toISOString().split('T')[0] : '';
@@ -2321,7 +2341,7 @@ export default function RestoredPage() {
     try {
       // Видаляємо витрату з вбудованого масиву
       const updatedExpenses = (selectedCar.expenses || []).filter((expense: any) => 
-        expense._id !== expenseToDelete._id
+        expense.id !== expenseToDelete.id
       );
       
       // Оновлюємо автомобіль з видаленою витратою
@@ -2340,11 +2360,11 @@ export default function RestoredPage() {
       if (response.ok) {
         const updatedCar = await response.json();
         setSelectedCar(updatedCar);
-        setCarExpenses(updatedCar.expenses || []);
-          
+        setCarExpenses(ensureExpenseIds(updatedCar.expenses || []));
+
           // Оновлюємо автомобіль в основному списку
-          setCars(prevCars => 
-            prevCars.map(car => 
+          setCars(prevCars =>
+            prevCars.map(car =>
               car._id === updatedCar._id ? updatedCar : car
             )
           );
@@ -4407,7 +4427,7 @@ ${expensesList}
                         .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
                         .map((expense, index) => (
                         <Box
-                          key={expense._id || index}
+                          key={expense.id || index}
                           sx={{
                             display: 'flex',
                             alignItems: 'center',
@@ -4445,7 +4465,8 @@ ${expensesList}
                                 <IconButton
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setExpenseToDelete(expense);
+                                    const expenseWithId = expense.id ? expense : { ...expense, id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}` };
+                                    setExpenseToDelete(expenseWithId);
                                     setExpenseDeleteConfirmDialog(true);
                                   }}
                                   sx={{ color: 'error.main', padding: '4px' }}

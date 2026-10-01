@@ -60,6 +60,7 @@ export async function PUT(request: Request) {
           expenseDate = new Date();
         }
         return {
+          id: expense.id,
           date: expenseDate,
           amount: Number(expense.amount),
           currency: expense.currency,
