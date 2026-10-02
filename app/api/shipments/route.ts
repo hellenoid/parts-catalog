@@ -180,29 +180,8 @@ export async function GET(request: NextRequest) {
       };
     }
 
-    // Спочатку обробляємо явний фільтр за номером телефону (має пріоритет)
-    if (recipientPhoneExact) {
-      // Точне співпадіння для пошуку
-      const phoneDigits = recipientPhoneExact.replace(/\D/g, '');
-      if (phoneDigits) {
-        filter.recipientPhone = phoneDigits;
-      }
-    } else if (recipientPhone) {
-      // Часткове співпадіння для пошуку
-      const phoneDigits = recipientPhone.replace(/\D/g, '');
-      if (phoneDigits) {
-        // Якщо є outgoingShipments, комбінуємо фільтри через $and
-        if (outgoingShipments && senderPhones.length > 0) {
-          filter.$and = filter.$and || [];
-          filter.$and.push(
-            { recipientPhone: { $regex: phoneDigits, $options: 'i' } },
-            { recipientPhone: { $nin: senderPhones } }
-          );
-        } else {
-          filter.recipientPhone = { $regex: phoneDigits, $options: 'i' };
-        }
-      }
-    } else if (incomingShipments) {
+    // Фільтри incomingShipments/outgoingShipments мають пріоритет над загальним фільтром за телефоном
+    if (incomingShipments) {
       // Для вхідних відправок: шукаємо відправки, де PhoneRecipient співпадає з номером телефону будь-якого відправника в базі даних
       if (senderPhones.length > 0) {
         filter.recipientPhone = { $in: senderPhones };
@@ -211,6 +190,18 @@ export async function GET(request: NextRequest) {
       // Для вихідних відправок: виключаємо відправки, де PhoneRecipient співпадає з номерами телефонів відправників
       if (senderPhones.length > 0) {
         filter.recipientPhone = { $nin: senderPhones };
+      }
+    } else if (recipientPhoneExact) {
+      // Точне співпадіння для пошуку (має пріоритет над частковим співпадінням)
+      const phoneDigits = recipientPhoneExact.replace(/\D/g, '');
+      if (phoneDigits) {
+        filter.recipientPhone = phoneDigits;
+      }
+    } else if (recipientPhone) {
+      // Часткове співпадіння для пошуку (застосовується тільки якщо немає фільтрів incoming/outgoing)
+      const phoneDigits = recipientPhone.replace(/\D/g, '');
+      if (phoneDigits) {
+        filter.recipientPhone = { $regex: phoneDigits, $options: 'i' };
       }
     }
     

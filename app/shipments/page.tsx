@@ -3580,7 +3580,16 @@ export default function ShipmentsPage() {
                         const params = new URLSearchParams();
                         params.append('limit', '200'); // Отримуємо більше відправок при масовій синхронізації
                         params.append('includeLastCreatedOnTheBasisNumber', 'true');
-                        
+
+                        // Додаємо параметр для типу відправок (вхідні/вихідні)
+                        if (!showArchive) {
+                          if (shipmentType === 'outgoing') {
+                            params.append('outgoingShipments', 'true');
+                          } else if (shipmentType === 'incoming') {
+                            params.append('incomingShipments', 'true');
+                          }
+                        }
+
                         // Застосовуємо поточні фільтри
                         if (selectedSender) {
                           params.append('senderId', selectedSender);
