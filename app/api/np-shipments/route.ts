@@ -122,7 +122,7 @@ async function applyTrackingFieldsFromApi(existingShipment: any, shipmentData: a
     const recipientDate = new Date(existingShipment.recipientDateTime);
     const now = new Date();
     const daysSinceReceipt = Math.floor((now.getTime() - recipientDate.getTime()) / (1000 * 60 * 60 * 24));
-    if (daysSinceReceipt >= 7) {
+    if (daysSinceReceipt >= 2) {
       existingShipment.isArchived = true;
     }
   } else if (status === 'відмова від отримання' && existingShipment.recipientDateTime) {
@@ -468,11 +468,11 @@ async function processShipments(allShipments: any[], sender: any) {
           // Використовуємо точне співпадіння статусу (тільки "Відправлення отримано" або "Відмова від отримання")
           const status = (existingShipment.status || '').trim().toLowerCase();
           if (status === 'відправлення отримано' && existingShipment.recipientDateTime) {
-            // Автоматично архівуємо "Відправлення отримано" через 7 днів після дати отримання
+            // Автоматично архівуємо "Відправлення отримано" через 2 дні після дати отримання
             const recipientDate = new Date(existingShipment.recipientDateTime);
             const now = new Date();
             const daysSinceReceipt = Math.floor((now.getTime() - recipientDate.getTime()) / (1000 * 60 * 60 * 24));
-            if (daysSinceReceipt >= 7) {
+            if (daysSinceReceipt >= 2) {
               existingShipment.isArchived = true;
             }
           } else if (status === 'відмова від отримання' && existingShipment.recipientDateTime) {
@@ -648,11 +648,11 @@ async function processShipments(allShipments: any[], sender: any) {
         // Використовуємо точне співпадіння статусу (тільки "Відправлення отримано" або "Відмова від отримання")
         const status = (newShipment.status || '').trim().toLowerCase();
         if (status === 'відправлення отримано' && newShipment.recipientDateTime) {
-          // Автоматично архівуємо "Відправлення отримано" через 7 днів після дати отримання
+          // Автоматично архівуємо "Відправлення отримано" через 2 дні після дати отримання
           const recipientDate = new Date(newShipment.recipientDateTime);
           const now = new Date();
           const daysSinceReceipt = Math.floor((now.getTime() - recipientDate.getTime()) / (1000 * 60 * 60 * 24));
-          if (daysSinceReceipt >= 7) {
+          if (daysSinceReceipt >= 2) {
             newShipment.isArchived = true;
           }
         } else if (status === 'відмова від отримання' && newShipment.recipientDateTime) {
