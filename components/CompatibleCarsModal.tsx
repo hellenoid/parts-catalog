@@ -66,7 +66,6 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
     engine: ''
   });
   const [csvData, setCsvData] = useState('');
-  const [isAutoImporting, setIsAutoImporting] = useState(false);
   const [editingCarState, setEditingCarState] = useState<CompatibleCar | null>(null);
 
   // Оновлюємо стан при зміні пропсів
@@ -82,18 +81,19 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
       trim: '',
       engine: ''
     });
+    // Не скидаємо csvData при зміні initialCars - це дозволяє зберігати вставлений текст при редагуванні
   }, [initialCars]);
 
   const handleAddCar = () => {
     if (newCar.year && newCar.make && newCar.model) {
       if (editingCarState) {
         // Оновлюємо існуючий автомобіль
-        setCars(cars.map(car => 
+        setCars(cars.map(car =>
           car.id === editingCarState.id ? { ...newCar, id: editingCarState.id } : car
         ));
         setEditingCarState(null);
       } else {
-        // Додаємо новий автомобіль
+        // Додаємо новий автомобіль без дедуплікації (зберігаємо всі комплектації)
         const carToAdd = {
           ...newCar,
           id: Date.now().toString()
@@ -166,7 +166,7 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
 
       // Розумне визначення наявності заголовків
       const firstLineLower = firstLine.toLowerCase();
-      
+
       // Ознаки заголовка:
       // 1. Містить слова Year/Make/Model
       // 2. Містить нечислові значення в перших полях
@@ -175,10 +175,10 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
         (firstLineLower.includes('year') && firstLineLower.includes('make') && firstLineLower.includes('model')) ||
         (!/^\d{4}/.test(firstLine) && firstLine.split(separator).length >= 3)
       );
-      
+
       let dataLines = lines;
       let startIndex = 0;
-      
+
       if (hasHeaders && lines.length > 1) {
         // Пропускаємо заголовок
         dataLines = lines.slice(1);
@@ -206,47 +206,21 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
         }
       });
 
+      // Додаємо всі імпортовані автомобілі без дедуплікації (зберігаємо всі комплектації)
       setCars([...cars, ...importedCars]);
       setCsvData('');
-      
+
       // Логування для діагностики
-      console.log(`Імпорт: ${lines.length} рядків, роздільник: "${separator}", заголовки: ${hasHeaders}, імпортовано: ${importedCars.length} авто`);
+      console.log(`Імпорт: ${lines.length} рядків, роздільник: "${separator}", заголовки: ${hasHeaders}, імпортовано: ${importedCars.length} авто, всього: ${cars.length + importedCars.length}`);
     } catch (error) {
       console.error('Error parsing CSV:', error);
     }
   };
 
-  // Автоматичне розпізнавання та імпорт при зміні тексту
+  // Обробка зміни тексту - без автоматичного імпорту
   const handleCsvDataChange = (value: string) => {
     setCsvData(value);
-    
-    const lines = value.trim().split('\n').filter(line => line.trim());
-    
-    if (lines.length === 0) return;
-    
-    // Розумне визначення - імпортуємо одразу якщо є дані
-    const firstLine = lines[0];
-    const hasTabData = firstLine.includes('\t');
-    const hasPipeData = firstLine.includes('|');
-    
-    // Перевіряємо чи це дані (перше поле виглядає як рік)
-    // Пробуємо обидва роздільники
-    let firstField = '';
-    if (hasTabData) {
-      firstField = firstLine.split('\t')[0]?.trim();
-    } else if (hasPipeData) {
-      firstField = firstLine.split('|')[0]?.trim();
-    }
-    
-    const looksLikeData = /^\d{4}/.test(firstField) || firstField?.length === 4;
-    
-    if ((hasTabData || hasPipeData) && (lines.length === 1 || looksLikeData || lines.length > 1)) {
-      setIsAutoImporting(true);
-      setTimeout(() => {
-        handleCsvImport();
-        setIsAutoImporting(false);
-      }, 1000);
-    }
+    // Автоматичний імпорт вимкнено - імпорт тільки через кнопку
   };
 
   const handleSave = () => {
@@ -360,7 +334,6 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
           <Typography variant="h6" sx={{ mb: 2 }}>Імпорт з тексту</Typography>
           <Alert severity="info" sx={{ mb: 2 }}>
             Просто вставте текст з даними про автомобілі. Формат: Рік | Марка | Модель | Комплектація | Двигун (розділено табуляцією або символом |)
-            {isAutoImporting && " - Автоматичне розпізнавання..."}
           </Alert>
           <TextField
             fullWidth
@@ -370,7 +343,7 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
             value={csvData}
             onChange={(e) => handleCsvDataChange(e.target.value)}
             placeholder="2025&#9;Audi&#9;A4 Quattro&#9;Premium, Premium Plus&#9;2.0L L4 - Electric/Gas&#10;Або:&#10;2025|Audi|A4 Quattro|Premium, Premium Plus|2.0L L4 - Electric/Gas"
-            helperText="Автоматичне розпізнавання при вставці даних. Просто скопіюйте та вставте текст з будь-якого джерела."
+            helperText="Натисніть кнопку 'Імпортувати' після вставки даних. Всі комплектації будуть збережені."
           />
           <Button
             variant="outlined"

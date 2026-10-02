@@ -481,15 +481,18 @@ const PartReferencesPage = () => {
 
   const handleEdit = (part: PartReference) => {
     setEditingPart(part);
-    
-    // Парсимо існуючі сумісні автомобілі з HTML
-    const existingCars = parseCompatibleCarsFromHTML(part.descriptionHTMLUA || '');
+
+    // Парсимо існуючі сумісні автомобілі з поля compatibleCars (зберігає всі комплектації)
+    // Якщо поле порожнє, парсимо з HTML для зворотної сумісності
+    const existingCars = part.compatibleCars
+      ? parseCompatibleCarsFromString(part.compatibleCars)
+      : parseCompatibleCarsFromHTML(part.descriptionHTMLUA || '');
     setCompatibleCars(existingCars);
-    
+
     // Обробляємо siteSection - додаємо "Всі запчастини/{group}" якщо потрібно
     let siteSectionValue = part.siteSection || '';
     let descriptionHTMLUAValue = part.descriptionHTMLUA || '';
-    
+
     if (part.group) {
       const allPartsSection = `Всі запчастини/${part.group}`;
       // Додаємо на початку, якщо ще не існує
@@ -499,7 +502,7 @@ const PartReferencesPage = () => {
         descriptionHTMLUAValue = updateHTMLDescription('siteSection', siteSectionValue, 'UA');
       }
     }
-    
+
     // Нормалізуємо crossNumbers - переконуємося, що це масив
     let normalizedCrossNumbers: string[] = [];
     if (part.crossNumbers) {
@@ -510,7 +513,7 @@ const PartReferencesPage = () => {
         normalizedCrossNumbers = (part.crossNumbers as string).split(',').map(n => n.trim()).filter(n => n);
       }
     }
-    
+
     setFormData({
       partNumber: part.partNumber || '',
       crossNumbers: normalizedCrossNumbers,
@@ -1653,19 +1656,48 @@ const PartReferencesPage = () => {
     return translatedEngines.join(', ');
   };
 
+  // Функція для парсингу сумісних автомобілів з поля compatibleCars (зберігає всі комплектації)
+  const parseCompatibleCarsFromString = (compatibleCarsString: string): CompatibleCar[] => {
+    if (!compatibleCarsString) return [];
+
+    const cars: CompatibleCar[] = [];
+    const lines = compatibleCarsString.trim().split('\n').filter(line => line.trim());
+
+    lines.forEach((line, index) => {
+      const values = line.split('|').map(v => v.trim());
+      if (values.length >= 3) {
+        const car: CompatibleCar = {
+          id: (Date.now() + index).toString(),
+          year: values[0] || '',
+          make: values[1] || '',
+          model: values[2] || '',
+          trim: values[3] || '',
+          engine: values[4] || ''
+        };
+
+        // Пропускаємо порожні рядки
+        if (car.year && car.make && car.model) {
+          cars.push(car);
+        }
+      }
+    });
+
+    return cars;
+  };
+
   // Функція для парсингу сумісних автомобілів з HTML таблиці
   const parseCompatibleCarsFromHTML = (html: string): CompatibleCar[] => {
     if (!html) return [];
-    
+
     const cars: CompatibleCar[] = [];
-    
+
     // Створюємо DOM елемент для парсингу HTML
     const parser = new DOMParser();
     const doc = parser.parseFromString(html, 'text/html');
-    
+
     // Знаходимо всі рядки таблиці
     const rows = doc.querySelectorAll('table tbody tr');
-    
+
     rows.forEach((row, index) => {
       const cells = row.querySelectorAll('td');
       if (cells.length >= 4) { // Мінімум 4 клітинки (Рік, Марка, Модель, Двигун)
@@ -1677,39 +1709,60 @@ const PartReferencesPage = () => {
           trim: cells.length > 4 ? cells[3]?.textContent?.trim() || '' : '', // Якщо 5 колонок
           engine: cells.length > 4 ? cells[4]?.textContent?.trim() || '' : (cells[3]?.textContent?.trim() || '') // Якщо 5 колонок
         };
-        
+
         // Пропускаємо порожні рядки
         if (car.year && car.make && car.model) {
           cars.push(car);
         }
       }
     });
-    
-    return cars;
+
+    // Дедуплікація на основі Рік+Марка+Модель+Двигун (без комплектації)
+    const uniqueCarsMap = new Map<string, CompatibleCar>();
+    cars.forEach(car => {
+      const key = `${car.year}|${car.make}|${car.model}|${car.engine}`;
+      if (!uniqueCarsMap.has(key)) {
+        uniqueCarsMap.set(key, car);
+      }
+    });
+
+    return Array.from(uniqueCarsMap.values());
   };
 
   // Функція для генерації HTML таблиці сумісних автомобілів
   const generateCompatibleCarsTable = (cars: CompatibleCar[], language: 'UA' | 'RU', includeTrim: boolean = false) => {
     if (!cars || cars.length === 0) return '';
 
-    const headers = includeTrim 
-      ? (language === 'UA' 
+    const headers = includeTrim
+      ? (language === 'UA'
         ? ['Рік', 'Марка', 'Модель', 'Комплектація', 'Двигун']
         : ['Год', 'Марка', 'Модель', 'Комплектация', 'Двигатель'])
-      : (language === 'UA' 
+      : (language === 'UA'
         ? ['Рік', 'Марка', 'Модель', 'Двигун']
         : ['Год', 'Марка', 'Модель', 'Двигатель']);
 
+    // Дедуплікація автомобілів на основі Рік+Марка+Модель+Двигун (без комплектації)
+    // Це потрібно, оскільки комплектація не потрапляє в HTML описи
+    const uniqueCarsMap = new Map<string, CompatibleCar>();
+    cars.forEach(car => {
+      const key = `${car.year}|${car.make}|${car.model}|${car.engine}`;
+      // Зберігаємо перший знайдений запис
+      if (!uniqueCarsMap.has(key)) {
+        uniqueCarsMap.set(key, car);
+      }
+    });
+    const uniqueCars = Array.from(uniqueCarsMap.values());
+
     // Сортуємо автомобілі за маркою, роком (за спаданням), моделлю
-    const sortedCars = [...cars].sort((a, b) => {
+    const sortedCars = [...uniqueCars].sort((a, b) => {
       const makeA = a.make.toLowerCase();
       const makeB = b.make.toLowerCase();
       if (makeA !== makeB) return makeA.localeCompare(makeB); // Спочатку марка
-      
+
       const yearA = parseInt(a.year) || 0;
       const yearB = parseInt(b.year) || 0;
       if (yearA !== yearB) return yearB - yearA; // Потім рік за спаданням
-      
+
       const modelA = a.model.toLowerCase();
       const modelB = b.model.toLowerCase();
       return modelA.localeCompare(modelB); // В кінці модель
@@ -3485,9 +3538,12 @@ const PartReferencesPage = () => {
                   variant="outlined"
                   startIcon={<CarIcon />}
                   onClick={() => {
-    // Парсимо існуючі автомобілі з HTML при відкритті модального вікна
-    const existingCars = parseCompatibleCarsFromHTML(formData.descriptionHTMLUA || '');
-    setCompatibleCars(existingCars);
+    // При відкритті модального вікна використовуємо існуючий стан compatibleCars
+    // Якщо стан порожній, парсимо з поля compatibleCars у formData для зворотної сумісності
+    if (compatibleCars.length === 0 && formData.compatibleCars) {
+      const parsedCars = parseCompatibleCarsFromString(formData.compatibleCars);
+      setCompatibleCars(parsedCars);
+    }
     setCompatibleCarsModalOpen(true);
   }}
                   sx={{ mr: 2, mb: 2 }}
