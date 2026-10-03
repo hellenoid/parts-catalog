@@ -924,8 +924,9 @@ export default function SalesPage() {
       );
 
       // % від продажу та інші поля поза ціною/кількістю не змінюють суму угоди для ліміту declaredValue
+      // priceExtra та priceExtraPlus не впливають на розрахунок суми угоди або курсу
       const updateAffectsLineTotalForCap = Object.keys(updates).some((key) =>
-        ['price', 'price1', 'price2', 'priceExtra', 'priceExtraPlus', 'quantity', 'returnedQuantity'].includes(key)
+        ['price', 'price1', 'price2', 'quantity', 'returnedQuantity'].includes(key)
       );
 
       // При зміні цін/кількості автоматично оновлюємо суму угоди або курс та перераховуємо Екстра
@@ -1671,7 +1672,10 @@ export default function SalesPage() {
       // Користувач зможе встановити курс пізніше для автоматичного розрахунку
       return items.map(item => ({
         ...item,
-        priceExtra: item.isExtraManuallySet ? item.priceExtra : 0 // Зберігаємо вручну встановлене значення
+        priceExtra: item.isExtraManuallySet ? item.priceExtra : 0, // Зберігаємо вручну встановлене значення
+        // Зберігаємо вручну встановлені значення priceExtraPlus та pricePercent
+        priceExtraPlus: item.priceExtraPlus ?? 0,
+        pricePercent: item.pricePercent ?? 7
       }));
     }
 
@@ -1699,7 +1703,10 @@ export default function SalesPage() {
     if (totalItemsSumWithoutExtra >= totalInUSD) {
       return items.map(item => ({
         ...item,
-        priceExtra: 0
+        priceExtra: 0,
+        // Зберігаємо вручну встановлені значення priceExtraPlus та pricePercent
+        priceExtraPlus: item.priceExtraPlus ?? 0,
+        pricePercent: item.pricePercent ?? 7
       }));
     }
 
@@ -1723,13 +1730,19 @@ export default function SalesPage() {
           const roundedExtra = Math.round(extraAmount * 100) / 100;
           return {
             ...item,
-            priceExtra: Math.max(0, roundedExtra)
+            priceExtra: Math.max(0, roundedExtra),
+            // Зберігаємо вручну встановлені значення priceExtraPlus та pricePercent
+            priceExtraPlus: item.priceExtraPlus ?? 0,
+            pricePercent: item.pricePercent ?? 7
           };
         });
       }
       return items.map(item => ({
         ...item,
-        priceExtra: 0
+        priceExtra: 0,
+        // Зберігаємо вручну встановлені значення priceExtraPlus та pricePercent
+        priceExtraPlus: item.priceExtraPlus ?? 0,
+        pricePercent: item.pricePercent ?? 7
       }));
     }
 
@@ -1743,25 +1756,25 @@ export default function SalesPage() {
           priceExtra: 0
         };
       }
-      
+
       const price1 = item.price1 ?? item.price ?? 0;
       const price2 = item.price2 ?? 0;
       const priceExtraPlus = item.priceExtraPlus ?? 0;
       const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
       const itemSum = (price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity);
-      
+
       // Пропорція товару в загальній сумі (без Екстра)
       const proportion = itemSum / totalItemsSumWithoutExtra;
-      
+
       // Частка товару в загальній сумі USD
       const itemShareInUSD = totalInUSD * proportion;
-      
+
       // Екстра = Частка в USD - (Ціна #1 + Ціна #2 + Екстра+)
       const extraAmount = itemShareInUSD - itemSum;
-      
+
       // Округлюємо до 2 знаків після коми
       const roundedExtra = Math.round(extraAmount * 100) / 100;
-      
+
       // Перевіряємо, щоб сума товарів з Екстра не перевищувала загальну суму в USD
       const itemTotalWithExtra = itemSum + roundedExtra;
       if (itemTotalWithExtra > itemShareInUSD && roundedExtra > 0) {
@@ -1769,13 +1782,19 @@ export default function SalesPage() {
         const maxExtra = Math.max(0, itemShareInUSD - itemSum);
         return {
           ...item,
-          priceExtra: Math.round(maxExtra * 100) / 100 // Екстра не може бути від'ємною
+          priceExtra: Math.round(maxExtra * 100) / 100, // Екстра не може бути від'ємною
+          // Зберігаємо вручну встановлені значення priceExtraPlus та pricePercent
+          priceExtraPlus: item.priceExtraPlus ?? 0,
+          pricePercent: item.pricePercent ?? 7
         };
       }
-      
+
       return {
         ...item,
-        priceExtra: Math.max(0, roundedExtra) // Екстра не може бути від'ємною
+        priceExtra: Math.max(0, roundedExtra), // Екстра не може бути від'ємною
+        // Зберігаємо вручну встановлені значення priceExtraPlus та pricePercent
+        priceExtraPlus: item.priceExtraPlus ?? 0,
+        pricePercent: item.pricePercent ?? 7
       };
     });
   };
@@ -1848,17 +1867,20 @@ export default function SalesPage() {
       if (item.isExtraManuallySet && (item.priceExtra === 0 || item.priceExtra === null || item.priceExtra === undefined)) {
         return item;
       }
-      
+
       const currentExtra = item.priceExtra ?? 0;
       const itemExtraTotal = currentExtra * (item.quantity || 1);
       const proportion = totalExtra > 0 ? itemExtraTotal / totalExtra : 0;
       const reduction = excess * proportion;
       const newExtra = Math.max(0, currentExtra - (reduction / (item.quantity || 1)));
       const roundedExtra = Math.round(newExtra * 100) / 100;
-      
+
       return {
         ...item,
-        priceExtra: roundedExtra
+        priceExtra: roundedExtra,
+        // Зберігаємо вручну встановлені значення priceExtraPlus та pricePercent
+        priceExtraPlus: item.priceExtraPlus ?? 0,
+        pricePercent: item.pricePercent ?? 7
       };
     });
   };
