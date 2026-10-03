@@ -123,13 +123,29 @@ export async function GET(request: NextRequest) {
     }
     
     if (senderId) {
-      // Спробуємо конвертувати в ObjectId, якщо це валідний ID
-      try {
-        const objectId = new ObjectId(senderId);
-        filter.senderId = objectId;
-      } catch (e) {
-        // Якщо не валідний ObjectId, використовуємо як рядок
-        filter.senderId = senderId;
+      // Підтримка кількох senderId через getAll параметр
+      const getAllSenders = searchParams.get('getAllSenders') === 'true';
+      const senderIds = searchParams.getAll('senderId');
+
+      if (senderIds.length > 1 || getAllSenders) {
+        // Якщо передано кілька senderId або getAllSenders=true, використовуємо $in
+        const objectIds = senderIds.map(id => {
+          try {
+            return new ObjectId(id);
+          } catch {
+            return id;
+          }
+        });
+        filter.senderId = { $in: objectIds };
+      } else {
+        // Спробуємо конвертувати в ObjectId, якщо це валідний ID
+        try {
+          const objectId = new ObjectId(senderId);
+          filter.senderId = objectId;
+        } catch (e) {
+          // Якщо не валідний ObjectId, використовуємо як рядок
+          filter.senderId = senderId;
+        }
       }
     }
     

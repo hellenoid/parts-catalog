@@ -1165,134 +1165,119 @@ export async function POST(request: NextRequest) {
       isFullSync = numbersToSync.length === allSenderNumbers.length && 
                    numbersToSync.every(num => allSenderNumbers.includes(num));
     } else if (sender.documentNumbers && sender.documentNumbers.length > 0) {
-      // Виключаємо номери, які в списку виключених
+      // Виключаємо номери зі списку excluded
       const excluded = sender.excludedDocumentNumbers || [];
-      
-      // Виключаємо номери, які відповідають лише вручну архівованим відправкам
-      // Автоматично архівовані відправлення (за статусом або часом) все ще повинні синхронізуватись
-      const manuallyArchivedShipments = await Shipment.find({
+      const excludedSet = new Set(excluded);
+
+      // Базовий список — усі ЕН відправника мінус excluded
+      const baseNumbers = sender.documentNumbers.filter((num: string) => !excludedSet.has(num));
+
+      // Активні (неархівовані) відправки цього відправника завжди синхронізуємо
+      const activeShipments = await Shipment.find({
+        senderId: sender._id,
+        isArchived: { $ne: true },
+        documentNumber: { $exists: true, $ne: '' }
+      }).select('documentNumber').lean();
+
+      const activeNumbers = activeShipments
+        .map((s: any) => s.documentNumber as string)
+        .filter((num: string) => num && !excludedSet.has(num));
+      const activeNumberSet = new Set(activeNumbers);
+
+      // Номери, які існують лише як архівовані — пропускаємо, щоб не смикати API
+      const archivedCandidates = await Shipment.find({
         senderId: sender._id,
         isArchived: true,
-        manuallyUnarchivedAt: { $exists: false }, // Вручну архівовані (не розархівовані)
-        documentNumber: { $in: sender.documentNumbers }
+        documentNumber: { $in: baseNumbers }
       }).select('documentNumber').lean();
-      
-      const manuallyArchivedNumbers = new Set(manuallyArchivedShipments.map((s: any) => s.documentNumber));
-      
-      // Фільтруємо: виключаємо виключені та вручну архівовані
-      // Автоматично архівовані відправлення залишаються для синхронізації
-      numbersToSync = sender.documentNumbers.filter((num: string) => 
-        !excluded.includes(num) && !manuallyArchivedNumbers.has(num)
+
+      const archivedOnlyNumbers = new Set(
+        archivedCandidates
+          .map((s: any) => s.documentNumber as string)
+          .filter((num: string) => num && !activeNumberSet.has(num))
       );
-      
+
+      numbersToSync = Array.from(new Set<string>([
+        ...baseNumbers.filter((num: string) => !archivedOnlyNumbers.has(num)),
+        ...activeNumbers
+      ]));
+
       isFullSync = true; // Якщо не передано documentNumbers, це завжди повна синхронізація
     }
     
-    // Якщо є номери документів, використовуємо TrackingDocument.getStatusDocuments (як у скрипті Google Таблиць)
+    // Якщо є номери документів, використовуємо TrackingDocument.getStatusDocuments
+    // Батчами (як «Оновити дані накладної», але пачками до 100) — по одному запиту на ЕН
+    // раніше призводило до таймаутів і неповного оновлення статусів при масовій синхронізації
     if (numbersToSync.length > 0) {
-      // Removed console.log;
-      
       const allShipments: any[] = [];
       const phoneNumber = sender.phoneNumber || '';
-      const BATCH_SIZE = 50; // Обробляємо по 50 номерів за раз
-      const DELAY_BETWEEN_REQUESTS = 300; // Затримка між запитами (мс)
-      const DELAY_BETWEEN_BATCHES = 1000; // Затримка між батчами (мс)
-      
-      // Розбиваємо на батчі для обробки великої кількості номерів
+      const BATCH_SIZE = 100;
+      const DELAY_BETWEEN_BATCHES = 500;
+      let senderNeedsSave = false;
+
       for (let batchStart = 0; batchStart < numbersToSync.length; batchStart += BATCH_SIZE) {
-        const batchEnd = Math.min(batchStart + BATCH_SIZE, numbersToSync.length);
-        const batch = numbersToSync.slice(batchStart, batchEnd);
-        
-        // Removed console.log;
-        
-        // Обробляємо кожен номер в батчі
-        for (let i = 0; i < batch.length; i++) {
-          const docNumber = batch[i];
-          const globalIndex = batchStart + i;
-          
-          try {
-            // Додаємо затримку між запитами (300мс, як у скрипті)
-            if (globalIndex > 0) {
-              await new Promise(resolve => setTimeout(resolve, DELAY_BETWEEN_REQUESTS));
-            }
-            
-            const trackingBody = {
-              apiKey: sender.apiKey,
-              modelName: 'TrackingDocument',
-              calledMethod: 'getStatusDocuments',
-              methodProperties: {
-                Documents: [
-                  {
-                    DocumentNumber: docNumber,
-                    Phone: phoneNumber
-                  }
-                ]
-              }
-            };
-            
-            if (globalIndex % 10 === 0) {
-              // Removed console.log
-            }
-            
-            const trackingRes = await fetch('https://api.novaposhta.ua/v2.0/json/', {
+        const batch = numbersToSync.slice(batchStart, batchStart + BATCH_SIZE);
+
+        const trackingBody = {
+          apiKey: sender.apiKey,
+          modelName: 'TrackingDocument',
+          calledMethod: 'getStatusDocuments',
+          methodProperties: {
+            Documents: batch.map((docNumber: string) => ({
+              DocumentNumber: docNumber,
+              ...(phoneNumber ? { Phone: phoneNumber } : {})
+            }))
+          }
+        };
+
+        try {
+          let trackingRes = await fetch('https://api.novaposhta.ua/v2.0/json/', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: JSON.stringify(trackingBody)
+          });
+
+          let trackingText = await trackingRes.text();
+
+          if (trackingText.trim().startsWith('<')) {
+            console.error('getStatusDocuments повернув HTML для батчу');
+            continue;
+          }
+
+          let trackingData = JSON.parse(trackingText);
+
+          // Rate limiting — чекаємо і повторюємо батч
+          if (!trackingData.success && trackingData.errorCodes?.includes('20000401501')) {
+            const waitTime = trackingData.info?.find((i: string) => i.includes('after'))?.match(/(\d+)\s*seconds?/i)?.[1] || '2';
+            const waitSeconds = parseInt(waitTime) + 1;
+            await new Promise(resolve => setTimeout(resolve, waitSeconds * 1000));
+
+            trackingRes = await fetch('https://api.novaposhta.ua/v2.0/json/', {
               method: 'POST',
-              headers: { 
+              headers: {
                 'Content-Type': 'application/json',
                 'Accept': 'application/json'
               },
               body: JSON.stringify(trackingBody)
             });
-            
-            const trackingText = await trackingRes.text();
-            
-            if (trackingText.trim().startsWith('<')) {
-              // Removed console.log;
-              continue;
+            trackingText = await trackingRes.text();
+            if (!trackingText.trim().startsWith('<')) {
+              trackingData = JSON.parse(trackingText);
             }
-            
-            const trackingData = JSON.parse(trackingText);
-            
-            // Перевіряємо rate limiting
-            if (!trackingData.success && trackingData.errorCodes?.includes('20000401501')) {
-              const waitTime = trackingData.info?.find((i: string) => i.includes('after'))?.match(/(\d+)\s*seconds?/i)?.[1] || '2';
-              const waitSeconds = parseInt(waitTime) + 1;
-              // Removed console.log;
-              await new Promise(resolve => setTimeout(resolve, waitSeconds * 1000));
-              
-              // Повторюємо запит
-              const retryRes = await fetch('https://api.novaposhta.ua/v2.0/json/', {
-                method: 'POST',
-                headers: { 
-                  'Content-Type': 'application/json',
-                  'Accept': 'application/json'
-                },
-                body: JSON.stringify(trackingBody)
-              });
-              
-              const retryText = await retryRes.text();
-              if (!retryText.trim().startsWith('<')) {
-                const retryData = JSON.parse(retryText);
-                if (retryData.success && retryData.data && retryData.data.length > 0) {
-                  trackingData.data = retryData.data;
-                  trackingData.success = true;
-                }
-              }
-            }
-            
-            if (trackingData.success && trackingData.data && trackingData.data.length > 0) {
-              if (globalIndex % 10 === 0) {
-                // Removed console.log;
-              }
-              
-              for (const trackingDoc of trackingData.data) {
-                // Перевіряємо статус "Номер не знайдено"
-                const status = trackingDoc.Status || trackingDoc.StatusName || '';
-                const isNotFound = status.includes('Номер не знайдено') || status.includes('не знайдено');
-                
-                if (isNotFound) {
-                  // Removed console.log;
-                  // Архівуємо існуюче відправлення, якщо воно є (тільки якщо воно не вже архівоване)
-                  const existingShipment = await Shipment.findOne({ 
+          }
+
+          if (trackingData.success && trackingData.data && trackingData.data.length > 0) {
+            for (const trackingDoc of trackingData.data) {
+              const docNumber = trackingDoc.Number || trackingDoc.DocumentNumber || trackingDoc.IntDocNumber || '';
+              const status = trackingDoc.Status || trackingDoc.StatusName || '';
+              const isNotFound = status.includes('Номер не знайдено') || status.includes('не знайдено');
+
+              if (isNotFound) {
+                if (docNumber) {
+                  const existingShipment = await Shipment.findOne({
                     documentNumber: docNumber,
                     isArchived: { $ne: true }
                   });
@@ -1301,41 +1286,33 @@ export async function POST(request: NextRequest) {
                     existingShipment.isActual = false;
                     await existingShipment.save();
                   }
-                  // Додаємо номер до списку виключених у відправника
                   if (!sender.excludedDocumentNumbers) {
                     sender.excludedDocumentNumbers = [];
                   }
                   if (!sender.excludedDocumentNumbers.includes(docNumber)) {
                     sender.excludedDocumentNumbers.push(docNumber);
-                    await sender.save();
-                    // Removed console.log;
+                    senderNeedsSave = true;
                   }
-                  continue; // Пропускаємо цей номер
                 }
-                
-                // Додаємо дані до масиву (вже в форматі TrackingDocument)
-                allShipments.push(trackingDoc);
+                continue;
               }
-            } else {
-              if (globalIndex % 10 === 0) {
-                // Development logging removed
-              }
+
+              allShipments.push(trackingDoc);
             }
-          } catch (err: any) {
-            console.error(`Помилка отримання документа ${docNumber} через TrackingDocument:`, err.message);
-            // Продовжуємо обробку наступних номерів навіть при помилці
           }
+        } catch (err: any) {
+          console.error('Помилка батчу getStatusDocuments:', err.message);
         }
-        
-        // Затримка між батчами (якщо не останній батч)
-        if (batchEnd < numbersToSync.length) {
+
+        if (batchStart + BATCH_SIZE < numbersToSync.length) {
           await new Promise(resolve => setTimeout(resolve, DELAY_BETWEEN_BATCHES));
         }
       }
-      
-      // Removed console.log;
-      
-      // Обробляємо отримані відправлення
+
+      if (senderNeedsSave) {
+        await sender.save();
+      }
+
       return await processShipments(allShipments, sender);
     }
     

@@ -266,6 +266,7 @@ export default function ShipmentsPage() {
   const filtersHydratedRef = useRef(false);
   const loadRequestIdRef = useRef(0);
   const reloadAfterSyncTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const shipmentsRef = useRef<Shipment[]>([]);
   // Стан для вибору типу відправок: 'outgoing' - вихідні, 'incoming' - вхідні
   const [shipmentType, setShipmentType] = useState<'outgoing' | 'incoming'>('outgoing');
   // Стан для відображення повідомлення про необхідність вибрати відправника для вхідних відправок
@@ -407,6 +408,11 @@ export default function ShipmentsPage() {
       }
     };
   }, []);
+
+  // Актуальний список відправлень для оновлення статусів після синхронізації
+  useEffect(() => {
+    shipmentsRef.current = shipments;
+  }, [shipments]);
 
   // Збереження фільтрів в localStorage (лише після завантаження з localStorage)
   useEffect(() => {
@@ -767,12 +773,92 @@ export default function ShipmentsPage() {
     }
   };
 
-  const loadShipments = async (options?: { softRefresh?: boolean }) => {
+  // Оновлення вже завантажених відправлень свіжими даними (як «Оновити дані накладної»)
+  const mergeUpdatedShipments = (updatedList: Shipment[]) => {
+    if (!updatedList.length) return;
+
+    const updatedById = new Map(updatedList.map(s => [s._id, s]));
+    const updatedByDoc = new Map(
+      updatedList
+        .filter(s => s.documentNumber)
+        .map(s => [s.documentNumber, s])
+    );
+
+    setShipments(prev => {
+      const next: Shipment[] = [];
+      const seen = new Set<string>();
+
+      for (const current of prev) {
+        const fresh =
+          updatedById.get(current._id) ||
+          (current.documentNumber ? updatedByDoc.get(current.documentNumber) : undefined);
+
+        if (fresh) {
+          seen.add(fresh._id);
+          if (!showArchive && fresh.isArchived) {
+            continue; // прибрали з активного списку після архівування
+          }
+          next.push(fresh);
+        } else {
+          next.push(current);
+        }
+      }
+
+      // Нові відправки, яких ще не було в списку
+      for (const fresh of updatedList) {
+        if (seen.has(fresh._id)) continue;
+        if (!showArchive && fresh.isArchived) continue;
+        next.unshift(fresh);
+      }
+
+      return next;
+    });
+  };
+
+  const refreshLoadedShipmentsStatuses = async (senderId?: string) => {
+    const loaded = shipmentsRef.current;
+    const ids = loaded
+      .filter(s => !senderId || s.senderId === senderId)
+      .map(s => s._id)
+      .filter(Boolean);
+
+    if (ids.length === 0) {
+      return;
+    }
+
+    // Завантажуємо пачками, щоб не перевищити ліміт URL
+    const CHUNK = 100;
+    const refreshed: Shipment[] = [];
+
+    for (let i = 0; i < ids.length; i += CHUNK) {
+      const chunk = ids.slice(i, i + CHUNK);
+      const params = new URLSearchParams({
+        ids: chunk.join(','),
+        includeLastCreatedOnTheBasisNumber: 'true'
+      });
+      const response = await fetch(`/api/shipments?${params.toString()}`);
+      if (response.status === 401) {
+        router.push('/login');
+        return;
+      }
+      if (response.ok) {
+        const data = await response.json();
+        refreshed.push(...(data.shipments || []));
+      }
+    }
+
+    if (refreshed.length > 0) {
+      mergeUpdatedShipments(refreshed);
+    }
+  };
+
+  const loadShipments = async (options?: { softRefresh?: boolean; pageOverride?: number }) => {
     const softRefresh = options?.softRefresh ?? false;
+    const currentPage = options?.pageOverride ?? page;
     const requestId = ++loadRequestIdRef.current;
 
     // Якщо це перша сторінка, встановлюємо loading
-    if (page === 0) {
+    if (currentPage === 0) {
       setLoading(true);
       // При softRefresh не очищаємо дані одразу, щоб показати старі поки завантажуються нові
       if (!softRefresh) {
@@ -784,7 +870,7 @@ export default function ShipmentsPage() {
     
     try {
       const params = new URLSearchParams({
-        skip: (page * rowsPerPage).toString(),
+        skip: (currentPage * rowsPerPage).toString(),
         limit: rowsPerPage.toString(),
         sortBy: 'dateCreated',
         sortOrder: 'desc'
@@ -905,7 +991,7 @@ export default function ShipmentsPage() {
           }
         }
         
-        if (page === 0) {
+        if (currentPage === 0) {
           setShipments(newShipments);
         } else {
           setShipments(prev => {
@@ -916,12 +1002,12 @@ export default function ShipmentsPage() {
         }
         
         setTotal(data.pagination?.total || 0);
-        setHasMore(newShipments.length === rowsPerPage && (page + 1) * rowsPerPage < (data.pagination?.total || 0));
+        setHasMore(newShipments.length === rowsPerPage && (currentPage + 1) * rowsPerPage < (data.pagination?.total || 0));
         setHasLoadedOnce(true);
         setLoading(false);
         
         // Якщо це перша сторінка, синхронізуємо нові накладні в фоні
-        if (page === 0) {
+        if (currentPage === 0) {
           // Збираємо всі унікальні номери нових накладних з їх відправниками
           const newShipmentNumbersWithSenders = new Map<string, string>(); // номер -> senderId
           
@@ -977,7 +1063,8 @@ export default function ShipmentsPage() {
       }
       isSyncingRef.current = true;
       try {
-        // Плавне оновлення даних - тільки статистика та відправники, без повного перезавантаження відправок
+        // Оновлюємо статуси вже завантажених відправлень (як «Оновити дані накладної»)
+        await refreshLoadedShipmentsStatuses().catch(() => {});
         await Promise.all([
           loadStats().catch(() => {}),
           loadSenders().catch(() => {})
@@ -1011,8 +1098,16 @@ export default function ShipmentsPage() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, [hasMore, isLoadingMore, loading]);
 
-  const handleSync = async (senderId: string, documentNumbers?: string[], silent: boolean = false, skipUpdate: boolean = false) => {
-    if (silent && document.visibilityState === 'hidden') {
+  const handleSync = async (
+    senderId: string,
+    documentNumbers?: string[],
+    silent: boolean = false,
+    skipUpdate: boolean = false,
+    forceEvenIfHidden: boolean = false
+  ) => {
+    // Авто-синхронізація у фоні не ганяє API, якщо вкладка прихована.
+    // Масова синхронізація за кнопкою завжди виконується (forceEvenIfHidden).
+    if (silent && !forceEvenIfHidden && document.visibilityState === 'hidden') {
       return;
     }
 
@@ -1082,66 +1177,37 @@ export default function ShipmentsPage() {
 
         // Оновлюємо дані без повного перезавантаження (тільки якщо не пропущено)
         if (skipUpdate) {
+          // Масова/авто-синхронізація: один відкладений refresh статусів після всіх sync
           scheduleReloadAfterSync();
-        } else if (!skipUpdate) {
-          // Плавне оновлення даних після синхронізації - додаємо нові відправки до існуючого списку
+        } else {
+          // Як «Оновити дані накладної»: підтягуємо свіжі статуси вже завантажених відправлень
           try {
-            // Невелика затримка, щоб БД встигла оновитися після синхронізації
             await new Promise(resolve => setTimeout(resolve, 500));
+            await refreshLoadedShipmentsStatuses(senderId);
 
-            // Отримуємо тільки оновлені відправки для конкретного відправника
+            // Також підтягуємо нові відправки відправника (які з'явились після sync)
             const params = new URLSearchParams();
             params.append('senderId', senderId);
-            params.append('limit', '100'); // Отримуємо останні 100 відправок для цього відправника
+            params.append('limit', '100');
             params.append('includeLastCreatedOnTheBasisNumber', 'true');
-
-            // Застосовуємо поточні фільтри для отримання відповідних відправок
-            if (selectedSender) {
-              params.append('senderId', selectedSender);
-            }
-            if (statusFilter) {
-              if (statusFilter === 'in_transit') {
-                params.append('status', '^(Відправлення прямує|Відправлення у|Дата доставки перенесена)');
-              } else {
-                params.append('status', statusFilter);
+            if (!showArchive) {
+              if (shipmentType === 'outgoing') {
+                params.append('outgoingShipments', 'true');
+              } else if (shipmentType === 'incoming') {
+                params.append('incomingShipments', 'true');
               }
-            }
-            if (searchTerm) {
-              params.append('search', searchTerm);
             }
 
             const shipmentsResponse = await fetch(`/api/shipments?${params.toString()}`);
             if (shipmentsResponse.ok) {
               const shipmentsData = await shipmentsResponse.json();
-              const newShipments = shipmentsData.shipments || [];
-
-              // Додаємо нові відправки до існуючого списку
-              setShipments(prevShipments => {
-                const existingIds = new Set(prevShipments.map(s => s._id));
-                const existingDocNumbers = new Set(prevShipments.map(s => s.documentNumber));
-
-                // Фільтруємо тільки дійсно нові відправки (яких немає ні за ID, ні за номером документу)
-                const trulyNewShipments = newShipments.filter((newShipment: Shipment) => {
-                  return !existingIds.has(newShipment._id) && 
-                         !existingDocNumbers.has(newShipment.documentNumber);
-                });
-
-                if (trulyNewShipments.length === 0) {
-                  return prevShipments; // Немає нових відправок, повертаємо поточний стан
-                }
-
-                // Додаємо нові відправки на початок списку
-                const updatedShipments = [...trulyNewShipments, ...prevShipments];
-
-                return updatedShipments;
-              });
-
-              // Оновлюємо статистику та відправників без перезавантаження сторінки
-              await Promise.all([
-                loadStats().catch(() => {}),
-                loadSenders().catch(() => {})
-              ]);
+              mergeUpdatedShipments(shipmentsData.shipments || []);
             }
+
+            await Promise.all([
+              loadStats().catch(() => {}),
+              loadSenders().catch(() => {})
+            ]);
           } catch (updateError: any) {
             // Помилка оновлення даних не критична - синхронізація вже пройшла успішно
           }
@@ -3543,7 +3609,12 @@ export default function ShipmentsPage() {
               <span>
                 <IconButton
                   onClick={async () => {
-                    const activeSenders = senders.filter(s => s.isActive && s.documentNumbers && s.documentNumbers.length > 0);
+                    const activeSenders = senders.filter(s =>
+                      s.isActive && (
+                        (s.documentNumbers && s.documentNumbers.length > 0) ||
+                        s.useAutoFetch
+                      )
+                    );
                     if (activeSenders.length === 0) {
                       showNotification('Немає активних відправників для синхронізації', 'info');
                       return;
@@ -3552,125 +3623,58 @@ export default function ShipmentsPage() {
                     setSyncingAll(true);
                     isSyncingRef.current = true; // Встановлюємо прапорець синхронізації
                     try {
-                      // Синхронізуємо всіх відправників без оновлення даних після кожної синхронізації
+                      // Скасовуємо відкладений refresh під час масової синхронізації
+                      if (reloadAfterSyncTimeoutRef.current) {
+                        clearTimeout(reloadAfterSyncTimeoutRef.current);
+                        reloadAfterSyncTimeoutRef.current = null;
+                      }
+
+                      // Синхронізуємо всіх відправників без оновлення UI після кожної синхронізації
                       for (const sender of activeSenders) {
                         try {
-                          await handleSync(sender._id, undefined, true, true); // skipUpdate = true
-                          // Невелика затримка між синхронізаціями, щоб не перевантажити API
+                          // forceEvenIfHidden — не пропускати, якщо вкладка в фоні
+                          await handleSync(sender._id, undefined, true, true, true);
                           await new Promise(resolve => setTimeout(resolve, 500));
                         } catch (error) {
                           // Помилка синхронізації відправника
                         }
                       }
-                      
+
+                      // Скасовуємо scheduleReloadAfterSync з окремих handleSync —
+                      // зробимо один коректний refresh статусів як «Оновити дані накладної»
+                      if (reloadAfterSyncTimeoutRef.current) {
+                        clearTimeout(reloadAfterSyncTimeoutRef.current);
+                        reloadAfterSyncTimeoutRef.current = null;
+                      }
+
+                      await new Promise(resolve => setTimeout(resolve, 500));
+                      await refreshLoadedShipmentsStatuses();
+
+                      setPage(0);
+                      setHasMore(true);
+                      setHasLoadedOnce(false);
+                      await loadShipments({ softRefresh: true, pageOverride: 0 });
+                      await loadStats();
+                      await loadSenders();
+
                       showNotification(
                         `Синхронізація завершена для ${activeSenders.length} відправників`,
                         'success'
                       );
-                      
-                      // Плавне оновлення даних після синхронізації всіх відправників
-                      try {
-                        if (reloadAfterSyncTimeoutRef.current) {
-                          clearTimeout(reloadAfterSyncTimeoutRef.current);
-                          reloadAfterSyncTimeoutRef.current = null;
-                        }
-                        await new Promise(resolve => setTimeout(resolve, 500));
-                        
-                        // Отримуємо оновлені відправки для всіх активних відправників
-                        const params = new URLSearchParams();
-                        params.append('limit', '200'); // Отримуємо більше відправок при масовій синхронізації
-                        params.append('includeLastCreatedOnTheBasisNumber', 'true');
-
-                        // Додаємо параметр для типу відправок (вхідні/вихідні)
-                        if (!showArchive) {
-                          if (shipmentType === 'outgoing') {
-                            params.append('outgoingShipments', 'true');
-                          } else if (shipmentType === 'incoming') {
-                            params.append('incomingShipments', 'true');
-                          }
-                        }
-
-                        // Застосовуємо поточні фільтри
-                        if (selectedSender) {
-                          params.append('senderId', selectedSender);
-                        }
-                        if (statusFilter) {
-                          if (statusFilter === 'in_transit') {
-                            params.append('status', '^(Відправлення прямує|Відправлення у|Дата доставки перенесена)');
-                          } else {
-                            params.append('status', statusFilter);
-                          }
-                        }
-                        if (debouncedSearchTerm) {
-                          params.append('documentNumber', debouncedSearchTerm);
-                        }
-                        if (recipientNameFilter) {
-                          params.append('recipientFullName', recipientNameFilter);
-                        }
-                        if (recipientPhoneFilter) {
-                          params.append('recipientPhone', recipientPhoneFilter);
-                        }
-                        if (recipientAddressFilter) {
-                          params.append('recipientAddress', recipientAddressFilter);
-                        }
-                        if (dateFromFilter) {
-                          params.append('dateFrom', dateFromFilter);
-                        }
-                        if (dateToFilter) {
-                          params.append('dateTo', dateToFilter);
-                        }
-                        if (showArchive) {
-                          params.append('includeArchived', 'true');
-                        }
-                        
-                        const updateResponse = await fetch(`/api/shipments?${params}`);
-                        if (updateResponse.ok) {
-                          const updateData = await updateResponse.json();
-                          const newShipments = updateData.shipments || [];
-                          
-                          // Оновлюємо стан додаванням нових відправок та оновленням існуючих
-                          setShipments(prevShipments => {
-                            const existingIds = new Set(prevShipments.map((s: Shipment) => s._id));
-                            const existingDocNumbers = new Set(prevShipments.map((s: Shipment) => s.documentNumber));
-                            const updatedShipments = [...prevShipments];
-
-                            // Оновлюємо існуючі відправки та додаємо нові
-                            newShipments.forEach((newShipment: Shipment) => {
-                              const existingIndex = updatedShipments.findIndex(
-                                (s: Shipment) => s._id === newShipment._id
-                              );
-                              if (existingIndex >= 0) {
-                                // Оновлюємо існуючу відправку
-                                updatedShipments[existingIndex] = newShipment;
-                              } else if (!existingIds.has(newShipment._id) && !existingDocNumbers.has(newShipment.documentNumber)) {
-                                // Додаємо тільки дійсно нову відправку (немає ні за ID, ні за номером документу)
-                                updatedShipments.unshift(newShipment);
-                              }
-                            });
-
-                            return updatedShipments;
-                          });
-                          
-                          // Оновлюємо статистику та відправників без перезавантаження сторінки
-                          await Promise.all([
-                            loadStats().catch(() => {}),
-                            loadSenders().catch(() => {})
-                          ]);
-                        }
-                        
-                        isSyncingRef.current = false;
-                      } catch (updateError: any) {
-                        isSyncingRef.current = false;
-                      }
                     } catch (error) {
                       showNotification('Помилка синхронізації', 'error');
-                      isSyncingRef.current = false; // Скидаємо прапорець при помилці
                     } finally {
+                      isSyncingRef.current = false;
                       setSyncingAll(false);
                     }
                   }}
                   color="primary"
-                  disabled={syncingAll || syncing !== null || senders.filter(s => s.isActive && s.documentNumbers && s.documentNumbers.length > 0).length === 0}
+                  disabled={syncingAll || syncing !== null || senders.filter(s =>
+                    s.isActive && (
+                      (s.documentNumbers && s.documentNumbers.length > 0) ||
+                      s.useAutoFetch
+                    )
+                  ).length === 0}
                 >
                   <SyncIcon 
                     sx={syncingAll ? ANIMATIONS.spinReverse : {}}
