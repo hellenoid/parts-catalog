@@ -2055,6 +2055,32 @@ export default function SalesPage() {
           if (isInOtherSale && !isInCurrentSale) {
             return false;
           }
+
+          // Клієнтська перевірка фільтрів (на випадок, якщо API їх не застосував)
+          if (invoicePhoneFilter) {
+            const filterDigits = invoicePhoneFilter.replace(/\D/g, '');
+            const shipmentDigits = (shipment.recipientPhone || '').replace(/\D/g, '');
+            if (filterDigits && !shipmentDigits.includes(filterDigits) && !filterDigits.includes(shipmentDigits)) {
+              return false;
+            }
+          }
+          if (invoiceRecipientFilter) {
+            const name = (shipment.recipientFullName || '').toLowerCase();
+            if (!name.includes(invoiceRecipientFilter.trim().toLowerCase())) {
+              return false;
+            }
+          }
+          if (invoiceNumberFilter) {
+            const filterDigits = invoiceNumberFilter.replace(/\D/g, '').trim();
+            const shipmentDigits = String(shipment.documentNumber || '').replace(/\D/g, '');
+            if (
+              filterDigits &&
+              shipmentDigits !== filterDigits &&
+              String(shipment.documentNumber || '') !== invoiceNumberFilter
+            ) {
+              return false;
+            }
+          }
           
           // Показуємо накладені, які не додані до інших замовлень (включно з тими, що вже додані до поточного)
           return true;
@@ -2242,6 +2268,21 @@ export default function SalesPage() {
             // Це стосується як активних, так і архівних відправлень
             if (isInOtherSale && !isInCurrentSale) {
               return false;
+            }
+
+            // Клієнтська перевірка фільтрів (на випадок, якщо API їх не застосував)
+            if (invoicePhoneFilter) {
+              const filterDigits = invoicePhoneFilter.replace(/\D/g, '');
+              const shipmentDigits = (shipment.recipientPhone || '').replace(/\D/g, '');
+              if (filterDigits && !shipmentDigits.includes(filterDigits) && !filterDigits.includes(shipmentDigits)) {
+                return false;
+              }
+            }
+            if (invoiceRecipientFilter) {
+              const name = (shipment.recipientFullName || '').toLowerCase();
+              if (!name.includes(invoiceRecipientFilter.trim().toLowerCase())) {
+                return false;
+              }
             }
             
             // Показуємо накладені, які не додані до інших замовлень (включно з тими, що вже додані до поточного)

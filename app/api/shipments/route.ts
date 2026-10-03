@@ -196,25 +196,42 @@ export async function GET(request: NextRequest) {
       };
     }
 
-    // Фільтри incomingShipments/outgoingShipments мають пріоритет над загальним фільтром за телефоном
+    // Фільтри incomingShipments/outgoingShipments комбінуються з пошуком за телефоном
     if (incomingShipments) {
-      // Для вхідних відправок: шукаємо відправки, де PhoneRecipient співпадає з номером телефону будь-якого відправника в базі даних
+      // Для вхідних відправок: PhoneRecipient співпадає з номером телефону відправника
       if (senderPhones.length > 0) {
         filter.recipientPhone = { $in: senderPhones };
       }
     } else if (outgoingShipments) {
-      // Для вихідних відправок: виключаємо відправки, де PhoneRecipient співпадає з номерами телефонів відправників
+      // Для вихідних: виключаємо телефони відправників І (за потреби) шукаємо за телефоном отримувача
+      const phoneConditions: any[] = [];
       if (senderPhones.length > 0) {
-        filter.recipientPhone = { $nin: senderPhones };
+        phoneConditions.push({ recipientPhone: { $nin: senderPhones } });
+      }
+      if (recipientPhoneExact) {
+        const phoneDigits = recipientPhoneExact.replace(/\D/g, '');
+        if (phoneDigits) {
+          phoneConditions.push({ recipientPhone: phoneDigits });
+        }
+      } else if (recipientPhone) {
+        const phoneDigits = recipientPhone.replace(/\D/g, '');
+        if (phoneDigits) {
+          phoneConditions.push({ recipientPhone: { $regex: phoneDigits, $options: 'i' } });
+        }
+      }
+      if (phoneConditions.length === 1) {
+        Object.assign(filter, phoneConditions[0]);
+      } else if (phoneConditions.length > 1) {
+        filter.$and = [...(filter.$and || []), ...phoneConditions];
       }
     } else if (recipientPhoneExact) {
-      // Точне співпадіння для пошуку (має пріоритет над частковим співпадінням)
+      // Точне співпадіння для пошуку
       const phoneDigits = recipientPhoneExact.replace(/\D/g, '');
       if (phoneDigits) {
         filter.recipientPhone = phoneDigits;
       }
     } else if (recipientPhone) {
-      // Часткове співпадіння для пошуку (застосовується тільки якщо немає фільтрів incoming/outgoing)
+      // Часткове співпадіння для пошуку
       const phoneDigits = recipientPhone.replace(/\D/g, '');
       if (phoneDigits) {
         filter.recipientPhone = { $regex: phoneDigits, $options: 'i' };
