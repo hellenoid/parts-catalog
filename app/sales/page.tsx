@@ -5992,6 +5992,26 @@ export default function SalesPage() {
       );
     }
     
+    if (status === 'cancelled') {
+      return (
+        <Tooltip title="Скасовано" arrow>
+          <Box 
+            sx={{ 
+              width: 24, 
+              height: 24, 
+              borderRadius: '50%', 
+              backgroundColor: 'error.main', 
+              display: 'flex', 
+              alignItems: 'center', 
+              justifyContent: 'center' 
+            }}
+          >
+            <CancelIcon sx={{ fontSize: 16, color: 'white' }} />
+          </Box>
+        </Tooltip>
+      );
+    }
+    
     return undefined;
   };
 
