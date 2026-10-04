@@ -26,9 +26,11 @@ import {
   IconButton,
   Card,
   CardContent,
+  Tooltip,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import CloseIcon from '@mui/icons-material/Close';
+import DescriptionIcon from '@mui/icons-material/Description';
 import { useNotificationContext } from '../../contexts/NotificationContext';
 import { 
   processSaleItems, 
@@ -38,6 +40,7 @@ import {
   accumulateWebsiteSplitRowFromItems,
   sumExtraAndPercentPartsFromItems,
 } from '../../../lib/sales-calculations';
+import GoogleSheetCalcModal from './GoogleSheetCalcModal';
 
 interface Sale {
   _id: string;
@@ -135,6 +138,7 @@ export default function SalesReportModal({ open, onClose }: SalesReportModalProp
   const [dateTo, setDateTo] = useState<string>('');
   const [responsibleFilter, setResponsibleFilter] = useState<string>('all');
   const [useDateRange, setUseDateRange] = useState<boolean>(false);
+  const [googleCalcOpen, setGoogleCalcOpen] = useState<boolean>(false);
 
   useEffect(() => {
     loadUsers();
@@ -394,6 +398,7 @@ export default function SalesReportModal({ open, onClose }: SalesReportModalProp
   }, [reportData]);
 
   return (
+    <>
     <Dialog 
       open={open} 
       onClose={(event, reason) => {
@@ -532,16 +537,31 @@ export default function SalesReportModal({ open, onClose }: SalesReportModalProp
             </FormControl>
           </Grid>
           <Grid item xs={12} sm={6} md={2}>
-            <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <Button
-                variant="outlined"
-                startIcon={<RefreshIcon />}
-                onClick={loadSales}
-                disabled={loading}
-                sx={{ height: '56px' }}
-              >
-                Оновити
-              </Button>
+            <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, alignItems: 'center' }}>
+              <Tooltip title="Оновити">
+                <span>
+                  <IconButton
+                    color="primary"
+                    onClick={loadSales}
+                    disabled={loading}
+                    sx={{ border: '1px solid', borderColor: 'primary.main' }}
+                  >
+                    <RefreshIcon />
+                  </IconButton>
+                </span>
+              </Tooltip>
+              <Tooltip title="Розрахунки">
+                <span>
+                  <IconButton
+                    color="primary"
+                    onClick={() => setGoogleCalcOpen(true)}
+                    disabled={loading || reportData.length === 0}
+                    sx={{ border: '1px solid', borderColor: 'primary.main' }}
+                  >
+                    <DescriptionIcon />
+                  </IconButton>
+                </span>
+              </Tooltip>
             </Box>
           </Grid>
         </Grid>
@@ -717,5 +737,16 @@ export default function SalesReportModal({ open, onClose }: SalesReportModalProp
         )}
       </DialogContent>
     </Dialog>
+
+    <GoogleSheetCalcModal
+      open={googleCalcOpen}
+      onClose={() => setGoogleCalcOpen(false)}
+      reportData={reportData}
+      selectedMonth={selectedMonth}
+      dateFrom={dateFrom}
+      dateTo={dateTo}
+      useDateRange={useDateRange}
+    />
+  </>
   );
 }
