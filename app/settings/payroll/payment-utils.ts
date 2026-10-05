@@ -177,6 +177,7 @@ export const updateLocalState = (
   setPayroll: (payroll: any | ((prev: any) => any)) => void,
   setPercentagePayroll: (earnings: any[] | ((prev: any[]) => any[])) => void
 ) => {
+  console.log('🔄 updateLocalState called:', {
     resultsCount: results.length,
     userId,
     isPercentageUser,
@@ -186,7 +187,7 @@ export const updateLocalState = (
 
   if (isPercentageUser) {
     // Оновлюємо стан для працівників з відсотком
-    setPercentagePayroll((prev: any[]) => 
+    setPercentagePayroll((prev: any[]) =>
       prev.map(user => {
         let userUserId: string;
         if (typeof user.userId === 'object' && user.userId !== null && '_id' in user.userId) {
@@ -194,31 +195,32 @@ export const updateLocalState = (
         } else {
           userUserId = String(user.userId || '');
         }
-        
+
         if (userUserId === userId) {
           // Видаляємо тимчасові записи, якщо є реальні
           const hasRealIds = results.some(r => !r._id.startsWith('temp_'));
           let updatedPayments = [...user.payments];
-          
+
           if (hasRealIds) {
             // Видаляємо всі тимчасові записи для цього користувача
             updatedPayments = updatedPayments.filter(p => !p._id.startsWith('temp_'));
             console.log('🗑️ Removed temp payments, count before:', user.payments.length, 'after:', updatedPayments.length);
           }
-          
+
           // Додаємо нові платежі
-          updatedPayments = [...updatedPayments, ...results].sort((a, b) => 
+          updatedPayments = [...updatedPayments, ...results].sort((a, b) =>
             new Date(a.paymentDate).getTime() - new Date(b.paymentDate).getTime()
           );
-          
+
           const totalAmount = results.reduce((sum, p) => sum + p.amount, 0);
-          
+
+          console.log('📊 Payment update for percentage user:', {
             beforeCount: user.payments.length,
             afterCount: updatedPayments.length,
             addedCount: results.length,
             totalAmount
           });
-          
+
           return {
             ...user,
             payments: updatedPayments,
@@ -233,7 +235,7 @@ export const updateLocalState = (
     // Оновлюємо стан для працівників на ставці
     setPayroll((prev: PayrollData | null) => {
       if (!prev) return prev;
-      
+
       return {
         ...prev,
         users: prev.users.map(user => {
@@ -243,31 +245,32 @@ export const updateLocalState = (
           } else {
             userUserId = String(user.userId || '');
           }
-          
+
           if (userUserId === userId) {
             // Видаляємо тимчасові записи, якщо є реальні
             const hasRealIds = results.some(r => !r._id.startsWith('temp_'));
             let updatedPayments = [...user.payments];
-            
+
             if (hasRealIds) {
               // Видаляємо всі тимчасові записи для цього користувача
               updatedPayments = updatedPayments.filter(p => !p._id.startsWith('temp_'));
               console.log('🗑️ Removed temp payments for fixed user, count before:', user.payments.length, 'after:', updatedPayments.length);
             }
-            
+
             // Додаємо нові платежі
-            updatedPayments = [...updatedPayments, ...results].sort((a, b) => 
+            updatedPayments = [...updatedPayments, ...results].sort((a, b) =>
               new Date(a.paymentDate).getTime() - new Date(b.paymentDate).getTime()
             );
-            
+
             const totalAmount = results.reduce((sum, p) => sum + p.amount, 0);
-            
+
+            console.log('📊 Payment update for fixed user:', {
               beforeCount: user.payments.length,
               afterCount: updatedPayments.length,
               addedCount: results.length,
               totalAmount
             });
-            
+
             return {
               ...user,
               payments: updatedPayments,
