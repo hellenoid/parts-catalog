@@ -81,9 +81,14 @@ export async function POST(request: NextRequest) {
       // Якщо працівника немає у відомості, створюємо для нього запис
       // Це дозволяє додавати виплати працівникам з відсотками навіть якщо вони не мали продажів за цей місяць
       console.log(`Працівник ${normalizedUserId} не знайдений у відомості за ${paymentMonth}/${paymentYear}, створюємо новий запис`);
-      
+
+      // Отримуємо дані користувача для userName
+      const userDoc = await User.findById(normalizedUserId);
+      const userName = userDoc?.name || `User_${normalizedUserId}`;
+
       const newUserPayroll: any = {
         userId: new mongoose.Types.ObjectId(normalizedUserId),
+        userName: userName, // ВАЖЛИВО: userName обов'язкове поле
         calculatedAmount: 0,
         receivedAmount: 0,
         balance: 0,
@@ -92,11 +97,11 @@ export async function POST(request: NextRequest) {
         previousBalance: 0,
         manualPreviousBalance: 0
       };
-      
+
       payroll.percentageUsers.push(newUserPayroll);
       userIndex = payroll.percentageUsers.length - 1;
-      
-      console.log(`Створено новий запис для працівника ${normalizedUserId} у відомості`);
+
+      console.log(`Створено новий запис для працівника ${normalizedUserId} (${userName}) у відомості`);
     }
 
     const userPayroll = payroll.percentageUsers[userIndex];

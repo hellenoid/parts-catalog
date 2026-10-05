@@ -585,11 +585,18 @@ export default function PayrollPage() {
   // useEffect для завантаження даних при зміні режиму
   useEffect(() => {
     if (userPermissions?.tools && selectedYear && selectedMonth) {
+      console.log('🔄 useEffect для зміни режиму/періоду:', {
+        viewMode,
+        selectedYear,
+        selectedMonth,
+        isAugust2026: selectedYear === 2026 && selectedMonth === 8
+      });
+
       if (viewMode === 'auctions') {
         // Очищуємо вручну доданих користувачів при зміні режиму
         setManuallyAddedUsers(new Set());
         fetchAuctionsPayroll();
-        
+
         // Автоматично додаємо користувачів з даними про аукціони
         setTimeout(() => {
           checkAndAddAuctionUsers();
@@ -1381,27 +1388,39 @@ export default function PayrollPage() {
   const handleAddUsersAutomatically = async (usersToAdd: any[]) => {
     try {
       const workingDays = getWorkingDays(selectedYear, selectedMonth);
-      
+
+      console.log('🔍 handleAddUsersAutomatically called:', {
+        selectedYear,
+        selectedMonth,
+        usersToAddCount: usersToAdd.length,
+        payrollExists: !!payroll,
+        payrollUsersCount: payroll?.users?.length || 0,
+        payrollUsers: payroll?.users?.map((u: any) => ({
+          userId: u.userId,
+          userName: u.userName
+        }))
+      });
+
       // Отримуємо поточний список користувачів
       const currentUsers = payroll?.users || [];
-      
+
       const usersData = usersToAdd.map(u => {
         const user = users.find(us => {
           const usId = typeof us._id === 'string' ? us._id : String(us._id);
-          const uId = typeof u.userId === 'string' 
-            ? u.userId 
-            : (u.userId && typeof u.userId === 'object' && '_id' in u.userId 
-              ? (u.userId as any)._id.toString() 
+          const uId = typeof u.userId === 'string'
+            ? u.userId
+            : (u.userId && typeof u.userId === 'object' && '_id' in u.userId
+              ? (u.userId as any)._id.toString()
               : String(u.userId));
           return usId === uId;
         });
-        
+
         // Отримуємо залишок з попереднього місяця
         const previousBalance = u.previousBalance || 0;
-        
+
         // Отримуємо roundToTen з попереднього місяця
         const roundToTen = u.roundToTen !== undefined ? u.roundToTen : false;
-        
+
         return {
           userId: u.userId,
           userName: user?.name || '',
@@ -1434,19 +1453,36 @@ export default function PayrollPage() {
           return String(u.userId);
         }
       });
-      
+
+      console.log('📋 Current user IDs from payroll:', currentUserIds);
+      console.log('📋 Users to add IDs:', usersData.map(u => {
+        const uId = typeof u.userId === 'string'
+          ? u.userId
+          : (u.userId && typeof u.userId === 'object' && '_id' in u.userId
+            ? (u.userId as any)._id.toString()
+            : String(u.userId));
+        return uId;
+      }));
+
       const uniqueUsersToAdd = usersData.filter(u => {
-        const uId = typeof u.userId === 'string' 
-          ? u.userId 
-          : (u.userId && typeof u.userId === 'object' && '_id' in u.userId 
-            ? (u.userId as any)._id.toString() 
+        const uId = typeof u.userId === 'string'
+          ? u.userId
+          : (u.userId && typeof u.userId === 'object' && '_id' in u.userId
+            ? (u.userId as any)._id.toString()
             : String(u.userId));
         return !currentUserIds.includes(uId);
       });
-      
+
+      console.log('✅ Unique users to add:', uniqueUsersToAdd.length);
+      console.log('✅ Unique users to add details:', uniqueUsersToAdd.map(u => ({
+        userId: u.userId,
+        userName: u.userName
+      })));
+
       // Відправляємо тільки нових користувачів, не включаючи існуючих
       // Це запобігає перерахуванню балансу для існуючих користувачів
       if (uniqueUsersToAdd.length === 0) {
+        console.log('⚠️ Всі користувачі вже додані - показуємо сповіщення');
         showNotification('Всі користувачі вже додані', 'info');
         return;
       }
@@ -1530,8 +1566,22 @@ export default function PayrollPage() {
           hasData: !!data,
           hasPayroll: !!data.payroll,
           usersCount: data.payroll?.users?.length || 0,
-          percentageUsersCount: data.payroll?.percentageUsers?.length || 0
+          percentageUsersCount: data.payroll?.percentageUsers?.length || 0,
+          isAugust2026: selectedYear === 2026 && selectedMonth === 8
         });
+
+        // Додаткова діагностика для Серпня 2026
+        if (selectedYear === 2026 && selectedMonth === 8) {
+          console.log('🔍 DIAGNOSTICS FOR AUGUST 2026:', {
+            payrollExists: !!data.payroll,
+            usersArray: data.payroll?.users || [],
+            usersDetails: data.payroll?.users?.map((u: any) => ({
+              userId: u.userId,
+              userName: u.userName,
+              isActive: u.isActive
+            }))
+          });
+        }
         
         // Переконуємося, що salaryType правильно відображається для всіх користувачів
         if (data.payroll && data.payroll.users && Array.isArray(data.payroll.users)) {
@@ -2133,14 +2183,18 @@ export default function PayrollPage() {
               }
             }
             const newCalculatedAmount = e.zapobitok;
-            
+
+            // Отримуємо ім'я користувача з списку users, якщо немає в earnings
+            const user = users.find(u => u._id === e.userId);
+            const userName = e.userName || user?.name || existingUser.userName || `User_${e.userId}`;
+
             // Використовуємо залишок з попереднього місяця з бази + manualPreviousBalance + нові нарахування - виплати
             const totalAmount = newCalculatedAmount + previousBalance + manualPrevBalance;
             const newBalance = totalAmount - (existingUser.receivedAmount || 0);
-            
+
             return {
               userId: e.userId,
-              userName: e.userName, // Оновлюємо ім'я на актуальне
+              userName: userName, // Гарантуємо userName
               calculatedAmount: newCalculatedAmount,
               receivedAmount: existingUser.receivedAmount,
               balance: newBalance,
@@ -2156,9 +2210,14 @@ export default function PayrollPage() {
             // Додаємо нового працівника
             // Використовуємо залишок з попереднього місяця + нові нарахування
             const totalAmount = e.zapobitok + previousBalance;
+
+            // Отримуємо ім'я користувача з списку users, якщо немає в earnings
+            const user = users.find(u => u._id === e.userId);
+            const userName = e.userName || user?.name || `User_${e.userId}`;
+
             return {
               userId: e.userId,
-              userName: e.userName,
+              userName: userName, // Гарантуємо userName
               calculatedAmount: e.zapobitok,
               receivedAmount: 0,
               balance: totalAmount,
@@ -5067,11 +5126,22 @@ export default function PayrollPage() {
               </Typography>
             </Paper>
           )
-        ) : payroll && payroll.users.length > 0 ? (
+        ) : (() => {
+          // Діагностика для Серпня 2026
+          if (selectedYear === 2026 && selectedMonth === 8) {
+            console.log('🔍 UI CONDITION CHECK FOR AUGUST 2026:', {
+              payrollExists: !!payroll,
+              usersLength: payroll?.users?.length || 0,
+              usersArray: payroll?.users || [],
+              viewMode
+            });
+          }
+          return payroll && payroll.users.length > 0;
+        })() ? (
           isMobile ? (
             // Мобільна версія - картки
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              {[...payroll.users].sort((a, b) => {
+              {[...(payroll?.users || [])].sort((a, b) => {
                 const nameA = (a.userName || '').toLowerCase();
                 const nameB = (b.userName || '').toLowerCase();
                 return nameA.localeCompare(nameB, 'uk');
@@ -5519,7 +5589,7 @@ export default function PayrollPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {[...payroll.users].sort((a, b) => {
+                {[...(payroll?.users || [])].sort((a, b) => {
                   const nameA = (a.userName || '').toLowerCase();
                   const nameB = (b.userName || '').toLowerCase();
                   return nameA.localeCompare(nameB, 'uk');

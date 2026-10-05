@@ -177,7 +177,6 @@ export const updateLocalState = (
   setPayroll: (payroll: any | ((prev: any) => any)) => void,
   setPercentagePayroll: (earnings: any[] | ((prev: any[]) => any[])) => void
 ) => {
-  console.log('🔄 Updating local state:', {
     resultsCount: results.length,
     userId,
     isPercentageUser,
@@ -214,7 +213,6 @@ export const updateLocalState = (
           
           const totalAmount = results.reduce((sum, p) => sum + p.amount, 0);
           
-          console.log('✅ Updated payments for percentage user:', {
             beforeCount: user.payments.length,
             afterCount: updatedPayments.length,
             addedCount: results.length,
@@ -264,7 +262,6 @@ export const updateLocalState = (
             
             const totalAmount = results.reduce((sum, p) => sum + p.amount, 0);
             
-            console.log('✅ Updated payments for fixed user:', {
               beforeCount: user.payments.length,
               afterCount: updatedPayments.length,
               addedCount: results.length,

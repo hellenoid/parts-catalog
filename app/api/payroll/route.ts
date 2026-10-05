@@ -114,7 +114,17 @@ export async function GET(request: NextRequest) {
               normalizedSalaryType = salaryTypeStr;
             }
           }
-          
+
+          // Гарантуємо userName - якщо немає, використовуємо ім'я з populate або fallback
+          let userName = u.userName;
+          if (!userName) {
+            if (u.userId && typeof u.userId === 'object' && u.userId.name) {
+              userName = u.userId.name;
+            } else {
+              userName = `User_${u.userId}`;
+            }
+          }
+
           // Нормалізуємо userId поточного користувача
           let uId: string;
           if (!u.userId) {
@@ -363,6 +373,7 @@ export async function GET(request: NextRequest) {
           
           return {
             ...u,
+            userName: userName,
             salaryType: normalizedSalaryType,
             roundToTen: u.roundToTen !== undefined ? u.roundToTen : false,
             markedDates: markedDatesObj,
@@ -415,7 +426,17 @@ export async function GET(request: NextRequest) {
             const calculatedAmountDiff = Math.abs((dbUser.calculatedAmount || 0) - u.calculatedAmount);
             const workedDaysDiff = Math.abs((dbUser.workedDays || 0) - u.workedDays);
             const absentDaysDiff = Math.abs((dbUser.absentDays || 0) - u.absentDays);
-            
+
+            // Оновлюємо userName, якщо його немає
+            if (!dbUser.userName && u.userName) {
+              dbUser.userName = u.userName;
+              needsUpdate = true;
+              console.log('GET: Оновлюємо userName в базі для користувача:', {
+                userId: uId,
+                userName: u.userName
+              });
+            }
+
             if (balanceDiff > 0.01 || calculatedAmountDiff > 0.01 || workedDaysDiff > 0.01 || absentDaysDiff > 0.01) {
               console.log('GET: Оновлюємо дані в базі для користувача:', {
                 userName: u.userName || 'невідомо',
@@ -428,7 +449,7 @@ export async function GET(request: NextRequest) {
                 oldAbsentDays: dbUser.absentDays,
                 newAbsentDays: u.absentDays
               });
-              
+
               dbUser.balance = u.balance;
               dbUser.calculatedAmount = u.calculatedAmount;
               dbUser.workedDays = u.workedDays;
@@ -451,7 +472,17 @@ export async function GET(request: NextRequest) {
             const manualPreviousBalance = u.manualPreviousBalance !== undefined && u.manualPreviousBalance !== null
               ? parseFloat(u.manualPreviousBalance) || 0
               : 0;
-            
+
+            // Гарантуємо userName - якщо немає, використовуємо ім'я з populate або fallback
+            let userName = u.userName;
+            if (!userName) {
+              if (u.userId && typeof u.userId === 'object' && u.userId.name) {
+                userName = u.userId.name;
+              } else {
+                userName = `User_${u.userId}`;
+              }
+            }
+
             // Нормалізуємо userId
             let uId: string;
             if (!u.userId) {
@@ -490,9 +521,10 @@ export async function GET(request: NextRequest) {
             
             // Перераховуємо баланс: previousBalance + manualPreviousBalance + calculatedAmount - receivedAmount
             const recalculatedBalance = (u.calculatedAmount || 0) + previousBalance + manualPreviousBalance - (u.receivedAmount || 0);
-            
+
             return {
               ...u,
+              userName: userName,
               manualPreviousBalance: manualPreviousBalance,
               balance: recalculatedBalance
             };
@@ -528,6 +560,16 @@ export async function GET(request: NextRequest) {
               });
               
               if (dbUser) {
+                // Оновлюємо userName, якщо його немає
+                if (!dbUser.userName && u.userName) {
+                  dbUser.userName = u.userName;
+                  needsPercentageUpdate = true;
+                  console.log('GET: Оновлюємо userName в базі для percentageUser:', {
+                    userId: uId,
+                    userName: u.userName
+                  });
+                }
+
                 // Оновлюємо баланс, якщо він відрізняється
                 if (dbUser.balance !== u.balance || dbUser.manualPreviousBalance !== u.manualPreviousBalance) {
                   dbUser.balance = u.balance;

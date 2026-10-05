@@ -60,10 +60,7 @@ export async function POST(request: NextRequest) {
     const previousPayroll: any = previousPayrollRaw;
     
     // Логування для діагностики
-    console.log(`Перевірка перенесення балансу для ${previousYear}-${previousMonth}:`);
-    console.log('PreviousPayroll знайдено:', !!previousPayroll);
     if (previousPayroll) {
-      console.log('Кількість користувачів у previousPayroll:', previousPayroll.percentageUsers?.length || 0);
     }
 
     // Обробляємо користувачів
@@ -108,12 +105,9 @@ export async function POST(request: NextRequest) {
         
         if (previousUserData) {
           previousBalance = previousUserData.balance || 0;
-          console.log(`Для користувача ${userData.userId} знайдено попередній баланс: ${previousBalance}`);
         } else {
-          console.log(`Для користувача ${userData.userId} не знайдено даних у попередньому місяці`);
         }
       } else {
-        console.log(`Немає даних про попередній місяць для користувача ${userData.userId}`);
       }
 
       // Отримуємо розрахункові дані - якщо передано з фронтенду, використовуємо їх, інакше встановлюємо 0
@@ -123,9 +117,6 @@ export async function POST(request: NextRequest) {
       const totalAmount = calculatedAmount + previousBalance + manualPreviousBalance;
       const balance = totalAmount - receivedAmount;
       
-      console.log(`Розрахунок балансу для користувача ${userData.userId}:`);
-      console.log(`  Calculated: ${calculatedAmount}, Previous: ${previousBalance}, Manual: ${manualPreviousBalance}`);
-      console.log(`  Received: ${receivedAmount}, Total: ${totalAmount}, Balance: ${balance}`);
 
       return {
         userId: user._id,
