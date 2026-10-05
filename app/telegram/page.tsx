@@ -24,6 +24,7 @@ import {
 } from "@mui/material";
 import { Buttons } from '../components/buttons';
 import { useNotificationContext } from '../contexts/NotificationContext';
+import { getPartDisplayName } from '../lib/part-display-name';
 import AddIcon from "@mui/icons-material/Add";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -114,7 +115,7 @@ export default function TelegramPage() {
   const [openPartDialog, setOpenPartDialog] = useState(false);
   const [editingPart, setEditingPart] = useState<any | null>(null);
   // Вилучаю поле brandModel з partForm та з форми
-  const [partForm, setPartForm] = useState({ id: "", name: "", price: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "" });
+  const [partForm, setPartForm] = useState({ id: "", name: "", price: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "", oeNameApplied: false });
 
   const [receiver, setReceiver] = useState({
     name: "",
@@ -225,7 +226,7 @@ export default function TelegramPage() {
   // Динамічне автозаповнення при зміні номера товару
   useEffect(() => {
     if (!partForm.id) {
-      setPartForm(f => ({ ...f, name: "", price: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "" }));
+      setPartForm(f => ({ ...f, name: "", price: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "", oeNameApplied: false }));
       return;
     }
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -236,14 +237,15 @@ export default function TelegramPage() {
         const freeAvailability = found.availability?.free || 0;
         setPartForm(f => f.id === currentId ? {
           id: currentId,
-          name: found.nameUa || found.name,
+          name: getPartDisplayName(found),
           price: String(found.price ?? ""),
           brand: found.brand || "",
           model: found.model || "",
           donorNumber: found.donorNumber || "",
           availability: freeAvailability,
           side: found.side || "",
-          position: found.position || ""
+          position: found.position || "",
+          oeNameApplied: found.oeNameApplied || false
         } : f);
       } else {
         setPartForm(f => f.id === currentId ? {
@@ -255,7 +257,8 @@ export default function TelegramPage() {
           donorNumber: "",
           availability: 0,
           side: "",
-          position: ""
+          position: "",
+          oeNameApplied: false
         } : f);
       }
     }, 200);
@@ -418,13 +421,13 @@ export default function TelegramPage() {
 
   const handleAddPart = () => {
     setEditingPart(null);
-    setPartForm({ id: "", name: "", price: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "" });
+    setPartForm({ id: "", name: "", price: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "", oeNameApplied: false });
     setOpenPartDialog(true);
   };
 
   const handleEditPart = (part: any, idx: number) => {
     setEditingPart({ ...part, idx });
-    setPartForm({ id: part.id, name: part.name, price: part.price, brand: part.brand || "", model: part.model || "", donorNumber: part.donorNumber || "", availability: part.availability || 0, side: part.side || "", position: part.position || "" });
+    setPartForm({ id: part.id, name: part.name, price: part.price, brand: part.brand || "", model: part.model || "", donorNumber: part.donorNumber || "", availability: part.availability || 0, side: part.side || "", position: part.position || "", oeNameApplied: part.oeNameApplied || false });
     setOpenPartDialog(true);
   };
 
@@ -477,7 +480,8 @@ export default function TelegramPage() {
     if (parts.length) {
       parts.forEach(p => {
         const donorNumber = p.donorNumber;
-        const sideText = [p.position, p.side].filter(Boolean).join(' ');
+        // Не додаємо сторону, якщо назва прийшла з OE бази
+        const sideText = p.oeNameApplied ? '' : [p.position, p.side].filter(Boolean).join(' ');
         lines.push(
           `${p.id ? `**${p.id}** ` : ""}${p.name.trim()}${sideText ? ` ${sideText}` : ''}${donorNumber ? ` (vin-${donorNumber})` : ''}${p.price ? ` $${p.price}` : ""}`
         );
@@ -880,7 +884,7 @@ export default function TelegramPage() {
                 InputProps={{
                   endAdornment: (
                     <InputAdornment position="end">
-                      <IconButton size="small" onClick={() => setPartForm({ id: "", name: "", price: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "" })}>
+                      <IconButton size="small" onClick={() => setPartForm({ id: "", name: "", price: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "", oeNameApplied: false })}>
                         <ClearIcon />
                       </IconButton>
                     </InputAdornment>
