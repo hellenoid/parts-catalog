@@ -115,7 +115,7 @@ export default function TelegramPage() {
   const [openPartDialog, setOpenPartDialog] = useState(false);
   const [editingPart, setEditingPart] = useState<any | null>(null);
   // Вилучаю поле brandModel з partForm та з форми
-  const [partForm, setPartForm] = useState({ id: "", name: "", price: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "", oeNameApplied: false });
+  const [partForm, setPartForm] = useState({ id: "", name: "", price: "", priceUa: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "", oeNameApplied: false, selectedPriceType: "usd" as "usd" | "uah" });
 
   const [receiver, setReceiver] = useState({
     name: "",
@@ -138,6 +138,8 @@ export default function TelegramPage() {
   const [rawRecipientText, setRawRecipientText] = useState("");
   const [parsedRecipient, setParsedRecipient] = useState({ phone: "", name: "", city: "", np: "", deliveryType: 'Відділення' });
   const [isFopPaid, setIsFopPaid] = useState(false); // Додаю стан для перемикача ФОП
+  const [selectedFop, setSelectedFop] = useState<string>(""); // Вибраний ФОП
+  const [fopUsers, setFopUsers] = useState<any[]>([]); // Список активних ФОПів
   const [isSelfPickup, setIsSelfPickup] = useState(false); // Додаю стан для перемикача самовивізу
 
   // Відновлення з localStorage
@@ -165,13 +167,31 @@ export default function TelegramPage() {
       .catch(() => setDollarRate(null));
   }, []);
 
+  // Отримуємо відправників (ФОПів) при завантаженні сторінки
+  useEffect(() => {
+    fetch('/api/senders')
+      .then(res => res.json())
+      .then(data => {
+        if (data.senders) {
+          setFopUsers(data.senders);
+        }
+      })
+      .catch(() => setFopUsers([]));
+  }, []);
+
   // Автоматичне оновлення страховки при зміні parts або курсу, якщо користувач не редагував вручну
   useEffect(() => {
-    if (!insuranceEdited && dollarRate && parts.length > 0) {
-      const sum = parts.reduce((acc, p) => acc + (parseFloat(p.price) || 0), 0);
+    if (!insuranceEdited && parts.length > 0) {
+      const sum = parts.reduce((acc, p) => {
+        if (p.selectedPriceType === "uah") {
+          return acc + (parseFloat(p.priceUa) || 0);
+        } else {
+          return acc + (parseFloat(p.price) || 0) * (dollarRate || 1);
+        }
+      }, 0);
       if (sum > 0) {
         // Округлення до більшого кратного 5
-        let insurance = Math.ceil(sum * dollarRate);
+        let insurance = Math.ceil(sum);
         insurance = Math.ceil(insurance / 5) * 5;
       setReceiver(r => ({ ...r, insurance: insurance ? String(insurance) : "" }));
       } else {
@@ -226,7 +246,7 @@ export default function TelegramPage() {
   // Динамічне автозаповнення при зміні номера товару
   useEffect(() => {
     if (!partForm.id) {
-      setPartForm(f => ({ ...f, name: "", price: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "", oeNameApplied: false }));
+      setPartForm(f => ({ ...f, name: "", price: "", priceUa: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "", oeNameApplied: false, selectedPriceType: "usd" }));
       return;
     }
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -235,41 +255,47 @@ export default function TelegramPage() {
       const found = await fetchPartByItemNumber(currentId);
       if (found) {
         const freeAvailability = found.availability?.free || 0;
+        const priceUsd = String(found.price ?? "");
+        const priceUa = dollarRate && found.price ? Math.ceil((found.price * dollarRate) / 5) * 5 : "";
         setPartForm(f => f.id === currentId ? {
           id: currentId,
           name: getPartDisplayName(found),
-          price: String(found.price ?? ""),
+          price: priceUsd,
+          priceUa: String(priceUa),
           brand: found.brand || "",
           model: found.model || "",
           donorNumber: found.donorNumber || "",
           availability: freeAvailability,
           side: found.side || "",
           position: found.position || "",
-          oeNameApplied: found.oeNameApplied || false
+          oeNameApplied: found.oeNameApplied || false,
+          selectedPriceType: "usd"
         } : f);
       } else {
         setPartForm(f => f.id === currentId ? {
           id: currentId,
           name: "",
           price: "",
+          priceUa: "",
           brand: "",
           model: "",
           donorNumber: "",
           availability: 0,
           side: "",
           position: "",
-          oeNameApplied: false
+          oeNameApplied: false,
+          selectedPriceType: "usd"
         } : f);
       }
     }, 200);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [partForm.id]);
+  }, [partForm.id, dollarRate]);
 
   // Автоматична генерація повідомлення при зміні parts/receiver
   useEffect(() => {
     handleGenerate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parts, receiver, isFopPaid, isSelfPickup]);
+  }, [parts, receiver, isFopPaid, selectedFop, isSelfPickup]);
 
   useEffect(() => {
     if (!rawRecipientText) {
@@ -414,20 +440,15 @@ export default function TelegramPage() {
     return () => { cancelled = true; };
   }, [rawRecipientText]);
 
-  useEffect(() => {
-    handleGenerate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isFopPaid]);
-
   const handleAddPart = () => {
     setEditingPart(null);
-    setPartForm({ id: "", name: "", price: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "", oeNameApplied: false });
+    setPartForm({ id: "", name: "", price: "", priceUa: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "", oeNameApplied: false, selectedPriceType: "usd" });
     setOpenPartDialog(true);
   };
 
   const handleEditPart = (part: any, idx: number) => {
     setEditingPart({ ...part, idx });
-    setPartForm({ id: part.id, name: part.name, price: part.price, brand: part.brand || "", model: part.model || "", donorNumber: part.donorNumber || "", availability: part.availability || 0, side: part.side || "", position: part.position || "", oeNameApplied: part.oeNameApplied || false });
+    setPartForm({ id: part.id, name: part.name, price: part.price, priceUa: part.priceUa || "", brand: part.brand || "", model: part.model || "", donorNumber: part.donorNumber || "", availability: part.availability || 0, side: part.side || "", position: part.position || "", oeNameApplied: part.oeNameApplied || false, selectedPriceType: part.selectedPriceType || "usd" });
     setOpenPartDialog(true);
   };
 
@@ -438,12 +459,19 @@ export default function TelegramPage() {
       return;
     }
     
+    const partToSave = {
+      ...partForm,
+      price: partForm.price,
+      priceUa: partForm.priceUa,
+      selectedPriceType: partForm.selectedPriceType
+    };
+    
     if (editingPart) {
       const updated = [...parts];
-      updated[editingPart.idx] = { ...partForm };
+      updated[editingPart.idx] = partToSave;
       setParts(updated);
     } else {
-      setParts([...parts, { ...partForm }]);
+      setParts([...parts, partToSave]);
     }
     setOpenPartDialog(false);
   };
@@ -482,8 +510,11 @@ export default function TelegramPage() {
         const donorNumber = p.donorNumber;
         // Не додаємо сторону, якщо назва прийшла з OE бази
         const sideText = p.oeNameApplied ? '' : [p.position, p.side].filter(Boolean).join(' ');
+        const priceDisplay = p.selectedPriceType === "uah" 
+          ? (p.priceUa ? ` ${p.priceUa}грн` : "") 
+          : (p.price ? ` $${p.price}` : "");
         lines.push(
-          `${p.id ? `**${p.id}** ` : ""}${p.name.trim()}${sideText ? ` ${sideText}` : ''}${donorNumber ? ` (vin-${donorNumber})` : ''}${p.price ? ` $${p.price}` : ""}`
+          `${p.id ? `**${p.id}** ` : ""}${p.name.trim()}${sideText ? ` ${sideText}` : ''}${donorNumber ? ` (vin-${donorNumber})` : ''}${priceDisplay}`
         );
       });
       lines.push("");
@@ -522,7 +553,11 @@ export default function TelegramPage() {
     // Додаю цитату про ФОП, якщо увімкнено
     if (isFopPaid) {
       lines.push('');
-      lines.push('Оплачено на ФОП');
+      const fopUser = fopUsers.find(u => u._id === selectedFop || u.name === selectedFop);
+      const fopName = fopUser ? fopUser.name : selectedFop;
+      // Видаляємо слово "ФОП" з початку та кінця імені, оскільки воно вже є в фразі
+      const cleanFopName = fopName.replace(/^ФОП\s*/i, '').replace(/\s*ФОП$/i, '').trim();
+      lines.push(`Оплачено на ФОП ${cleanFopName}`);
     }
     // Обрізаємо пробіли в кінці кожного рядка
     msg = lines.map(line => line.trimEnd()).join("\n").trim();
@@ -653,60 +688,35 @@ export default function TelegramPage() {
   return (
     <Box
       sx={{
-        minHeight: 'calc(100vh - 64px)', // враховуємо AppBar
+        minHeight: 'auto',
         display: 'flex',
         alignItems: 'flex-start',
         justifyContent: 'center',
         background: 'linear-gradient(135deg, #e3f2fd 0%, #f5f5f5 100%)',
         py: 2,
+        px: 2,
       }}
     >
-      <Paper elevation={4} sx={{ p: 4, minWidth: 340, maxWidth: 500, width: '100%', borderRadius: 3, mx: 'auto' }}>
+      <Paper elevation={4} sx={{ p: 4, width: '100%', maxWidth: 1200, borderRadius: 3, mx: 'auto' }}>
         <Typography variant="h5" gutterBottom fontWeight={600} align="center">
           Генератор повідомлень для Telegram
         </Typography>
-        <Paper sx={{ p: 0, mb: 2, boxShadow: 'none', background: 'none' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
-            <Typography variant="subtitle1" sx={{ flexGrow: 1 }}>Запчастини</Typography>
-            <Tooltip title="Очистити все">
-              <IconButton size="small" onClick={handleClearAll} sx={{ color: 'error.main', ml: 'auto' }}>
-                <ClearIcon />
-              </IconButton>
-            </Tooltip>
-          </Box>
-          <List>
-            {parts.map((part, idx) => (
-              <ListItem key={idx}>
-                <ListItemText
-                  primary={`${part.id ? part.id + " " : ""}${part.brandModel ? part.brandModel + " " : ""}${part.name}`}
-                  secondary={part.price ? `Ціна: $${part.price}` : undefined}
-                />
-                <ListItemSecondaryAction>
-                  <IconButton onClick={() => handleEditPart(part, idx)} size="small"><EditIcon /></IconButton>
-                  <IconButton onClick={() => handleDeletePart(idx)} size="small" color="error"><DeleteIcon /></IconButton>
-                </ListItemSecondaryAction>
-              </ListItem>
-            ))}
-          </List>
-          <Box sx={{ mt: 1 }}>
-            <Buttons.Add text="Додати запчастину" onClick={handleAddPart} />
-          </Box>
-        </Paper>
-        <Paper sx={{ p: 0, mb: 2, boxShadow: 'none', background: 'none', position: 'relative' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
-            <Typography variant="subtitle1" sx={{ flexGrow: 1 }}>Дані отримувача</Typography>
-            <Tooltip title="Очистити дані отримувача">
-              <IconButton size="small" onClick={handleClearReceiver} sx={{ color: 'error.main', mr: 1 }}>
-                <ClearIcon />
-              </IconButton>
-            </Tooltip>
-            <Tooltip title="Розпізнати з тексту">
-              <IconButton size="small" onClick={() => setOpenParseDialog(true)}>
-                <ContentPasteSearchIcon />
-              </IconButton>
-            </Tooltip>
-          </Box>
-          <TextField
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 3 }}>
+          <Box sx={{ p: 0, boxShadow: 'none', background: 'none', position: 'relative' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+              <Typography variant="subtitle1" sx={{ flexGrow: 1 }}>Дані отримувача</Typography>
+              <Tooltip title="Очистити дані отримувача">
+                <IconButton size="small" onClick={handleClearReceiver} sx={{ color: 'error.main', mr: 1 }}>
+                  <ClearIcon />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title="Розпізнати з тексту">
+                <IconButton size="small" onClick={() => setOpenParseDialog(true)}>
+                  <ContentPasteSearchIcon />
+                </IconButton>
+              </Tooltip>
+            </Box>
+            <TextField
             label="Телефон"
             value={receiver.phone}
             onChange={e => {
@@ -753,7 +763,7 @@ export default function TelegramPage() {
                 ? "Нова Пошта (відділення)"
                 : receiver.deliveryType === "Поштомат"
                 ? "Нова Пошта (поштомат)"
-                : "Адреса отримувача для доставки кур'єром"
+                : "Нова Пошта (адреса)"
             }
             value={receiver.np}
             onChange={e => {
@@ -818,18 +828,46 @@ export default function TelegramPage() {
           </Box>
           {/* Курс і іконки в одному рядку під цими полями */}
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-            {sumParts > 0 ? (
-              <Chip label={`Курс: ${insuranceRate?.toFixed(2)}`} color="primary" sx={{ bgcolor: 'primary.main', color: 'white', fontWeight: 500, mr: 2 }} />
-            ) : (
-              <Box sx={{ width: 90, height: 32, mr: 2 }} />
-            )}
             <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1 }}>
-              <FormControlLabel
-                control={<Switch checked={isFopPaid} onChange={e => setIsFopPaid(e.target.checked)} color="primary" />}
-                label="Оплачено ФОП"
-                labelPlacement="end"
-                sx={{ m: 0, userSelect: 'none' }}
-              />
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <FormControlLabel
+                  control={<Switch checked={isFopPaid} onChange={e => setIsFopPaid(e.target.checked)} color="primary" />}
+                  label="Оплачено ФОП"
+                  labelPlacement="end"
+                  sx={{ m: 0, userSelect: 'none', flexShrink: 0 }}
+                />
+                {isFopPaid && (
+                  <Autocomplete
+                    size="small"
+                    options={fopUsers}
+                    getOptionLabel={(option) => option.name || ''}
+                    value={fopUsers.find(u => u._id === selectedFop) || null}
+                    onChange={(e, newValue) => setSelectedFop(newValue?._id || '')}
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        placeholder="Оберіть ФОП"
+                        variant="outlined"
+                        size="small"
+                        sx={{ width: 180, minWidth: 180 }}
+                        InputProps={{
+                          ...params.InputProps,
+                          sx: { '& .MuiAutocomplete-inputRoot': { pl: 1 } }
+                        }}
+                      />
+                    )}
+                    disableClearable
+                    openText="Відкрити"
+                    closeText="Закрити"
+                    clearText="Очистити"
+                    noOptionsText="Немає варіантів"
+                    ListboxProps={{
+                      style: { maxHeight: 200, minWidth: 180 }
+                    }}
+                    sx={{ flexShrink: 0 }}
+                  />
+                )}
+              </Box>
               <FormControlLabel
                 control={<Switch checked={isSelfPickup} onChange={e => setIsSelfPickup(e.target.checked)} color="secondary" />}
                 label="Самовивіз"
@@ -837,15 +875,43 @@ export default function TelegramPage() {
                 sx={{ m: 0, userSelect: 'none' }}
               />
             </Box>
-                <Tooltip title="Згенерувати повідомлення">
-              <IconButton size="small" onClick={handleGenerate} sx={{ color: 'success.main', alignSelf: 'flex-start', mt: 1 }}>
-                    <RefreshIcon />
-                  </IconButton>
-                </Tooltip>
+            {sumParts > 0 ? (
+              <Chip label={`Курс: ${insuranceRate?.toFixed(2)}`} color="primary" sx={{ bgcolor: 'primary.main', color: 'white', fontWeight: 500 }} />
+            ) : (
+              <Box sx={{ width: 90, height: 32 }} />
+            )}
           </Box>
-        </Paper>
-        {/* Кнопки замінюю на іконки */}
-        <Box sx={{ position: 'relative' }}>
+          </Box>
+          <Box sx={{ p: 0, boxShadow: 'none', background: 'none' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+              <Typography variant="subtitle1" sx={{ flexGrow: 1 }}>Запчастини</Typography>
+              <Tooltip title="Очистити все">
+                <IconButton size="small" onClick={handleClearAll} sx={{ color: 'error.main', ml: 'auto' }}>
+                  <ClearIcon />
+                </IconButton>
+              </Tooltip>
+            </Box>
+            <List>
+              {parts.map((part, idx) => (
+                <ListItem key={idx}>
+                  <ListItemText
+                    primary={`${part.id ? part.id + " " : ""}${part.brandModel ? part.brandModel + " " : ""}${part.name}`}
+                    secondary={part.selectedPriceType === "uah" ? (part.priceUa ? `Ціна: ${part.priceUa}грн` : undefined) : (part.price ? `Ціна: $${part.price}` : undefined)}
+                  />
+                  <ListItemSecondaryAction>
+                    <IconButton onClick={() => handleEditPart(part, idx)} size="small"><EditIcon /></IconButton>
+                    <IconButton onClick={() => handleDeletePart(idx)} size="small" color="error"><DeleteIcon /></IconButton>
+                  </ListItemSecondaryAction>
+                </ListItem>
+              ))}
+            </List>
+            <Box sx={{ mt: 1 }}>
+              <Buttons.Add text="Додати запчастину" onClick={handleAddPart} />
+            </Box>
+          </Box>
+        </Box>
+        {/* Повідомлення для Telegram на всю ширину */}
+        <Box sx={{ mt: 2, position: 'relative' }}>
           <TextField
             label="Повідомлення для Telegram"
             value={message}
@@ -853,7 +919,7 @@ export default function TelegramPage() {
             minRows={6}
             fullWidth
             InputProps={{ readOnly: true }}
-            sx={{ wordBreak: 'break-word', whiteSpace: 'pre-line' }}
+            sx={{ whiteSpace: 'pre-wrap', wordBreak: 'keep-all' }}
           />
           <Tooltip title="Скопіювати">
             <IconButton
@@ -884,7 +950,7 @@ export default function TelegramPage() {
                 InputProps={{
                   endAdornment: (
                     <InputAdornment position="end">
-                      <IconButton size="small" onClick={() => setPartForm({ id: "", name: "", price: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "", oeNameApplied: false })}>
+                      <IconButton size="small" onClick={() => setPartForm({ id: "", name: "", price: "", priceUa: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "", oeNameApplied: false, selectedPriceType: "usd" })}>
                         <ClearIcon />
                       </IconButton>
                     </InputAdornment>
@@ -903,13 +969,45 @@ export default function TelegramPage() {
                 fullWidth
                 margin="dense"
               />
-              <TextField
-                label="Ціна ($)"
-                value={partForm.price}
-                onChange={e => setPartForm(f => ({ ...f, price: e.target.value }))}
-                fullWidth
-                margin="dense"
-              />
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+                  <TextField
+                    label="Ціна ($)"
+                    value={partForm.price}
+                    onChange={e => setPartForm(f => ({ ...f, price: e.target.value }))}
+                    fullWidth
+                    margin="dense"
+                    sx={{ flex: 1 }}
+                  />
+                  <Box sx={{ display: 'flex', alignItems: 'center', mt: 1.5, px: 2 }}>
+                    <Chip
+                      icon={partForm.selectedPriceType === "usd" ? <span style={{ fontSize: '16px', fontWeight: 'bold' }}>$</span> : <span style={{ fontSize: '16px', fontWeight: 'bold' }}>₴</span>}
+                      label={partForm.selectedPriceType === "usd" ? "USD" : "UAH"}
+                      onClick={() => {
+                        const newType = partForm.selectedPriceType === "usd" ? "uah" : "usd";
+                        setPartForm(f => ({ ...f, selectedPriceType: newType }));
+                      }}
+                      clickable
+                      color={partForm.selectedPriceType === "usd" ? "primary" : "success"}
+                      variant={partForm.selectedPriceType === "usd" ? "filled" : "outlined"}
+                      sx={{ cursor: 'pointer', transition: 'all 0.2s ease', '&:hover': { transform: 'scale(1.05)' } }}
+                    />
+                  </Box>
+                  <TextField
+                    label="Ціна (грн)"
+                    value={partForm.priceUa}
+                    onChange={e => setPartForm(f => ({ ...f, priceUa: e.target.value }))}
+                    fullWidth
+                    margin="dense"
+                    sx={{ flex: 1 }}
+                  />
+                </Box>
+                {partForm.price && partForm.priceUa && dollarRate && (
+                  <Typography variant="caption" sx={{ color: 'text.secondary', textAlign: 'center', mt: 0.5 }}>
+                    Курс: {dollarRate.toFixed(2)} | Розрахунковий курс: {parseFloat(partForm.price) > 0 ? (parseFloat(partForm.priceUa) / parseFloat(partForm.price)).toFixed(2) : '-'}
+                  </Typography>
+                )}
+              </Box>
               {/* Індикація наявності */}
               {partForm.id && (
                 <Box sx={{ mt: 1, p: 1, borderRadius: 1, bgcolor: partForm.availability === 0 ? 'error.light' : 'success.light' }}>
