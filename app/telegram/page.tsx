@@ -319,6 +319,7 @@ export default function TelegramPage() {
           body: JSON.stringify({ input: rawRecipientText })
         });
         const data = await res.json();
+        console.log('Parse cases result:', data);
         if (data.ok && data.case && data.template && Array.isArray(data.case.template)) {
           // --- Парсинг за шаблоном з унікальністю слів між полями ---
           const lines = rawRecipientText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
@@ -326,6 +327,7 @@ export default function TelegramPage() {
           const result: any = { phone: '', name: '', city: '', np: '', deliveryType: 'Відділення' };
           const usedWords = new Set<string>();
           const stopWords = await getStopwordsSet();
+          console.log('Template parsing - lines:', lines, 'template:', template);
           template.forEach((field: string, idx: number) => {
             if (!field || !lines[idx]) return;
             const words = lines[idx].split(/\s+/).filter(Boolean);
@@ -339,28 +341,76 @@ export default function TelegramPage() {
               result[field] = '';
             }
           });
-          if (!cancelled) setParsedRecipient(result);
-          return;
+          console.log('Template parsing result:', result);
+          // Очищення номера відділення від адреси
+          if (result.np && !/^\d+$/.test(result.np)) {
+            const m = result.np.match(/відділення\s*№?\s*(\d+)/i);
+            if (m) {
+              result.np = m[1];
+            } else {
+              const m2 = result.np.match(/№\s*(\d+)/i);
+              if (m2) {
+                result.np = m2[1];
+              }
+            }
+          }
+          // Якщо шаблонний парсер не розпізнав достатньо полів - використовуємо fallback
+          const filledFields = [result.phone, result.name, result.city, result.np].filter(Boolean).length;
+          if (filledFields < 2) {
+            console.log('Template parser failed, using fallback');
+            // Не return, продовжуємо до fallback
+          } else {
+            if (!cancelled) setParsedRecipient(result);
+            return;
+          }
         }
-        if (data.ok && data.case && data.case.final && data.score >= 0.8) {
-          if (!cancelled) setParsedRecipient(data.case.final);
-          return;
-        }
-      } catch (e) {}
+        // ВИДАЛЕНО: Ця логіка повертала старі дані з бази, які не відповідали поточному тексту
+        // if (data.ok && data.case && data.case.final && data.score >= 0.8) {
+        //   const final = { ...data.case.final };
+        //   console.log('High score result:', final);
+        //   // Очищення номера відділення від адреси
+        //   if (final.np && !/^\d+$/.test(final.np)) {
+        //     const m = final.np.match(/відділення\s*№?\s*(\d+)/i);
+        //     if (m) {
+        //       final.np = m[1];
+        //     } else {
+        //       const m2 = final.np.match(/№\s*(\d+)/i);
+        //       if (m2) {
+        //         final.np = m2[1];
+        //       }
+        //     }
+        //   }
+        //   if (!cancelled) setParsedRecipient(final);
+        //   return;
+        // }
+      } catch (e) {
+        console.log('Parse cases error:', e);
+      }
       if (cancelled) return;
       // fallback-парсинг (старий парсер)
+      console.log('Using fallback parser');
       const lines = rawRecipientText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      console.log('Fallback lines:', lines);
       const usedWords = new Set<string>();
-      // 1. Телефон
+      // 1. Телефон - покращено для форматів з дужками та дефісами
       if (!phone) {
-        let m = rawRecipientText.match(/\+?3?8?0\d{9}|\+?\d{10,13}/);
+        // Спочатку шукаємо в повному форматі з символами
+        let m = rawRecipientText.match(/\+38\s*\(\d{3}\)\s*\d{3}-\d{2}-\d{2}/);
         if (m) {
-          phone = m[0].replace(/[^\d+]/g, '').replace(/^380/, '+380');
+          phone = m[0].replace(/[^\d+]/g, '');
           phone.split(/\s+/).forEach(w => usedWords.add(w));
+        } else {
+          // Потім шукаємо стандартні формати
+          m = rawRecipientText.match(/\+?3?8?0\d{9}|\+?\d{10,13}/);
+          if (m) {
+            phone = m[0].replace(/[^\d+]/g, '').replace(/^380/, '+380');
+            phone.split(/\s+/).forEach(w => usedWords.add(w));
+          }
         }
       } else {
         phone.split(/\s+/).forEach(w => usedWords.add(w));
       }
+      console.log('Fallback phone:', phone);
       // 2. ПІБ
       if (!name) {
         let m = rawRecipientText.match(/[А-ЯІЇЄ][а-яіїє']+ [А-ЯІЇЄ][а-яіїє']+( [А-ЯІЇЄ][а-яіїє']+)?/);
@@ -373,36 +423,58 @@ export default function TelegramPage() {
       } else {
         name.split(/\s+/).forEach(w => usedWords.add(w));
       }
-      // 3. Місто
-    if (!city) {
-        let m = rawRecipientText.match(/м\.\s*[^,\n]+(\([^\)]+\))?/i);
+      console.log('Fallback name:', name);
+      // 3. Місто - тепер розпізнає і з "м.", і без
+      if (!city) {
+        let m = rawRecipientText.match(/(?:м\.\s*)?([А-ЯІЇЄ][а-яіїє]+(?:\s+[А-ЯІЇЄ][а-яіїє]+)*)(?:\s*[,:]|$)/i);
+        if (!m) {
+          m = rawRecipientText.match(/м\.\s*[^,\n]+(\([^\)]+\))?/i);
+        }
         if (m) {
-          const words = m[0].split(/\s+/).filter(w => !usedWords.has(w) && !stopWords.has(w.toLowerCase()));
+          // Якщо перший варіант з захопленням групи
+          const cityName = m[1] || m[0];
+          const words = cityName.split(/\s+/).filter(w => !usedWords.has(w) && !stopWords.has(w.toLowerCase()));
           city = words.join(' ');
           words.forEach(w => usedWords.add(w));
         }
       } else {
         city.split(/\s+/).forEach(w => usedWords.add(w));
       }
-      // 4. Відділення
+      console.log('Fallback city:', city);
+      // 4. Відділення - покращено для форматів "Відділення № 113", "№ 113", "№113", навіть з адресою
       if (!np) {
-        let m = rawRecipientText.match(/відділення\s*№?\s*(\d+)/i);
-        if (m) {
-          const words = [m[1]].filter(w => !usedWords.has(w) && !stopWords.has(w.toLowerCase()));
-          np = words.join(' ');
-          words.forEach(w => usedWords.add(w));
-        } else {
-          m = rawRecipientText.match(/№\s*(\d+)/i);
+        // Спочатку шукаємо в окремих рядках типу "Відділення № 113: вул. Мельницька, 29"
+        for (const l of lines) {
+          const m = l.match(/відділення\s*№?\s*(\d+)/i);
           if (m) {
             const words = [m[1]].filter(w => !usedWords.has(w) && !stopWords.has(w.toLowerCase()));
             np = words.join(' ');
             words.forEach(w => usedWords.add(w));
+            break;
           }
         }
+        // Якщо не знайдено в рядках - шукаємо у всьому тексті
+        if (!np) {
+          let m = rawRecipientText.match(/відділення\s*№?\s*(\d+)/i);
+          if (m) {
+            const words = [m[1]].filter(w => !usedWords.has(w) && !stopWords.has(w.toLowerCase()));
+            np = words.join(' ');
+            words.forEach(w => usedWords.add(w));
           } else {
+            m = rawRecipientText.match(/№\s*(\d+)/i);
+            if (m) {
+              const words = [m[1]].filter(w => !usedWords.has(w) && !stopWords.has(w.toLowerCase()));
+              np = words.join(' ');
+              words.forEach(w => usedWords.add(w));
+            }
+          }
+        }
+      } else {
         np.split(/\s+/).forEach(w => usedWords.add(w));
       }
+      console.log('Fallback np:', np);
       // --- Кінець fallback-логіки ---
+      // Спроба розділити місто і номер відділення, якщо вони разом
       let cityMatchFinal = (city || '').match(/^(.+?)\s+(\d{1,4})$/);
       if (cityMatchFinal) {
         city = cityMatchFinal[1].trim();
@@ -415,10 +487,11 @@ export default function TelegramPage() {
           name = name.replace(/\s+\d{1,4}$/, '').trim();
         }
       }
+      // Якщо місто і номер відділення не знайдені - шукаємо в окремих рядках
       if (!city && !np) {
         for (const l of lines) {
-        const m = l.match(/^([А-ЯІЇЄа-яіїє'\- ]+)\s+(\d{1,4})$/);
-        if (m) {
+          const m = l.match(/^([А-ЯІЇЄа-яіїє'\- ]+)\s+(\d{1,4})$/);
+          if (m) {
             const wordsCity = m[1].split(/\s+/).filter(w => !usedWords.has(w) && !stopWords.has(w.toLowerCase()));
             city = wordsCity.join(' ');
             wordsCity.forEach(w => usedWords.add(w));
@@ -435,6 +508,19 @@ export default function TelegramPage() {
       if (np && name) {
         name = name.replace(new RegExp(`\\s*${np}$`), '').trim();
       }
+      // Якщо np містить адресу (наприклад, "Відділення № 113: вул. Мельницька, 29") - витягуємо лише номер
+      if (np && !/^\d+$/.test(np)) {
+        const m = np.match(/відділення\s*№?\s*(\d+)/i);
+        if (m) {
+          np = m[1];
+        } else {
+          const m2 = np.match(/№\s*(\d+)/i);
+          if (m2) {
+            np = m2[1];
+          }
+        }
+      }
+      console.log('Fallback final result:', { phone: normalizePhone(phone), name, city, np: np.replace(/^0+/g, '') || np, deliveryType });
       setParsedRecipient({ phone: normalizePhone(phone), name, city, np: np.replace(/^0+/g, '') || np, deliveryType });
     })();
     return () => { cancelled = true; };
