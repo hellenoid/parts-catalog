@@ -424,18 +424,33 @@ export default function TelegramPage() {
         name.split(/\s+/).forEach(w => usedWords.add(w));
       }
       console.log('Fallback name:', name);
-      // 3. Місто - тепер розпізнає і з "м.", і без
+      // 3. Місто - тепер розпізнає і з "м.", і без, але уникає назв вулиць
       if (!city) {
-        let m = rawRecipientText.match(/(?:м\.\s*)?([А-ЯІЇЄ][а-яіїє]+(?:\s+[А-ЯІЇЄ][а-яіїє]+)*)(?:\s*[,:]|$)/i);
-        if (!m) {
-          m = rawRecipientText.match(/м\.\s*[^,\n]+(\([^\)]+\))?/i);
+        // Спочатку шукаємо в окремих рядках
+        for (const l of lines) {
+          // Перевіряємо, чи це рядок містить назву міста (не містить "вул", "відділення" тощо)
+          if (l.match(/^(?:м\.\s*)?[А-ЯІЇЄ][а-яіїє]+(?:\s+[А-ЯІЇЄ][а-яіїє]+)*$/) && !l.match(/вул|відділення|№/i)) {
+            const words = l.split(/\s+/).filter(w => !usedWords.has(w) && !stopWords.has(w.toLowerCase()));
+            if (words.length > 0) {
+              city = words.join(' ');
+              words.forEach(w => usedWords.add(w));
+              break;
+            }
+          }
         }
-        if (m) {
-          // Якщо перший варіант з захопленням групи
-          const cityName = m[1] || m[0];
-          const words = cityName.split(/\s+/).filter(w => !usedWords.has(w) && !stopWords.has(w.toLowerCase()));
-          city = words.join(' ');
-          words.forEach(w => usedWords.add(w));
+        // Якщо не знайдено в рядках - шукаємо у всьому тексті
+        if (!city) {
+          let m = rawRecipientText.match(/(?:м\.\s*)?([А-ЯІЇЄ][а-яіїє]+(?:\s+[А-ЯІЇЄ][а-яіїє]+)*)(?:\s*[,:]|$)/i);
+          if (!m) {
+            m = rawRecipientText.match(/м\.\s*[^,\n]+(\([^\)]+\))?/i);
+          }
+          if (m) {
+            // Якщо перший варіант з захопленням групи
+            const cityName = m[1] || m[0];
+            const words = cityName.split(/\s+/).filter(w => !usedWords.has(w) && !stopWords.has(w.toLowerCase()));
+            city = words.join(' ');
+            words.forEach(w => usedWords.add(w));
+          }
         }
       } else {
         city.split(/\s+/).forEach(w => usedWords.add(w));
@@ -1116,9 +1131,16 @@ export default function TelegramPage() {
           </Dialog>
         )}
         {openParseDialog && (
-          <Dialog open={openParseDialog} onClose={() => setOpenParseDialog(false)} maxWidth="xs" fullWidth>
+          <Dialog open={openParseDialog} onClose={(event, reason) => {
+            if (reason !== 'backdropClick') {
+              setOpenParseDialog(false);
+            }
+          }} maxWidth="xs" fullWidth>
             <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pr: 1 }}>
               Вставте текст для розпізнавання
+              <IconButton onClick={() => setOpenParseDialog(false)} sx={{ ml: 1 }}>
+                <CloseIcon />
+              </IconButton>
             </DialogTitle>
             <DialogContent>
               <Box sx={{ position: 'relative', mb: 2 }}>
