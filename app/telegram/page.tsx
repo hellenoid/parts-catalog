@@ -798,12 +798,12 @@ export default function TelegramPage() {
         px: 2,
       }}
     >
-      <Paper elevation={4} sx={{ p: 4, width: '100%', maxWidth: 1200, borderRadius: 3, mx: 'auto' }}>
+      <Paper elevation={4} sx={{ p: { xs: 2, sm: 4 }, width: '100%', maxWidth: 1200, borderRadius: 3, mx: 'auto' }}>
         <Typography variant="h5" gutterBottom fontWeight={600} align="center">
           Генератор повідомлень для Telegram
         </Typography>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 3 }}>
-          <Box sx={{ p: 0, boxShadow: 'none', background: 'none', position: 'relative' }}>
+          <Box sx={{ p: 0, boxShadow: 'none', background: 'none', position: 'relative', order: { xs: 2, md: 1 } }}>
             <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
               <Typography variant="subtitle1" sx={{ flexGrow: 1 }}>Дані отримувача</Typography>
               <Tooltip title="Очистити дані отримувача">
@@ -895,42 +895,42 @@ export default function TelegramPage() {
             row
             value={receiver.deliveryType}
             onChange={e => setReceiver(r => ({ ...r, deliveryType: e.target.value }))}
-            sx={{ mb: 1 }}
+            sx={{ mb: 1, flexWrap: { xs: 'wrap', sm: 'nowrap' } }}
           >
             <FormControlLabel value="Відділення" control={<Radio />} label="Відділення" />
             <FormControlLabel value="Поштомат" control={<Radio />} label="Поштомат" />
             <FormControlLabel value="Адресна" control={<Radio />} label="Адресна" />
           </RadioGroup>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-            <TextField 
-              label="Страховка, грн" 
-              value={receiver.insurance} 
-              onChange={handleInsuranceChange} 
-              fullWidth 
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, flexDirection: { xs: 'column', sm: 'row' } }}>
+            <TextField
+              label="Страховка, грн"
+              value={receiver.insurance}
+              onChange={handleInsuranceChange}
+              fullWidth
               margin="dense"
               inputProps={{ inputMode: 'numeric', pattern: '[0-9]*' }}
             />
-            <TextField 
-              label="Наложка, грн" 
-              value={formatNumber(receiver.cod || "")} 
-              onChange={handleCodChange} 
-              fullWidth 
+            <TextField
+              label="Наложка, грн"
+              value={formatNumber(receiver.cod || "")}
+              onChange={handleCodChange}
+              fullWidth
               margin="dense"
               inputProps={{ inputMode: 'numeric', pattern: '[0-9]*' }}
             />
-            <TextField 
-              label="Передоплата, грн" 
-              value={formatNumber(receiver.prepay || "")} 
-              onChange={handlePrepayChange} 
-              fullWidth 
+            <TextField
+              label="Передоплата, грн"
+              value={formatNumber(receiver.prepay || "")}
+              onChange={handlePrepayChange}
+              fullWidth
               margin="dense"
               inputProps={{ inputMode: 'numeric', pattern: '[0-9]*' }}
             />
           </Box>
           {/* Курс і іконки в одному рядку під цими полями */}
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1, flexDirection: { xs: 'column', sm: 'row' }, gap: { xs: 1, sm: 0 } }}>
+            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1, width: { xs: '100%', sm: 'auto' } }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
                 <FormControlLabel
                   control={<Switch checked={isFopPaid} onChange={e => setIsFopPaid(e.target.checked)} color="primary" />}
                   label="Оплачено ФОП"
@@ -950,7 +950,7 @@ export default function TelegramPage() {
                         placeholder="Оберіть ФОП"
                         variant="outlined"
                         size="small"
-                        sx={{ width: 180, minWidth: 180 }}
+                        sx={{ width: { xs: '100%', sm: 180 }, minWidth: { xs: '100%', sm: 180 } }}
                         InputProps={{
                           ...params.InputProps,
                           sx: { '& .MuiAutocomplete-inputRoot': { pl: 1 } }
@@ -963,7 +963,8 @@ export default function TelegramPage() {
                     clearText="Очистити"
                     noOptionsText="Немає варіантів"
                     ListboxProps={{
-                      style: { maxHeight: 200, minWidth: 180 }
+                      style: { maxHeight: 200 },
+                      sx: { maxWidth: 'calc(100vw - 32px)' }
                     }}
                     sx={{ flexShrink: 0 }}
                   />
@@ -979,11 +980,11 @@ export default function TelegramPage() {
             {sumParts > 0 ? (
               <Chip label={`Курс: ${insuranceRate?.toFixed(2)}`} color="primary" sx={{ bgcolor: 'primary.main', color: 'white', fontWeight: 500 }} />
             ) : (
-              <Box sx={{ width: 90, height: 32 }} />
+              <Box sx={{ width: { xs: 'auto', sm: 90 }, height: 32 }} />
             )}
           </Box>
           </Box>
-          <Box sx={{ p: 0, boxShadow: 'none', background: 'none' }}>
+          <Box sx={{ p: 0, boxShadow: 'none', background: 'none', order: { xs: 1, md: 2 } }}>
             <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
               <Typography variant="subtitle1" sx={{ flexGrow: 1 }}>Запчастини</Typography>
               <Tooltip title="Очистити все">
