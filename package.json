@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.15.038",
+  "version": "2.15.039",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
@@ -69,6 +69,7 @@
     "fast-xml-parser": "^5.11.2",
     "file-saver": "^2.0.5",
     "form-data": "^4.0.6",
+    "framer-motion": "^14.0.0",
     "googleapis": "^170.1.0",
     "html2canvas": "^1.4.1",
     "html2pdf.js": "^0.14.0",
