@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.15.039",
+  "version": "2.15.038",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
@@ -69,7 +69,6 @@
     "fast-xml-parser": "^5.11.2",
     "file-saver": "^2.0.5",
     "form-data": "^4.0.6",
-    "framer-motion": "^14.0.0",
     "googleapis": "^170.1.0",
     "html2canvas": "^1.4.1",
     "html2pdf.js": "^0.14.0",
@@ -116,12 +115,12 @@
     "@types/react": "^18.3.27",
     "@types/react-dom": "^18.3.7",
     "@types/react-image-gallery": "^1.2.4",
-    "eslint": "^10.12.0",
+    "eslint": "^9.39.2",
     "eslint-config-next": "^16.1.3",
     "postcss": "^8.5.29",
     "prisma": "^6.19.3",
     "ts-loader": "^9.5.4",
-    "typescript": "^7.0.2"
+    "typescript": "^5.9.3"
   },
   "engines": {
     "node": ">=24.0.0",
