@@ -186,7 +186,7 @@ export default function CarImageUpload({
                 height: 6,
               },
               '&::-webkit-scrollbar-track': {
-                bgcolor: 'grey.100',
+                bgcolor: 'action.disabledBackground',
                 borderRadius: 3,
               },
               '&::-webkit-scrollbar-thumb': {
@@ -251,7 +251,7 @@ export default function CarImageUpload({
                 height: 6,
               },
               '&::-webkit-scrollbar-track': {
-                bgcolor: 'grey.100',
+                bgcolor: 'action.disabledBackground',
                 borderRadius: 3,
               },
               '&::-webkit-scrollbar-thumb': {

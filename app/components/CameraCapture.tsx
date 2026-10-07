@@ -884,9 +884,9 @@ export default function CameraCapture({
                   height: 70,
                   borderRadius: '50%',
                   minWidth: 70,
-                  bgcolor: 'white',
+                  bgcolor: 'background.paper',
                   color: 'black',
-                  '&:hover': { bgcolor: 'rgba(255,255,255,0.9)' },
+                  '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.9)' },
                   '&:disabled': { bgcolor: 'rgba(255,255,255,0.5)' },
                 }}
               >

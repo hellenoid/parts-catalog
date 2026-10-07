@@ -86,7 +86,7 @@ const VehicleCard: React.FC<VehicleCardProps> = ({
   };
 
   return (
-    <Card 
+    <Card
       sx={{
         width: '100%',
         borderRadius: 0, // Повне прибрання скруглень
@@ -95,6 +95,7 @@ const VehicleCard: React.FC<VehicleCardProps> = ({
         flexDirection: 'column',
         cursor: onCardClick ? 'pointer' : 'default',
         transition: 'all 0.2s ease-in-out',
+        backgroundColor: 'background.paper',
         '&:hover': {
           boxShadow: 3,
           transform: 'translateY(-2px)'
@@ -186,12 +187,13 @@ const VehicleCard: React.FC<VehicleCardProps> = ({
         </Box>
 
         {/* Деталі автомобіля */}
-        <Box sx={{ 
+        <Box sx={{
           flexGrow: 1,
           p: { xs: 0.75, md: 1 },
-          backgroundColor: '#f8f9fa',
+          backgroundColor: 'background.paper',
           borderRadius: 1,
-          border: '1px solid #e9ecef'
+          border: '1px solid',
+          borderColor: 'divider'
         }}>
           {isValidValue(vehicle.engine) && (
             <Typography variant="body2" color="text.secondary" sx={{ mb: { xs: 0.25, md: 0.5 } }}>

@@ -124,7 +124,7 @@ const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ donorNumber, open, on
               </Box>
             </Grid>
             <Grid item xs={12} md={6}>
-              <Box sx={{ p: 1.5, backgroundColor: '#f8f9fa', borderRadius: 1, border: '1px solid #e9ecef' }}>
+              <Box sx={{ p: 1.5, backgroundColor: 'background.paper', borderRadius: 1, border: '1px solid', borderColor: 'divider' }}>
                 {car.engine && <Typography variant="body2" sx={{ mb: 0.5 }}><b>Двигун:</b> {car.engine}</Typography>}
                 {car.vin && <Typography variant="body2" sx={{ mb: 0.5 }}><b>VIN:</b> {car.vin}</Typography>}
                 {car.color && <Typography variant="body2" sx={{ mb: 0.5 }}><b>Колір:</b> {car.color}</Typography>}

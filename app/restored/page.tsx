@@ -848,7 +848,7 @@ function SortableMediaItem({ media, index, onUpdate, onDelete, status }: {
               <Box
                 sx={{
                   width: '350px',
-                  bgcolor: 'white',
+                  bgcolor: 'background.paper',
                   p: 0.5,
                   borderRadius: 1,
                   boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
@@ -4299,14 +4299,15 @@ ${expensesList}
               )}
               
               {/* Блок опису безпосередньо під фото */}
-              <Box sx={{ 
+              <Box sx={{
                 position: 'relative',
                 zIndex: 1,
                 mt: { xs: 1, sm: 3 },
                 p: { xs: 1.5, sm: 2 },
-                backgroundColor: '#f8f9fa',
+                backgroundColor: 'background.paper',
                 borderRadius: 2,
-                border: '1px solid #e9ecef'
+                border: '1px solid',
+                borderColor: 'divider'
               }}>
                 
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
@@ -4547,7 +4548,7 @@ ${expensesList}
               Ви дійсно хочете видалити це фото?
             </Typography>
             {photoToDelete?.photo && (
-              <Box sx={{ mt: 2, p: 2, bgcolor: 'grey.100', borderRadius: 1 }}>
+              <Box sx={{ mt: 2, p: 2, bgcolor: 'action.disabledBackground', borderRadius: 1 }}>
                 <img 
                   src={photoToDelete?.photo} 
                   alt="Фото для видалення"
@@ -4589,7 +4590,7 @@ ${expensesList}
               Ви дійсно хочете видалити цю фотографію? Вона буде видалена з Cloudinary.
             </Typography>
             {cloudinaryImageToDelete?.image && (
-              <Box sx={{ mt: 2, p: 2, bgcolor: 'grey.100', borderRadius: 1 }}>
+              <Box sx={{ mt: 2, p: 2, bgcolor: 'action.disabledBackground', borderRadius: 1 }}>
                 <img 
                   src={cloudinaryImageToDelete?.image.url} 
                   alt="Фотографія для видалення"
@@ -4654,7 +4655,7 @@ ${expensesList}
               Ви впевнені, що хочете видалити це відео?
             </Typography>
             {videoToDelete && (
-              <Box sx={{ mt: 2, p: 2, bgcolor: 'grey.100', borderRadius: 1 }}>
+              <Box sx={{ mt: 2, p: 2, bgcolor: 'action.disabledBackground', borderRadius: 1 }}>
                 <Typography variant="body2" sx={{ wordBreak: 'break-all' }}>
                   <strong>Посилання:</strong> {videoToDelete.video}
                 </Typography>
@@ -4685,7 +4686,7 @@ ${expensesList}
               Ви впевнені, що хочете видалити цю витрату?
             </Typography>
             {expenseToDelete && (
-              <Box sx={{ mt: 2, p: 2, bgcolor: 'grey.100', borderRadius: 1 }}>
+              <Box sx={{ mt: 2, p: 2, bgcolor: 'action.disabledBackground', borderRadius: 1 }}>
                 <Typography variant="body2">
                   <strong>Дата:</strong> {formatDate(expenseToDelete.date)}
                 </Typography>
@@ -4818,7 +4819,7 @@ ${expensesList}
                         </TableCell>
                       </TableRow>
                     ))}
-                    <TableRow sx={{ backgroundColor: 'grey.100' }}>
+                    <TableRow sx={{ backgroundColor: 'action.disabledBackground' }}>
                       <TableCell sx={{ fontWeight: 'bold', fontSize: { xs: '0.875rem', sm: '1rem' } }}>
                         Всього
                       </TableCell>

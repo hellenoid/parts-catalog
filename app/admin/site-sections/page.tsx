@@ -1098,9 +1098,9 @@ const SiteSectionsPage = () => {
              <Table stickyHeader>
                <TableHead>
                    <TableRow>
-                     <TableCell sx={{ backgroundColor: 'white' }}>Розділ сайту</TableCell>
-                     <TableCell sx={{ backgroundColor: 'white' }}>Автомобілі</TableCell>
-                     <TableCell sx={{ backgroundColor: 'white' }} align="right">Дії</TableCell>
+                     <TableCell sx={{ backgroundColor: 'background.paper' }}>Розділ сайту</TableCell>
+                     <TableCell sx={{ backgroundColor: 'background.paper' }}>Автомобілі</TableCell>
+                     <TableCell sx={{ backgroundColor: 'background.paper' }} align="right">Дії</TableCell>
                    </TableRow>
                </TableHead>
                <TableBody>

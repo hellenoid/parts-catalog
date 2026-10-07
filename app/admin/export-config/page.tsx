@@ -1476,7 +1476,7 @@ export default function ExportConfigPage() {
                   <Box
                     sx={{
                       height: 3,
-                      bgcolor: 'grey.200',
+                      bgcolor: 'action.hover',
                       borderRadius: 2,
                       overflow: 'hidden',
                       position: 'relative'
@@ -2163,7 +2163,7 @@ export default function ExportConfigPage() {
               <Typography variant="body2" color="text.secondary" paragraph>
                 Це назва колонки, яка буде у вашому фінальному CSV файлі.
               </Typography>
-              <Typography variant="body2" component="div" sx={{ bgcolor: 'grey.100', p: 1, borderRadius: 1, fontFamily: 'monospace' }}>
+              <Typography variant="body2" component="div" sx={{ bgcolor: 'action.disabledBackground', p: 1, borderRadius: 1, fontFamily: 'monospace' }}>
                 Приклади: "Артикул", "Назва товару", "Категорія"
               </Typography>
             </Box>
@@ -2177,7 +2177,7 @@ export default function ExportConfigPage() {
               <Typography variant="body2" color="text.secondary" paragraph>
                 Виберіть поля з бази даних, які ви хочете експортувати. У списку ви побачите назву поля (українською) та її технічне ім'я (у дужках).
               </Typography>
-               <Typography variant="body2" component="div" sx={{ bgcolor: 'grey.100', p: 1, borderRadius: 1 }}>
+               <Typography variant="body2" component="div" sx={{ bgcolor: 'action.disabledBackground', p: 1, borderRadius: 1 }}>
                  • <strong>Номер товару</strong> (catalogNumber)<br/>
                  • <strong>Номер на запчастині</strong> (partNumber)<br/>
                  • <strong>Назва українською</strong> (nameUA)<br/>
@@ -2249,10 +2249,10 @@ export default function ExportConfigPage() {
                         <TableCell sx={{ bgcolor: 'grey.50' }}>Audi Q7 2020</TableCell>
                       </TableRow>
                       <TableRow>
-                        <TableCell sx={{ bgcolor: 'white' }}>TZ-005678</TableCell>
-                        <TableCell sx={{ bgcolor: 'white' }}>Повітряний фільтр</TableCell>
-                        <TableCell sx={{ bgcolor: 'white' }}>Повітряний фільтр Фільтр повітря</TableCell>
-                        <TableCell sx={{ bgcolor: 'white' }}>Volkswagen Golf 2019</TableCell>
+                        <TableCell sx={{ bgcolor: 'background.paper' }}>TZ-005678</TableCell>
+                        <TableCell sx={{ bgcolor: 'background.paper' }}>Повітряний фільтр</TableCell>
+                        <TableCell sx={{ bgcolor: 'background.paper' }}>Повітряний фільтр Фільтр повітря</TableCell>
+                        <TableCell sx={{ bgcolor: 'background.paper' }}>Volkswagen Golf 2019</TableCell>
                       </TableRow>
                       <TableRow>
                         <TableCell sx={{ bgcolor: 'grey.50' }}>TZ-009012</TableCell>

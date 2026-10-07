@@ -45,6 +45,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import AttachMoneyIcon from '@mui/icons-material/AttachMoney';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import { LogoutButton } from './buttons';
+import { ThemeToggle } from './ThemeToggle';
 import { useImportContext } from '../contexts/ImportContext';
 import { useNotificationContext } from '../contexts/NotificationContext';
 
@@ -684,6 +685,9 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
               <MoreVertIcon />
             </IconButton>
           )}
+
+          {/* Перемикання теми */}
+          <ThemeToggle />
         </Toolbar>
       </AppBar>
       <Toolbar />

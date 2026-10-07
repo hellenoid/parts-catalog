@@ -798,12 +798,12 @@ export default function TelegramPage() {
         display: 'flex',
         alignItems: 'flex-start',
         justifyContent: 'center',
-        background: 'linear-gradient(135deg, #e3f2fd 0%, #f5f5f5 100%)',
+        backgroundColor: 'background.default',
         py: 2,
         px: 2,
       }}
     >
-      <Paper elevation={4} sx={{ p: { xs: 2, sm: 4 }, width: '100%', maxWidth: 1200, borderRadius: 3, mx: 'auto' }}>
+      <Paper elevation={4} sx={{ p: { xs: 2, sm: 4 }, width: '100%', maxWidth: 1200, borderRadius: 3, mx: 'auto', backgroundColor: 'background.paper' }}>
         <Typography variant="h5" gutterBottom fontWeight={600} align="center">
           Генератор повідомлень для Telegram
         </Typography>

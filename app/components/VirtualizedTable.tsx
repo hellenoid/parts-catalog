@@ -211,12 +211,12 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
             }}
             sx={{
               p: 1,
-              backgroundColor: column.field === 'itemNumber' ? 'grey.200' : 'transparent',
+              backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'transparent',
               width: `${width}px !important`,
               minWidth: `${width}px !important`,
               maxWidth: 'none',
               '&:hover': {
-                backgroundColor: column.field === 'itemNumber' ? 'grey.200' : 'transparent',
+                backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'transparent',
               },
             }}
           >

@@ -169,7 +169,7 @@ export default function IncomingPage() {
     <Paper sx={{ 
       width: isMobile ? '100%' : 280, 
       minWidth: isMobile ? 'auto' : 280, 
-      bgcolor: 'grey.100', 
+      bgcolor: 'action.disabledBackground', 
       borderRadius: 0,
       height: isMobile ? 'auto' : '100%'
     }}>

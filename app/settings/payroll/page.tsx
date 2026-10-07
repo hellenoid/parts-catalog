@@ -6743,7 +6743,7 @@ export default function PayrollPage() {
               return (
               <Box sx={{ pt: 2 }}>
                   <Box sx={{ 
-                    border: '1px solid #e0e0e0', 
+                    border: '1px solid divider', 
                     borderRadius: 1, 
                     p: 2,
                     backgroundColor: '#fafafa'
@@ -6855,7 +6855,7 @@ export default function PayrollPage() {
                                     p: 0,
                                     backgroundColor: getDateColor(day, month, year, markedDates),
                                     color: markedDates[dateStr] ? '#fff' : (isWeekend ? '#9e9e9e' : '#000'),
-                                    borderColor: '#e0e0e0',
+                                    borderColor: 'divider',
                                     fontSize: isMobile ? '0.8rem' : '0.75rem',
                                     display: 'flex',
                                     alignItems: 'center',
@@ -6867,7 +6867,7 @@ export default function PayrollPage() {
                                     '&.Mui-disabled': {
                                       backgroundColor: '#f5f5f5',
                                       color: '#9e9e9e',
-                                      borderColor: '#e0e0e0'
+                                      borderColor: 'divider'
                                     }
                                   }}
                                 >
@@ -6883,19 +6883,19 @@ export default function PayrollPage() {
                     {/* Легенда */}
                     <Box sx={{ mt: 2, display: 'flex', gap: 1.5, flexWrap: 'wrap', justifyContent: 'center' }}>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.3 }}>
-                        <Box sx={{ width: 16, height: 16, backgroundColor: '#4caf50', border: '1px solid #e0e0e0', borderRadius: 0.5 }} />
+                        <Box sx={{ width: 16, height: 16, backgroundColor: '#4caf50', border: '1px solid divider', borderRadius: 0.5 }} />
                         <Typography variant="caption" sx={{ fontSize: '0.7rem' }}>Працював</Typography>
                       </Box>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.3 }}>
-                        <Box sx={{ width: 16, height: 16, backgroundColor: '#ff9800', border: '1px solid #e0e0e0', borderRadius: 0.5 }} />
+                        <Box sx={{ width: 16, height: 16, backgroundColor: '#ff9800', border: '1px solid divider', borderRadius: 0.5 }} />
                         <Typography variant="caption" sx={{ fontSize: '0.7rem' }}>Пів дня</Typography>
                       </Box>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.3 }}>
-                        <Box sx={{ width: 16, height: 16, backgroundColor: '#f44336', border: '1px solid #e0e0e0', borderRadius: 0.5 }} />
+                        <Box sx={{ width: 16, height: 16, backgroundColor: '#f44336', border: '1px solid divider', borderRadius: 0.5 }} />
                         <Typography variant="caption" sx={{ fontSize: '0.7rem' }}>Не працював</Typography>
                       </Box>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.3 }}>
-                        <Box sx={{ width: 16, height: 16, backgroundColor: '#f5f5f5', border: '1px solid #e0e0e0', borderRadius: 0.5 }} />
+                        <Box sx={{ width: 16, height: 16, backgroundColor: '#f5f5f5', border: '1px solid divider', borderRadius: 0.5 }} />
                         <Typography variant="caption" sx={{ fontSize: '0.7rem' }}>Вихідний</Typography>
                       </Box>
                     </Box>

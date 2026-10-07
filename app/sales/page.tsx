@@ -6667,7 +6667,7 @@ export default function SalesPage() {
                           <Box 
                             sx={{ 
                               height: '3px', 
-                              backgroundColor: '#1976d2', 
+                              backgroundColor: 'primary.main', 
                               mx: -2, 
                               my: 1 
                             }} 
@@ -6677,11 +6677,11 @@ export default function SalesPage() {
                         sx={{ 
                           '&:hover': { boxShadow: 3 },
                           ...(highlightExtra && hasExtra(sale) ? {
-                            bgcolor: '#fff9e6',
+                            bgcolor: 'action.hover',
                             borderLeft: '4px solid #ff9800'
                           } : {}),
                           ...(shouldHighlightYellow ? {
-                            bgcolor: '#fcff4b'
+                            bgcolor: 'warning.light'
                           } : {})
                         }}
                       >
@@ -7501,7 +7501,7 @@ export default function SalesPage() {
               display: { xs: 'none', md: 'block' }
             }}>
               {/* Курс та За курсом */}
-              <Card sx={{ mb: 2, bgcolor: 'grey.50' }}>
+              <Card sx={{ mb: 2, bgcolor: 'action.disabledBackground' }}>
                 <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
                   <Grid container spacing={2}>
                     <Grid item xs={6}>
@@ -8102,7 +8102,7 @@ export default function SalesPage() {
               </Card>
 
               {/* Сума угоди, Повернено та Оплачено (без Екстра/Екстра+ у сумах) */}
-              <Card sx={{ mb: 2, bgcolor: 'grey.50' }}>
+              <Card sx={{ mb: 2, bgcolor: 'action.disabledBackground' }}>
                 <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
                   <Grid container spacing={2}>
                     <Grid item xs={4}>
@@ -8518,7 +8518,7 @@ export default function SalesPage() {
                   {!isMobile && (
                   <Box sx={{ 
                     display: 'flex', 
-                    bgcolor: 'grey.200',
+                    bgcolor: 'action.hover',
                     p: 1,
                     borderBottom: '1px solid',
                     borderColor: 'divider'
@@ -8577,7 +8577,7 @@ export default function SalesPage() {
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          bgcolor: 'grey.100',
+                          bgcolor: 'action.disabledBackground',
                           fontSize: '0.75rem'
                         }}>
                           Екстра +
@@ -10992,9 +10992,9 @@ export default function SalesPage() {
               size="small"
               onClick={() => setShipmentDetailsOpen(false)}
               sx={{
-                bgcolor: 'grey.100',
+                bgcolor: 'action.disabledBackground',
                 '&:hover': {
-                  bgcolor: 'grey.200'
+                  bgcolor: 'action.hover'
                 }
               }}
             >

@@ -392,12 +392,12 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
               <Table sx={{ minWidth: 800 }} stickyHeader>
                 <TableHead>
                   <TableRow>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.100', width: '40px' }}>Рік</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.100', width: '80px' }}>Марка</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.100', width: '120px' }}>Модель</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.100', width: '260px' }}>Комплектація</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.100', width: '260px' }}>Двигун</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.100', width: '40px' }}>Дії</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'action.disabledBackground', width: '40px' }}>Рік</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'action.disabledBackground', width: '80px' }}>Марка</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'action.disabledBackground', width: '120px' }}>Модель</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'action.disabledBackground', width: '260px' }}>Комплектація</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'action.disabledBackground', width: '260px' }}>Двигун</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'action.disabledBackground', width: '40px' }}>Дії</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>

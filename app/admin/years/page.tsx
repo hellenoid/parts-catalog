@@ -1047,8 +1047,8 @@ const YearsPage = () => {
              <Table stickyHeader>
                <TableHead>
                    <TableRow>
-                     <TableCell sx={{ backgroundColor: 'white' }}>Рік</TableCell>
-                     <TableCell sx={{ backgroundColor: 'white' }} align="right">Дії</TableCell>
+                     <TableCell sx={{ backgroundColor: 'background.paper' }}>Рік</TableCell>
+                     <TableCell sx={{ backgroundColor: 'background.paper' }} align="right">Дії</TableCell>
                    </TableRow>
                </TableHead>
                <TableBody>

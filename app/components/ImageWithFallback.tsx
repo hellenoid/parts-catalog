@@ -33,7 +33,7 @@ const ImageWithFallback: React.FC<ImageWithFallbackProps> = ({ src, alt, sx, onC
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          bgcolor: 'grey.100',
+          bgcolor: 'action.disabledBackground',
           color: 'grey.400',
         }}
         onClick={onClick}
@@ -58,7 +58,7 @@ const ImageWithFallback: React.FC<ImageWithFallbackProps> = ({ src, alt, sx, onC
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          bgcolor: 'grey.200',
+          bgcolor: 'action.hover',
         }}
         onClick={onClick}
         className={className}

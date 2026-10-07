@@ -104,7 +104,7 @@ export default function CarImageManager({
             height: 6,
           },
           '&::-webkit-scrollbar-track': {
-            bgcolor: 'grey.100',
+            bgcolor: 'action.disabledBackground',
             borderRadius: 3,
           },
           '&::-webkit-scrollbar-thumb': {

@@ -377,7 +377,7 @@ function LoginForm() {
             padding: "32px",
             minWidth: "340px",
             borderRadius: "12px",
-            backgroundColor: "white",
+            backgroundColor: 'background.paper',
             boxShadow: "0px 4px 12px rgba(0,0,0,0.15)",
             textAlign: "center",
           }}
@@ -582,7 +582,7 @@ export default function LoginPage() {
             padding: "32px",
             minWidth: "340px",
             borderRadius: "12px",
-            backgroundColor: "white",
+            backgroundColor: 'background.paper',
             boxShadow: "0px 4px 12px rgba(0,0,0,0.15)",
             textAlign: "center",
           }}

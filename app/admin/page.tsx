@@ -311,7 +311,7 @@ export default function AdminPage() {
             display: 'flex', 
             alignItems: 'center', 
             justifyContent: 'center',
-            backgroundColor: 'white',
+            backgroundColor: 'background.paper',
             borderRadius: 3,
             border: '1px solid rgba(0, 0, 0, 0.08)'
           }}>
@@ -328,7 +328,7 @@ export default function AdminPage() {
               position: 'relative',
               width: '100%',
               minHeight: '400px',
-              backgroundColor: 'white',
+              backgroundColor: 'background.paper',
               borderRadius: 3,
               boxShadow: '0 8px 24px rgba(0, 0, 0, 0.12)',
               transform: isTransitioning 

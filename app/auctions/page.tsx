@@ -896,7 +896,7 @@ export default function AuctionsPage() {
                         </TableCell>
                       </TableRow>
                     ))}
-                    <TableRow sx={{ backgroundColor: 'grey.100' }}>
+                    <TableRow sx={{ backgroundColor: 'action.disabledBackground' }}>
                       <TableCell sx={{ fontWeight: 'bold' }}>
                         Всього
                       </TableCell>

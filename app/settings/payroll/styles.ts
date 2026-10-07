@@ -214,7 +214,7 @@ export const tableStyles = {
     mb: GLOBAL_CONSTANTS.CARD_MARGIN_BOTTOM,
   },
   tableHeader: {
-    backgroundColor: 'grey.100',
+    backgroundColor: 'action.disabledBackground',
   },
   tableRow: {
     '&:hover': {

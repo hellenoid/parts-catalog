@@ -6,9 +6,11 @@ import { CacheProvider } from '@emotion/react';
 import createEmotionCache from './lib/emotion-cache';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { ImportProvider } from './contexts/ImportContext';
+import { ThemeProvider as CustomThemeProvider, useTheme } from './contexts/ThemeContext';
 
-const theme = createTheme({
+const lightTheme = createTheme({
   palette: {
+    mode: 'light',
     primary: {
       main: '#2563eb', // Сучасний синій
       light: '#60a5fa',
@@ -101,20 +103,128 @@ const theme = createTheme({
   },
 });
 
+const darkTheme = createTheme({
+  palette: {
+    mode: 'dark',
+    primary: {
+      main: '#3b82f6', // Світліший синій для темного режиму
+      light: '#60a5fa',
+      dark: '#2563eb',
+      contrastText: '#ffffff',
+    },
+    secondary: {
+      main: '#8b5cf6', // Світліший фіолетовий
+      light: '#a78bfa',
+      dark: '#7c3aed',
+      contrastText: '#ffffff',
+    },
+    background: {
+      default: '#0f172a', // Темний фон
+      paper: '#1e293b', // Темніші картки
+    },
+    text: {
+      primary: '#f1f5f9',
+      secondary: '#cbd5e1',
+    },
+  },
+  typography: {
+    fontFamily: [
+      '-apple-system',
+      'BlinkMacSystemFont',
+      '"Segoe UI"',
+      'Roboto',
+      '"Helvetica Neue"',
+      'Arial',
+      'sans-serif',
+    ].join(','),
+    h1: {
+      fontWeight: 700,
+      fontSize: '2.5rem',
+    },
+    h2: {
+      fontWeight: 600,
+      fontSize: '2rem',
+    },
+    h3: {
+      fontWeight: 600,
+      fontSize: '1.75rem',
+    },
+    h4: {
+      fontWeight: 600,
+      fontSize: '1.5rem',
+    },
+    h5: {
+      fontWeight: 600,
+      fontSize: '1.25rem',
+    },
+    h6: {
+      fontWeight: 600,
+      fontSize: '1rem',
+    },
+  },
+  shape: {
+    borderRadius: 12,
+  },
+  components: {
+    MuiCard: {
+      styleOverrides: {
+        root: {
+          boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.3), 0 2px 4px -1px rgba(0, 0, 0, 0.2)',
+          transition: 'box-shadow 0.3s ease-in-out',
+          '&:hover': {
+            boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.4), 0 4px 6px -2px rgba(0, 0, 0, 0.3)',
+          },
+        },
+      },
+    },
+    MuiButton: {
+      styleOverrides: {
+        root: {
+          textTransform: 'none',
+          fontWeight: 600,
+          borderRadius: 8,
+        },
+      },
+    },
+    MuiTextField: {
+      styleOverrides: {
+        root: {
+          '& .MuiOutlinedInput-root': {
+            borderRadius: 8,
+          },
+        },
+      },
+    },
+  },
+});
+
 // Створюємо кеш на клієнті
 const clientSideEmotionCache = createEmotionCache();
+
+function ThemeWrapper({ children }: { children: React.ReactNode }) {
+  const { mode } = useTheme();
+  const theme = mode === 'dark' ? darkTheme : lightTheme;
+
+  return (
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      {children}
+    </ThemeProvider>
+  );
+}
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <CacheProvider value={clientSideEmotionCache}>
-      <ThemeProvider theme={theme}>
-        <CssBaseline />
-        <NotificationProvider>
-          <ImportProvider>
-            {children}
-          </ImportProvider>
-        </NotificationProvider>
-      </ThemeProvider>
+      <CustomThemeProvider>
+        <ThemeWrapper>
+          <NotificationProvider>
+            <ImportProvider>
+              {children}
+            </ImportProvider>
+          </NotificationProvider>
+        </ThemeWrapper>
+      </CustomThemeProvider>
     </CacheProvider>
   );
 } 

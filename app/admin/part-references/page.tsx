@@ -3472,9 +3472,9 @@ const PartReferencesPage = () => {
                               sx={{
                                 minWidth: 'auto',
                                 p: 0.5,
-                                backgroundColor: 'white',
+                                backgroundColor: 'background.paper',
                                 '&:hover': {
-                                  backgroundColor: 'grey.200'
+                                  backgroundColor: 'action.hover'
                                 }
                               }}
                               title="Зробити головним"
@@ -3563,11 +3563,11 @@ const PartReferencesPage = () => {
                     <Table stickyHeader sx={{ tableLayout: 'fixed' }} key={JSON.stringify(columnWidths)}>
                       <TableHead>
                         <TableRow>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.100', width: '20px' }}>Рік</TableCell>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.100', width: '40px' }}>Марка</TableCell>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.100', width: '110px' }}>Модель</TableCell>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.100', width: '280px' }}>Комплектація</TableCell>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.100', width: '250px' }}>Двигун</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'action.disabledBackground', width: '20px' }}>Рік</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'action.disabledBackground', width: '40px' }}>Марка</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'action.disabledBackground', width: '110px' }}>Модель</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'action.disabledBackground', width: '280px' }}>Комплектація</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'action.disabledBackground', width: '250px' }}>Двигун</TableCell>
                         </TableRow>
                       </TableHead>
                       <TableBody>
@@ -4123,7 +4123,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Номер на запчастині
@@ -4141,7 +4141,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Каталожний номер
@@ -4159,7 +4159,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Крос-номери
@@ -4180,7 +4180,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Назва UA
@@ -4198,7 +4198,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Альтернативна назва UA
@@ -4216,7 +4216,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Назва RU
@@ -4234,7 +4234,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Альтернативна назва RU
@@ -4252,7 +4252,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Група
@@ -4270,7 +4270,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Підгрупа
@@ -4288,7 +4288,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Сторона монтажу
@@ -4304,7 +4304,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Код двигуна
@@ -4320,7 +4320,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Код коробки передач
@@ -4338,7 +4338,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Сумісні автомобілі
@@ -4368,7 +4368,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Марка та модель
@@ -4386,7 +4386,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Рік
@@ -4404,7 +4404,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Бренд
@@ -4422,7 +4422,7 @@ const PartReferencesPage = () => {
                       borderRadius: 2, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                         Розділи сайту
@@ -4440,7 +4440,7 @@ const PartReferencesPage = () => {
                       borderRadius: 3, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200',
+                      borderColor: 'action.hover',
                       boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
                     }}>
                       <Typography variant="h6" sx={{ 
@@ -4461,7 +4461,7 @@ const PartReferencesPage = () => {
                       </Typography>
                       <Box sx={{ 
                         p: 3, 
-                        bgcolor: 'white', 
+                        bgcolor: 'background.paper', 
                         borderRadius: 2, 
                         border: '1px solid',
                         borderColor: 'grey.300',
@@ -4471,7 +4471,7 @@ const PartReferencesPage = () => {
                           width: '100%',
                           borderCollapse: 'collapse',
                           '& th, & td': {
-                            border: '1px solid #e0e0e0',
+                            border: '1px solid divider',
                             padding: '8px 12px',
                             textAlign: 'left'
                           },
@@ -4542,7 +4542,7 @@ const PartReferencesPage = () => {
                       borderRadius: 3, 
                       bgcolor: 'grey.50',
                       border: '1px solid',
-                      borderColor: 'grey.200',
+                      borderColor: 'action.hover',
                       boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
                     }}>
                       <Typography variant="h6" sx={{ 
@@ -4563,7 +4563,7 @@ const PartReferencesPage = () => {
                       </Typography>
                       <Box sx={{ 
                         p: 3, 
-                        bgcolor: 'white', 
+                        bgcolor: 'background.paper', 
                         borderRadius: 2, 
                         border: '1px solid',
                         borderColor: 'grey.300',
@@ -4573,7 +4573,7 @@ const PartReferencesPage = () => {
                           width: '100%',
                           borderCollapse: 'collapse',
                           '& th, & td': {
-                            border: '1px solid #e0e0e0',
+                            border: '1px solid divider',
                             padding: '8px 12px',
                             textAlign: 'left'
                           },
@@ -4652,7 +4652,7 @@ const PartReferencesPage = () => {
                             borderRadius: 3, 
                             bgcolor: 'grey.50',
                             border: '1px solid',
-                            borderColor: 'grey.200',
+                            borderColor: 'action.hover',
                             boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
                           }}>
                             <Typography variant="h6" sx={{ 
@@ -4686,7 +4686,7 @@ const PartReferencesPage = () => {
                             borderRadius: 3, 
                             bgcolor: 'grey.50',
                             border: '1px solid',
-                            borderColor: 'grey.200',
+                            borderColor: 'action.hover',
                             boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
                           }}>
                             <Typography variant="h6" sx={{ 

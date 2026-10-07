@@ -969,7 +969,7 @@ const PreviewCell: React.FC<{ part: Part; onRowClick: (part: Part) => void }> = 
   
   if (!part.images || part.images.length === 0) {
     return (
-      <Box sx={{ width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'grey.100', borderRadius: 1 }}>
+      <Box sx={{ width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'action.disabledBackground', borderRadius: 1 }}>
         <Typography variant="caption" color="text.secondary">Немає</Typography>
       </Box>
     );
@@ -1040,7 +1040,7 @@ const PreviewCell: React.FC<{ part: Part; onRowClick: (part: Part) => void }> = 
               sx={{
                 flex: '0 0 auto',
                 width: '250px',
-                bgcolor: 'white',
+                bgcolor: 'background.paper',
                 p: 0.5,
                 borderRadius: 1,
                 boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
@@ -5105,7 +5105,7 @@ const CatalogPageContent = () => {
                         <Typography variant="body2">
                           Ціна: {part.price}$ {rate && `(${Math.ceil((rate + 0.5) * part.price / 10) * 10} грн)`}
                         </Typography>
-                        <Typography variant="body2" color={part.availability?.free ? 'success.main' : 'error.main'}>
+                        <Typography variant="body2" sx={{ color: part.availability?.free ? 'success.main' : '#ef4444', fontWeight: 500 }}>
                           Наявність: {part.availability?.free ?? 0}
                         </Typography>
                       </Grid>
@@ -5333,7 +5333,7 @@ const CatalogPageContent = () => {
             </Box>
           </DialogTitle>
           <DialogContent sx={{
-            bgcolor: (selectedPart.availability?.free ?? 0) === 0 ? 'grey.100' : 'background.paper',
+            bgcolor: (selectedPart.availability?.free ?? 0) === 0 ? 'action.disabledBackground' : 'background.paper',
             opacity: (selectedPart.availability?.free ?? 0) === 0 ? 0.7 : 1,
             transition: 'background 0.2s, opacity 0.2s'
           }}>
@@ -5352,12 +5352,12 @@ const CatalogPageContent = () => {
                   </Box>
                 ) : (
                   <Box sx={{ 
-                    width: '100%', 
-                    height: 200, 
-                    display: 'flex', 
-                    alignItems: 'center', 
+                    width: '100%',
+                    height: 200,
+                    display: 'flex',
+                    alignItems: 'center',
                     justifyContent: 'center',
-                    bgcolor: 'grey.100',
+                    bgcolor: 'action.disabledBackground',
                     borderRadius: 1
                   }}>
                     <Typography color="text.secondary">
@@ -5405,7 +5405,7 @@ const CatalogPageContent = () => {
                   {selectedPart.manufacturerNumber && (
                     <Box sx={{ mt: 2 }}>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                        <Typography variant="body2" color="text.secondary">
+                        <Typography variant="body2" sx={{ color: 'text.primary', opacity: 0.8 }}>
                           Номер запчастини:
                         </Typography>
                       </Box>
@@ -5591,11 +5591,11 @@ const CatalogPageContent = () => {
                   </Box>
                 )}
                 <Box sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2" color="text.secondary">
+                  <Typography variant="subtitle2" sx={{ color: 'text.primary', opacity: 0.8 }}>
                     Наявність
                   </Typography>
                   <Typography variant="body1">
-                    <Box component="span" sx={{ color: (selectedPart.availability?.free ?? 0) === 0 ? 'error.main' : 'success.main', fontWeight: 'bold' }}>
+                    <Box component="span" sx={{ color: (selectedPart.availability?.free ?? 0) === 0 ? '#ef4444' : 'success.main', fontWeight: 'bold' }}>
                       {selectedPart.availability?.free ?? 0} шт.
                     </Box>
                   </Typography>
@@ -5877,7 +5877,7 @@ const CatalogPageContent = () => {
     const isSelected = currentGroup?.parts?.has(part._id) ?? false;
     return (
       <CardContent sx={{
-        bgcolor: isOutOfStock ? 'grey.100' : 'background.paper',
+        bgcolor: isOutOfStock ? 'action.disabledBackground' : 'background.paper',
         opacity: isOutOfStock ? 0.7 : 1,
         transition: 'background 0.2s, opacity 0.2s',
         position: 'relative'
@@ -6032,7 +6032,7 @@ const CatalogPageContent = () => {
               {part.manufacturerNumber && (
                 <Grid item xs={12}>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
-                    <Typography variant="body2" color="text.secondary">
+                    <Typography variant="body2" sx={{ color: 'text.primary', opacity: 0.8 }}>
                       Номер запчастини:
                     </Typography>
                   </Box>
@@ -6190,7 +6190,7 @@ const CatalogPageContent = () => {
               )}
               <Grid item xs={12}>
                 <Typography variant="body2">
-                  <Box component="span" sx={{ color: isOutOfStock ? 'error.main' : 'success.main', fontWeight: 'bold' }}>
+                  <Box component="span" sx={{ color: isOutOfStock ? '#ef4444' : 'success.main', fontWeight: 'bold' }}>
                     Наявність: {part.availability?.free ?? 0}
                   </Box>
                 </Typography>
@@ -6208,7 +6208,7 @@ const CatalogPageContent = () => {
     const isSelected = currentGroup?.parts?.has(part._id) ?? false;
     return (
       <CardContent sx={{
-        bgcolor: isOutOfStock ? 'grey.100' : 'background.paper',
+        bgcolor: isOutOfStock ? 'action.disabledBackground' : 'background.paper',
         opacity: isOutOfStock ? 0.7 : 1,
         transition: 'background 0.2s, opacity 0.2s',
         py: 1, // Зменшуємо вертикальний padding
@@ -6367,7 +6367,7 @@ const CatalogPageContent = () => {
               {part.manufacturerNumber && (
                 <>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
-                  <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.8rem' }}>
+                  <Typography variant="body2" sx={{ color: 'text.primary', opacity: 0.8, fontSize: '0.8rem' }}>
                       Номер запчастини:
                     </Typography>
                   </Box>
@@ -6422,8 +6422,8 @@ const CatalogPageContent = () => {
               
               {/* Наявність */}
               <Typography variant="body2">
-                <Box component="span" sx={{ 
-                  color: isOutOfStock ? 'error.main' : 'success.main', 
+                <Box component="span" sx={{
+                  color: isOutOfStock ? '#ef4444' : 'success.main',
                   fontWeight: 'bold',
                   fontSize: '0.8rem'
                 }}>
@@ -6867,7 +6867,7 @@ const CatalogPageContent = () => {
     if (column.field === 'preview') {
       if (!part.images || part.images.length === 0) {
         return (
-          <Box sx={{ width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'grey.100', borderRadius: 1 }}>
+          <Box sx={{ width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'action.disabledBackground', borderRadius: 1 }}>
             <Typography variant="caption" color="text.secondary">Немає</Typography>
           </Box>
         );
@@ -7083,8 +7083,9 @@ const CatalogPageContent = () => {
                   left: 0,
                   right: 0,
                   zIndex: 1000,
-                  backgroundColor: 'white',
-                  border: '1px solid #e0e0e0',
+                  backgroundColor: 'background.paper',
+                  border: '1px solid',
+                  borderColor: 'divider',
                   borderRadius: '4px',
                   p: 0.5,
                   display: 'flex',
@@ -7221,8 +7222,9 @@ const CatalogPageContent = () => {
                 left: 0,
                 right: 0,
                 zIndex: 1000,
-                backgroundColor: 'white',
-                border: '1px solid #e0e0e0',
+                backgroundColor: 'background.paper',
+                border: '1px solid',
+                borderColor: 'divider',
                 borderRadius: '4px',
                 p: 0.5,
                 display: 'flex',
@@ -7518,8 +7520,8 @@ const CatalogPageContent = () => {
               transition: 'all 0.2s',
               '&:hover': {
                 border: '1px dashed',
-                borderColor: '#000000',
-                backgroundColor: '#ffffff'
+                borderColor: 'text.primary',
+                backgroundColor: 'action.hover'
               }
             } : {}),
           }}
@@ -7996,7 +7998,7 @@ const CatalogPageContent = () => {
                         minHeight: '56px',
                         height: '56px',
                         position: 'relative',
-                        backgroundColor: activeFilter === column.field ? '#ffffff !important' : `${theme.palette.grey[200]} !important`,
+                        backgroundColor: activeFilter === column.field ? 'background.paper !important' : 'transparent',
                         fontWeight: 'normal',
                         borderBottom: '2px solid',
                         borderBottomColor: 'divider',
@@ -8275,16 +8277,16 @@ const CatalogPageContent = () => {
                         // Перевіряємо, чи ширина не занадто мала (менше 20px), якщо так - використовуємо minWidth
                         const width = savedWidth && savedWidth >= 20 ? savedWidth : (column.minWidth ?? 100);
                         return (
-                        <TableCell 
-                          key={`cell-${part!._id || `loading-${index}`}-${column.field}-${colIndex}`} 
-                          sx={{ 
+                        <TableCell
+                          key={`cell-${part!._id || `loading-${index}`}-${column.field}-${colIndex}`}
+                          sx={{
                             p: 1,
-                            backgroundColor: column.field === 'itemNumber' ? 'grey.200' : 'transparent',
+                            backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'transparent',
                             width: `${width}px !important`,
                             minWidth: `${width}px !important`,
                             maxWidth: 'none',
                             '&:hover': {
-                              backgroundColor: column.field === 'itemNumber' ? 'grey.200' : 'transparent'
+                              backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'action.disabledBackground'
                             }
                           }}
                           onMouseDown={(e) => {

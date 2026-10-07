@@ -4265,10 +4265,10 @@ export default function ShipmentsPage() {
                                         getCardHighlightColor(shipment) === 'return' ? '#81c784' :
                                         getCardHighlightColor(shipment) === 'refusal' ? '#ff9800' :
                                         getCardHighlightColor(shipment) === 'storage' ? '#d32f2f' : 'transparent',
-                            bgcolor: getCardHighlightColor(shipment) === 'error' ? '#e07979' :
-                                     getCardHighlightColor(shipment) === 'warning' ? '#fffde7' :
-                                     getCardHighlightColor(shipment) === 'return' ? '#f1f8e9' :
-                                     getCardHighlightColor(shipment) === 'refusal' ? '#fff3e0' :
+                            bgcolor: getCardHighlightColor(shipment) === 'error' ? 'error.light' :
+                                     getCardHighlightColor(shipment) === 'warning' ? 'warning.light' :
+                                     getCardHighlightColor(shipment) === 'return' ? 'success.light' :
+                                     getCardHighlightColor(shipment) === 'refusal' ? 'warning.light' :
                                      getCardHighlightColor(shipment) === 'storage' ? '#ffcdd2' : 'background.paper',
                             '&:hover': {
                               transform: 'translateY(-4px)',
@@ -4728,9 +4728,9 @@ export default function ShipmentsPage() {
               size="small"
               onClick={() => setShipmentDetailsOpen(false)}
               sx={{
-                bgcolor: 'grey.100',
+                bgcolor: 'action.disabledBackground',
                 '&:hover': {
-                  bgcolor: 'grey.200'
+                  bgcolor: 'action.hover'
                 }
               }}
             >
@@ -4981,7 +4981,7 @@ export default function ShipmentsPage() {
                     <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                       Отримувач
                     </Typography>
-                    <Box sx={{ bgcolor: 'grey.50', p: 1.5, borderRadius: 1 }}>
+                    <Box sx={{ bgcolor: 'action.disabledBackground', p: 1.5, borderRadius: 1 }}>
                       <Typography variant="body2" sx={{ mb: 0.5 }}>
                         {selectedShipment.recipientFullName || '-'}
                       </Typography>
@@ -5007,7 +5007,7 @@ export default function ShipmentsPage() {
                     <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                       Відправник
                     </Typography>
-                    <Box sx={{ bgcolor: 'grey.50', p: 1.5, borderRadius: 1 }}>
+                    <Box sx={{ bgcolor: 'action.disabledBackground', p: 1.5, borderRadius: 1 }}>
                       <Typography variant="body2" sx={{ mb: 0.5 }}>
                         {selectedShipment.senderName || '-'}
                       </Typography>
@@ -5026,7 +5026,7 @@ export default function ShipmentsPage() {
                     <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
                       Місце доставки
                     </Typography>
-                    <Box sx={{ bgcolor: 'grey.50', p: 1.5, borderRadius: 1 }}>
+                    <Box sx={{ bgcolor: 'action.disabledBackground', p: 1.5, borderRadius: 1 }}>
                       <Typography variant="body2">
                         {selectedShipment.recipientAddress}
                       </Typography>
@@ -5678,9 +5678,9 @@ export default function ShipmentsPage() {
             size="small"
             onClick={() => setOrderItemsDialogOpen(false)}
             sx={{
-              bgcolor: 'grey.100',
+              bgcolor: 'action.disabledBackground',
               '&:hover': {
-                bgcolor: 'grey.200'
+                bgcolor: 'action.hover'
               }
             }}
           >
@@ -5699,7 +5699,7 @@ export default function ShipmentsPage() {
                 <Box>
                   <Table size="small" sx={{ mt: 1 }}>
                     <TableHead>
-                      <TableRow sx={{ bgcolor: 'grey.50' }}>
+                      <TableRow sx={{ bgcolor: 'action.disabledBackground' }}>
                         <TableCell sx={{ fontWeight: 'bold' }}>Назва</TableCell>
                         <TableCell align="right" sx={{ fontWeight: 'bold' }}>Сума</TableCell>
                       </TableRow>
@@ -5952,7 +5952,7 @@ export default function ShipmentsPage() {
         </DialogTitle>
         
         {/* Фільтр дат для звіту */}
-        <Box sx={{ px: 3, py: 2, bgcolor: 'grey.50', borderBottom: '1px solid', borderColor: 'divider' }}>
+        <Box sx={{ px: 3, py: 2, bgcolor: 'action.disabledBackground', borderBottom: '1px solid', borderColor: 'divider' }}>
           {/* Перемикач режиму фільтрації та елементи керування */}
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', mb: 2 }}>
             <ToggleButtonGroup
@@ -6178,10 +6178,10 @@ export default function ShipmentsPage() {
                             justifyContent: 'space-between', 
                             alignItems: 'center',
                             p: 1.5,
-                            bgcolor: 'white',
+                            bgcolor: 'background.paper',
                             borderRadius: 1,
                             border: '1px solid',
-                            borderColor: 'grey.200',
+                            borderColor: 'action.hover',
                             '&:hover': {
                               bgcolor: 'grey.50'
                             },
@@ -6269,7 +6269,7 @@ export default function ShipmentsPage() {
                       bgcolor: 'grey.50', 
                       borderRadius: 2,
                       border: '1px solid',
-                      borderColor: 'grey.200'
+                      borderColor: 'action.hover'
                     }}>
                       <Grid container spacing={2}>
                         <Grid item xs={6} md={4}>

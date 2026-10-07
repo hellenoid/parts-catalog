@@ -16,7 +16,7 @@ const VersionFooter: React.FC = () => {
         height: 32,
         backgroundColor: 'grey.50',
         borderTop: '1px solid',
-        borderColor: 'grey.200',
+        borderColor: 'action.hover',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'flex-end',
