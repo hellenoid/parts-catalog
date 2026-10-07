@@ -1,10 +1,3 @@
-const withPWA = require('@ducanh2912/next-pwa')({
-  dest: 'public',
-  register: true,
-  skipWaiting: true,
-  disable: process.env.NODE_ENV === 'development',
-});
-
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -36,7 +29,7 @@ const nextConfig = {
         },
       };
     }
-    
+
     // Обмежуємо використання пам'яті
     config.resolve = {
       ...config.resolve,
@@ -46,9 +39,9 @@ const nextConfig = {
         os: false,
       },
     };
-    
+
     return config;
   },
 }
- 
-module.exports = withPWA(nextConfig)
+
+module.exports = nextConfig
