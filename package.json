@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.15.032",
+  "version": "2.15.033",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
@@ -9,6 +9,7 @@
     "build": "echo \"DATABASE_URL is: %DATABASE_URL%\" && set NODE_OPTIONS=--max-old-space-size=8192 && prisma generate && npx next build --webpack",
     "start": "npx next start",
     "lint": "npx next lint",
+    "pre-deploy": "node scripts/pre-deploy-check.js",
     "update-text": "node scripts/updateText.js",
     "update-version": "node scripts/update-version.js update",
     "update-minor": "node scripts/update-version.js minor",
