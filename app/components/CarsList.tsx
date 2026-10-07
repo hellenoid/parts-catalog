@@ -164,7 +164,7 @@ const CarsList: React.FC<CarsListProps> = ({ cars, loading, isLoadingMore, hasMo
                 ...car,
                 bodyType: car.body, // Маппінг body -> bodyType
                 images: car.images || [],
-                cloudinaryImages: car.cloudinaryImages || [],
+                cloudinaryImages: (car as any).cloudinaryImages || [],
                 brand: car.brand,
                 modelName: car.modelName,
                 year: car.year,

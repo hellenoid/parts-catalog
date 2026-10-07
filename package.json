@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.15.031",
+  "version": "2.15.032",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
@@ -93,7 +93,6 @@
     "react-window": "^2.2.7",
     "react-window-infinite-loader": "^2.0.1",
     "react-zoom-pan-pinch": "^3.7.0",
-    "sharp": "^0.35.4",
     "swiper": "^12.1.2",
     "swr": "^2.4.0",
     "ts-node": "^10.9.2",
@@ -114,10 +113,9 @@
     "@types/react": "^18.3.27",
     "@types/react-dom": "^18.3.7",
     "@types/react-image-gallery": "^1.2.4",
+    "@ducanh2912/next-pwa": "^10.2.9",
     "eslint": "^9.39.2",
     "eslint-config-next": "^16.1.3",
-    "mkcert": "^3.2.0",
-    "next-pwa": "^5.6.0",
     "postcss": "^8.5.23",
     "prisma": "^6.19.3",
     "ts-loader": "^9.5.4",
@@ -145,8 +143,12 @@
     "undici": ">=7.30.0",
     "fast-uri": ">=3.1.7",
     "brace-expansion": "^5.0.8",
-    "sharp": "^0.35.4",
+    "sharp": ">=0.35.5",
     "deepmerge-ts": ">=8.0.0",
-    "mongodb": "7.1.0"
+    "mongodb": "7.1.0",
+    "braces": ">=3.0.3",
+    "source-map-js": ">=1.2.2",
+    "micromatch": "^4.0.8",
+    "fast-glob": "^3.3.3"
   }
 }

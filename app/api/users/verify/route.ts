@@ -83,6 +83,7 @@ export async function GET(req: NextRequest) {
             defaultPermissions.shipmentsViewScope = 'all';
           } else if (user.role === 'admin') {
             defaultPermissions.catalogEdit = true;
+            defaultPermissions.carsDonorsEdit = true;
             defaultPermissions.createRestored = true;
             defaultPermissions.admin = true;
             defaultPermissions.users = true;
