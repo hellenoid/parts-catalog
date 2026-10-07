@@ -27,6 +27,7 @@ const userSchema = new mongoose.Schema({
     catalog: { type: Boolean, default: true },
     catalogEdit: { type: Boolean, default: false },
     carsDonors: { type: Boolean, default: true }, // Донори
+    carsDonorsEdit: { type: Boolean, default: false }, // Створення/редагування донорів
     carsRestored: { type: Boolean, default: true }, // На продаж
     createRestored: { type: Boolean, default: false }, // Створення карток автомобілів на продаж
     admin: { type: Boolean, default: false },

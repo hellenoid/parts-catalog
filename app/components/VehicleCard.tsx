@@ -290,6 +290,57 @@ const VehicleCard: React.FC<VehicleCardProps> = ({
           </Box>
         )}
 
+        {/* Кнопки дій для донорів */}
+        {type === 'donor' && (
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: { xs: 0, md: 0.25 }, mb: { xs: 0, md: 0.25 } }}>
+            <Box sx={{ display: 'flex', gap: 1 }}>
+              {onEdit && (
+                <IconButton
+                  size="small"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEdit(vehicle);
+                  }}
+                  color="primary"
+                  sx={{ fontSize: '1.2rem' }}
+                >
+                  <EditIcon sx={{ fontSize: '1.2rem' }} />
+                </IconButton>
+              )}
+              {onDelete && (
+                <IconButton
+                  size="small"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDelete(vehicle);
+                  }}
+                  color="error"
+                  sx={{ fontSize: '1.2rem' }}
+                >
+                  <DeleteIcon sx={{ fontSize: '1.2rem' }} />
+                </IconButton>
+              )}
+            </Box>
+            {vehicle.price !== undefined && vehicle.price !== null && (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Typography variant="h6" sx={{ color: 'rgb(46, 125, 50)', fontWeight: 'bold' }}>
+                  Вартість:
+                </Typography>
+                <Typography 
+                  variant="h6" 
+                  sx={{ 
+                    color: 'rgb(46, 125, 50)',
+                    fontWeight: 'bold',
+                    fontSize: '1.25rem' 
+                  }}
+                >
+                  ${vehicle.price.toLocaleString()}
+                </Typography>
+              </Box>
+            )}
+          </Box>
+        )}
+
         {/* Кнопка запчастин для донорів */}
         {type === 'donor' && (
           <Box sx={{ display: 'flex', gap: 1, mt: 2 }}>

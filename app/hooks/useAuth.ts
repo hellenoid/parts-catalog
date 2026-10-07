@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 export function useAuth() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [user, setUser] = useState<any>(null);
   const router = useRouter();
 
   useEffect(() => {
@@ -17,7 +18,9 @@ export function useAuth() {
         });
 
         if (response.ok) {
+          const data = await response.json();
           setIsAuthenticated(true);
+          setUser(data.user);
           setIsLoading(false);
         } else {
           // Якщо перша спроба не вдалася і це може бути через затримку cookie, спробуємо ще раз
@@ -27,6 +30,7 @@ export function useAuth() {
             return checkAuth(retryCount + 1);
           }
           setIsAuthenticated(false);
+          setUser(null);
           setIsLoading(false);
           // Якщо користувач не авторизований і не на сторінці входу, перенаправляємо
           if (window.location.pathname !== '/login') {
@@ -42,6 +46,7 @@ export function useAuth() {
           return checkAuth(retryCount + 1);
         }
         setIsAuthenticated(false);
+        setUser(null);
         setIsLoading(false);
         if (window.location.pathname !== '/login') {
           const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
@@ -53,5 +58,9 @@ export function useAuth() {
     checkAuth();
   }, [router]);
 
-  return { isAuthenticated, isLoading };
+  const hasPermission = (permission: string): boolean => {
+    return user?.permissions?.[permission] === true;
+  };
+
+  return { isAuthenticated, isLoading, user, hasPermission };
 }

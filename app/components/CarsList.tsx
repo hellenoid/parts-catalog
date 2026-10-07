@@ -66,11 +66,12 @@ interface CarsListProps {
   hasMore: boolean;
   loadMore: () => void;
   onCarClick?: (car: Car) => void;
+  onEdit?: (car: Car) => void;
   isTabSwitching?: boolean;
   dataLoaded?: boolean;
 }
 
-const CarsList: React.FC<CarsListProps> = ({ cars, loading, isLoadingMore, hasMore, loadMore, onCarClick, isTabSwitching, dataLoaded }) => {
+const CarsList: React.FC<CarsListProps> = ({ cars, loading, isLoadingMore, hasMore, loadMore, onCarClick, onEdit, isTabSwitching, dataLoaded }) => {
   const router = useRouter();
   const [copySuccess, setCopySuccess] = useState(false);
 
@@ -163,6 +164,7 @@ const CarsList: React.FC<CarsListProps> = ({ cars, loading, isLoadingMore, hasMo
                 ...car,
                 bodyType: car.body, // Маппінг body -> bodyType
                 images: car.images || [],
+                cloudinaryImages: car.cloudinaryImages || [],
                 brand: car.brand,
                 modelName: car.modelName,
                 year: car.year,
@@ -178,6 +180,7 @@ const CarsList: React.FC<CarsListProps> = ({ cars, loading, isLoadingMore, hasMo
               }}
               type="donor"
               onCardClick={onCarClick}
+              onEdit={onEdit}
               onPartsClick={(car) => {
                 // Перехід до каталогу запчастин за номером донора
                 if (car.donorNumber) {

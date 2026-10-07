@@ -1881,9 +1881,10 @@ export default function RestoredPage() {
             const formData = new FormData();
             formData.append('file', fileData.file);
             formData.append('carNumber', carForm.restoredNumber);
+            formData.append('carType', 'restored');
             formData.append('imageIndex', String(imageIndex));
 
-            const response = await fetch('/api/cars-restored/upload-image', {
+            const response = await fetch('/api/upload-image', {
               method: 'POST',
               credentials: 'include',
               body: formData,
@@ -2112,7 +2113,7 @@ export default function RestoredPage() {
 
     try {
       // Видаляємо з Cloudinary
-      const response = await fetch(`/api/cars-restored/upload-image?publicId=${cloudinaryImageToDelete.image.publicId}`, {
+      const response = await fetch(`/api/upload-image?publicId=${cloudinaryImageToDelete.image.publicId}`, {
         method: 'DELETE',
         credentials: 'include',
       });

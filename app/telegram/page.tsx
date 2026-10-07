@@ -257,9 +257,14 @@ export default function TelegramPage() {
         const freeAvailability = found.availability?.free || 0;
         const priceUsd = String(found.price ?? "");
         const priceUa = dollarRate && found.price ? Math.ceil((found.price * dollarRate) / 5) * 5 : "";
+        // Якщо назва з OE бази або не має side/position - використовуємо getPartDisplayName
+        // Якщо назва вже має side/position - беремо як є без дублювання
+        const displayName = found.oeNameApplied || (!found.side && !found.position)
+          ? getPartDisplayName(found)
+          : (found.nameUa || found.name || "");
         setPartForm(f => f.id === currentId ? {
           id: currentId,
-          name: getPartDisplayName(found),
+          name: displayName,
           price: priceUsd,
           priceUa: String(priceUa),
           brand: found.brand || "",

@@ -388,7 +388,7 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
   };
 
   const triggerCreate = () => {
-    // Викликатимемо глобальну функцію з restored/page.tsx
+    // Викликатимемо глобальну функцію з restored/page.tsx або donors/page.tsx
     if (typeof window !== 'undefined' && (window as any).handleAddCar) {
       (window as any).handleAddCar();
     }
@@ -399,6 +399,14 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
     // Викликатимемо глобальну функцію з restored/page.tsx
     if (typeof window !== 'undefined' && (window as any).handleOpenReportDialog) {
       (window as any).handleOpenReportDialog();
+    }
+    handleCloseMenu();
+  };
+
+  const triggerDonorsCreate = () => {
+    // Викликатимемо глобальну функцію з donors/page.tsx
+    if (typeof window !== 'undefined' && (window as any).handleAddCar) {
+      (window as any).handleAddCar();
     }
     handleCloseMenu();
   };
@@ -627,6 +635,7 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
                       if (pathname.startsWith('/admin/years')) return 'import-file-years';
                       if (pathname.startsWith('/admin/brand-models')) return 'import-file-brand-models';
                       if (pathname.startsWith('/admin/currency-rates')) return 'import-currency-rates-file-menu';
+                      if (pathname === '/donors') return 'donors-file-upload';
                       return null;
                     };
                     
@@ -656,6 +665,17 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
           
           {/* Іконка меню для сторінки на продаж - тільки з дозволом createRestored */}
           {pathname === '/restored' && userPermissions?.createRestored && (
+            <IconButton
+              color="inherit"
+              onClick={handleOpenMenu}
+              aria-label="Імпорт/Експорт"
+            >
+              <MoreVertIcon />
+            </IconButton>
+          )}
+
+          {/* Іконка меню для сторінки донорів - тільки з дозволом carsDonorsEdit */}
+          {pathname === '/donors' && userPermissions?.carsDonorsEdit && (
             <IconButton
               color="inherit"
               onClick={handleOpenMenu}
@@ -779,6 +799,179 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
               Імпорт/Експорт
             </Typography>
             <ArrowForwardIosIcon sx={{ fontSize: 18, opacity: 0.7 }} />
+          </MenuItem>
+        </Menu>
+      )}
+
+      {/* Меню для сторінки донорів - тільки з дозволом carsDonorsEdit */}
+      {pathname === '/donors' && userPermissions?.carsDonorsEdit && (
+        <Menu
+          id="donors-menu"
+          anchorEl={anchorEl}
+          open={openMenu}
+          onClose={() => {
+            handleCloseMenu();
+            handleCloseSubmenu();
+          }}
+          MenuListProps={{
+            'aria-labelledby': 'basic-button',
+            sx: {
+              py: 1,
+              px: 1,
+              minWidth: 220,
+              '& .MuiMenuItem-root': {
+                mx: 0.5,
+              }
+            }
+          }}
+          transformOrigin={{
+            horizontal: 'right',
+            vertical: 'top',
+          }}
+          anchorOrigin={{
+            horizontal: 'right',
+            vertical: 'bottom',
+          }}
+        >
+          <MenuItem
+            onClick={triggerDonorsCreate}
+            sx={{
+              py: 1.5,
+              borderRadius: 1,
+              '&:hover': {
+                backgroundColor: 'primary.main',
+                color: 'white',
+                '& .MuiSvgIcon-root': {
+                  color: 'white'
+                }
+              }
+            }}
+          >
+            <AddIcon sx={{ mr: 1.5, fontSize: 22 }} />
+            <Typography variant="body2" fontWeight="medium">
+              Додати донора
+            </Typography>
+          </MenuItem>
+          <MenuItem
+            onClick={handleOpenSubmenu}
+            sx={{
+              py: 1.5,
+              borderRadius: 1,
+              '&:hover': {
+                backgroundColor: 'success.main',
+                color: 'white',
+                '& .MuiSvgIcon-root': {
+                  color: 'white'
+                }
+              }
+            }}
+          >
+            <DownloadIcon sx={{ mr: 1.5, fontSize: 22 }} />
+            <Typography variant="body2" fontWeight="medium" sx={{ flexGrow: 1 }}>
+              Імпорт/Експорт
+            </Typography>
+            <ArrowForwardIosIcon sx={{ fontSize: 18, opacity: 0.7 }} />
+          </MenuItem>
+        </Menu>
+      )}
+
+      {/* Підменю імпорту/експорту для донорів */}
+      {pathname === '/donors' && userPermissions?.carsDonorsEdit && (
+        <Menu
+          id="donors-import-export-submenu"
+          anchorEl={submenuAnchorEl}
+          open={openSubmenu}
+          onClose={() => {
+            handleCloseSubmenu();
+            handleCloseMenu();
+          }}
+          MenuListProps={{
+            'aria-labelledby': 'donors-menu',
+            sx: {
+              py: 1,
+              px: 1,
+              minWidth: 180,
+            }
+          }}
+          transformOrigin={{
+            horizontal: 'right',
+            vertical: 'top',
+          }}
+          anchorOrigin={{
+            horizontal: 'left',
+            vertical: 'top',
+          }}
+        >
+          <Box sx={{ px: 1.5, py: 1 }}>
+            <Typography variant="caption" color="text.secondary" sx={{ textTransform: 'uppercase', fontWeight: 'bold', letterSpacing: 0.5 }}>
+              Експорт даних
+            </Typography>
+          </Box>
+          <MenuItem
+            onClick={triggerExportToCSV}
+            sx={{
+              py: 1.5,
+              borderRadius: 1,
+              mx: 0.5,
+              '&:hover': {
+                backgroundColor: 'info.main',
+                color: 'white',
+                '& .MuiSvgIcon-root': {
+                  color: 'white'
+                }
+              }
+            }}
+          >
+            <DownloadIcon sx={{ mr: 1.5, fontSize: 22 }} />
+            <Typography variant="body2" fontWeight="medium">
+              Завантажити CSV
+            </Typography>
+          </MenuItem>
+          <MenuItem
+            onClick={triggerExportToXLSX}
+            sx={{
+              py: 1.5,
+              borderRadius: 1,
+              mx: 0.5,
+              '&:hover': {
+                backgroundColor: 'info.main',
+                color: 'white',
+                '& .MuiSvgIcon-root': {
+                  color: 'white'
+                }
+              }
+            }}
+          >
+            <DownloadIcon sx={{ mr: 1.5, fontSize: 22 }} />
+            <Typography variant="body2" fontWeight="medium">
+              Завантажити XLSX
+            </Typography>
+          </MenuItem>
+          <Box sx={{ px: 1.5, py: 1, mt: 1 }}>
+            <Typography variant="caption" color="text.secondary" sx={{ textTransform: 'uppercase', fontWeight: 'bold', letterSpacing: 0.5 }}>
+              Імпорт даних
+            </Typography>
+          </Box>
+          <MenuItem
+            onClick={triggerImport}
+            sx={{
+              py: 1.5,
+              borderRadius: 1,
+              mx: 0.5,
+              mb: 1,
+              '&:hover': {
+                backgroundColor: 'warning.main',
+                color: 'white',
+                '& .MuiSvgIcon-root': {
+                  color: 'white'
+                }
+              }
+            }}
+          >
+            <UploadIcon sx={{ mr: 1.5, fontSize: 22 }} />
+            <Typography variant="body2" fontWeight="medium">
+              Оновити БД з файлу
+            </Typography>
           </MenuItem>
         </Menu>
       )}

@@ -16,6 +16,7 @@ export async function POST(request: NextRequest) {
     const formData = await request.formData();
     const file = formData.get('file') as File;
     const carNumber = formData.get('carNumber') as string;
+    const carType = formData.get('carType') as string; // 'donor' або 'restored'
     const imageIndex = formData.get('imageIndex') as string;
 
     if (!file) {
@@ -28,6 +29,13 @@ export async function POST(request: NextRequest) {
     if (!carNumber) {
       return NextResponse.json(
         { error: 'Номер автомобіля не надано' },
+        { status: 400 }
+      );
+    }
+
+    if (!carType || !['donor', 'restored'].includes(carType)) {
+      return NextResponse.json(
+        { error: 'Тип автомобіля не вказано або некоректний (donor або restored)' },
         { status: 400 }
       );
     }
@@ -53,10 +61,10 @@ export async function POST(request: NextRequest) {
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
-    // Формуємо назву файлу: /cars/restored/[Номер автомобіля]/номер_автомобіля_01.jpg
+    // Формуємо назву файлу: /cars/[тип]/[Номер автомобіля]/номер_автомобіля_01.jpg
     const index = imageIndex ? parseInt(imageIndex) : 1;
     const paddedIndex = String(index).padStart(2, '0');
-    const folder = `cars/restored/${carNumber}`;
+    const folder = `cars/${carType}/${carNumber}`;
     const publicId = `${carNumber}_${paddedIndex}`;
 
     // Завантаження в Cloudinary

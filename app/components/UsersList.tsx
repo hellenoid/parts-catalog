@@ -92,7 +92,9 @@ export default function UsersList() {
     role: 'admin' as UserRole,
     permissions: {
       catalog: true,
+      catalogEdit: false,
       carsDonors: true,
+      carsDonorsEdit: false,
       carsRestored: true,
       createRestored: false, // Дозвіл на створення карток автомобілів на продаж
       admin: false,
@@ -123,6 +125,7 @@ export default function UsersList() {
       catalog: true,
       catalogEdit: false,
       carsDonors: true,
+      carsDonorsEdit: false,
       carsRestored: true,
       createRestored: false,
       admin: false,
@@ -153,6 +156,7 @@ export default function UsersList() {
         catalog: role.permissions.catalog ?? defaultPermissions.catalog,
         catalogEdit: role.permissions.catalogEdit ?? defaultPermissions.catalogEdit,
         carsDonors: role.permissions.carsDonors ?? role.permissions.cars ?? defaultPermissions.carsDonors,
+        carsDonorsEdit: role.permissions.carsDonorsEdit ?? defaultPermissions.carsDonorsEdit,
         carsRestored: role.permissions.carsRestored ?? role.permissions.cars ?? defaultPermissions.carsRestored,
         createRestored: role.permissions.createRestored ?? defaultPermissions.createRestored,
         admin: role.permissions.admin ?? defaultPermissions.admin,
@@ -182,6 +186,7 @@ export default function UsersList() {
         return {
           ...defaultPermissions,
           catalogEdit: true,
+          carsDonorsEdit: true,
           createRestored: true,
           admin: true,
           users: true,
@@ -195,12 +200,16 @@ export default function UsersList() {
           shipments: true,
           shipmentsView: true,
           shipmentsEdit: true,
-          shipmentsViewScope: 'all'
+          shipmentsViewScope: 'all',
+          sales: true,
+          salesView: true,
+          salesEdit: true
         };
       case 'admin':
         return {
           ...defaultPermissions,
           catalogEdit: true,
+          carsDonorsEdit: true,
           createRestored: true,
           admin: true,
           users: true,
@@ -302,6 +311,7 @@ export default function UsersList() {
         catalog: user.permissions.catalog ?? true,
         catalogEdit: (user.permissions as any).catalogEdit ?? false as any,
         carsDonors: user.permissions.carsDonors ?? true,
+        carsDonorsEdit: (user.permissions as any).carsDonorsEdit ?? false,
         carsRestored: user.permissions.carsRestored ?? true,
         createRestored: user.permissions.createRestored ?? false,
         admin: user.permissions.admin ?? false,
@@ -355,6 +365,7 @@ export default function UsersList() {
             catalog: true,
             catalogEdit: false,
             carsDonors: true,
+            carsDonorsEdit: false,
             carsRestored: true,
             createRestored: false,
             admin: false,
@@ -496,6 +507,7 @@ export default function UsersList() {
                 catalog: true,
                 catalogEdit: false,
                 carsDonors: true,
+                carsDonorsEdit: false,
                 carsRestored: true,
                 createRestored: false,
                 admin: false,
@@ -779,7 +791,7 @@ export default function UsersList() {
                 <FormControlLabel
                   control={
                     <Switch
-                      checked={formData.permissions.catalog}
+                      checked={formData.permissions.catalog ?? false}
                       onChange={(e) => setFormData({
                         ...formData,
                         permissions: { ...formData.permissions, catalog: e.target.checked }
@@ -791,7 +803,7 @@ export default function UsersList() {
                 <FormControlLabel
                   control={
                     <Switch
-                      checked={(formData.permissions as any).catalogEdit || false}
+                      checked={(formData.permissions as any).catalogEdit ?? false}
                       onChange={(e) => setFormData({
                         ...formData,
                         permissions: { ...formData.permissions, catalogEdit: e.target.checked } as any
@@ -811,7 +823,7 @@ export default function UsersList() {
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={formData.permissions.carsDonors}
+                        checked={formData.permissions.carsDonors ?? false}
                         onChange={(e) => setFormData({
                           ...formData,
                           permissions: { ...formData.permissions, carsDonors: e.target.checked }
@@ -820,10 +832,24 @@ export default function UsersList() {
                     }
                     label="Донори"
                   />
+                  <Box sx={{ pl: 2 }}>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={formData.permissions.carsDonorsEdit ?? false}
+                          onChange={(e) => setFormData({
+                            ...formData,
+                            permissions: { ...formData.permissions, carsDonorsEdit: e.target.checked }
+                          })}
+                      />
+                    }
+                      label="Редагування донорів"
+                    />
+                  </Box>
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={formData.permissions.carsRestored}
+                        checked={formData.permissions.carsRestored ?? false}
                         onChange={(e) => setFormData({
                           ...formData,
                           permissions: { ...formData.permissions, carsRestored: e.target.checked }
@@ -836,7 +862,7 @@ export default function UsersList() {
                     <FormControlLabel
                       control={
                         <Switch
-                          checked={formData.permissions.createRestored}
+                          checked={formData.permissions.createRestored ?? false}
                           onChange={(e) => setFormData({
                             ...formData,
                             permissions: { ...formData.permissions, createRestored: e.target.checked }
@@ -858,7 +884,7 @@ export default function UsersList() {
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={formData.permissions.incoming || false}
+                        checked={formData.permissions.incoming ?? false}
                         onChange={(e) => setFormData({
                           ...formData,
                           permissions: { ...formData.permissions, incoming: e.target.checked }
@@ -871,7 +897,7 @@ export default function UsersList() {
                     <FormControlLabel
                       control={
                         <Switch
-                          checked={formData.permissions.incomingEdit || false}
+                          checked={formData.permissions.incomingEdit ?? false}
                           onChange={(e) => setFormData({
                             ...formData,
                             permissions: { ...formData.permissions, incomingEdit: e.target.checked }
@@ -893,7 +919,7 @@ export default function UsersList() {
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={formData.permissions.shipmentsView || false}
+                        checked={formData.permissions.shipmentsView ?? false}
                         onChange={(e) => {
                           const checked = e.target.checked;
                           setFormData({
@@ -912,7 +938,7 @@ export default function UsersList() {
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={formData.permissions.shipmentsEdit || false}
+                        checked={formData.permissions.shipmentsEdit ?? false}
                         onChange={(e) => {
                           const checked = e.target.checked;
                           setFormData({
@@ -974,7 +1000,7 @@ export default function UsersList() {
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={formData.permissions.salesView || false}
+                        checked={formData.permissions.salesView ?? false}
                         onChange={(e) => {
                           const checked = e.target.checked;
                           setFormData({
@@ -993,7 +1019,7 @@ export default function UsersList() {
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={formData.permissions.salesEdit || false}
+                        checked={formData.permissions.salesEdit ?? false}
                         onChange={(e) => {
                           const checked = e.target.checked;
                           setFormData({
@@ -1012,7 +1038,7 @@ export default function UsersList() {
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={formData.permissions.sales || false}
+                        checked={formData.permissions.sales ?? false}
                         onChange={(e) => {
                           const checked = e.target.checked;
                           setFormData({
@@ -1041,7 +1067,7 @@ export default function UsersList() {
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={formData.permissions.admin}
+                        checked={formData.permissions.admin ?? false}
                         onChange={(e) => setFormData({
                           ...formData,
                           permissions: { ...formData.permissions, admin: e.target.checked }
@@ -1053,7 +1079,7 @@ export default function UsersList() {
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={formData.permissions.users}
+                        checked={formData.permissions.users ?? false}
                         onChange={(e) => setFormData({
                           ...formData,
                           permissions: { ...formData.permissions, users: e.target.checked }
@@ -1065,7 +1091,7 @@ export default function UsersList() {
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={formData.permissions.reports}
+                        checked={formData.permissions.reports ?? false}
                         onChange={(e) => setFormData({
                           ...formData,
                           permissions: { ...formData.permissions, reports: e.target.checked }
@@ -1077,7 +1103,7 @@ export default function UsersList() {
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={formData.permissions.settings}
+                        checked={formData.permissions.settings ?? false}
                         onChange={(e) => setFormData({
                           ...formData,
                           permissions: { ...formData.permissions, settings: e.target.checked }
@@ -1089,7 +1115,7 @@ export default function UsersList() {
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={formData.permissions.tools}
+                        checked={formData.permissions.tools ?? false}
                         onChange={(e) => setFormData({
                           ...formData,
                           permissions: { ...formData.permissions, tools: e.target.checked }
@@ -1109,7 +1135,7 @@ export default function UsersList() {
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={formData.permissions.profile}
+                        checked={formData.permissions.profile ?? false}
                         onChange={(e) => setFormData({
                           ...formData,
                           permissions: { ...formData.permissions, profile: e.target.checked }
@@ -1121,7 +1147,7 @@ export default function UsersList() {
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={formData.permissions.manageRoles}
+                        checked={formData.permissions.manageRoles ?? false}
                         onChange={(e) => setFormData({
                           ...formData,
                           permissions: { ...formData.permissions, manageRoles: e.target.checked }
@@ -1133,7 +1159,7 @@ export default function UsersList() {
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={formData.permissions.telegram}
+                        checked={formData.permissions.telegram ?? false}
                         onChange={(e) => setFormData({
                           ...formData,
                           permissions: { ...formData.permissions, telegram: e.target.checked }

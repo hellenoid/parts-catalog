@@ -54,7 +54,7 @@ export async function GET(request: Request) {
 
       // Додаємо фільтр по поставці, якщо вказано
       if (supply && supply !== 'all') {
-        matchConditions.push({ supply: new RegExp(supply, 'i') } as any);
+        matchConditions.push({ supply: supply } as any);
       }
 
       const matchQuery = {
@@ -64,7 +64,13 @@ export async function GET(request: Request) {
       // Визначаємо сортування
       let sortCriteria: any = { brand: 1, modelName: 1, year: -1, vin: 1 };
       if (sortBy === 'date') {
-        sortCriteria = { createdAt: -1 };
+        sortCriteria = { createdAt: -1, brand: 1, modelName: 1, year: -1, vin: 1 };
+      } else if (sortBy === 'supply') {
+        sortCriteria = { supply: 1, brand: 1, modelName: 1, year: -1, vin: 1 };
+      } else if (sortBy === 'supply-desc') {
+        sortCriteria = { supply: -1, brand: 1, modelName: 1, year: -1, vin: 1 };
+      } else if (sortBy === 'brand') {
+        sortCriteria = { brand: 1, modelName: 1, year: -1, vin: 1 };
       }
 
       const pipeline: any[] = [
@@ -126,7 +132,7 @@ export async function GET(request: Request) {
         if (engine) andConditions.push({ engine: new RegExp(engine, 'i') });
         if (color) andConditions.push({ color: new RegExp(color, 'i') });
         if (donorNumber) andConditions.push({ donorNumber: new RegExp(donorNumber, 'i') });
-        if (supply && supply !== 'all') andConditions.push({ supply: new RegExp(supply, 'i') });
+        if (supply && supply !== 'all') andConditions.push({ supply: supply });
         if (carType) {
           if (carType === 'donor') {
             // Для донорів показуємо всі автомобілі (включно з тими, що не мають carType)
@@ -149,7 +155,13 @@ export async function GET(request: Request) {
         // Визначаємо сортування для не-пошукових запитів
         let sortCriteria: any = { brand: 1, modelName: 1, year: -1, vin: 1 };
         if (sortBy === 'date') {
-          sortCriteria = { createdAt: -1 };
+          sortCriteria = { createdAt: -1, brand: 1, modelName: 1, year: -1, vin: 1 };
+        } else if (sortBy === 'supply') {
+          sortCriteria = { supply: 1, brand: 1, modelName: 1, year: -1, vin: 1 };
+        } else if (sortBy === 'supply-desc') {
+          sortCriteria = { supply: -1, brand: 1, modelName: 1, year: -1, vin: 1 };
+        } else if (sortBy === 'brand') {
+          sortCriteria = { brand: 1, modelName: 1, year: -1, vin: 1 };
         }
 
         const cars = await Car.aggregate([
@@ -202,7 +214,40 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { brand, modelName, carType, donorNumber, year, engine, color, price, description } = body;
+    const { checkDuplicate, vin, donorNumber, excludeId } = body;
+
+    // Check for duplicates mode
+    if (checkDuplicate) {
+      await connectDB();
+      const query: any = {
+        $and: []
+      };
+
+      if (vin) {
+        query.$and.push({ vin: vin });
+      }
+      if (donorNumber) {
+        query.$and.push({ donorNumber: donorNumber });
+      }
+      if (excludeId) {
+        query.$and.push({ _id: { $ne: excludeId } });
+      }
+
+      // Also filter by donor type
+      query.$and.push({
+        $or: [
+          { carType: 'donor' },
+          { carType: { $exists: false } },
+          { carType: null }
+        ]
+      });
+
+      const duplicate = await Car.findOne(query);
+      return NextResponse.json({ exists: !!duplicate, duplicate });
+    }
+
+    // Create car mode
+    const { brand, modelName, carType, donorNumber: donorNumberCreate, year, engine, color, price, description, body: carBody, equipment, driveTrain, transmissionType, transmissionModel, steeringWheel, storage, status, vin: vinCreate, mileage, mileageUnit, note, supply, images, cloudinaryImages } = body;
 
     if (!brand || !modelName) {
       return NextResponse.json({ error: 'Марка та модель є обов\'язковими полями' }, { status: 400 });
@@ -214,13 +259,27 @@ export async function POST(request: Request) {
       brand,
       modelName,
       carType: carType || 'donor',
-      donorNumber,
+      donorNumber: donorNumberCreate,
       year,
       engine,
       color,
-      price: price ? parseFloat(price) : undefined,
+      price: price !== undefined && price !== null && price !== '' ? parseFloat(price) : undefined,
       description,
-      images: [],
+      body: carBody,
+      equipment,
+      driveTrain,
+      transmissionType,
+      transmissionModel,
+      steeringWheel,
+      storage,
+      status,
+      vin: vinCreate,
+      mileage: mileage !== undefined && mileage !== null && mileage !== '' ? parseFloat(mileage) : undefined,
+      mileageUnit,
+      note,
+      supply,
+      images: images || [],
+      cloudinaryImages: cloudinaryImages || [],
       active: true
     });
 
@@ -230,6 +289,68 @@ export async function POST(request: Request) {
   } catch (error) {
     return NextResponse.json(
       { error: 'Помилка при створенні автомобіля' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PUT(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id');
+
+    if (!id) {
+      return NextResponse.json({ error: 'ID автомобіля є обов\'язковим' }, { status: 400 });
+    }
+
+    const body = await request.json();
+    const { brand, modelName, carType, donorNumber, year, engine, color, price, description, body: carBody, equipment, driveTrain, transmissionType, transmissionModel, steeringWheel, storage, status, vin, mileage, mileageUnit, note, supply, images, cloudinaryImages } = body;
+
+    if (!brand || !modelName) {
+      return NextResponse.json({ error: 'Марка та модель є обов\'язковими полями' }, { status: 400 });
+    }
+
+    await connectDB();
+
+    const updatedCar = await Car.findByIdAndUpdate(
+      id,
+      {
+        brand,
+        modelName,
+        carType: carType || 'donor',
+        donorNumber,
+        year,
+        engine,
+        color,
+        price: price !== undefined && price !== null && price !== '' ? parseFloat(price) : undefined,
+        description,
+        body: carBody,
+        equipment,
+        driveTrain,
+        transmissionType,
+        transmissionModel,
+        steeringWheel,
+        storage,
+        status,
+        vin,
+        mileage: mileage !== undefined && mileage !== null && mileage !== '' ? parseFloat(mileage) : undefined,
+        mileageUnit,
+        note,
+        supply,
+        images: images || [],
+        cloudinaryImages: cloudinaryImages || [],
+      },
+      { new: true, runValidators: true }
+    );
+
+    if (!updatedCar) {
+      return NextResponse.json({ error: 'Автомобіль не знайдено' }, { status: 404 });
+    }
+
+    return NextResponse.json(updatedCar);
+  } catch (error) {
+    return NextResponse.json(
+      { error: 'Помилка при оновленні автомобіля' },
       { status: 500 }
     );
   }
