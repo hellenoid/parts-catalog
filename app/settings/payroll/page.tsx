@@ -542,7 +542,6 @@ export default function PayrollPage() {
   };
 
   // Рік починається з 2022 і автоматично додаються наступні
-  // Додаємо +1 рік вперед для можливості планування
   // Використовуємо useMemo для уникнення hydration помилок
   // Використовуємо функцію для отримання поточного року, щоб уникнути помилок гідратації
   const getCurrentYear = () => {
@@ -551,16 +550,73 @@ export default function PayrollPage() {
     }
     return 2024; // Фіксоване значення для SSR
   };
+  const getCurrentMonth = () => {
+    if (typeof window !== 'undefined') {
+      return new Date().getMonth() + 1;
+    }
+    return 1;
+  };
   const currentYear = getCurrentYear();
-  const startYear = 2022;
+  const currentMonth = getCurrentMonth();
+
+  /** Період ще не настав (майбутній рік/місяць) */
+  const isFuturePeriod = (year: number, month: number) =>
+    year > currentYear || (year === currentYear && month > currentMonth);
+
+  /** Можна відкрити період: не майбутній і (є дані або це поточний місяць для заповнення) */
+  const isPeriodSelectable = (year: number, month: number) => {
+    if (isFuturePeriod(year, month)) return false;
+    if (year === currentYear && month === currentMonth) return true;
+    const monthsForYear = yearMonths[year] || [];
+    return monthsForYear.includes(month);
+  };
+
+  const findAdjacentSelectablePeriod = (year: number, month: number, direction: -1 | 1) => {
+    let y = year;
+    let m = month + direction;
+    if (m < 1) {
+      m = 12;
+      y -= 1;
+    } else if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+
+    // Шукаємо найближчий дозволений період у напрямку (макс. 24 кроки — 2 роки)
+    for (let i = 0; i < 24; i++) {
+      if (isPeriodSelectable(y, m)) {
+        return { year: y, month: m };
+      }
+      m += direction;
+      if (m < 1) {
+        m = 12;
+        y -= 1;
+      } else if (m > 12) {
+        m = 1;
+        y += 1;
+      }
+      if (y < 2022 || (direction === 1 && isFuturePeriod(y, m))) {
+        break;
+      }
+    }
+    return null;
+  };
+
+  const canGoPrevPeriod = !!findAdjacentSelectablePeriod(selectedYear, selectedMonth, -1);
+  const canGoNextPeriod = !!findAdjacentSelectablePeriod(selectedYear, selectedMonth, 1);
   
   // Використовуємо динамічний список років на основі реальних даних
   // Якщо дані ще не завантажені, використовуємо поточний рік
+  // Майбутні роки не показуємо
   const years = React.useMemo(() => {
     if (!isHydrated || availableYears.length === 0) {
       return [currentYear];
     }
-    return availableYears;
+    const filtered = availableYears.filter((y) => y <= currentYear);
+    if (!filtered.includes(currentYear)) {
+      return [...filtered, currentYear].sort((a, b) => b - a);
+    }
+    return filtered;
   }, [isHydrated, availableYears, currentYear]);
   
   // Завантажуємо значення з localStorage після гідратації
@@ -589,6 +645,28 @@ export default function PayrollPage() {
       localStorage.setItem('payroll_month', selectedMonth.toString());
     }
   }, [selectedYear, selectedMonth, isHydrated]);
+
+  // Якщо збережений/обраний період майбутній або без даних — повертаємось на поточний місяць
+  useEffect(() => {
+    if (!isHydrated || Object.keys(yearMonths).length === 0) return;
+    if (isPeriodSelectable(selectedYear, selectedMonth)) return;
+
+    if (!isFuturePeriod(currentYear, currentMonth) && isPeriodSelectable(currentYear, currentMonth)) {
+      setSelectedYear(currentYear);
+      setSelectedMonth(currentMonth);
+      return;
+    }
+
+    // Шукаємо найближчий минулий заповнений період
+    const prev = findAdjacentSelectablePeriod(currentYear, currentMonth, -1);
+    if (prev) {
+      setSelectedYear(prev.year);
+      setSelectedMonth(prev.month);
+    } else {
+      setSelectedYear(currentYear);
+      setSelectedMonth(currentMonth);
+    }
+  }, [isHydrated, yearMonths, selectedYear, selectedMonth, currentYear, currentMonth]);
 
   // Окремий useEffect для збереження viewMode
   useEffect(() => {
@@ -761,6 +839,7 @@ export default function PayrollPage() {
 
   useEffect(() => {
     fetchUserPermissions();
+    loadAvailableYearsAndMonths();
   }, []);
 
   // Функція для очищення всіх кешів
@@ -1257,6 +1336,12 @@ export default function PayrollPage() {
       if (autoAddedRef.current === periodKey) {
         return;
       }
+
+      // Не створюємо / не доповнюємо відомості для майбутніх або недоступних періодів
+      if (!isPeriodSelectable(selectedYear, selectedMonth)) {
+        autoAddedRef.current = periodKey;
+        return;
+      }
       
       // Перевіряємо, чи обраний місяць є наступним після поточного
       const currentDate = new Date();
@@ -1532,6 +1617,8 @@ export default function PayrollPage() {
         setLoading(true);
       }
       previousMonthUSDRef.current = {};
+      // Оновлюємо список доступних періодів при кожному завантаженні даних
+      await loadAvailableYearsAndMonths();
       const response = await fetch(`/api/payroll?year=${selectedYear}&month=${selectedMonth}`, {
         credentials: 'include',
       });
@@ -4164,9 +4251,23 @@ export default function PayrollPage() {
               <FormControl fullWidth>
                 <InputLabel>Рік</InputLabel>
                 <Select
-                  value={selectedYear}
+                  value={years.includes(selectedYear) ? selectedYear : (years[0] ?? currentYear)}
                   label="Рік"
-                  onChange={(e) => setSelectedYear(Number(e.target.value))}
+                  onChange={(e) => {
+                    const newYear = Number(e.target.value);
+                    setSelectedYear(newYear);
+                    // Якщо поточний місяць у новому році недоступний — беремо останній доступний
+                    if (!isPeriodSelectable(newYear, selectedMonth)) {
+                      const monthsForYear = (yearMonths[newYear] || [])
+                        .filter((m) => !isFuturePeriod(newYear, m))
+                        .sort((a, b) => b - a);
+                      if (monthsForYear.length > 0) {
+                        setSelectedMonth(monthsForYear[0]);
+                      } else if (newYear === currentYear) {
+                        setSelectedMonth(currentMonth);
+                      }
+                    }
+                  }}
                 >
                   {years.map((year: number) => (
                     <MenuItem key={year} value={year}>{year}</MenuItem>
@@ -4178,16 +4279,14 @@ export default function PayrollPage() {
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <IconButton
                   onClick={() => {
-                    let newMonth = selectedMonth - 1;
-                    let newYear = selectedYear;
-                    if (newMonth === 0) {
-                      newMonth = 12;
-                      newYear = selectedYear - 1;
-                    }
-                    setSelectedMonth(newMonth);
-                    setSelectedYear(newYear);
+                    const prev = findAdjacentSelectablePeriod(selectedYear, selectedMonth, -1);
+                    if (!prev) return;
+                    setSelectedMonth(prev.month);
+                    setSelectedYear(prev.year);
                   }}
+                  disabled={!canGoPrevPeriod}
                   color="primary"
+                  title="Попередній місяць"
                 >
                   <ChevronLeftIcon />
                 </IconButton>
@@ -4196,18 +4295,24 @@ export default function PayrollPage() {
                 <Select
                   value={selectedMonth}
                   label="Місяць"
-                  onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                  onChange={(e) => {
+                    const newMonth = Number(e.target.value);
+                    if (!isPeriodSelectable(selectedYear, newMonth)) return;
+                    setSelectedMonth(newMonth);
+                  }}
                 >
                   {monthNames.map((name, index) => {
                     const monthValue = index + 1;
+                    const selectable = isPeriodSelectable(selectedYear, monthValue);
                     const yearMonthsList = yearMonths[selectedYear] || [];
                     const hasData = yearMonthsList.includes(monthValue);
                     return (
                       <MenuItem 
                         key={monthValue} 
                         value={monthValue}
+                        disabled={!selectable}
                         sx={{
-                          color: hasData ? 'inherit' : 'text.secondary',
+                          color: selectable ? 'inherit' : 'text.disabled',
                           fontWeight: hasData ? 'inherit' : 'normal'
                         }}
                       >
@@ -4219,16 +4324,14 @@ export default function PayrollPage() {
               </FormControl>
                 <IconButton
                   onClick={() => {
-                    let newMonth = selectedMonth + 1;
-                    let newYear = selectedYear;
-                    if (newMonth > 12) {
-                      newMonth = 1;
-                      newYear = selectedYear + 1;
-                    }
-                    setSelectedMonth(newMonth);
-                    setSelectedYear(newYear);
+                    const next = findAdjacentSelectablePeriod(selectedYear, selectedMonth, 1);
+                    if (!next) return;
+                    setSelectedMonth(next.month);
+                    setSelectedYear(next.year);
                   }}
+                  disabled={!canGoNextPeriod}
                   color="primary"
+                  title="Наступний місяць"
                 >
                   <ChevronRightIcon />
                 </IconButton>
