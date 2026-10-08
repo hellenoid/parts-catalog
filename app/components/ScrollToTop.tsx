@@ -5,7 +5,7 @@ import { Fab, Zoom } from '@mui/material';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 
 interface ScrollToTopProps {
-  scrollableContainerRef?: RefObject<HTMLElement>;
+  scrollableContainerRef?: RefObject<HTMLElement | null>;
 }
 
 export default function ScrollToTop({ scrollableContainerRef }: ScrollToTopProps) {

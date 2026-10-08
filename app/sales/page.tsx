@@ -6,12 +6,12 @@ import { useRouter } from 'next/navigation';
 
 // Проста реалізація debounce поза компонентом
 const debounce = <T extends (...args: any[]) => any>(func: T, delay: number): T => {
-  const timeoutRef = useRef<NodeJS.Timeout>();
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
   return ((...args: any[]) => {
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current);
+    if (timeoutId) {
+      clearTimeout(timeoutId);
     }
-    timeoutRef.current = setTimeout(() => func(...args), delay);
+    timeoutId = setTimeout(() => func(...args), delay);
   }) as T;
 };
 import {

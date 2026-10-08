@@ -96,7 +96,7 @@ const OptimizedCurrencyRatesPage = () => {
   });
 
   // Debounced search
-  const searchTimeoutRef = useRef<NodeJS.Timeout>();
+  const searchTimeoutRef = useRef<NodeJS.Timeout | undefined>(undefined);
 
   // Функція завантаження даних з пагінацією
   const fetchCurrencyRates = useCallback(async (currentPage = 1, reset = false) => {

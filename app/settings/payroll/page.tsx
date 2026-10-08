@@ -7877,7 +7877,7 @@ export default function PayrollPage() {
                           return monthA - monthB;
                         });
 
-                        const rows: JSX.Element[] = [];
+                        const rows: React.JSX.Element[] = [];
 
                         sortedMonths.forEach((monthKey) => {
                           const [year, month] = monthKey.split('-').map(Number);
