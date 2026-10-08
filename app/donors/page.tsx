@@ -57,7 +57,6 @@ export default function DonorsPage() {
   const [searchInput, setSearchInput] = useState('');
   const [universalSearch, setUniversalSearch] = useState('');
   const [selectedSupply, setSelectedSupply] = useState('all');
-  const [selectedSort, setSelectedSort] = useState('date');
   const [supplies, setSupplies] = useState<any[]>([]);
   const [cars, setCars] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -135,7 +134,6 @@ export default function DonorsPage() {
     setSearchInput('');
     setUniversalSearch('');
     setSelectedSupply('all');
-    setSelectedSort('date');
   };
 
   const handleAddCar = () => {
@@ -272,7 +270,7 @@ export default function DonorsPage() {
         setPage(0);
         setCars([]);
         setHasMore(true);
-        fetchCars(0, universalSearch, selectedSupply, selectedSort);
+        fetchCars(0, universalSearch, selectedSupply);
       } else {
         const error = await response.json();
         showNotification(error.error || 'Помилка при збереженні автомобіля', 'error');
@@ -283,7 +281,7 @@ export default function DonorsPage() {
     }
   };
 
-  const fetchCars = useCallback(async (pageNum: number, currentSearch: string, currentSupply: string = selectedSupply, sortBy: string = selectedSort) => {
+  const fetchCars = useCallback(async (pageNum: number, currentSearch: string, currentSupply: string = selectedSupply) => {
     setIsLoadingMore(pageNum > 0);
     const params = new URLSearchParams({
       skip: (pageNum * 20).toString(),
@@ -299,8 +297,7 @@ export default function DonorsPage() {
       params.append('supply', currentSupply);
     }
 
-    // Додаємо параметр сортування
-    params.append('sortBy', sortBy);
+    params.append('sortBy', 'date');
 
     const res = await fetch(`/api/cars?${params.toString()}`);
     const data = await res.json();
@@ -316,7 +313,7 @@ export default function DonorsPage() {
     setPage(pageNum);
 
     setIsLoadingMore(false);
-  }, [selectedSupply, selectedSort]);
+  }, [selectedSupply]);
 
   const fetchSupplies = async () => {
     try {
@@ -593,7 +590,7 @@ export default function DonorsPage() {
           setPage(0);
           setCars([]);
           setHasMore(true);
-          fetchCars(0, universalSearch, selectedSupply, selectedSort);
+          fetchCars(0, universalSearch, selectedSupply);
         } catch (error) {
           showNotification('Помилка при обробці файлу', 'error');
         }
@@ -605,7 +602,7 @@ export default function DonorsPage() {
     }
 
     e.target.value = '';
-  }, [showNotification, setPage, setCars, setHasMore, fetchCars, universalSearch, selectedSupply, selectedSort]);
+  }, [showNotification, setPage, setCars, setHasMore, fetchCars, universalSearch, selectedSupply]);
 
   // Register global functions for Navigation component
   useEffect(() => {
@@ -673,22 +670,13 @@ export default function DonorsPage() {
     }
   }, [selectedSupply]);
 
-  // Ефект для збереження вибору сортування в localStorage
-  useEffect(() => {
-    if (selectedSort !== undefined) {
-      localStorage.setItem('donorSelectedSort', selectedSort);
-    }
-  }, [selectedSort]);
-
   // Початкове завантаження даних
   useEffect(() => {
     const savedSearch = localStorage.getItem('donorUniversalSearch');
     const savedSupply = localStorage.getItem('donorSelectedSupply');
-    const savedSort = localStorage.getItem('donorSelectedSort');
 
     let initialSearch = '';
     let initialSupply = 'all';
-    let initialSort = 'date';
 
     if (savedSearch && savedSearch !== 'null') {
       initialSearch = savedSearch;
@@ -701,17 +689,12 @@ export default function DonorsPage() {
       setSelectedSupply(savedSupply);
     }
 
-    if (savedSort && savedSort !== 'null') {
-      initialSort = savedSort;
-      setSelectedSort(savedSort);
-    }
-
     setLoading(true);
     setCars([]);
     setPage(0);
     setHasMore(true);
 
-    fetchCars(0, initialSearch, initialSupply, initialSort).then(() => {
+    fetchCars(0, initialSearch, initialSupply).then(() => {
       setLoading(false);
       setSkipSearchEffect(false);
     });
@@ -726,10 +709,10 @@ export default function DonorsPage() {
     setPage(0);
     setHasMore(true);
 
-    fetchCars(0, universalSearch, selectedSupply, selectedSort).then(() => {
+    fetchCars(0, universalSearch, selectedSupply).then(() => {
       setLoading(false);
     });
-  }, [universalSearch, selectedSupply, selectedSort, fetchCars, skipSearchEffect]);
+  }, [universalSearch, selectedSupply, fetchCars, skipSearchEffect]);
 
   // Ефект для відновлення скролу по ID
   useLayoutEffect(() => {
@@ -794,22 +777,6 @@ export default function DonorsPage() {
                }}
            />
            <Chip label={`Знайдено: ${totalCars}`} sx={{ bgcolor: '#FFD600', color: '#333', fontWeight: 600, whiteSpace: 'nowrap' }} />
-           {hasPermission('carsDonorsEdit') && (
-             <IconButton
-               onClick={handleAddCar}
-               color="primary"
-               sx={{
-                 backgroundColor: 'primary.main',
-                 color: 'white',
-                 '&:hover': {
-                   backgroundColor: 'primary.dark',
-                 }
-               }}
-               aria-label="Додати автомобіль"
-             >
-               <AddIcon />
-             </IconButton>
-           )}
          </Box>
          
          {/* Фільтр поставки */}
@@ -846,17 +813,6 @@ export default function DonorsPage() {
              disableClearable={false}
              clearOnBlur={false}
            />
-           <FormControl size="small" sx={{ minWidth: 150 }}>
-             <InputLabel>Сортування</InputLabel>
-             <Select
-               value={selectedSort}
-               label="Сортування"
-               onChange={(e) => setSelectedSort(e.target.value)}
-             >
-               <MenuItem value="date">За датою</MenuItem>
-               <MenuItem value="brand">За маркою</MenuItem>
-             </Select>
-           </FormControl>
            <IconButton
              onClick={handleClearAll}
              color="secondary"
