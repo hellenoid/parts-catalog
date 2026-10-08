@@ -7501,7 +7501,7 @@ export default function SalesPage() {
               display: { xs: 'none', md: 'block' }
             }}>
               {/* Курс та За курсом */}
-              <Card sx={{ mb: 2, bgcolor: 'action.disabledBackground' }}>
+              <Card sx={{ mb: 2, bgcolor: 'background.paper' }}>
                 <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
                   <Grid container spacing={2}>
                     <Grid item xs={6}>
@@ -8102,7 +8102,7 @@ export default function SalesPage() {
               </Card>
 
               {/* Сума угоди, Повернено та Оплачено (без Екстра/Екстра+ у сумах) */}
-              <Card sx={{ mb: 2, bgcolor: 'action.disabledBackground' }}>
+              <Card sx={{ mb: 2, bgcolor: 'background.paper' }}>
                 <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
                   <Grid container spacing={2}>
                     <Grid item xs={4}>
@@ -8567,8 +8567,8 @@ export default function SalesPage() {
                           Екстра
                         </Box>
                         {/* Екстра + */}
-                        <Box sx={{ 
-                          width: '90px', 
+                        <Box sx={{
+                          width: '90px',
                           fontWeight: 600,
                           p: 0.5,
                           borderRight: '1px solid',
@@ -8577,7 +8577,7 @@ export default function SalesPage() {
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          bgcolor: 'action.disabledBackground',
+                          bgcolor: 'background.paper',
                           fontSize: '0.75rem'
                         }}>
                           Екстра +
@@ -10992,7 +10992,7 @@ export default function SalesPage() {
               size="small"
               onClick={() => setShipmentDetailsOpen(false)}
               sx={{
-                bgcolor: 'action.disabledBackground',
+                bgcolor: 'background.paper',
                 '&:hover': {
                   bgcolor: 'action.hover'
                 }
