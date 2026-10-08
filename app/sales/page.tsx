@@ -3205,7 +3205,7 @@ export default function SalesPage() {
             priceExtra: saleItem.priceExtra ?? 0,
             priceExtraPlus: saleItem.priceExtraPlus ?? 0,
             pricePercent: saleItem.pricePercent ?? 7,
-            available: saleItem.available !== undefined ? saleItem.available : (saleItem.partId ? undefined : 1),
+            available: saleItem.available !== undefined ? saleItem.available : (saleItem.partId ? undefined : undefined),
             returnedQuantity: saleItem.returnedQuantity || 0,
             // При завантаженні не встановлюємо прапорець - він буде встановлений тільки при ручній зміні
             isExtraManuallySet: false
@@ -4087,7 +4087,7 @@ export default function SalesPage() {
                 priceExtra: saleItem.priceExtra ?? 0,
                 priceExtraPlus: saleItem.priceExtraPlus ?? 0,
                 pricePercent: saleItem.pricePercent ?? 7,
-                available: localAvail !== undefined ? localAvail : (saleItem.partId ? undefined : 1),
+                available: localAvail !== undefined ? localAvail : (saleItem.partId ? undefined : undefined),
                 returnedQuantity: saleItem.returnedQuantity || 0,
                 isExtraManuallySet: false
               };
@@ -4453,7 +4453,7 @@ export default function SalesPage() {
               priceExtra: saleItem.priceExtra ?? 0,
               priceExtraPlus: saleItem.priceExtraPlus ?? 0,
               pricePercent: saleItem.pricePercent ?? 7,
-              available: localAvail !== undefined ? localAvail : (saleItem.partId ? undefined : 1),
+              available: localAvail !== undefined ? localAvail : (saleItem.partId ? undefined : undefined),
               returnedQuantity: saleItem.returnedQuantity || 0,
               isExtraManuallySet: false
             };
@@ -4776,7 +4776,7 @@ export default function SalesPage() {
               priceExtra: saleItem.priceExtra ?? 0,
               priceExtraPlus: saleItem.priceExtraPlus ?? 0,
               pricePercent: saleItem.pricePercent ?? 7,
-              available: localAvail !== undefined ? localAvail : (saleItem.partId ? undefined : 1),
+              available: localAvail !== undefined ? localAvail : (saleItem.partId ? undefined : undefined),
               returnedQuantity: saleItem.returnedQuantity || 0,
               isExtraManuallySet: false
             };
@@ -5040,7 +5040,7 @@ export default function SalesPage() {
               priceExtra: saleItem.priceExtra ?? 0,
               priceExtraPlus: saleItem.priceExtraPlus ?? 0,
               pricePercent: saleItem.pricePercent ?? 7,
-              available: localAvail !== undefined ? localAvail : (saleItem.partId ? undefined : 1),
+              available: localAvail !== undefined ? localAvail : (saleItem.partId ? undefined : undefined),
               returnedQuantity: saleItem.returnedQuantity || 0,
               isExtraManuallySet: false
             };
@@ -5438,7 +5438,9 @@ export default function SalesPage() {
         });
 
         itemsForTable2.forEach((item, index) => {
-          const nameCombined = `${item.itemNumber || ''} ${item.name || ''}`.trim();
+          // Додаємо кількість до назви, якщо більше 1
+          const quantitySuffix = item.effectiveQuantity > 1 ? ` ${item.effectiveQuantity}шт` : '';
+          const nameCombined = `${item.itemNumber || ''} ${item.name || ''}${quantitySuffix}`.trim();
 
           let address = '';
           if (deliveryMethod !== 'self-pickup') {
@@ -8703,23 +8705,23 @@ export default function SalesPage() {
                                   <EditableNumber
                                     value={item.quantity}
                                     onChange={(newValue) => {
-                                      const maxQuantity = item.available !== undefined ? item.available : Infinity;
+                                      const maxQuantity = item.partId && item.available !== undefined ? item.available : Infinity;
                                       if (newValue >= 1 && newValue <= maxQuantity) {
                                         updateSaleItem(item.id, { quantity: newValue });
                                       }
                                     }}
                                     min={1}
-                                    max={item.available !== undefined ? item.available : Infinity}
+                                    max={item.partId && item.available !== undefined ? item.available : Infinity}
                                   />
-                                  <IconButton 
+                                  <IconButton
                                     size="medium"
                                     onClick={() => {
-                                      const maxQuantity = item.available !== undefined ? item.available : Infinity;
+                                      const maxQuantity = item.partId && item.available !== undefined ? item.available : Infinity;
                                       if (item.quantity < maxQuantity) {
                                         updateSaleItem(item.id, { quantity: item.quantity + 1 });
                                       }
                                     }}
-                                    disabled={item.available !== undefined && item.quantity >= item.available}
+                                    disabled={item.partId && item.available !== undefined && item.quantity >= item.available}
                                     sx={{ width: 36, height: 36 }}
                                   >
                                     <AddIcon fontSize="small" />
@@ -8884,23 +8886,23 @@ export default function SalesPage() {
                           <EditableNumber
                             value={item.quantity}
                             onChange={(newValue) => {
-                              const maxQuantity = item.available !== undefined ? item.available : Infinity;
+                              const maxQuantity = item.partId && item.available !== undefined ? item.available : Infinity;
                               if (newValue >= 1 && newValue <= maxQuantity) {
                                 updateSaleItem(item.id, { quantity: newValue });
                               }
                             }}
                             min={1}
-                            max={item.available !== undefined ? item.available : Infinity}
+                            max={item.partId && item.available !== undefined ? item.available : Infinity}
                           />
-                          <IconButton 
+                          <IconButton
                             size="small"
                             onClick={() => {
-                              const maxQuantity = item.available !== undefined ? item.available : Infinity;
+                              const maxQuantity = item.partId && item.available !== undefined ? item.available : Infinity;
                               if (item.quantity < maxQuantity) {
                                 updateSaleItem(item.id, { quantity: item.quantity + 1 });
                               }
                             }}
-                            disabled={item.available !== undefined && item.quantity >= item.available}
+                            disabled={item.partId && item.available !== undefined && item.quantity >= item.available}
                           >
                             <AddIcon fontSize="small" />
                           </IconButton>
@@ -9471,9 +9473,9 @@ export default function SalesPage() {
               // Може бути один товар або масив товарів
               const itemsToAdd = Array.isArray(items) ? items : [items];
               
-              // Перевіряємо доступну кількість перед додаванням
+              // Перевіряємо доступну кількість перед додаванням (тільки для товарів з partId)
               const itemsWithInsufficientQuantity = itemsToAdd.filter((item: { partId?: string; itemNumber: string; name: string; quantity?: number; available?: number }) => {
-                if (item.available !== undefined && item.quantity && item.quantity > item.available) {
+                if (item.partId && item.available !== undefined && item.quantity && item.quantity > item.available) {
                   return true;
                 }
                 return false;
@@ -11653,9 +11655,9 @@ function AddItemToSaleDialog({
       };
     });
     
-    // Перевіряємо, чи всі товари мають достатню кількість
-    const itemsWithInsufficientQuantity = itemsToAdd.filter(item => 
-      item.available !== undefined && item.quantity > item.available
+    // Перевіряємо, чи всі товари мають достатню кількість (тільки для товарів з partId)
+    const itemsWithInsufficientQuantity = itemsToAdd.filter(item =>
+      item.partId && item.available !== undefined && item.quantity > item.available
     );
     
     if (itemsWithInsufficientQuantity.length > 0) {
