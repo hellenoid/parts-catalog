@@ -6,17 +6,17 @@ import VersionInfo from './VersionInfo';
 
 const VersionFooter: React.FC = () => {
   return (
-    <Box 
-      component="footer" 
-      sx={{ 
+    <Box
+      component="footer"
+      sx={{
         position: 'fixed',
         bottom: 0,
         right: 0,
         left: 0,
         height: 32,
-        backgroundColor: 'grey.50',
+        backgroundColor: 'background.paper',
         borderTop: '1px solid',
-        borderColor: 'action.hover',
+        borderColor: 'divider',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'flex-end',
