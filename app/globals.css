@@ -1,0 +1,18 @@
+/* Prevent white flash on Android - set initial dark background */
+html {
+  background-color: #0f172a;
+  color-scheme: dark light;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  background-color: #0f172a;
+  transition: background-color 0.3s ease;
+}
+
+/* When light theme is active, override the background */
+body.light-theme {
+  background-color: #f8fafc;
+}

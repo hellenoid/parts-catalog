@@ -1,6 +1,7 @@
 import { Providers } from './providers';
 import Navigation from './components/Navigation';
 import { headers } from 'next/headers';
+import './globals.css';
 
 export const metadata = {
   title: 'Каталог AT',
@@ -16,6 +17,8 @@ export default function RootLayout({
     <html lang="uk">
       <head>
         <link rel="icon" href="/favicon.ico" />
+        <meta name="theme-color" content="#0f172a" />
+        <meta name="color-scheme" content="dark light" />
       </head>
       <body suppressHydrationWarning>
         <Providers>

@@ -26,6 +26,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Оновлюємо клас body при зміні теми
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      if (mode === 'light') {
+        document.body.classList.add('light-theme');
+      } else {
+        document.body.classList.remove('light-theme');
+      }
+    }
+  }, [mode]);
+
   const toggleTheme = () => {
     setMode((prev) => {
       const newMode = prev === 'light' ? 'dark' : 'light';
