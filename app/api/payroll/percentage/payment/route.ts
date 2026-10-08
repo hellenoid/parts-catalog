@@ -5,6 +5,45 @@ import User from '../../../models/User';
 import { verifyToken } from '../../../lib/auth';
 import CurrencyRate from '../../../models/CurrencyRate';
 
+/** Legacy records may miss userName; mongoose validate fails on save otherwise */
+async function ensurePercentageUsersHaveUserNames(payroll: any) {
+  if (!payroll?.percentageUsers || !Array.isArray(payroll.percentageUsers)) {
+    return;
+  }
+
+  const mongoose = await import('mongoose');
+
+  for (const pu of payroll.percentageUsers) {
+    if (pu.userName && String(pu.userName).trim()) {
+      continue;
+    }
+
+    let uId = '';
+    if (!pu.userId) {
+      pu.userName = 'Unknown';
+      continue;
+    }
+    if (typeof pu.userId === 'object' && pu.userId !== null && '_id' in pu.userId) {
+      uId = (pu.userId as any)._id.toString();
+      if ((pu.userId as any).name) {
+        pu.userName = String((pu.userId as any).name);
+        continue;
+      }
+    } else if (pu.userId instanceof mongoose.Types.ObjectId) {
+      uId = pu.userId.toString();
+    } else {
+      uId = String(pu.userId);
+    }
+
+    try {
+      const userDoc = await User.findById(uId).select('name');
+      pu.userName = userDoc?.name || `User_${uId}`;
+    } catch {
+      pu.userName = `User_${uId || 'Unknown'}`;
+    }
+  }
+}
+
 // POST - додати запис про отримання коштів для працівника з відсотком
 export async function POST(request: NextRequest) {
   try {
@@ -255,6 +294,7 @@ export async function POST(request: NextRequest) {
     userPayroll.balance = totalAmount - userPayroll.receivedAmount;
 
     payroll.updatedAt = new Date();
+    await ensurePercentageUsersHaveUserNames(payroll);
     payroll.markModified('percentageUsers');
     await payroll.save();
 
@@ -416,6 +456,7 @@ export async function DELETE(request: NextRequest) {
     userPayroll.balance = totalAmount - userPayroll.receivedAmount;
 
     payroll.updatedAt = new Date();
+    await ensurePercentageUsersHaveUserNames(payroll);
     payroll.markModified('percentageUsers');
     await payroll.save();
 
@@ -608,6 +649,7 @@ export async function PUT(request: NextRequest) {
     userPayroll.balance = totalAmount - userPayroll.receivedAmount;
 
     payroll.updatedAt = new Date();
+    await ensurePercentageUsersHaveUserNames(payroll);
     payroll.markModified('percentageUsers');
     await payroll.save();
 

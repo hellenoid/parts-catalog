@@ -327,6 +327,21 @@ export default function PayrollPage() {
     return String(userId);
   };
 
+  /** Гарантує непорожній userName (обов'язкове поле в схемі Payroll) */
+  const resolveUserName = (userId: any, ...fallbacks: Array<string | undefined | null>): string => {
+    for (const value of fallbacks) {
+      if (typeof value === 'string' && value.trim()) {
+        return value.trim();
+      }
+    }
+    const id = normalizePayrollUserId(userId);
+    const fromUsers = users.find((u) => normalizePayrollUserId(u._id) === id);
+    if (fromUsers?.name?.trim()) {
+      return fromUsers.name.trim();
+    }
+    return id ? `User_${id}` : 'Unknown';
+  };
+
   const mergePayrollState = (prev: Payroll | null, next: Payroll | null): Payroll | null => {
     if (!next) return null;
     
@@ -585,13 +600,6 @@ export default function PayrollPage() {
   // useEffect для завантаження даних при зміні режиму
   useEffect(() => {
     if (userPermissions?.tools && selectedYear && selectedMonth) {
-      console.log('🔄 useEffect для зміни режиму/періоду:', {
-        viewMode,
-        selectedYear,
-        selectedMonth,
-        isAugust2026: selectedYear === 2026 && selectedMonth === 8
-      });
-
       if (viewMode === 'auctions') {
         // Очищуємо вручну доданих користувачів при зміні режиму
         setManuallyAddedUsers(new Set());
@@ -807,7 +815,10 @@ export default function PayrollPage() {
 
   useEffect(() => {
     if (userPermissions?.tools) {
-      console.log('🚀 useEffect спрацював:', { selectedYear, selectedMonth });
+      // Скидаємо стейт попереднього місяця, щоб не було хибних перевірок «вже додані»
+      setPayroll(null);
+      setPercentagePayroll([]);
+      autoAddedRef.current = '';
       fetchUsers();
       fetchPayroll();
       // Скидаємо ref при зміні періоду, щоб дані завантажувалися для нового періоду
@@ -816,7 +827,6 @@ export default function PayrollPage() {
       clearAllCaches();
       // Завантажуємо earnings дані після очищення кешу
       setTimeout(() => {
-        console.log('⏰ Викликаємо fetchEarnings після очищення кешу');
         fetchEarnings(true);
       }, 100);
     }
@@ -1389,41 +1399,31 @@ export default function PayrollPage() {
     try {
       const workingDays = getWorkingDays(selectedYear, selectedMonth);
 
-      console.log('🔍 handleAddUsersAutomatically called:', {
-        selectedYear,
-        selectedMonth,
-        usersToAddCount: usersToAdd.length,
-        payrollExists: !!payroll,
-        payrollUsersCount: payroll?.users?.length || 0,
-        payrollUsers: payroll?.users?.map((u: any) => ({
-          userId: u.userId,
-          userName: u.userName
-        }))
-      });
+      // ВАЖЛИВО: беремо поточний місяць з API, а не зі стейту React.
+      // При зміні місяця стейт ще може містити користувачів попереднього періоду —
+      // тоді здається, що «всі вже додані», хоча UI порожній.
+      let currentUsers: UserPayroll[] = [];
+      try {
+        const currentResponse = await fetch(
+          `/api/payroll?year=${selectedYear}&month=${selectedMonth}`,
+          { credentials: 'include' }
+        );
+        if (currentResponse.ok) {
+          const currentData = await currentResponse.json();
+          currentUsers = currentData.payroll?.users || [];
+        }
+      } catch {
+        currentUsers = payroll?.users || [];
+      }
 
-      // Отримуємо поточний список користувачів
-      const currentUsers = payroll?.users || [];
-
-      const usersData = usersToAdd.map(u => {
-        const user = users.find(us => {
-          const usId = typeof us._id === 'string' ? us._id : String(us._id);
-          const uId = typeof u.userId === 'string'
-            ? u.userId
-            : (u.userId && typeof u.userId === 'object' && '_id' in u.userId
-              ? (u.userId as any)._id.toString()
-              : String(u.userId));
-          return usId === uId;
-        });
-
-        // Отримуємо залишок з попереднього місяця
+      const usersData = usersToAdd.map((u) => {
+        const uId = normalizePayrollUserId(u.userId);
         const previousBalance = u.previousBalance || 0;
-
-        // Отримуємо roundToTen з попереднього місяця
         const roundToTen = u.roundToTen !== undefined ? u.roundToTen : false;
 
         return {
-          userId: u.userId,
-          userName: user?.name || '',
+          userId: uId || u.userId,
+          userName: resolveUserName(u.userId, u.userName),
           salaryType: u.salaryType,
           salary: u.salary,
           salaryCurrency: u.salaryCurrency,
@@ -1439,50 +1439,18 @@ export default function PayrollPage() {
           previousBalance: previousBalance, // Передаємо previousBalance для бекенду
           payments: [],
           isActive: u.isActive !== undefined ? u.isActive : true,
-          roundToTen: roundToTen
+          roundToTen: roundToTen,
         };
       });
 
-      // Фільтруємо тільки тих користувачів, яких ще немає
-      const currentUserIds = currentUsers.map((u: UserPayroll) => {
-        if (typeof u.userId === 'string') {
-          return u.userId;
-        } else if (u.userId && typeof u.userId === 'object' && '_id' in u.userId) {
-          return (u.userId as any)._id.toString();
-        } else {
-          return String(u.userId);
-        }
+      const currentUserIds = currentUsers.map((u: UserPayroll) => normalizePayrollUserId(u.userId));
+
+      const uniqueUsersToAdd = usersData.filter((u) => {
+        const uId = normalizePayrollUserId(u.userId);
+        return uId && !currentUserIds.includes(uId);
       });
 
-      console.log('📋 Current user IDs from payroll:', currentUserIds);
-      console.log('📋 Users to add IDs:', usersData.map(u => {
-        const uId = typeof u.userId === 'string'
-          ? u.userId
-          : (u.userId && typeof u.userId === 'object' && '_id' in u.userId
-            ? (u.userId as any)._id.toString()
-            : String(u.userId));
-        return uId;
-      }));
-
-      const uniqueUsersToAdd = usersData.filter(u => {
-        const uId = typeof u.userId === 'string'
-          ? u.userId
-          : (u.userId && typeof u.userId === 'object' && '_id' in u.userId
-            ? (u.userId as any)._id.toString()
-            : String(u.userId));
-        return !currentUserIds.includes(uId);
-      });
-
-      console.log('✅ Unique users to add:', uniqueUsersToAdd.length);
-      console.log('✅ Unique users to add details:', uniqueUsersToAdd.map(u => ({
-        userId: u.userId,
-        userName: u.userName
-      })));
-
-      // Відправляємо тільки нових користувачів, не включаючи існуючих
-      // Це запобігає перерахуванню балансу для існуючих користувачів
       if (uniqueUsersToAdd.length === 0) {
-        console.log('⚠️ Всі користувачі вже додані - показуємо сповіщення');
         showNotification('Всі користувачі вже додані', 'info');
         return;
       }
@@ -1494,17 +1462,24 @@ export default function PayrollPage() {
         body: JSON.stringify({
           year: selectedYear,
           month: selectedMonth,
-          users: uniqueUsersToAdd // Відправляємо тільки нових користувачів
+          users: uniqueUsersToAdd,
         }),
       });
 
       if (response.ok) {
         const data = await response.json();
         updatePayrollFromApi(data.payroll);
-        showNotification(`Автоматично додано ${usersToAdd.length} активних користувачів з попереднього місяця`, 'success');
+        showNotification(
+          `Автоматично додано ${uniqueUsersToAdd.length} активних користувачів з попереднього місяця`,
+          'success'
+        );
+      } else {
+        const error = await response.json().catch(() => ({}));
+        showNotification(error.error || 'Помилка додавання користувачів', 'error');
       }
     } catch (error) {
       console.error('Помилка автоматичного додавання користувачів:', error);
+      showNotification('Помилка додавання користувачів', 'error');
     }
   };
 
@@ -1562,27 +1537,6 @@ export default function PayrollPage() {
       });
       if (response.ok) {
         const data = await response.json();
-        console.log('📊 Payroll дані завантажені:', {
-          hasData: !!data,
-          hasPayroll: !!data.payroll,
-          usersCount: data.payroll?.users?.length || 0,
-          percentageUsersCount: data.payroll?.percentageUsers?.length || 0,
-          isAugust2026: selectedYear === 2026 && selectedMonth === 8
-        });
-
-        // Додаткова діагностика для Серпня 2026
-        if (selectedYear === 2026 && selectedMonth === 8) {
-          console.log('🔍 DIAGNOSTICS FOR AUGUST 2026:', {
-            payrollExists: !!data.payroll,
-            usersArray: data.payroll?.users || [],
-            usersDetails: data.payroll?.users?.map((u: any) => ({
-              userId: u.userId,
-              userName: u.userName,
-              isActive: u.isActive
-            }))
-          });
-        }
-        
         // Переконуємося, що salaryType правильно відображається для всіх користувачів
         if (data.payroll && data.payroll.users && Array.isArray(data.payroll.users)) {
           data.payroll.users = data.payroll.users.map((u: any) => {
@@ -2184,9 +2138,7 @@ export default function PayrollPage() {
             }
             const newCalculatedAmount = e.zapobitok;
 
-            // Отримуємо ім'я користувача з списку users, якщо немає в earnings
-            const user = users.find(u => u._id === e.userId);
-            const userName = e.userName || user?.name || existingUser.userName || `User_${e.userId}`;
+            const userName = resolveUserName(e.userId, e.userName, existingUser.userName);
 
             // Використовуємо залишок з попереднього місяця з бази + manualPreviousBalance + нові нарахування - виплати
             const totalAmount = newCalculatedAmount + previousBalance + manualPrevBalance;
@@ -2194,7 +2146,7 @@ export default function PayrollPage() {
 
             return {
               userId: e.userId,
-              userName: userName, // Гарантуємо userName
+              userName,
               calculatedAmount: newCalculatedAmount,
               receivedAmount: existingUser.receivedAmount,
               balance: newBalance,
@@ -2211,13 +2163,11 @@ export default function PayrollPage() {
             // Використовуємо залишок з попереднього місяця + нові нарахування
             const totalAmount = e.zapobitok + previousBalance;
 
-            // Отримуємо ім'я користувача з списку users, якщо немає в earnings
-            const user = users.find(u => u._id === e.userId);
-            const userName = e.userName || user?.name || `User_${e.userId}`;
+            const userName = resolveUserName(e.userId, e.userName);
 
             return {
               userId: e.userId,
-              userName: userName, // Гарантуємо userName
+              userName,
               calculatedAmount: e.zapobitok,
               receivedAmount: 0,
               balance: totalAmount,
@@ -2297,7 +2247,7 @@ export default function PayrollPage() {
               month: selectedMonth,
               users: usersToSync.map((u: PercentageUserPayroll) => ({
                 userId: u.userId,
-                userName: u.userName,
+                userName: resolveUserName(u.userId, u.userName),
                 calculatedAmount: u.calculatedAmount,
                 receivedAmount: u.receivedAmount,
                 payments: u.payments,
@@ -2603,10 +2553,10 @@ export default function PayrollPage() {
 
     try {
       setSaving(true);
-      const existingUserIds = payroll?.users.map(u => u.userId) || [];
+      const existingUserIds = (payroll?.users || []).map((u) => normalizePayrollUserId(u.userId));
       const newUsers = selectedUsers
-        .filter(u => !existingUserIds.includes(u._id))
-        .map(user => ({
+        .filter((u) => !existingUserIds.includes(normalizePayrollUserId(u._id)))
+        .map((user) => ({
           userId: user._id,
           salaryType: 'fixed' as 'fixed' | 'daily',
           salary: 0,
@@ -2690,8 +2640,8 @@ export default function PayrollPage() {
           }
 
           return {
-            userId: u.userId,
-            userName: user?.name || '',
+            userId: normalizePayrollUserId(u.userId) || u.userId,
+            userName: resolveUserName(u.userId, user?.name),
             salaryType: normalizedSalaryType,
             salary: u.salary,
             salaryCurrency: u.salaryCurrency || 'UAH',
@@ -4077,27 +4027,31 @@ export default function PayrollPage() {
         return;
       }
 
-      // Отримуємо поточний список користувачів
-      const currentUserIds = (payroll?.users || []).map((u: UserPayroll) => {
-        if (typeof u.userId === 'string') {
-          return u.userId;
-        } else if (u.userId && typeof u.userId === 'object' && '_id' in u.userId) {
-          return (u.userId as any)._id.toString();
-        } else {
-          return String(u.userId);
+      // Поточний місяць — з API (стейт може бути ще від попереднього періоду)
+      let currentUserIds: string[] = [];
+      try {
+        const currentResponse = await fetch(
+          `/api/payroll?year=${selectedYear}&month=${selectedMonth}`,
+          { credentials: 'include' }
+        );
+        if (currentResponse.ok) {
+          const currentData = await currentResponse.json();
+          currentUserIds = (currentData.payroll?.users || []).map((u: UserPayroll) =>
+            normalizePayrollUserId(u.userId)
+          );
         }
-      });
+      } catch {
+        currentUserIds = (payroll?.users || []).map((u: UserPayroll) =>
+          normalizePayrollUserId(u.userId)
+        );
+      }
 
       // Фільтруємо активних користувачів з попереднього місяця, яких ще немає в поточному
       const activeUsers = prevData.payroll.users.filter((u: UserPayroll) => u.isActive);
       const usersToAdd = activeUsers
         .filter((u: UserPayroll) => {
-          const userId = typeof u.userId === 'string' 
-            ? u.userId 
-            : (u.userId && typeof u.userId === 'object' && '_id' in u.userId 
-              ? (u.userId as any)._id.toString() 
-              : String(u.userId));
-          return !currentUserIds.includes(userId);
+          const userId = normalizePayrollUserId(u.userId);
+          return userId && !currentUserIds.includes(userId);
         })
         .map((u: UserPayroll) => {
           // Нормалізуємо salaryType
@@ -4116,7 +4070,8 @@ export default function PayrollPage() {
           const roundToTen = u.roundToTen !== undefined ? u.roundToTen : false;
 
           return {
-            userId: u.userId,
+            userId: normalizePayrollUserId(u.userId) || u.userId,
+            userName: resolveUserName(u.userId, u.userName),
             salaryType: normalizedSalaryType,
             salary: u.salary || 0,
             salaryCurrency: u.salaryCurrency || 'UAH',
@@ -4140,8 +4095,6 @@ export default function PayrollPage() {
 
       // Використовуємо існуючу функцію для додавання користувачів
       await handleAddUsersAutomatically(usersToAdd);
-      
-      showNotification(`Перенесено ${usersToAdd.length} користувачів з попереднього місяця`, 'success');
     } catch (error) {
       console.error('Помилка переносу користувачів:', error);
       showNotification('Помилка переносу користувачів', 'error');
@@ -5126,18 +5079,7 @@ export default function PayrollPage() {
               </Typography>
             </Paper>
           )
-        ) : (() => {
-          // Діагностика для Серпня 2026
-          if (selectedYear === 2026 && selectedMonth === 8) {
-            console.log('🔍 UI CONDITION CHECK FOR AUGUST 2026:', {
-              payrollExists: !!payroll,
-              usersLength: payroll?.users?.length || 0,
-              usersArray: payroll?.users || [],
-              viewMode
-            });
-          }
-          return payroll && payroll.users.length > 0;
-        })() ? (
+        ) : payroll && payroll.users.length > 0 ? (
           isMobile ? (
             // Мобільна версія - картки
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>

@@ -25,18 +25,62 @@ import {
 import { Buttons } from '../components/buttons';
 import { useNotificationContext } from '../contexts/NotificationContext';
 import { getPartDisplayName } from '../lib/part-display-name';
-import AddIcon from "@mui/icons-material/Add";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
 import ClearIcon from "@mui/icons-material/Clear";
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import Tooltip from '@mui/material/Tooltip';
-import RefreshIcon from '@mui/icons-material/Refresh';
 import ContentPasteSearchIcon from '@mui/icons-material/ContentPasteSearch';
 import CloseIcon from '@mui/icons-material/Close';
 import ContentPasteIcon from '@mui/icons-material/ContentPaste';
 
-// Додаю функцію для отримання запчастини з API
+type PriceType = "usd" | "uah";
+
+type PartItem = {
+  id: string;
+  name: string;
+  price: string;
+  priceUa: string;
+  brand: string;
+  model: string;
+  donorNumber: string;
+  availability: number;
+  side: string;
+  position: string;
+  oeNameApplied: boolean;
+  selectedPriceType: PriceType;
+};
+
+type FopUser = {
+  _id: string;
+  name: string;
+};
+
+type ParsedRecipient = {
+  phone: string;
+  name: string;
+  city: string;
+  np: string;
+  deliveryType: string;
+};
+
+type RecipientFields = Pick<ParsedRecipient, "phone" | "name" | "city" | "np">;
+
+const emptyPartForm = (): PartItem => ({
+  id: "",
+  name: "",
+  price: "",
+  priceUa: "",
+  brand: "",
+  model: "",
+  donorNumber: "",
+  availability: 0,
+  side: "",
+  position: "",
+  oeNameApplied: false,
+  selectedPriceType: "usd",
+});
+
 async function fetchPartByItemNumber(itemNumber: string) {
   if (!itemNumber) return null;
   const res = await fetch(`/api/parts?itemNumber=${encodeURIComponent(itemNumber)}&limit=1`);
@@ -46,7 +90,6 @@ async function fetchPartByItemNumber(itemNumber: string) {
   return null;
 }
 
-// Додаю функцію для нормалізації телефону
 const normalizePhone = (phone: string | undefined | null) => {
   if (!phone || typeof phone !== 'string') return '';
   let digits = phone.replace(/\D/g, "");
@@ -62,11 +105,9 @@ const normalizePhone = (phone: string | undefined | null) => {
   return phone.replace(/\s/g, "");
 };
 
-// Додаю функцію для збереження кейсу розпізнавання
-function getTemplateStructure(input: string, final: any) {
-  // Дуже простий шаблон: для кожного рядка визначаємо, чи містить воно exact value з final
+function getTemplateStructure(input: string, final: RecipientFields) {
   const lines = input.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  const fields = ['phone','name','city','np'];
+  const fields: (keyof RecipientFields)[] = ['phone', 'name', 'city', 'np'];
   return lines.map(line => {
     for (const f of fields) {
       if (final[f] && typeof final[f] === 'string' && final[f].length > 0 && line.includes(final[f])) {
@@ -76,7 +117,8 @@ function getTemplateStructure(input: string, final: any) {
     return '';
   });
 }
-async function saveParseCase(input: string, parsed: any, final: any) {
+
+async function saveParseCase(input: string, parsed: ParsedRecipient, final: RecipientFields & { deliveryType?: string }) {
   try {
     const template = getTemplateStructure(input, final);
     await fetch("/api/parse-cases", {
@@ -84,8 +126,8 @@ async function saveParseCase(input: string, parsed: any, final: any) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ input, parsed, final, template })
     });
-  } catch (e) {
-    // Можна додати повідомлення про помилку
+  } catch {
+    // Save is best-effort; parsing still applies locally
   }
 }
 
@@ -111,11 +153,10 @@ export default function TelegramPage() {
   }, []);
   
   const { showNotification } = useNotificationContext();
-  const [parts, setParts] = useState<any[]>([]);
+  const [parts, setParts] = useState<PartItem[]>([]);
   const [openPartDialog, setOpenPartDialog] = useState(false);
-  const [editingPart, setEditingPart] = useState<any | null>(null);
-  // Вилучаю поле brandModel з partForm та з форми
-  const [partForm, setPartForm] = useState({ id: "", name: "", price: "", priceUa: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "", oeNameApplied: false, selectedPriceType: "usd" as "usd" | "uah" });
+  const [editingPart, setEditingPart] = useState<(PartItem & { idx: number }) | null>(null);
+  const [partForm, setPartForm] = useState<PartItem>(emptyPartForm());
 
   const [receiver, setReceiver] = useState({
     name: "",
@@ -124,8 +165,8 @@ export default function TelegramPage() {
     np: "",
     insurance: "",
     cod: "",
-    deliveryType: "Відділення", // нове поле
-    prepay: "" // нове поле
+    deliveryType: "Відділення",
+    prepay: ""
   });
 
   const [message, setMessage] = useState("");
@@ -136,11 +177,11 @@ export default function TelegramPage() {
   const [codEdited, setCodEdited] = useState(false);
   const [openParseDialog, setOpenParseDialog] = useState(false);
   const [rawRecipientText, setRawRecipientText] = useState("");
-  const [parsedRecipient, setParsedRecipient] = useState({ phone: "", name: "", city: "", np: "", deliveryType: 'Відділення' });
-  const [isFopPaid, setIsFopPaid] = useState(false); // Додаю стан для перемикача ФОП
-  const [selectedFop, setSelectedFop] = useState<string>(""); // Вибраний ФОП
-  const [fopUsers, setFopUsers] = useState<any[]>([]); // Список активних ФОПів
-  const [isSelfPickup, setIsSelfPickup] = useState(false); // Додаю стан для перемикача самовивізу
+  const [parsedRecipient, setParsedRecipient] = useState<ParsedRecipient>({ phone: "", name: "", city: "", np: "", deliveryType: 'Відділення' });
+  const [isFopPaid, setIsFopPaid] = useState(false);
+  const [selectedFop, setSelectedFop] = useState<string>("");
+  const [fopUsers, setFopUsers] = useState<FopUser[]>([]);
+  const [isSelfPickup, setIsSelfPickup] = useState(false);
 
   // Відновлення з localStorage
   useEffect(() => {
@@ -246,7 +287,7 @@ export default function TelegramPage() {
   // Динамічне автозаповнення при зміні номера товару
   useEffect(() => {
     if (!partForm.id) {
-      setPartForm(f => ({ ...f, name: "", price: "", priceUa: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "", oeNameApplied: false, selectedPriceType: "usd" }));
+      setPartForm(f => ({ ...emptyPartForm(), id: f.id }));
       return;
     }
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -277,20 +318,7 @@ export default function TelegramPage() {
           selectedPriceType: "usd"
         } : f);
       } else {
-        setPartForm(f => f.id === currentId ? {
-          id: currentId,
-          name: "",
-          price: "",
-          priceUa: "",
-          brand: "",
-          model: "",
-          donorNumber: "",
-          availability: 0,
-          side: "",
-          position: "",
-          oeNameApplied: false,
-          selectedPriceType: "usd"
-        } : f);
+        setPartForm(f => f.id === currentId ? { ...emptyPartForm(), id: currentId } : f);
       }
     }, 200);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -308,13 +336,11 @@ export default function TelegramPage() {
       return;
     }
     let cancelled = false;
-    // Оголошую змінні для всього useEffect
     let name = '';
     let phone = '';
     let city = '';
     let np = '';
-    let deliveryType = 'Відділення';
-    let email = '';
+    const deliveryType = 'Відділення';
     (async () => {
       const stopWords = await getStopwordsSet();
       try {
@@ -324,30 +350,22 @@ export default function TelegramPage() {
           body: JSON.stringify({ input: rawRecipientText })
         });
         const data = await res.json();
-        console.log('Parse cases result:', data);
         if (data.ok && data.case && data.template && Array.isArray(data.case.template)) {
-          // --- Парсинг за шаблоном з унікальністю слів між полями ---
           const lines = rawRecipientText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
           const template = data.case.template;
-          const result: any = { phone: '', name: '', city: '', np: '', deliveryType: 'Відділення' };
+          const result: ParsedRecipient = { phone: '', name: '', city: '', np: '', deliveryType: 'Відділення' };
           const usedWords = new Set<string>();
-          const stopWords = await getStopwordsSet();
-          console.log('Template parsing - lines:', lines, 'template:', template);
           template.forEach((field: string, idx: number) => {
             if (!field || !lines[idx]) return;
             const words = lines[idx].split(/\s+/).filter(Boolean);
-            // Вибираємо лише ті слова, які ще не використані і не є службовими
             const uniqueWords = words.filter(w => !usedWords.has(w) && !stopWords.has(w.toLowerCase()));
             if (uniqueWords.length) {
-              result[field] = uniqueWords.join(' ');
+              (result as Record<string, string>)[field] = uniqueWords.join(' ');
               uniqueWords.forEach(w => usedWords.add(w));
             } else {
-              // Якщо унікальних слів немає, поле порожнє (НЕ підставляти нічого з шаблону)
-              result[field] = '';
+              (result as Record<string, string>)[field] = '';
             }
           });
-          console.log('Template parsing result:', result);
-          // Очищення номера відділення від адреси
           if (result.np && !/^\d+$/.test(result.np)) {
             const m = result.np.match(/відділення\s*№?\s*(\d+)/i);
             if (m) {
@@ -359,53 +377,24 @@ export default function TelegramPage() {
               }
             }
           }
-          // Якщо шаблонний парсер не розпізнав достатньо полів - використовуємо fallback
           const filledFields = [result.phone, result.name, result.city, result.np].filter(Boolean).length;
-          if (filledFields < 2) {
-            console.log('Template parser failed, using fallback');
-            // Не return, продовжуємо до fallback
-          } else {
+          if (filledFields >= 2) {
             if (!cancelled) setParsedRecipient(result);
             return;
           }
         }
-        // ВИДАЛЕНО: Ця логіка повертала старі дані з бази, які не відповідали поточному тексту
-        // if (data.ok && data.case && data.case.final && data.score >= 0.8) {
-        //   const final = { ...data.case.final };
-        //   console.log('High score result:', final);
-        //   // Очищення номера відділення від адреси
-        //   if (final.np && !/^\d+$/.test(final.np)) {
-        //     const m = final.np.match(/відділення\s*№?\s*(\d+)/i);
-        //     if (m) {
-        //       final.np = m[1];
-        //     } else {
-        //       const m2 = final.np.match(/№\s*(\d+)/i);
-        //       if (m2) {
-        //         final.np = m2[1];
-        //       }
-        //     }
-        //   }
-        //   if (!cancelled) setParsedRecipient(final);
-        //   return;
-        // }
-      } catch (e) {
-        console.log('Parse cases error:', e);
+      } catch {
+        // Fall through to heuristic parser
       }
       if (cancelled) return;
-      // fallback-парсинг (старий парсер)
-      console.log('Using fallback parser');
       const lines = rawRecipientText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-      console.log('Fallback lines:', lines);
       const usedWords = new Set<string>();
-      // 1. Телефон - покращено для форматів з дужками та дефісами
       if (!phone) {
-        // Спочатку шукаємо в повному форматі з символами
         let m = rawRecipientText.match(/\+38\s*\(\d{3}\)\s*\d{3}-\d{2}-\d{2}/);
         if (m) {
           phone = m[0].replace(/[^\d+]/g, '');
           phone.split(/\s+/).forEach(w => usedWords.add(w));
         } else {
-          // Потім шукаємо стандартні формати
           m = rawRecipientText.match(/\+?3?8?0\d{9}|\+?\d{10,13}/);
           if (m) {
             phone = m[0].replace(/[^\d+]/g, '').replace(/^380/, '+380');
@@ -415,12 +404,9 @@ export default function TelegramPage() {
       } else {
         phone.split(/\s+/).forEach(w => usedWords.add(w));
       }
-      console.log('Fallback phone:', phone);
-      // 2. ПІБ
       if (!name) {
-        let m = rawRecipientText.match(/[А-ЯІЇЄ][а-яіїє']+ [А-ЯІЇЄ][а-яіїє']+( [А-ЯІЇЄ][а-яіїє']+)?/);
+        const m = rawRecipientText.match(/[А-ЯІЇЄ][а-яіїє']+ [А-ЯІЇЄ][а-яіїє']+( [А-ЯІЇЄ][а-яіїє']+)?/);
         if (m) {
-          // Вибираємо лише унікальні слова
           const words = m[0].split(/\s+/).filter(w => !usedWords.has(w) && !stopWords.has(w.toLowerCase()));
           name = words.join(' ');
           words.forEach(w => usedWords.add(w));
@@ -428,12 +414,8 @@ export default function TelegramPage() {
       } else {
         name.split(/\s+/).forEach(w => usedWords.add(w));
       }
-      console.log('Fallback name:', name);
-      // 3. Місто - тепер розпізнає і з "м.", і без, але уникає назв вулиць
       if (!city) {
-        // Спочатку шукаємо в окремих рядках
         for (const l of lines) {
-          // Перевіряємо, чи це рядок містить назву міста (не містить "вул", "відділення" тощо)
           if (l.match(/^(?:м\.\s*)?[А-ЯІЇЄ][а-яіїє]+(?:\s+[А-ЯІЇЄ][а-яіїє]+)*$/) && !l.match(/вул|відділення|№/i)) {
             const words = l.split(/\s+/).filter(w => !usedWords.has(w) && !stopWords.has(w.toLowerCase()));
             if (words.length > 0) {
@@ -443,14 +425,12 @@ export default function TelegramPage() {
             }
           }
         }
-        // Якщо не знайдено в рядках - шукаємо у всьому тексті
         if (!city) {
           let m = rawRecipientText.match(/(?:м\.\s*)?([А-ЯІЇЄ][а-яіїє]+(?:\s+[А-ЯІЇЄ][а-яіїє]+)*)(?:\s*[,:]|$)/i);
           if (!m) {
             m = rawRecipientText.match(/м\.\s*[^,\n]+(\([^\)]+\))?/i);
           }
           if (m) {
-            // Якщо перший варіант з захопленням групи
             const cityName = m[1] || m[0];
             const words = cityName.split(/\s+/).filter(w => !usedWords.has(w) && !stopWords.has(w.toLowerCase()));
             city = words.join(' ');
@@ -460,10 +440,7 @@ export default function TelegramPage() {
       } else {
         city.split(/\s+/).forEach(w => usedWords.add(w));
       }
-      console.log('Fallback city:', city);
-      // 4. Відділення - покращено для форматів "Відділення № 113", "№ 113", "№113", навіть з адресою
       if (!np) {
-        // Спочатку шукаємо в окремих рядках типу "Відділення № 113: вул. Мельницька, 29"
         for (const l of lines) {
           const m = l.match(/відділення\s*№?\s*(\d+)/i);
           if (m) {
@@ -473,7 +450,6 @@ export default function TelegramPage() {
             break;
           }
         }
-        // Якщо не знайдено в рядках - шукаємо у всьому тексті
         if (!np) {
           let m = rawRecipientText.match(/відділення\s*№?\s*(\d+)/i);
           if (m) {
@@ -492,9 +468,6 @@ export default function TelegramPage() {
       } else {
         np.split(/\s+/).forEach(w => usedWords.add(w));
       }
-      console.log('Fallback np:', np);
-      // --- Кінець fallback-логіки ---
-      // Спроба розділити місто і номер відділення, якщо вони разом
       let cityMatchFinal = (city || '').match(/^(.+?)\s+(\d{1,4})$/);
       if (cityMatchFinal) {
         city = cityMatchFinal[1].trim();
@@ -507,7 +480,6 @@ export default function TelegramPage() {
           name = name.replace(/\s+\d{1,4}$/, '').trim();
         }
       }
-      // Якщо місто і номер відділення не знайдені - шукаємо в окремих рядках
       if (!city && !np) {
         for (const l of lines) {
           const m = l.match(/^([А-ЯІЇЄа-яіїє'\- ]+)\s+(\d{1,4})$/);
@@ -528,7 +500,6 @@ export default function TelegramPage() {
       if (np && name) {
         name = name.replace(new RegExp(`\\s*${np}$`), '').trim();
       }
-      // Якщо np містить адресу (наприклад, "Відділення № 113: вул. Мельницька, 29") - витягуємо лише номер
       if (np && !/^\d+$/.test(np)) {
         const m = np.match(/відділення\s*№?\s*(\d+)/i);
         if (m) {
@@ -540,7 +511,6 @@ export default function TelegramPage() {
           }
         }
       }
-      console.log('Fallback final result:', { phone: normalizePhone(phone), name, city, np: np.replace(/^0+/g, '') || np, deliveryType });
       setParsedRecipient({ phone: normalizePhone(phone), name, city, np: np.replace(/^0+/g, '') || np, deliveryType });
     })();
     return () => { cancelled = true; };
@@ -548,13 +518,26 @@ export default function TelegramPage() {
 
   const handleAddPart = () => {
     setEditingPart(null);
-    setPartForm({ id: "", name: "", price: "", priceUa: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "", oeNameApplied: false, selectedPriceType: "usd" });
+    setPartForm(emptyPartForm());
     setOpenPartDialog(true);
   };
 
-  const handleEditPart = (part: any, idx: number) => {
+  const handleEditPart = (part: PartItem, idx: number) => {
     setEditingPart({ ...part, idx });
-    setPartForm({ id: part.id, name: part.name, price: part.price, priceUa: part.priceUa || "", brand: part.brand || "", model: part.model || "", donorNumber: part.donorNumber || "", availability: part.availability || 0, side: part.side || "", position: part.position || "", oeNameApplied: part.oeNameApplied || false, selectedPriceType: part.selectedPriceType || "usd" });
+    setPartForm({
+      id: part.id,
+      name: part.name,
+      price: part.price,
+      priceUa: part.priceUa || "",
+      brand: part.brand || "",
+      model: part.model || "",
+      donorNumber: part.donorNumber || "",
+      availability: part.availability || 0,
+      side: part.side || "",
+      position: part.position || "",
+      oeNameApplied: part.oeNameApplied || false,
+      selectedPriceType: part.selectedPriceType || "usd",
+    });
     setOpenPartDialog(true);
   };
 
@@ -641,33 +624,39 @@ export default function TelegramPage() {
     // Порожній рядок перед страховкою/наложкою/самовивізом, якщо є хоч одне з них
     if (receiver.insurance || receiver.cod || isSelfPickup) lines.push("");
     
-    // Логіка для самовивізу
     if (isSelfPickup) {
-      const totalPartsPrice = parts.reduce((acc, p) => acc + (parseFloat(p.price) || 0), 0);
       if (receiver.insurance) {
         lines.push(`Самовивіз ${receiver.insurance}грн`);
-      } else if (totalPartsPrice > 0) {
-        lines.push(`Самовивіз $${totalPartsPrice}`);
       } else {
-        lines.push(`Самовивіз`);
+        const usdSum = parts
+          .filter(p => p.selectedPriceType !== "uah")
+          .reduce((acc, p) => acc + (parseFloat(p.price) || 0), 0);
+        const uahSum = parts
+          .filter(p => p.selectedPriceType === "uah")
+          .reduce((acc, p) => acc + (parseFloat(p.priceUa) || 0), 0);
+        if (uahSum > 0 && usdSum === 0) {
+          lines.push(`Самовивіз ${uahSum}грн`);
+        } else if (usdSum > 0 && uahSum === 0) {
+          lines.push(`Самовивіз $${usdSum}`);
+        } else if (usdSum > 0 && uahSum > 0) {
+          lines.push(`Самовивіз $${usdSum} + ${uahSum}грн`);
+        } else {
+          lines.push(`Самовивіз`);
+        }
       }
     } else {
-      // Звичайна логіка для страховки/наложки
-    if (receiver.insurance) lines.push(`Страховка ${receiver.insurance}грн`);
-    if (receiver.cod) lines.push(`Наложка ${receiver.cod}грн`);
+      if (receiver.insurance) lines.push(`Страховка ${receiver.insurance}грн`);
+      if (receiver.cod) lines.push(`Наложка ${receiver.cod}грн`);
     }
-    // Додаю цитату про ФОП, якщо увімкнено
     if (isFopPaid) {
       lines.push('');
       const fopUser = fopUsers.find(u => u._id === selectedFop || u.name === selectedFop);
       const fopName = fopUser ? fopUser.name : selectedFop;
-      // Видаляємо слово "ФОП" з початку та кінця імені, оскільки воно вже є в фразі
       const cleanFopName = fopName.replace(/^ФОП\s*/i, '').replace(/\s*ФОП$/i, '').trim();
       lines.push(`Оплачено на ФОП ${cleanFopName}`);
     }
-    // Обрізаємо пробіли в кінці кожного рядка
     msg = lines.map(line => line.trimEnd()).join("\n").trim();
-    msg = msg.replace(/\\s*>/g, '>'); // видаляє пробіли перед >
+    msg = msg.replace(/\s*>/g, '>');
     setMessage(msg);
   };
 
@@ -695,23 +684,12 @@ export default function TelegramPage() {
     showNotification('Всі дані очищено', 'info');
   };
 
-  // Перевірка: чи можна додати цю запчастину (уникати дублювання, якщо в наявності лише 1)
   const canAddPart = () => {
     if (!partForm.id) return false;
-    if (editingPart) return true; // Дозволяємо зберігати при редагуванні
-    
-    // Перевірка наявності для нових запчастин
-    if (partForm.availability === 0) {
-      return false;
-    }
-    
-    // Знаходимо, скільки вже додано з цим id
+    if (editingPart) return true;
+    if (partForm.availability === 0) return false;
     const count = parts.filter(p => p.id === partForm.id).length;
-    // Якщо вже є така запчастина і вона лише одна в наявності — не можна додати
-    if (count > 0 && partForm.price !== "") {
-      return false;
-    }
-    return true;
+    return count < partForm.availability;
   };
 
   // Якщо користувач редагує страховку вручну, більше не оновлюємо автоматично
@@ -783,8 +761,9 @@ export default function TelegramPage() {
           if (parsedRecipient.np === lastCheckedNumber.current) return;
           lastCheckedNumber.current = parsedRecipient.np;
           const wh = await npWarehouseLookup(city.Ref, parsedRecipient.np);
-          if (wh) {
-            setParsedRecipient(r => ({ ...r, np: wh.Description }));
+          if (wh?.Number) {
+            // Keep warehouse number only — Description is full address
+            setParsedRecipient(r => ({ ...r, np: String(wh.Number) }));
           }
         }
       }
@@ -937,7 +916,7 @@ export default function TelegramPage() {
             <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1, width: { xs: '100%', sm: 'auto' } }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
                 <FormControlLabel
-                  control={<Switch checked={isFopPaid} onChange={e => setIsFopPaid(e.target.checked)} color="primary" />}
+                  control={<Switch checked={isFopPaid} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setIsFopPaid(e.target.checked)} color="primary" />}
                   label="Оплачено ФОП"
                   labelPlacement="end"
                   sx={{ m: 0, userSelect: 'none', flexShrink: 0 }}
@@ -947,8 +926,8 @@ export default function TelegramPage() {
                     size="small"
                     options={fopUsers}
                     getOptionLabel={(option) => option.name || ''}
-                    value={fopUsers.find(u => u._id === selectedFop) || null}
-                    onChange={(e, newValue) => setSelectedFop(newValue?._id || '')}
+                    value={fopUsers.find(u => u._id === selectedFop) || undefined}
+                    onChange={(_e, newValue) => setSelectedFop(newValue?._id || '')}
                     renderInput={(params) => (
                       <TextField
                         {...params}
@@ -976,7 +955,7 @@ export default function TelegramPage() {
                 )}
               </Box>
               <FormControlLabel
-                control={<Switch checked={isSelfPickup} onChange={e => setIsSelfPickup(e.target.checked)} color="secondary" />}
+                control={<Switch checked={isSelfPickup} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setIsSelfPickup(e.target.checked)} color="secondary" />}
                 label="Самовивіз"
                 labelPlacement="end"
                 sx={{ m: 0, userSelect: 'none' }}
@@ -1002,7 +981,7 @@ export default function TelegramPage() {
               {parts.map((part, idx) => (
                 <ListItem key={idx}>
                   <ListItemText
-                    primary={`${part.id ? part.id + " " : ""}${part.brandModel ? part.brandModel + " " : ""}${part.name}`}
+                    primary={`${part.id ? part.id + " " : ""}${part.name}`}
                     secondary={part.selectedPriceType === "uah" ? (part.priceUa ? `Ціна: ${part.priceUa}грн` : undefined) : (part.price ? `Ціна: $${part.price}` : undefined)}
                   />
                   <ListItemSecondaryAction>
@@ -1057,7 +1036,7 @@ export default function TelegramPage() {
                 InputProps={{
                   endAdornment: (
                     <InputAdornment position="end">
-                      <IconButton size="small" onClick={() => setPartForm({ id: "", name: "", price: "", priceUa: "", brand: "", model: "", donorNumber: "", availability: 0, side: "", position: "", oeNameApplied: false, selectedPriceType: "usd" })}>
+                      <IconButton size="small" onClick={() => setPartForm(emptyPartForm())}>
                         <ClearIcon />
                       </IconButton>
                     </InputAdornment>
@@ -1091,7 +1070,7 @@ export default function TelegramPage() {
                       icon={partForm.selectedPriceType === "usd" ? <span style={{ fontSize: '16px', fontWeight: 'bold' }}>$</span> : <span style={{ fontSize: '16px', fontWeight: 'bold' }}>₴</span>}
                       label={partForm.selectedPriceType === "usd" ? "USD" : "UAH"}
                       onClick={() => {
-                        const newType = partForm.selectedPriceType === "usd" ? "uah" : "usd";
+                        const newType: PriceType = partForm.selectedPriceType === "usd" ? "uah" : "usd";
                         setPartForm(f => ({ ...f, selectedPriceType: newType }));
                       }}
                       clickable
