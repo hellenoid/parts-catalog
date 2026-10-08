@@ -206,7 +206,8 @@ export async function calculateMonthlyEarnings(
   });
 
   return Array.from(groupedByUser.values())
-    .filter((data) => data.ordersCount > 0)
+    // Включаємо відповідальних лише з нарахуванням з угод «Сайт» (ordersCount = 0).
+    .filter((data) => data.ordersCount > 0 || data.zarobitok > 0)
     .sort((a, b) => {
       if (a.userId === SALES_REPORT_WEBSITE_ROW_KEY && b.userId !== SALES_REPORT_WEBSITE_ROW_KEY) return -1;
       if (b.userId === SALES_REPORT_WEBSITE_ROW_KEY && a.userId !== SALES_REPORT_WEBSITE_ROW_KEY) return 1;

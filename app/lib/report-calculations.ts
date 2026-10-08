@@ -178,8 +178,8 @@ export async function calculateUserReportData(
     // тому не додаємо percentPartsFromWebsiteSplitSales окремо
     zapobitok = percent1Amount + percent2Amount + extra;
 
-    // Якщо немає замовлень, повертаємо null
-    if (ordersCount === 0) {
+    // Немає ні власних замовлень, ні нарахування з угод «Сайт»
+    if (ordersCount === 0 && zapobitok === 0) {
       return null;
     }
 

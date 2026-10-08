@@ -371,7 +371,11 @@ export default function SalesReportModal({ open, onClose }: SalesReportModalProp
       }
     }
 
-    const filtered = Array.from(groupedByUser.values()).filter((data) => data.ordersCount > 0);
+    // Показуємо відповідальних з власними замовленнями АБО з нарахуванням
+    // заробітку з угод «Сайт» (там ordersCount лишається 0 — лічильник у рядку «Сайт»).
+    const filtered = Array.from(groupedByUser.values()).filter(
+      (data) => data.ordersCount > 0 || data.zarobitok > 0
+    );
 
     return filtered.sort((a, b) => {
       return a.userName.localeCompare(b.userName, 'uk');
