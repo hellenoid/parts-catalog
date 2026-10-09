@@ -8721,7 +8721,7 @@ export default function SalesPage() {
                                         updateSaleItem(item.id, { quantity: item.quantity + 1 });
                                       }
                                     }}
-                                    disabled={item.partId && item.available !== undefined && item.quantity >= item.available}
+                                    disabled={!!(item.partId && item.available !== undefined && item.quantity >= item.available)}
                                     sx={{ width: 36, height: 36 }}
                                   >
                                     <AddIcon fontSize="small" />
@@ -8902,7 +8902,7 @@ export default function SalesPage() {
                                 updateSaleItem(item.id, { quantity: item.quantity + 1 });
                               }
                             }}
-                            disabled={item.partId && item.available !== undefined && item.quantity >= item.available}
+                            disabled={!!(item.partId && item.available !== undefined && item.quantity >= item.available)}
                           >
                             <AddIcon fontSize="small" />
                           </IconButton>
