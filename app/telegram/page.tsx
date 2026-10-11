@@ -180,7 +180,7 @@ export default function TelegramPage() {
   const [rawRecipientText, setRawRecipientText] = useState("");
   const [parsedRecipient, setParsedRecipient] = useState<ParsedRecipient>({ phone: "", name: "", city: "", np: "", deliveryType: 'Відділення' });
   const [isFopPaid, setIsFopPaid] = useState(false);
-  const [selectedFop, setSelectedFop] = useState<string>("");
+  const [selectedFop, setSelectedFop] = useState<string | undefined>(undefined);
   const [fopUsers, setFopUsers] = useState<FopUser[]>([]);
   const [isSelfPickup, setIsSelfPickup] = useState(false);
 
@@ -690,7 +690,7 @@ export default function TelegramPage() {
     if (isFopPaid) {
       lines.push('');
       const fopUser = fopUsers.find(u => u._id === selectedFop || u.name === selectedFop);
-      const fopName = fopUser ? fopUser.name : selectedFop;
+      const fopName = fopUser ? fopUser.name : selectedFop ?? '';
       const cleanFopName = fopName.replace(/^ФОП\s*/i, '').replace(/\s*ФОП$/i, '').trim();
       lines.push(`Оплачено на ФОП ${cleanFopName}`);
     }
@@ -989,7 +989,7 @@ export default function TelegramPage() {
                     options={fopUsers}
                     getOptionLabel={(option) => option.name || ''}
                     value={fopUsers.find(u => u._id === selectedFop) || undefined}
-                    onChange={(_e, newValue) => setSelectedFop(newValue?._id || '')}
+                    onChange={(_e, newValue) => setSelectedFop(newValue?._id || undefined)}
                     renderInput={(params) => (
                       <TextField
                         {...params}
@@ -1012,7 +1012,7 @@ export default function TelegramPage() {
                       style: { maxHeight: 200 },
                       sx: { maxWidth: 'calc(100vw - 32px)' }
                     }}
-                    sx={{ flexShrink: 0 }}
+                    sx={{ flexShrink: 0, display: isFopPaid ? 'block' : 'none' }}
                   />
                 )}
               </Box>
