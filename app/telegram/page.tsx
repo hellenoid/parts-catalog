@@ -166,7 +166,8 @@ export default function TelegramPage() {
     insurance: "",
     cod: "",
     deliveryType: "Відділення",
-    prepay: ""
+    prepay: "",
+    trackingNumber: ""
   });
 
   const [message, setMessage] = useState("");
@@ -585,6 +586,39 @@ export default function TelegramPage() {
     return phone;
   };
 
+  const formatTrackingNumber = (number: string) => {
+    // Формат: XX XXXX XXXX XXXX (перші 2 цифри, потім групи по 4)
+    const digits = number.replace(/\D/g, "");
+    if (digits.length < 2) return number;
+    const firstTwo = digits.slice(0, 2);
+    const rest = digits.slice(2);
+    const groups = rest.match(/.{1,4}/g) || [];
+    return `${firstTwo} ${groups.join(' ')}`;
+  };
+
+  const handleTrackingNumberPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const pastedText = e.clipboardData.getData('text');
+    const digits = pastedText.replace(/\D/g, "");
+    const currentDigits = receiver.trackingNumber.replace(/\D/g, "");
+    const newDigits = currentDigits + digits;
+    const limitedDigits = newDigits.slice(0, 14);
+    setReceiver(r => ({ ...r, trackingNumber: limitedDigits }));
+  };
+
+  const handlePhonePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const pastedText = e.clipboardData.getData('text');
+    const cleaned = pastedText.replace(/[^\d+]/g, "");
+    const currentCleaned = receiver.phone.replace(/[^\d+]/g, "");
+    const newPhone = currentCleaned + cleaned;
+    if (newPhone.length > 13) {
+      setReceiver(r => ({ ...r, phone: newPhone.slice(0, 13) }));
+    } else {
+      setReceiver(r => ({ ...r, phone: newPhone }));
+    }
+  };
+
   const handleGenerate = () => {
     let msg = "";
     const lines: string[] = [];
@@ -606,6 +640,11 @@ export default function TelegramPage() {
           `${p.id ? `**${p.id}** ` : ""}${p.name.trim()}${sideText ? ` ${sideText}` : ''}${donorNumber ? ` (vin-${donorNumber})` : ''}${priceDisplay}`
         );
       });
+      lines.push("");
+    }
+    // Номер відправки та ЕН
+    if (receiver.trackingNumber) {
+      lines.push(`По створеній ЕН **${formatTrackingNumber(receiver.trackingNumber)}**`);
       lines.push("");
     }
     // Контакти
@@ -661,7 +700,7 @@ export default function TelegramPage() {
   };
 
   const handleClearReceiver = () => {
-    setReceiver({ name: "", phone: "", city: "", np: "", insurance: "", cod: "", deliveryType: "Відділення", prepay: "" });
+    setReceiver({ name: "", phone: "", city: "", np: "", insurance: "", cod: "", deliveryType: "Відділення", prepay: "", trackingNumber: "" });
     setInsuranceEdited(false);
     setPrepayEdited(false);
     setCodEdited(false);
@@ -672,7 +711,7 @@ export default function TelegramPage() {
 
   const handleClearAll = () => {
     setParts([]);
-    setReceiver({ name: "", phone: "", city: "", np: "", insurance: "", cod: "", deliveryType: "Відділення", prepay: "" });
+    setReceiver({ name: "", phone: "", city: "", np: "", insurance: "", cod: "", deliveryType: "Відділення", prepay: "", trackingNumber: "" });
     setIsFopPaid(false);
     setIsSelfPickup(false);
     setMessage("");
@@ -809,6 +848,7 @@ export default function TelegramPage() {
               if (v.length > 13) v = v.slice(0, 13);
               setReceiver(r => ({ ...r, phone: v }));
             }}
+            onPaste={handlePhonePaste}
             fullWidth
             margin="dense"
             inputProps={{ maxLength: 13, pattern: '[+0-9]*', inputMode: 'tel' }}
@@ -885,6 +925,28 @@ export default function TelegramPage() {
             <FormControlLabel value="Поштомат" control={<Radio />} label="Поштомат" />
             <FormControlLabel value="Адресна" control={<Radio />} label="Адресна" />
           </RadioGroup>
+          <TextField
+            label="Номер відправки (ЕН)"
+            value={receiver.trackingNumber}
+            onChange={e => {
+              let v = e.target.value.replace(/\D/g, "");
+              if (v.length > 14) v = v.slice(0, 14);
+              setReceiver(r => ({ ...r, trackingNumber: v }));
+            }}
+            onPaste={handleTrackingNumberPaste}
+            fullWidth
+            margin="dense"
+            inputProps={{ maxLength: 14, inputMode: 'numeric', pattern: '[0-9]*' }}
+            InputProps={{
+              endAdornment: receiver.trackingNumber && (
+                <InputAdornment position="end">
+                  <IconButton size="small" onClick={() => setReceiver(r => ({ ...r, trackingNumber: "" }))}>
+                    <ClearIcon />
+                  </IconButton>
+                </InputAdornment>
+              )
+            }}
+          />
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, flexDirection: { xs: 'column', sm: 'row' } }}>
             <TextField
               label="Страховка, грн"
