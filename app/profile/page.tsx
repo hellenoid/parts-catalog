@@ -2009,7 +2009,7 @@ export default function ProfilePage() {
                                   }
                                   
                                   return (
-                                    <Box key={index} sx={{ p: 1, bgcolor: 'grey.50', borderRadius: 1 }}>
+                                    <Box key={index} sx={{ p: 1, bgcolor: 'background.paper', borderRadius: 1 }}>
                                       {/* Дата, коментар і сума в одному рядку */}
                                       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
                                         {/* Дата і коментар зліва */}
@@ -2232,7 +2232,7 @@ export default function ProfilePage() {
                                   .slice()
                                   .sort((a: any, b: any) => new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime())
                                   .map((payment: any, index: number) => (
-                                    <Box key={index} sx={{ p: 1, bgcolor: 'grey.50', borderRadius: 1 }}>
+                                    <Box key={index} sx={{ p: 1, bgcolor: 'background.paper', borderRadius: 1 }}>
                                       {/* Дата, коментар і сума в одному рядку */}
                                       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
                                         {/* Дата і коментар зліва */}
