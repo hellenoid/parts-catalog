@@ -596,9 +596,23 @@ async function processShipments(allShipments: any[], sender: any) {
         if (skipNewShipmentLinkedArchive) {
           continue;
         }
-        
+
+        // Спочатку перевіряємо, чи існує дублікат в цьому ж відправнику
+        const sameSenderDuplicate = await Shipment.findOne({
+          senderId: sender._id,
+          $or: [
+            { documentRef: finalDocRef },
+            { documentNumber: docNumber }
+          ]
+        }).select('_id').lean();
+
+        if (sameSenderDuplicate) {
+          // Якщо дублікат існує в цьому ж відправнику, пропускаємо створення нового
+          continue;
+        }
+
         // Створюємо нове відправлення
-        // Спочатку перевіряємо, чи існують дублікати в інших відправниках
+        // Перевіряємо, чи існують дублікати в інших відправниках
         const duplicateShipments = await Shipment.find({
           documentNumber: docNumber,
           senderId: { $ne: sender._id } // Шукаємо в інших відправниках
