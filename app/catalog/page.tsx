@@ -5579,7 +5579,7 @@ const CatalogPageContent = () => {
                     <Typography variant="subtitle2" color="text.secondary">
                       Коментар
                     </Typography>
-                    <Typography variant="body1">{selectedPart.comment}</Typography>
+                    <Typography variant="body1" sx={{ color: '#ff9800' }}>{selectedPart.comment}</Typography>
                   </Box>
                 )}
                 {selectedPart.note && (
@@ -6188,6 +6188,13 @@ const CatalogPageContent = () => {
                   </Typography>
                 </Grid>
               )}
+              {part.comment && (
+                <Grid item xs={12}>
+                  <Typography variant="body2" sx={{ color: '#ff9800', fontWeight: 500 }}>
+                    {part.comment}
+                  </Typography>
+                </Grid>
+              )}
               <Grid item xs={12}>
                 <Typography variant="body2">
                   <Box component="span" sx={{ color: isOutOfStock ? '#ef4444' : 'success.main', fontWeight: 'bold' }}>
@@ -6419,7 +6426,14 @@ const CatalogPageContent = () => {
                   {[part.brand, part.model, part.body, part.year].filter(Boolean).join(' ')}
                 </Typography>
               )}
-              
+
+              {/* Коментар */}
+              {part.comment && (
+                <Typography variant="body2" sx={{ color: '#ff9800', fontWeight: 500, fontSize: '0.8rem' }}>
+                  {part.comment}
+                </Typography>
+              )}
+
               {/* Наявність */}
               <Typography variant="body2">
                 <Box component="span" sx={{
