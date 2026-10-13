@@ -57,7 +57,20 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, index
   const [progress, setProgress] = useState(100);
   const [isVisible, setIsVisible] = useState(true);
   
-  const duration = notification.duration || 3000; // Час відображення сповіщення в мілісекундах
+  // Динамічна тривалість на основі довжини повідомлення
+  const calculateDuration = (message: string, customDuration?: number): number => {
+    // Базовий час + 60 мс на кожен символ для пропорційності
+    const baseTime = 1500;
+    const charTime = 60;
+    const minDuration = 2000;
+    const maxDuration = 10000;
+    
+    const calculatedDuration = baseTime + (message.length * charTime);
+    // customDuration тепер не використовується - тривалість залежить тільки від довжини
+    return Math.min(Math.max(calculatedDuration, minDuration), maxDuration);
+  };
+  
+  const duration = calculateDuration(notification.message, notification.duration);
 
   useEffect(() => {
     const interval = setInterval(() => {

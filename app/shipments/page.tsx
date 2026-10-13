@@ -284,6 +284,7 @@ export default function ShipmentsPage() {
   const [addDocumentNumbersDialogOpen, setAddDocumentNumbersDialogOpen] = useState(false);
   const [addDocumentNumbersText, setAddDocumentNumbersText] = useState('');
   const [currentAddSenderId, setCurrentAddSenderId] = useState<string | null>(null);
+  const [addingDocumentNumbers, setAddingDocumentNumbers] = useState(false);
 
   // Діалог для синхронізації за діапазоном дат
   const [dateRangeDialogOpen, setDateRangeDialogOpen] = useState(false);
@@ -2624,27 +2625,30 @@ export default function ShipmentsPage() {
 
   const handleAddDocumentNumbers = async () => {
     if (!currentAddSenderId) return;
-    
+    if (addingDocumentNumbers) return; // Запобігаємо повторним натисканням
+
     const numbers = addDocumentNumbersText
       .split(/[,\n\r]+/)
       .map(n => n.trim())
       .filter(n => n.length > 0);
-    
+
     if (numbers.length === 0) {
       showNotification('Введіть хоча б один номер ЕН', 'warning');
       return;
     }
-    
+
+    setAddingDocumentNumbers(true);
+
     try {
       const sender = senders.find(s => s._id === currentAddSenderId);
       if (!sender) {
         showNotification('Відправника не знайдено', 'error');
         return;
       }
-      
+
       // Додаємо нові номери до існуючих
       const updatedNumbers = [...new Set([...(sender.documentNumbers || []), ...numbers])];
-      
+
       const response = await fetch(`/api/senders/${currentAddSenderId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -2659,55 +2663,55 @@ export default function ShipmentsPage() {
           autoFetchDays: sender.autoFetchDays || 7
         })
       });
-      
+
       if (response.status === 401) {
         router.push('/login');
         return;
       }
-      
+
       if (response.ok) {
         const updatedSender = await response.json();
         setAddDocumentNumbersDialogOpen(false);
         setAddDocumentNumbersText('');
-        
+
         // Оновлюємо локальний стан відправників
-        setSenders(prevSenders => 
-          prevSenders.map(s => 
-            s._id === currentAddSenderId 
+        setSenders(prevSenders =>
+          prevSenders.map(s =>
+            s._id === currentAddSenderId
               ? { ...s, documentNumbers: updatedSender.documentNumbers || [] }
               : s
           )
         );
-        
+
         // Автоматично синхронізуємо додані номери ЕН
         showNotification(
           `Додано ${numbers.length} номерів ЕН до відправника ${sender.name}. Починаємо синхронізацію...`,
           'info',
           3000
         );
-        
+
         // Запускаємо синхронізацію для доданих номерів
         try {
           const syncResponse = await fetch('/api/np-shipments', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ 
+            body: JSON.stringify({
               senderId: currentAddSenderId,
               documentNumbers: numbers // Синхронізуємо тільки додані номери
             })
           });
-          
+
           if (syncResponse.status === 401) {
             router.push('/login');
             return;
           }
-          
+
           if (syncResponse.ok) {
             const syncData = await syncResponse.json();
             const saved = syncData.saved || 0;
             const updated = syncData.updated || 0;
             const total = saved + updated;
-            
+
             let message = 'Синхронізація завершена.';
             if (total > 0) {
               const parts = [];
@@ -2717,24 +2721,24 @@ export default function ShipmentsPage() {
             } else {
               message += ' Відправлень не знайдено';
             }
-            
+
             showNotification(
               message,
               'success',
               6000
             );
-            
+
             // Плавне оновлення даних після синхронізації
             try {
               // Невелика затримка, щоб БД встигла оновитися
               await new Promise(resolve => setTimeout(resolve, 500));
-              
+
               // Отримуємо оновлені відправки для конкретного відправника
               const params = new URLSearchParams();
               params.append('senderId', currentAddSenderId);
               params.append('limit', '100');
               params.append('includeLastCreatedOnTheBasisNumber', 'true');
-              
+
               // Застосовуємо поточні фільтри
               if (selectedSender) {
                 params.append('senderId', selectedSender);
@@ -2829,6 +2833,8 @@ export default function ShipmentsPage() {
         `Помилка: ${error.message || 'Мережева помилка'}`,
         'error'
       );
+    } finally {
+      setAddingDocumentNumbers(false);
     }
   };
 
@@ -5252,11 +5258,11 @@ export default function ShipmentsPage() {
             setAddDocumentNumbersDialogOpen(false);
             setAddDocumentNumbersText('');
             setCurrentAddSenderId(null);
-          }}>
+          }} disabled={addingDocumentNumbers}>
             Скасувати
           </Button>
-          <Button onClick={handleAddDocumentNumbers} variant="contained">
-            Додати
+          <Button onClick={handleAddDocumentNumbers} variant="contained" disabled={addingDocumentNumbers}>
+            {addingDocumentNumbers ? 'Додавання...' : 'Додати'}
           </Button>
         </DialogActions>
       </Dialog>
