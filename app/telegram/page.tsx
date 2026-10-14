@@ -644,7 +644,8 @@ export default function TelegramPage() {
     }
     // Номер відправки та ЕН
     if (receiver.trackingNumber) {
-      lines.push(`По створеній ЕН **${formatTrackingNumber(receiver.trackingNumber)}**`);
+      lines.push("По створеній ЕН");
+      lines.push(`**${formatTrackingNumber(receiver.trackingNumber)}**`);
       lines.push("");
     }
     // Контакти
