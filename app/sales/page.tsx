@@ -6911,7 +6911,8 @@ export default function SalesPage() {
                         const previousDate = previousSale && previousSale.saleDate ? new Date(previousSale.saleDate).toDateString() : '';
                         
                         const isDifferentDate = currentDate !== previousDate;
-                        
+                        const isExpanded = sale._id === expandedRowId;
+
                         let baseStyle = {};
                         if (highlightExtra && hasExtra(sale)) {
                           baseStyle = {
@@ -6919,26 +6920,35 @@ export default function SalesPage() {
                             borderLeft: '4px solid #ff9800'
                           };
                         }
-                        
+
                         // Підсвічування жовтим за умовами (для всіх статусів, крім completed та cancelled)
                         const isNotCompletedOrCancelled = sale.status !== 'completed' && sale.status !== 'cancelled';
-                        const novaPoshtaWithoutInvoice = sale.deliveryMethod === 'nova-poshta' && 
+                        const novaPoshtaWithoutInvoice = sale.deliveryMethod === 'nova-poshta' &&
                           (!sale.invoiceData || sale.invoiceData.length === 0 || !sale.invoiceData[0]?.documentNumber);
-                        
+
                         if (isNotCompletedOrCancelled && novaPoshtaWithoutInvoice) {
                           baseStyle = {
                             ...baseStyle,
                             backgroundColor: '#fcff4b'
                           };
                         }
-                        
+
+                        // Візуальне виділення розгорнутого рядка
+                        if (isExpanded) {
+                          baseStyle = {
+                            ...baseStyle,
+                            backgroundColor: '#e3f2fd',
+                            borderLeft: '4px solid #2196f3'
+                          };
+                        }
+
                         if (isDifferentDate && index > 0) {
                           return {
                             ...baseStyle,
                             borderTop: '3px solid #1976d2'
                           };
                         }
-                        
+
                         return baseStyle;
                       }}
                       getRowHeight={(sale: any, index: number) => {
@@ -6964,16 +6974,6 @@ export default function SalesPage() {
                           );
                         }
 
-                        // Перевіряємо, чи є хоча б один товар з ненульовою ціною 1 або 2
-                        const hasPrice1 = items.some((item: any) => {
-                          const price1 = (item as any).price1 ?? item.price ?? 0;
-                          return price1 > 0;
-                        });
-                        const hasPrice2 = items.some((item: any) => {
-                          const price2 = (item as any).price2 ?? 0;
-                          return price2 > 0;
-                        });
-
                         return (
                           <Table size="small">
                             <TableHead>
@@ -6981,8 +6981,8 @@ export default function SalesPage() {
                                 <TableCell sx={{ fontWeight: 600 }}>Номер</TableCell>
                                 <TableCell sx={{ fontWeight: 600 }}>Назва</TableCell>
                                 <TableCell sx={{ fontWeight: 600 }}>Кількість</TableCell>
-                                {hasPrice1 && <TableCell sx={{ fontWeight: 600, textAlign: 'right' }}>Ціна 1 ($)</TableCell>}
-                                {hasPrice2 && <TableCell sx={{ fontWeight: 600, textAlign: 'right' }}>Ціна 2 ($)</TableCell>}
+                                <TableCell sx={{ fontWeight: 600, textAlign: 'right' }}>Ціна 1 ($)</TableCell>
+                                <TableCell sx={{ fontWeight: 600, textAlign: 'right' }}>Ціна 2 ($)</TableCell>
                               </TableRow>
                             </TableHead>
                             <TableBody>
@@ -6996,8 +6996,8 @@ export default function SalesPage() {
                                     <TableCell>{item.itemNumber || '-'}</TableCell>
                                     <TableCell>{item.name || '-'}</TableCell>
                                     <TableCell>{effectiveQuantity}</TableCell>
-                                    {hasPrice1 && <TableCell sx={{ textAlign: 'right' }}>{price1 > 0 ? `$${price1.toFixed(2)}` : '-'}</TableCell>}
-                                    {hasPrice2 && <TableCell sx={{ textAlign: 'right' }}>{price2 > 0 ? `$${price2.toFixed(2)}` : '-'}</TableCell>}
+                                    <TableCell sx={{ textAlign: 'right' }}>{price1 > 0 ? `$${price1.toFixed(2)}` : '-'}</TableCell>
+                                    <TableCell sx={{ textAlign: 'right' }}>{price2 > 0 ? `$${price2.toFixed(2)}` : '-'}</TableCell>
                                   </TableRow>
                                 );
                               })}
