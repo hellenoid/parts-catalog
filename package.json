@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.15.053",
+  "version": "2.15.054",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
@@ -45,6 +45,7 @@
     "@mui/material": "^6.5.0",
     "@prisma/client": "^7.10.0",
     "@supabase/supabase-js": "^2.100.0",
+    "@tanstack/react-virtual": "^3.14.19",
     "@types/dotenv": "^6.1.1",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/mongodb": "^4.0.7",

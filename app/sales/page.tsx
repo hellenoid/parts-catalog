@@ -84,7 +84,8 @@ import {
   Tune as TuneIcon,
   MoreVert as MoreVertIcon,
   SmartToy as SmartToyIcon,
-  SwapHoriz as SwapHorizIcon
+  SwapHoriz as SwapHorizIcon,
+  ExpandMore as ExpandMoreIcon
 } from '@mui/icons-material';
 import ContextMenu from '../../components/ui/ContextMenu';
 import { useAuth } from '../hooks/useAuth';
@@ -895,6 +896,7 @@ export default function SalesPage() {
   const [partsCache, setPartsCache] = useState<Map<string, { itemNumber?: string; name?: string }>>(new Map()); // Кеш для запчастин
   const [openDialog, setOpenDialog] = useState(false);
   const [editingSale, setEditingSale] = useState<Sale | null>(null);
+  const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     carId: '',
     partIds: [] as string[],
@@ -6939,42 +6941,123 @@ export default function SalesPage() {
                         
                         return baseStyle;
                       }}
+                      getRowHeight={(sale: any, index: number) => {
+                        if (sale && sale._id === expandedRowId) {
+                          const items = sale.saleItems && sale.saleItems.length > 0
+                            ? sale.saleItems
+                            : (sale.manualItems || []);
+                          return 53 + (items.length * 40) + 50; // Базова висота + висота товарів + відступи
+                        }
+                        return 53;
+                      }}
+                      isRowExpanded={(sale: any) => sale && sale._id === expandedRowId}
+                      renderExpandedContent={(sale: any) => {
+                        const items = sale.saleItems && sale.saleItems.length > 0
+                          ? sale.saleItems
+                          : (sale.manualItems || []);
+
+                        if (items.length === 0) {
+                          return (
+                            <Typography variant="body2" color="text.secondary">
+                              Немає товарів у замовленні
+                            </Typography>
+                          );
+                        }
+
+                        // Перевіряємо, чи є хоча б один товар з ненульовою ціною 1 або 2
+                        const hasPrice1 = items.some((item: any) => {
+                          const price1 = (item as any).price1 ?? item.price ?? 0;
+                          return price1 > 0;
+                        });
+                        const hasPrice2 = items.some((item: any) => {
+                          const price2 = (item as any).price2 ?? 0;
+                          return price2 > 0;
+                        });
+
+                        return (
+                          <Table size="small">
+                            <TableHead>
+                              <TableRow>
+                                <TableCell sx={{ fontWeight: 600 }}>Номер</TableCell>
+                                <TableCell sx={{ fontWeight: 600 }}>Назва</TableCell>
+                                <TableCell sx={{ fontWeight: 600 }}>Кількість</TableCell>
+                                {hasPrice1 && <TableCell sx={{ fontWeight: 600, textAlign: 'right' }}>Ціна 1 ($)</TableCell>}
+                                {hasPrice2 && <TableCell sx={{ fontWeight: 600, textAlign: 'right' }}>Ціна 2 ($)</TableCell>}
+                              </TableRow>
+                            </TableHead>
+                            <TableBody>
+                              {items.map((item: any, idx: number) => {
+                                const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
+                                const price1 = (item as any).price1 ?? item.price ?? 0;
+                                const price2 = (item as any).price2 ?? 0;
+
+                                return (
+                                  <TableRow key={idx}>
+                                    <TableCell>{item.itemNumber || '-'}</TableCell>
+                                    <TableCell>{item.name || '-'}</TableCell>
+                                    <TableCell>{effectiveQuantity}</TableCell>
+                                    {hasPrice1 && <TableCell sx={{ textAlign: 'right' }}>{price1 > 0 ? `$${price1.toFixed(2)}` : '-'}</TableCell>}
+                                    {hasPrice2 && <TableCell sx={{ textAlign: 'right' }}>{price2 > 0 ? `$${price2.toFixed(2)}` : '-'}</TableCell>}
+                                  </TableRow>
+                                );
+                              })}
+                            </TableBody>
+                          </Table>
+                        );
+                      }}
                       renderCell={(sale: any, column, colIndex, index) => {
                         if (!sale) return <Box sx={{ py: 1 }}><Skeleton /></Box>;
                         
                         switch (column.field) {
                           case 'saleNumber':
                             return (
-                              <Tooltip 
-                                title={renderItemsTooltip(sale)}
-                                arrow
-                                placement="right"
-                                componentsProps={{
-                                  tooltip: {
-                                    sx: {
-                                      bgcolor: 'rgba(0, 0, 0, 0.9)',
-                                      maxWidth: 450,
-                                      '& .MuiTooltip-tooltip': {
-                                        textDecoration: 'none'
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                <IconButton
+                                  size="small"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (sale && sale._id) {
+                                      setExpandedRowId(prev => prev === sale._id ? null : sale._id);
+                                    }
+                                  }}
+                                  sx={{
+                                    transform: expandedRowId === sale._id ? 'rotate(180deg)' : 'rotate(0deg)',
+                                    transition: 'transform 0.2s',
+                                  }}
+                                >
+                                  <ExpandMoreIcon fontSize="small" />
+                                </IconButton>
+                                <Tooltip
+                                  title={renderItemsTooltip(sale)}
+                                  arrow
+                                  placement="right"
+                                  componentsProps={{
+                                    tooltip: {
+                                      sx: {
+                                        bgcolor: 'rgba(0, 0, 0, 0.9)',
+                                        maxWidth: 450,
+                                        '& .MuiTooltip-tooltip': {
+                                          textDecoration: 'none'
+                                        }
                                       }
                                     }
-                                  }
-                                }}
-                              >
-                                <Box sx={{ 
-                                  cursor: 'help', 
-                                  display: 'flex', 
-                                  alignItems: 'center',
-                                  height: '100%',
-                                  textDecoration: 'none',
-                                  transition: 'all 0.2s ease-in-out',
-                                  '&:hover': {
-                                    textDecoration: 'none'
-                                  }
-                                }}>
-                                  {sale.saleNumber ? sale.saleNumber.replace(/^#/, '') : '-'}
-                                </Box>
-                              </Tooltip>
+                                  }}
+                                >
+                                  <Box sx={{
+                                    cursor: 'help',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    height: '100%',
+                                    textDecoration: 'none',
+                                    transition: 'all 0.2s ease-in-out',
+                                    '&:hover': {
+                                      textDecoration: 'none'
+                                    }
+                                  }}>
+                                    {sale.saleNumber ? sale.saleNumber.replace(/^#/, '') : '-'}
+                                  </Box>
+                                </Tooltip>
+                              </Box>
                             );
                           
                           case 'saleDate':
@@ -7229,9 +7312,9 @@ export default function SalesPage() {
       </Container>
 
       {/* Модальне вікно звіту продажів */}
-      <SalesReportModal 
-        open={salesReportOpen} 
-        onClose={() => setSalesReportOpen(false)} 
+      <SalesReportModal
+        open={salesReportOpen}
+        onClose={() => setSalesReportOpen(false)}
       />
 
       {/* Діалог підтвердження видалення */}

@@ -8218,17 +8218,17 @@ const CatalogPageContent = () => {
                       const itemsPerPage = 20;
                       const startPage = Math.floor(startIndex / itemsPerPage);
                       const stopPage = Math.floor(stopIndex / itemsPerPage);
-                      
+
                       // Завантажуємо сторінки, які ще не завантажені
                       for (let p = Math.max(0, startPage - 1); p <= Math.min(stopPage + 1, Math.floor(totalCount / itemsPerPage)); p++) {
                         const pageStart = p * itemsPerPage;
                         const pageEnd = Math.min((p + 1) * itemsPerPage, totalCount);
-                        
+
                         // Перевіряємо чи сторінка вже завантажена
                         // Перевіряємо чи масив достатньо великий і чи всі елементи не null
-                        const isPageLoaded = pageEnd <= parts.length && 
+                        const isPageLoaded = pageEnd <= parts.length &&
                           parts.slice(pageStart, pageEnd).every(part => part !== null && part !== undefined);
-                        
+
                         if (!isPageLoaded) {
                           // Викликаємо fetchParts для завантаження сторінки (може викликатися паралельно)
                           fetchParts(p, filters, debouncedUniversalNumberSearch, inStockOnly).catch(() => {

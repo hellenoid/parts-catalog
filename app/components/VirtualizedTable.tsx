@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useRef, useEffect, useMemo, useCallback, useState } from 'react';
-import { TableRow, TableCell, Box, Skeleton, TableBody } from '@mui/material';
+import { TableRow, TableCell, Box, Skeleton, TableBody, Collapse } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 
 interface VirtualizedTableProps {
@@ -28,6 +28,9 @@ interface VirtualizedTableProps {
   itemsPerPage?: number;
   getRowStyle?: (item: any, index: number) => React.CSSProperties | undefined;
   onColumnResize?: (column: string, newWidth: number) => void;
+  getRowHeight?: (item: any, index: number) => number;
+  renderExpandedContent?: (item: any, index: number) => React.ReactNode;
+  isRowExpanded?: (item: any, index: number) => boolean;
 }
 
 const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
@@ -53,6 +56,9 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
   onLoadRange,
   itemsPerPage = 20,
   getRowStyle,
+  getRowHeight,
+  renderExpandedContent,
+  isRowExpanded,
 }) => {
   const theme = useTheme();
   const tbodyRef = useRef<HTMLTableSectionElement>(null);
@@ -151,82 +157,96 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
     }
 
     const rowStyle = getRowStyle ? getRowStyle(part, index) : undefined;
-    
+    const isExpanded = isRowExpanded ? isRowExpanded(part, index) : false;
+
     return (
-      <TableRow
-        style={rowStyle}
-        hover={true}
-        onClick={(e) => {
-          // Не викликаємо handleRowClick, якщо є активна комірка (клік обробить TableContainer або document)
-          // Але не зупиняємо поширення, щоб подія могла дійти до TableContainer
-          if (activeCell) {
-            // Не викликаємо handleRowClick, але дозволяємо події поширюватися далі
-            return;
-          }
-          if (part && part._id) {
-            handleRowClick(part);
-          }
-        }}
-        sx={{
-          backgroundColor: rowStyle?.backgroundColor || 'background.paper',
-          borderLeft: rowStyle?.borderLeft || 'none',
-          '&:hover': {
-            backgroundColor: rowStyle?.backgroundColor 
-              ? `${rowStyle.backgroundColor} !important` 
-              : `${theme.palette.action.hover} !important`,
+      <>
+        <TableRow
+          style={rowStyle}
+          hover={true}
+          onClick={(e) => {
+            // Не викликаємо handleRowClick, якщо є активна комірка (клік обробить TableContainer або document)
+            // Але не зупиняємо поширення, щоб подія могла дійти до TableContainer
+            if (activeCell) {
+              // Не викликаємо handleRowClick, але дозволяємо події поширюватися далі
+              return;
+            }
+            if (part && part._id) {
+              handleRowClick(part);
+            }
+          }}
+          sx={{
+            backgroundColor: rowStyle?.backgroundColor || 'background.paper',
+            borderLeft: rowStyle?.borderLeft || 'none',
+            '&:hover': {
+              backgroundColor: rowStyle?.backgroundColor
+                ? `${rowStyle.backgroundColor} !important`
+                : `${theme.palette.action.hover} !important`,
+              cursor: part && part._id ? 'pointer' : 'default',
+            },
             cursor: part && part._id ? 'pointer' : 'default',
-          },
-          cursor: part && part._id ? 'pointer' : 'default',
-          display: 'table-row',
-        }}
-      >
-        {columns.map((column, colIndex) => {
-          const savedWidth = column.field in columnWidths ? columnWidths[column.field] : undefined;
-          // Перевіряємо, чи ширина не занадто мала (менше 20px), якщо так - використовуємо minWidth
-          const width = savedWidth && savedWidth >= 20 ? savedWidth : (column.minWidth ?? 100);
-          return (
-          <TableCell
-            key={`cell-${part._id || `loading-${index}`}-${column.field}-${colIndex}`}
-            onMouseDown={(e) => {
-              // Зупиняємо поширення для активної комірки (яка містить TextField/Select) 
-              // або для редагованих полів, щоб активувати редагування
-              const isActiveCell = activeCell?.partId === part._id && activeCell?.field === column.field;
-              const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview', 'checkbox'];
-              const isEditable = !nonEditableFields.includes(column.field);
-              if (isActiveCell || isEditable) {
-                e.stopPropagation();
-              }
-              // Для preview не зупиняємо події, щоб hover працював
-            }}
-            onClick={(e) => {
-              // Зупиняємо поширення для активної комірки (яка містить TextField/Select)
-              // або для редагованих полів, щоб активувати редагування
-              const isActiveCell = activeCell?.partId === part._id && activeCell?.field === column.field;
-              const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview', 'checkbox'];
-              const isEditable = !nonEditableFields.includes(column.field);
-              if (isActiveCell || isEditable) {
-                e.stopPropagation();
-              }
-              // Для preview не зупиняємо події, щоб hover працював
-            }}
-            sx={{
-              p: 1,
-              backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'transparent',
-              width: `${width}px !important`,
-              minWidth: `${width}px !important`,
-              maxWidth: 'none',
-              '&:hover': {
-                backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'transparent',
-              },
-            }}
-          >
-            {renderCell(part, column, colIndex, index)}
-          </TableCell>
-          );
-        })}
-      </TableRow>
+            display: 'table-row',
+          }}
+        >
+          {columns.map((column, colIndex) => {
+            const savedWidth = column.field in columnWidths ? columnWidths[column.field] : undefined;
+            // Перевіряємо, чи ширина не занадто мала (менше 20px), якщо так - використовуємо minWidth
+            const width = savedWidth && savedWidth >= 20 ? savedWidth : (column.minWidth ?? 100);
+            return (
+              <TableCell
+                key={`cell-${part._id || `loading-${index}`}-${column.field}-${colIndex}`}
+                onMouseDown={(e) => {
+                  // Зупиняємо поширення для активної комірки (яка містить TextField/Select)
+                  // або для редагованих полів, щоб активувати редагування
+                  const isActiveCell = activeCell?.partId === part._id && activeCell?.field === column.field;
+                  const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview', 'checkbox'];
+                  const isEditable = !nonEditableFields.includes(column.field);
+                  if (isActiveCell || isEditable) {
+                    e.stopPropagation();
+                  }
+                  // Для preview не зупиняємо події, щоб hover працював
+                }}
+                onClick={(e) => {
+                  // Зупиняємо поширення для активної комірки (яка містить TextField/Select)
+                  // або для редагованих полів, щоб активувати редагування
+                  const isActiveCell = activeCell?.partId === part._id && activeCell?.field === column.field;
+                  const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview', 'checkbox'];
+                  const isEditable = !nonEditableFields.includes(column.field);
+                  if (isActiveCell || isEditable) {
+                    e.stopPropagation();
+                  }
+                  // Для preview не зупиняємо події, щоб hover працював
+                }}
+                sx={{
+                  p: 1,
+                  backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'transparent',
+                  width: `${width}px !important`,
+                  minWidth: `${width}px !important`,
+                  maxWidth: 'none',
+                  '&:hover': {
+                    backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'transparent',
+                  },
+                }}
+              >
+                {renderCell(part, column, colIndex, index)}
+              </TableCell>
+            );
+          })}
+        </TableRow>
+        {isExpanded && renderExpandedContent && (
+          <TableRow>
+            <TableCell colSpan={columns.length} sx={{ p: 0, border: 'none' }}>
+              <Collapse in={isExpanded} timeout="auto" unmountOnExit>
+                <Box sx={{ p: 2, bgcolor: 'background.default' }}>
+                  {renderExpandedContent(part, index)}
+                </Box>
+              </Collapse>
+            </TableCell>
+          </TableRow>
+        )}
+      </>
     );
-  }, [items, columns, isEditMode, columnWidths, theme, handleRowClick, activeCell, activeCellValue, localChanges, renderCell, getRowStyle]);
+  }, [items, columns, isEditMode, columnWidths, theme, handleRowClick, activeCell, activeCellValue, localChanges, renderCell, getRowStyle, isRowExpanded, renderExpandedContent]);
 
   // Ініціалізуємо видимий діапазон при монтуванні та зміні totalCount
   useEffect(() => {
@@ -259,24 +279,24 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
 
       const scrollTop = (tableContainer as HTMLElement).scrollTop || 0;
       const clientHeight = (tableContainer as HTMLElement).clientHeight || containerHeight;
-      
+
       // Перевіряємо, чи зміна скролу значна (щоб уникнути дрібних оновлень)
       const scrollDelta = Math.abs(scrollTop - lastScrollTopRef.current);
       if (scrollDelta < 5) { // Поріг 5px для ігнорування дрібних змін
         return;
       }
       lastScrollTopRef.current = scrollTop;
-      
+
       // Зменшуємо буфер для меншого "смикання"
       const buffer = 10;
-      
-      // Обчислюємо видимий діапазон на основі scrollTop
+
+      // Обчислюємо видимий діапазон на основі scrollTop (приблизно, з фіксованою висотою)
       const start = Math.max(0, Math.floor(scrollTop / itemHeight) - buffer);
       const end = Math.min(totalCount - 1, Math.ceil((scrollTop + clientHeight) / itemHeight) + buffer);
-      
+
       // Перевіряємо чи діапазон валідний
       if (start < 0 || end < start || end >= totalCount) return;
-      
+
       setVisibleRange(prev => {
         // Оновлюємо тільки якщо діапазон змінився значно (щоб уникнути дрібних оновлень)
         const threshold = 5; // Поріг для ігнорування дрібних змін
@@ -291,7 +311,7 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
     if (tableContainer) {
       // Використовуємо простий throttle за допомогою requestAnimationFrame
       let rafId: number | null = null;
-      
+
       const throttledHandleScroll = () => {
         if (rafId === null) {
           rafId = requestAnimationFrame(() => {
@@ -304,7 +324,7 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
       tableContainer.addEventListener('scroll', throttledHandleScroll, { passive: true });
       // Викликаємо одразу для початкового завантаження
       handleScroll();
-      
+
       return () => {
         if (rafId !== null) {
           cancelAnimationFrame(rafId);
@@ -326,41 +346,58 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
   // Додаємо activeCell, activeCellValue, localChanges до залежностей, щоб рядки ре-рендерилися при редагуванні
   const visibleRows = useMemo(() => {
     const rows: React.ReactNode[] = [];
-    
-    // Додаємо один великий spacer перед видимими для правильного скролу
-    if (visibleRange.start > 0) {
-      const spacerHeight = visibleRange.start * itemHeight;
+
+    // Розраховуємо висоту верхнього spacer з урахуванням динамічної висоти
+    let topSpacerHeight = 0;
+    for (let i = 0; i < visibleRange.start; i++) {
+      const item = items[i];
+      if (getRowHeight) {
+        topSpacerHeight += getRowHeight(item, i);
+      } else {
+        topSpacerHeight += itemHeight;
+      }
+    }
+
+    if (topSpacerHeight > 0) {
       rows.push(
-        <TableRow key="spacer-top" style={{ height: spacerHeight, visibility: 'hidden', pointerEvents: 'none' }}>
+        <TableRow key="spacer-top" style={{ height: topSpacerHeight, visibility: 'hidden', pointerEvents: 'none' }}>
           {columns.map((column) => (
             <TableCell key={`spacer-top-${column.field}`} />
           ))}
         </TableRow>
       );
     }
-    
+
     // Додаємо видимі рядки
     for (let i = visibleRange.start; i <= visibleRange.end && i < totalCount; i++) {
       rows.push(
         <Row key={`row-${i}`} index={i} style={{}} />
       );
     }
-    
-    // Додаємо один великий spacer після видимих для правильного скролу
-    const remainingRows = totalCount - visibleRange.end - 1;
-    if (remainingRows > 0) {
-      const spacerHeight = remainingRows * itemHeight;
+
+    // Розраховуємо висоту нижнього spacer з урахуванням динамічної висоти
+    let bottomSpacerHeight = 0;
+    for (let i = visibleRange.end + 1; i < totalCount; i++) {
+      const item = items[i];
+      if (getRowHeight) {
+        bottomSpacerHeight += getRowHeight(item, i);
+      } else {
+        bottomSpacerHeight += itemHeight;
+      }
+    }
+
+    if (bottomSpacerHeight > 0) {
       rows.push(
-        <TableRow key="spacer-bottom" style={{ height: spacerHeight, visibility: 'hidden', pointerEvents: 'none' }}>
+        <TableRow key="spacer-bottom" style={{ height: bottomSpacerHeight, visibility: 'hidden', pointerEvents: 'none' }}>
           {columns.map((column) => (
             <TableCell key={`spacer-bottom-${column.field}`} />
           ))}
         </TableRow>
       );
     }
-    
+
     return rows;
-  }, [visibleRange, items, totalCount, itemHeight, columns, Row, activeCell, activeCellValue, localChanges, isEditMode, renderCell]);
+  }, [visibleRange, items, totalCount, itemHeight, columns, Row, activeCell, activeCellValue, localChanges, isEditMode, renderCell, getRowHeight]);
 
   return (
     <TableBody ref={tbodyRef}>
