@@ -34,6 +34,7 @@ export interface ISale extends Document {
   deliveryMethod?: string; // Спосіб доставки
   /** Розподіл у звіті: суми #1/#2/% — на «Сайт», Екстра та Заробіток — на відповідального */
   websiteSalesSplit?: boolean;
+  websiteOrderNumber?: string; // Номер замовлення з сайту
   responsibleUserId?: string; // ID відповідального користувача
   customerName?: string;
   customerPhone?: string;
@@ -122,6 +123,10 @@ const saleSchema: Schema = new Schema({
   websiteSalesSplit: {
     type: Boolean,
     default: false
+  },
+  websiteOrderNumber: {
+    type: String,
+    trim: true
   },
   responsibleUserId: {
     type: String,

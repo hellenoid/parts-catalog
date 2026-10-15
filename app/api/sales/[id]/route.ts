@@ -101,6 +101,7 @@ export async function PUT(
       deliveryMethod,
       responsibleUserId,
       websiteSalesSplit,
+      websiteOrderNumber,
       customerName,
       customerPhone,
       customerEmail,
@@ -163,6 +164,16 @@ export async function PUT(
     if (deliveryMethod !== undefined) updateData.deliveryMethod = deliveryMethod || undefined;
     if (responsibleUserId !== undefined) updateData.responsibleUserId = responsibleUserId || undefined;
     if (websiteSalesSplit !== undefined) updateData.websiteSalesSplit = Boolean(websiteSalesSplit);
+    if (websiteOrderNumber !== undefined) {
+      if (websiteOrderNumber === null || websiteOrderNumber === '') {
+        if (!updateData.$unset) {
+          updateData.$unset = {};
+        }
+        updateData.$unset.websiteOrderNumber = "";
+      } else {
+        updateData.websiteOrderNumber = websiteOrderNumber;
+      }
+    }
     if (customerName !== undefined) updateData.customerName = customerName || undefined;
     if (customerPhone !== undefined) updateData.customerPhone = customerPhone || undefined;
     if (customerEmail !== undefined) updateData.customerEmail = customerEmail || undefined;

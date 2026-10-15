@@ -821,6 +821,7 @@ interface Sale {
   deliveryMethod?: string; // Спосіб доставки
   /** У звіті: суми #1/#2/% — до «Сайт», екстра та заробіток — до відповідального */
   websiteSalesSplit?: boolean;
+  websiteOrderNumber?: string; // Номер замовлення з сайту
   responsibleUserId?: string; // ID відповідального користувача
   customerName?: string;
   customerPhone?: string;
@@ -1015,6 +1016,7 @@ export default function SalesPage() {
   const [partRecognitionDialogOpen, setPartRecognitionDialogOpen] = useState(false);
   const [deliveryMethod, setDeliveryMethod] = useState<string>('');
   const [websiteSalesSplit, setWebsiteSalesSplit] = useState<boolean>(false);
+  const [websiteOrderNumber, setWebsiteOrderNumber] = useState<string>('');
   const [users, setUsers] = useState<Array<{ _id: string; name: string }>>([]);
   const [responsibleUserId, setResponsibleUserId] = useState<string>('');
   const [invoiceDialogOpen, setInvoiceDialogOpen] = useState(false);
@@ -3473,6 +3475,7 @@ export default function SalesPage() {
       setDeliveryMethod(finalDeliveryMethod);
       setResponsibleUserId(normalizeIdForCompare(loadedResponsibleUserId));
       setWebsiteSalesSplit(!!fullSale.websiteSalesSplit);
+      setWebsiteOrderNumber(fullSale.websiteOrderNumber || '');
       
       // Додаткова перевірка: якщо накладні завантажені, переконаємося, що вони відображаються
       if (loadedInvoiceData.length > 0) {
@@ -3503,6 +3506,7 @@ export default function SalesPage() {
         deliveryMethod: fullSale.deliveryMethod || '',
         responsibleUserId: normalizeIdForCompare(fullSale.responsibleUserId),
         websiteSalesSplit: fullSale.websiteSalesSplit ?? false,
+        websiteOrderNumber: fullSale.websiteOrderNumber || '',
         saleItems: mapSaleItemsToSnapshot(fullSale.saleItems, fullSale._id),
         invoiceIds: (fullSale.invoiceIds || []).map((id: any) => {
           if (id && typeof id === 'object' && id.toString) {
@@ -3627,6 +3631,7 @@ export default function SalesPage() {
             deliveryMethod: sale.deliveryMethod || '',
             responsibleUserId: normalizeIdForCompare(sale.responsibleUserId),
             websiteSalesSplit: sale.websiteSalesSplit ?? false,
+            websiteOrderNumber: sale.websiteOrderNumber || '',
             saleItems: mapSaleItemsToSnapshot(sale.saleItems, sale._id),
             invoiceIds: (sale.invoiceIds || []).map((id: any) => {
               if (id && typeof id === 'object' && id.toString) {
@@ -3648,6 +3653,7 @@ export default function SalesPage() {
 
           setEditingSale(sale);
           setWebsiteSalesSplit(!!sale.websiteSalesSplit);
+          setWebsiteOrderNumber(sale.websiteOrderNumber || '');
           if (sale.paymentInfo) {
             const paymentInfoAny = sale.paymentInfo as any;
             const loadedPaymentInfo = {
@@ -3715,6 +3721,7 @@ export default function SalesPage() {
           deliveryMethod: sale.deliveryMethod || '',
           responsibleUserId: normalizeIdForCompare(sale.responsibleUserId),
           websiteSalesSplit: sale.websiteSalesSplit ?? false,
+          websiteOrderNumber: sale.websiteOrderNumber || '',
           saleItems: mapSaleItemsToSnapshot(sale.saleItems, sale._id),
           invoiceIds: (sale.invoiceIds || []).map((id: any) => {
             if (id && typeof id === 'object' && id.toString) {
@@ -3736,6 +3743,7 @@ export default function SalesPage() {
 
         setEditingSale(sale);
         setWebsiteSalesSplit(!!sale.websiteSalesSplit);
+        setWebsiteOrderNumber(sale.websiteOrderNumber || '');
         if (sale.paymentInfo) {
           const paymentInfoAny = sale.paymentInfo as any;
           const loadedPaymentInfo = {
@@ -3789,6 +3797,7 @@ export default function SalesPage() {
     } else {
       setEditingSale(null);
       setWebsiteSalesSplit(false);
+      setWebsiteOrderNumber('');
       const currentDate = new Date().toISOString().split('T')[0]; // Поточна дата
 
       // Примусово скидаємо прапорець ініціації оплати для нового замовлення
@@ -3838,6 +3847,7 @@ export default function SalesPage() {
       setDeliveryMethod('');
       setResponsibleUserId('');
       setWebsiteSalesSplit(false);
+      setWebsiteOrderNumber('');
       setIsPaid(false);
       setPaymentInfo(null);
       setIsDeclaredValueManual(false);
@@ -3879,6 +3889,7 @@ export default function SalesPage() {
     setDeliveryMethod('');
     setResponsibleUserId('');
     setWebsiteSalesSplit(false);
+    setWebsiteOrderNumber('');
     setSelectedInvoiceData([]);
     setSelectedInvoices(new Set());
     setInitialFormData(null);
@@ -4011,6 +4022,7 @@ export default function SalesPage() {
           deliveryMethod: deliveryMethod || undefined,
           responsibleUserId: responsibleUserId || undefined,
           websiteSalesSplit,
+          websiteOrderNumber: websiteOrderNumber || undefined,
           customerName: formData.customerName || undefined,
           customerPhone: formData.customerPhone || undefined,
           customerEmail: formData.customerEmail || undefined,
@@ -4180,6 +4192,7 @@ export default function SalesPage() {
           deliveryMethod: savedSale.deliveryMethod || deliveryMethod,
           responsibleUserId: savedSale.responsibleUserId || responsibleUserId,
           websiteSalesSplit: savedSale.websiteSalesSplit !== undefined ? savedSale.websiteSalesSplit : websiteSalesSplit,
+          websiteOrderNumber: savedSale.websiteOrderNumber || websiteOrderNumber,
           saleItems: (savedSale.saleItems || []).map((saleItem: any, index: number) => {
             const key = saleItem.partId || saleItem.itemNumber;
             const existingId = existingItemsMap.get(key);
@@ -4353,6 +4366,7 @@ export default function SalesPage() {
           deliveryMethod: deliveryMethod || undefined,
           responsibleUserId: responsibleUserId || undefined,
           websiteSalesSplit,
+          websiteOrderNumber: websiteOrderNumber || undefined,
           customerName: formData.customerName || undefined,
           customerPhone: formData.customerPhone || undefined,
           customerEmail: formData.customerEmail || undefined,
@@ -4533,6 +4547,7 @@ export default function SalesPage() {
           deliveryMethod: savedSale.deliveryMethod || deliveryMethod,
           responsibleUserId: normalizeIdForCompare(savedSale.responsibleUserId || responsibleUserId),
           websiteSalesSplit: savedSale.websiteSalesSplit !== undefined ? savedSale.websiteSalesSplit : websiteSalesSplit,
+          websiteOrderNumber: savedSale.websiteOrderNumber || websiteOrderNumber,
           saleItems: saleItemsStateToSnapshot(syncedSaleItems),
           invoiceIds: (savedSale.invoiceIds || []).map((id: any) => {
             if (id && typeof id === 'object' && id.toString) {
@@ -4834,7 +4849,7 @@ export default function SalesPage() {
         // Використовуємо дані з сервера (updatedSale) для коректного порівняння
         setTimeout(() => {
           const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
-          
+
           setInitialFormData({
             formData: {
               saleDate: updatedSale.saleDate || formData.saleDate,
@@ -4846,6 +4861,7 @@ export default function SalesPage() {
             deliveryMethod: updatedSale.deliveryMethod || deliveryMethod,
             responsibleUserId: updatedSale.responsibleUserId || responsibleUserId,
             websiteSalesSplit: updatedSale.websiteSalesSplit !== undefined ? updatedSale.websiteSalesSplit : websiteSalesSplit,
+            websiteOrderNumber: updatedSale.websiteOrderNumber || websiteOrderNumber,
             saleItems: (updatedSale.saleItems || []).map((saleItem: any, index: number) => {
               const key = saleItem.partId || saleItem.itemNumber;
               const existingId = existingItemsMap.get(key);
@@ -4981,6 +4997,7 @@ export default function SalesPage() {
           deliveryMethod: deliveryMethod || undefined,
           responsibleUserId: responsibleUserId || undefined,
           websiteSalesSplit,
+          websiteOrderNumber: websiteOrderNumber || undefined,
           customerName: formData.customerName || undefined,
           customerPhone: formData.customerPhone || undefined,
           customerEmail: formData.customerEmail || undefined,
@@ -5098,7 +5115,7 @@ export default function SalesPage() {
         // Використовуємо дані з сервера (updatedSale) для коректного порівняння
         setTimeout(() => {
           const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
-          
+
           setInitialFormData({
             formData: {
               saleDate: updatedSale.saleDate || formData.saleDate,
@@ -5110,6 +5127,7 @@ export default function SalesPage() {
             deliveryMethod: updatedSale.deliveryMethod || deliveryMethod,
             responsibleUserId: updatedSale.responsibleUserId || responsibleUserId,
             websiteSalesSplit: updatedSale.websiteSalesSplit !== undefined ? updatedSale.websiteSalesSplit : websiteSalesSplit,
+            websiteOrderNumber: updatedSale.websiteOrderNumber || websiteOrderNumber,
             saleItems: (updatedSale.saleItems || []).map((saleItem: any, index: number) => {
               const key = saleItem.partId || saleItem.itemNumber;
               const existingId = existingItemsMap.get(key);
@@ -5610,6 +5628,7 @@ export default function SalesPage() {
       deliveryMethod: deliveryMethod,
       responsibleUserId: responsibleUserId,
       websiteSalesSplit,
+      websiteOrderNumber,
       saleItems: (saleItems || []).map(item => ({
         id: item.id,
         partId: item.partId,
@@ -5719,6 +5738,7 @@ export default function SalesPage() {
       (initialFormData.deliveryMethod || '') !== (currentData.deliveryMethod || '') ||
       normalizeIdForCompare(initialFormData.responsibleUserId) !== normalizeIdForCompare(currentData.responsibleUserId) ||
       (initialFormData.websiteSalesSplit ?? false) !== currentData.websiteSalesSplit ||
+      (initialFormData.websiteOrderNumber || '') !== (currentData.websiteOrderNumber || '') ||
       saleItemsChanged ||
       invoiceIdsChanged ||
       financialChanged ||
@@ -5744,7 +5764,7 @@ export default function SalesPage() {
       dirtyOverrideRef.current = false;
       setHasChanges(false);
     }
-  }, [formData, deliveryMethod, responsibleUserId, websiteSalesSplit, saleItems, selectedInvoiceData, editingSale, initialFormData, declaredValue, usdRate, paymentInfo, isLoadingOrder, loadingShipments, isAutoCalculating, isFullOrderLoad, isOrderJustLoaded]);
+  }, [formData, deliveryMethod, responsibleUserId, websiteSalesSplit, websiteOrderNumber, saleItems, selectedInvoiceData, editingSale, initialFormData, declaredValue, usdRate, paymentInfo, isLoadingOrder, loadingShipments, isAutoCalculating, isFullOrderLoad, isOrderJustLoaded]);
 
   // Функція для обчислення фактичної суми замовлення з урахуванням повернених товарів
   const calculateEffectiveAmount = (sale: Sale): number => {
@@ -8360,6 +8380,21 @@ export default function SalesPage() {
                   sx={{ m: 0, flexShrink: 0, userSelect: 'none' }}
                 />
               </Box>
+              {websiteSalesSplit && (
+                <Box sx={{ mb: 1 }}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Номер замовлення"
+                    value={websiteOrderNumber}
+                    onChange={(e) => {
+                      setWebsiteOrderNumber(e.target.value);
+                      markOrderDirty();
+                    }}
+                    placeholder="Введіть номер замовлення"
+                  />
+                </Box>
+              )}
               {(deliveryMethod === 'nova-poshta' || selectedInvoiceData.length > 0) && (
                 <Box sx={{ mb: 2 }}>
                   {editingSale?.status !== 'completed' && (
