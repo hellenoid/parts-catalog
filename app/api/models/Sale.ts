@@ -217,7 +217,12 @@ saleSchema.index({ createdBy: 1 });
 saleSchema.index({ createdAt: -1 });
 // saleNumber індекс не потрібен - він вже створюється через unique: true в схемі
 
-const Sale = mongoose.models.Sale || mongoose.model<ISale>('Sale', saleSchema, 'sales');
+// Видаляємо кешовану модель, щоб нові поля схеми (напр. websiteOrderNumber) не відкидались strict-режимом
+if (mongoose.models.Sale) {
+  delete mongoose.models.Sale;
+}
+
+const Sale = mongoose.model<ISale>('Sale', saleSchema, 'sales');
 
 export { Sale };
 export default Sale;

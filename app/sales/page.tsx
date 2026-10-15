@@ -3085,6 +3085,8 @@ export default function SalesPage() {
       setSelectedInvoices(new Set());
       setDeclaredValue(null);
       setUsdRate(null);
+      setWebsiteSalesSplit(false);
+      setWebsiteOrderNumber('');
       // Завантажуємо повну інформацію про замовлення з бази даних
       try {
         const response = await fetch(`/api/sales/${sale._id}`, {
@@ -3093,9 +3095,11 @@ export default function SalesPage() {
         if (response.ok) {
           const data = await response.json();
           const fullSale = data.sale;
-          
+
           setEditingSale(fullSale);
-          
+          setWebsiteSalesSplit(!!fullSale.websiteSalesSplit);
+          setWebsiteOrderNumber(fullSale.websiteOrderNumber || '');
+
           // НЕ викликаємо loadSales() тут, щоб не перезавантажувати таблицю
           // НЕ викликаємо updateSaleOptimistically при відкритті діалогу, щоб уникнути зникнення рядка при фільтрації
           // Оптимістичне оновлення викликається тільки при фактичному збереженні змін
@@ -3841,7 +3845,8 @@ export default function SalesPage() {
         declaredValue: null,
         usdRate: null,
         paymentInfo: null,
-        websiteSalesSplit: false
+        websiteSalesSplit: false,
+        websiteOrderNumber: ''
       });
       resetOrderBaseline();
       setDeliveryMethod('');
@@ -4022,7 +4027,7 @@ export default function SalesPage() {
           deliveryMethod: deliveryMethod || undefined,
           responsibleUserId: responsibleUserId || undefined,
           websiteSalesSplit,
-          websiteOrderNumber: websiteOrderNumber || undefined,
+          websiteOrderNumber: websiteOrderNumber.trim() || null,
           customerName: formData.customerName || undefined,
           customerPhone: formData.customerPhone || undefined,
           customerEmail: formData.customerEmail || undefined,
@@ -4366,7 +4371,7 @@ export default function SalesPage() {
           deliveryMethod: deliveryMethod || undefined,
           responsibleUserId: responsibleUserId || undefined,
           websiteSalesSplit,
-          websiteOrderNumber: websiteOrderNumber || undefined,
+          websiteOrderNumber: websiteOrderNumber.trim() || null,
           customerName: formData.customerName || undefined,
           customerPhone: formData.customerPhone || undefined,
           customerEmail: formData.customerEmail || undefined,
@@ -4849,7 +4854,7 @@ export default function SalesPage() {
         // Використовуємо дані з сервера (updatedSale) для коректного порівняння
         setTimeout(() => {
           const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
-
+          
           setInitialFormData({
             formData: {
               saleDate: updatedSale.saleDate || formData.saleDate,
@@ -4997,7 +5002,7 @@ export default function SalesPage() {
           deliveryMethod: deliveryMethod || undefined,
           responsibleUserId: responsibleUserId || undefined,
           websiteSalesSplit,
-          websiteOrderNumber: websiteOrderNumber || undefined,
+          websiteOrderNumber: websiteOrderNumber.trim() || null,
           customerName: formData.customerName || undefined,
           customerPhone: formData.customerPhone || undefined,
           customerEmail: formData.customerEmail || undefined,
@@ -5115,7 +5120,7 @@ export default function SalesPage() {
         // Використовуємо дані з сервера (updatedSale) для коректного порівняння
         setTimeout(() => {
           const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
-
+          
           setInitialFormData({
             formData: {
               saleDate: updatedSale.saleDate || formData.saleDate,
@@ -5616,6 +5621,7 @@ export default function SalesPage() {
         deliveryMethod !== '' || // Є спосіб доставки
         responsibleUserId !== '' || // Є відповідальний
         websiteSalesSplit || // Прапорець «Сайт»
+        !!websiteOrderNumber.trim() || // Номер замовлення з сайту
         (selectedInvoiceData && selectedInvoiceData.length > 0) ||
         normalizePaymentInfoSnapshot(paymentInfo) !== null // Внесена оплата
       );
@@ -8381,19 +8387,18 @@ export default function SalesPage() {
                 />
               </Box>
               {websiteSalesSplit && (
-                <Box sx={{ mb: 1 }}>
-                  <TextField
-                    fullWidth
-                    size="small"
-                    label="Номер замовлення"
-                    value={websiteOrderNumber}
-                    onChange={(e) => {
-                      setWebsiteOrderNumber(e.target.value);
-                      markOrderDirty();
-                    }}
-                    placeholder="Введіть номер замовлення"
-                  />
-                </Box>
+                <TextField
+                  label="Номер замовлення"
+                  value={websiteOrderNumber}
+                  onChange={(e) => {
+                    setWebsiteOrderNumber(e.target.value);
+                    markOrderDirty();
+                  }}
+                  fullWidth
+                  size="small"
+                  sx={{ mb: 1 }}
+                  placeholder="Введіть номер замовлення з сайту"
+                />
               )}
               {(deliveryMethod === 'nova-poshta' || selectedInvoiceData.length > 0) && (
                 <Box sx={{ mb: 2 }}>

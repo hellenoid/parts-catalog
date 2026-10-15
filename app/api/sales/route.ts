@@ -338,7 +338,9 @@ export async function POST(request: NextRequest) {
       deliveryMethod: deliveryMethod || undefined,
       responsibleUserId: responsibleUserId || undefined,
       websiteSalesSplit: Boolean(websiteSalesSplit),
-      websiteOrderNumber: websiteOrderNumber || undefined,
+      websiteOrderNumber: websiteOrderNumber && String(websiteOrderNumber).trim()
+        ? String(websiteOrderNumber).trim()
+        : undefined,
       customerName: customerName || undefined,
       customerPhone: customerPhone || undefined,
       customerEmail: customerEmail || undefined,

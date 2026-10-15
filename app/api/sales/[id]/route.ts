@@ -165,13 +165,17 @@ export async function PUT(
     if (responsibleUserId !== undefined) updateData.responsibleUserId = responsibleUserId || undefined;
     if (websiteSalesSplit !== undefined) updateData.websiteSalesSplit = Boolean(websiteSalesSplit);
     if (websiteOrderNumber !== undefined) {
-      if (websiteOrderNumber === null || websiteOrderNumber === '') {
+      const normalizedWebsiteOrderNumber =
+        websiteOrderNumber === null || websiteOrderNumber === ''
+          ? ''
+          : String(websiteOrderNumber).trim();
+      if (!normalizedWebsiteOrderNumber) {
         if (!updateData.$unset) {
           updateData.$unset = {};
         }
         updateData.$unset.websiteOrderNumber = "";
       } else {
-        updateData.websiteOrderNumber = websiteOrderNumber;
+        updateData.websiteOrderNumber = normalizedWebsiteOrderNumber;
       }
     }
     if (customerName !== undefined) updateData.customerName = customerName || undefined;
