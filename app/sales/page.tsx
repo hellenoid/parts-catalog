@@ -4903,16 +4903,6 @@ export default function SalesPage() {
     }
 
     try {
-      // Очищаємо поля заміни з товарів при поверненні в роботу
-      const updatedSaleItems = saleItems.map(item => ({
-        ...item,
-        isReplacement: false,
-        originalSaleId: undefined,
-        originalItemId: undefined,
-        originalItemData: undefined,
-        replacementInvoiceId: undefined
-      }));
-
       const response = await fetch(`/api/sales/${editingSale._id}`, {
         method: 'PUT',
         headers: {
@@ -4920,8 +4910,7 @@ export default function SalesPage() {
         },
         credentials: 'include',
         body: JSON.stringify({
-          status: 'pending', // Повертаємо угоду в роботу
-          saleItems: updatedSaleItems // Очищаємо поля заміни
+          status: 'pending' // Повертаємо угоду в роботу
         }),
       });
 
@@ -4934,7 +4923,6 @@ export default function SalesPage() {
         const saleWithInvoiceData = await loadInvoiceDataForSale(updatedSale);
         updateSaleOptimistically(saleWithInvoiceData);
         setEditingSale(updatedSale);
-        setSaleItems(updatedSaleItems); // Оновлюємо локальний стан
         
         // Синхронізуємо saleItems з оновленими даними сервера
         // Зберігаємо існуючі ID для товарів, щоб локальні зміни працювали коректно
@@ -8647,7 +8635,7 @@ export default function SalesPage() {
                                   }}
                                 />
                               )}
-                              {saleItems.some(item => item.replacementInvoiceId === invoice._id) && (
+                              {editingSale?.saleItems?.some((item: any) => item.replacementInvoiceId === invoice._id) && (
                                 <Chip
                                   label="заміна"
                                   size="small"
