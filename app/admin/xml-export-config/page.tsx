@@ -186,6 +186,7 @@ interface ExportLink {
   name: string;
   description: string;
   token: string;
+  customBaseUrl?: string;
   filters?: {
     limit?: number;
     startFrom?: string;
@@ -234,6 +235,7 @@ export default function XmlExportConfigPage() {
   const [currentConfigId, setCurrentConfigId] = useState<string | null>(null);
   const [linkName, setLinkName] = useState('');
   const [linkDescription, setLinkDescription] = useState('');
+  const [linkCustomBaseUrl, setLinkCustomBaseUrl] = useState('');
   const [linkFilters, setLinkFilters] = useState({
     limit: '',
     startFrom: '',
@@ -249,6 +251,15 @@ export default function XmlExportConfigPage() {
   const [downloadProgressSec, setDownloadProgressSec] = useState(0);
   const [downloadingConfigName, setDownloadingConfigName] = useState('');
   const [refreshJobs, setRefreshJobs] = useState<Record<string, XmlRefreshJob | null>>({});
+
+  // Діалоги підтвердження
+  const [openDeleteConfigDialog, setOpenDeleteConfigDialog] = useState(false);
+  const [deleteConfigId, setDeleteConfigId] = useState<string | null>(null);
+  const [openDeleteLinkDialog, setOpenDeleteLinkDialog] = useState(false);
+  const [deleteLinkId, setDeleteLinkId] = useState<string | null>(null);
+  const [openSaveWarningDialog, setOpenSaveWarningDialog] = useState(false);
+  const [saveWarningMessage, setSaveWarningMessage] = useState('');
+  const [pendingSaveAction, setPendingSaveAction] = useState<(() => void) | null>(null);
 
   useEffect(() => {
     fetchConfigs();
@@ -384,18 +395,19 @@ export default function XmlExportConfigPage() {
     }
 
     // Перевіряємо обов'язкові поля
-    const missingRequiredSources = fieldMappings.filter(m => 
+    const missingRequiredSources = fieldMappings.filter(m =>
       m.required && (!m.sourceFields || m.sourceFields.length === 0)
     );
 
     if (missingRequiredSources.length > 0) {
-      if (!confirm(`Обов'язкові поля без джерел даних: ${missingRequiredSources.map(m => m.targetLabel || m.targetField).join(', ')}\n\nВсе одно зберегти?`)) {
-        return;
-      }
+      setSaveWarningMessage(`Обов'язкові поля без джерел даних: ${missingRequiredSources.map(m => m.targetLabel || m.targetField).join(', ')}`);
+      setPendingSaveAction(() => executeSaveConfig);
+      setOpenSaveWarningDialog(true);
+      return;
     }
 
     // Попередження про порожні необов'язкові поля
-    const missingOptionalSources = fieldMappings.filter(m => 
+    const missingOptionalSources = fieldMappings.filter(m =>
       !m.required && (!m.sourceFields || m.sourceFields.length === 0)
     );
 
@@ -403,6 +415,10 @@ export default function XmlExportConfigPage() {
       showNotification(`Поля без джерел (не вивантажуватимуться): ${missingOptionalSources.map(m => m.targetLabel || m.targetField).join(', ')}`, 'warning');
     }
 
+    executeSaveConfig();
+  };
+
+  const executeSaveConfig = async () => {
     setSaving(true);
     try {
       const configData: XmlExportConfig = {
@@ -448,12 +464,15 @@ export default function XmlExportConfigPage() {
   };
 
   const handleDeleteConfig = async (id: string) => {
-    if (!confirm('Ви впевнені, що хочете видалити цю конфігурацію?')) {
-      return;
-    }
+    setDeleteConfigId(id);
+    setOpenDeleteConfigDialog(true);
+  };
+
+  const confirmDeleteConfig = async () => {
+    if (!deleteConfigId) return;
 
     try {
-      const response = await fetch(`/api/xml-export-config/${id}`, {
+      const response = await fetch(`/api/xml-export-config/${deleteConfigId}`, {
         method: 'DELETE'
       });
       if (response.ok) {
@@ -464,6 +483,9 @@ export default function XmlExportConfigPage() {
       }
     } catch (error) {
       showNotification('Помилка видалення конфігурації', 'error');
+    } finally {
+      setOpenDeleteConfigDialog(false);
+      setDeleteConfigId(null);
     }
   };
 
@@ -619,6 +641,7 @@ export default function XmlExportConfigPage() {
   const handleOpenCreateLinkDialog = () => {
     setLinkName('');
     setLinkDescription('');
+    setLinkCustomBaseUrl('');
     setLinkFilters({
       limit: '',
       startFrom: '',
@@ -633,6 +656,7 @@ export default function XmlExportConfigPage() {
     setOpenCreateLinkDialog(false);
     setLinkName('');
     setLinkDescription('');
+    setLinkCustomBaseUrl('');
     setLinkFilters({
       limit: '',
       startFrom: '',
@@ -657,6 +681,7 @@ export default function XmlExportConfigPage() {
       const linkData = {
         name: linkName,
         description: linkDescription,
+        customBaseUrl: linkCustomBaseUrl || undefined,
         filters: {
           limit: linkFilters.limit ? parseInt(linkFilters.limit) : undefined,
           startFrom: linkFilters.startFrom || undefined,
@@ -699,24 +724,28 @@ export default function XmlExportConfigPage() {
   };
 
   const handleDeleteLink = async (linkId: string) => {
-    if (!confirm('Ви впевнені, що хочете видалити це посилання?')) {
-      return;
-    }
+    setDeleteLinkId(linkId);
+    setOpenDeleteLinkDialog(true);
+  };
+
+  const confirmDeleteLink = async () => {
+    if (!deleteLinkId || !currentConfigId) return;
 
     try {
-      const response = await fetch(`/api/xml-export-config/${currentConfigId}/links/${linkId}`, {
+      const response = await fetch(`/api/xml-export-config/${currentConfigId}/links/${deleteLinkId}`, {
         method: 'DELETE'
       });
       if (response.ok) {
         showNotification('Посилання видалено', 'success');
-        if (currentConfigId) {
-          fetchLinks(currentConfigId);
-        }
+        fetchLinks(currentConfigId);
       } else {
         showNotification('Помилка видалення посилання', 'error');
       }
     } catch (error) {
       showNotification('Помилка видалення посилання', 'error');
+    } finally {
+      setOpenDeleteLinkDialog(false);
+      setDeleteLinkId(null);
     }
   };
 
@@ -1283,6 +1312,17 @@ export default function XmlExportConfigPage() {
               onChange={(e) => setLinkDescription(e.target.value)}
               sx={{ mb: 2 }}
             />
+            <TextField
+              margin="dense"
+              label="Базовий URL (опціонально)"
+              fullWidth
+              variant="outlined"
+              value={linkCustomBaseUrl}
+              onChange={(e) => setLinkCustomBaseUrl(e.target.value)}
+              placeholder="https://at-ua.vercel.app"
+              helperText="Якщо не заповнено, використовується поточний домен. Якщо посилання недоступні зовні - вкажіть ваш публічний домен."
+              sx={{ mb: 2 }}
+            />
 
             <Accordion>
               <AccordionSummary expandIcon={<ExpandMoreIcon />}>
@@ -1461,6 +1501,63 @@ export default function XmlExportConfigPage() {
               </Typography>
             </Box>
           </DialogContent>
+        </Dialog>
+
+        {/* Діалог підтвердження видалення конфігурації */}
+        <Dialog open={openDeleteConfigDialog} onClose={() => setOpenDeleteConfigDialog(false)}>
+          <DialogTitle>Підтвердження видалення</DialogTitle>
+          <DialogContent>
+            <DialogContentText>
+              Ви впевнені, що хочете видалити цю конфігурацію? Цю дію неможливо скасувати.
+            </DialogContentText>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setOpenDeleteConfigDialog(false)}>Скасувати</Button>
+            <Button onClick={confirmDeleteConfig} color="error" variant="contained">
+              Видалити
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Діалог підтвердження видалення посилання */}
+        <Dialog open={openDeleteLinkDialog} onClose={() => setOpenDeleteLinkDialog(false)}>
+          <DialogTitle>Підтвердження видалення</DialogTitle>
+          <DialogContent>
+            <DialogContentText>
+              Ви впевнені, що хочете видалити це посилання? Цю дію неможливо скасувати.
+            </DialogContentText>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setOpenDeleteLinkDialog(false)}>Скасувати</Button>
+            <Button onClick={confirmDeleteLink} color="error" variant="contained">
+              Видалити
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Діалог попередження при збереженні */}
+        <Dialog open={openSaveWarningDialog} onClose={() => setOpenSaveWarningDialog(false)}>
+          <DialogTitle>Попередження</DialogTitle>
+          <DialogContent>
+            <DialogContentText>
+              {saveWarningMessage}
+            </DialogContentText>
+            <DialogContentText sx={{ mt: 1 }}>
+              Все одно зберегти?
+            </DialogContentText>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setOpenSaveWarningDialog(false)}>Скасувати</Button>
+            <Button onClick={() => {
+              setOpenSaveWarningDialog(false);
+              if (pendingSaveAction) {
+                pendingSaveAction();
+                setPendingSaveAction(null);
+              }
+            }} color="primary" variant="contained">
+              Зберегти
+            </Button>
+          </DialogActions>
         </Dialog>
       </Box>
     </Container>

@@ -18,11 +18,18 @@ export async function GET(
 
     const links = await db.collection('xmlExportLinks').find({ configId: id }).toArray();
 
-    const serializedLinks = links.map((link) => ({
-      ...link,
-      _id: link._id.toString(),
-      exportUrl: buildPublicExportUrl(link.token, req),
-    }));
+    const serializedLinks = links.map((link) => {
+      // Використовуємо customBaseUrl якщо задано в посиланні, інакше - автоматичне визначення
+      const exportUrl = link.customBaseUrl
+        ? `${link.customBaseUrl.replace(/\/$/, '')}/api/xml-export-public/${link.token}`
+        : buildPublicExportUrl(link.token, req);
+      
+      return {
+        ...link,
+        _id: link._id.toString(),
+        exportUrl,
+      };
+    });
 
     return NextResponse.json({ links: serializedLinks });
   } catch (error) {
@@ -38,7 +45,7 @@ export async function POST(
   const { id } = await context.params;
 
   try {
-    const { name, description, filters } = await req.json();
+    const { name, description, customBaseUrl, filters } = await req.json();
 
     const db = await connectToDatabase();
     if (!db) {
@@ -61,6 +68,7 @@ export async function POST(
       name,
       description,
       token,
+      customBaseUrl: customBaseUrl || undefined,
       filters: filters || {},
       createdAt: now,
       updatedAt: now,
@@ -71,7 +79,11 @@ export async function POST(
 
     const result = await db.collection('xmlExportLinks').insertOne(linkData);
     const createdLink = await db.collection('xmlExportLinks').findOne({ _id: result.insertedId });
-    const exportUrl = buildPublicExportUrl(token, req);
+    
+    // Використовуємо customBaseUrl якщо задано, інакше - автоматичне визначення
+    const exportUrl = customBaseUrl
+      ? `${customBaseUrl.replace(/\/$/, '')}/api/xml-export-public/${token}`
+      : buildPublicExportUrl(token, req);
 
     // Прогрів кешу фіда у фоні, щоб маркетплейс одразу отримував швидку відповідь
     void import('../../../lib/xml-export-generator')
