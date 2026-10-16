@@ -287,7 +287,6 @@ function renderPartXml(
       if (lower.includes('нова') || lower.includes('new')) continue;
     }
 
-    if (mapping.targetField === 'quantity' && Number(value) === 0) continue;
     if (!mapping.required && (value === '' || value == null)) continue;
 
     // Нормалізуємо null/undefined до порожнього рядка — завжди <tag></tag>
