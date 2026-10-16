@@ -7031,19 +7031,31 @@ export default function SalesPage() {
               <>
                 {/* Шапка таблиці над таблицею */}
                 <Paper sx={{ mb: 1 }}>
-                  <Table sx={{ tableLayout: 'fixed' }}>
+                  <Table sx={{ tableLayout: 'fixed', width: '100%' }}>
+                    <colgroup>
+                      <col style={{ width: 160 }} />
+                      <col style={{ width: 110 }} />
+                      <col style={{ width: 130 }} />
+                      <col style={{ width: 130 }} />
+                      <col style={{ width: 70 }} />
+                      <col style={{ width: 90 }} />
+                      <col style={{ width: 200 }} />
+                      <col style={{ width: 130 }} />
+                      <col style={{ width: 120 }} />
+                      <col style={{ width: 56 }} />
+                    </colgroup>
                     <TableHead>
                       <TableRow>
-                        <TableCell sx={{ width: '100px' }}>Замовлення</TableCell>
-                        <TableCell sx={{ width: '120px' }}>Дата</TableCell>
-                        <TableCell sx={{ width: '140px' }}>Спосіб доставки</TableCell>
-                        <TableCell sx={{ width: '120px' }}>Номер ЕН</TableCell>
-                        <TableCell sx={{ width: '80px' }}>Статус</TableCell>
-                        <TableCell sx={{ width: '100px', textAlign: 'right' }}>Сума ($)</TableCell>
-                        <TableCell sx={{ width: '140px' }}>Спосіб оплати</TableCell>
-                        <TableCell sx={{ width: '120px' }}>Статус угоди</TableCell>
-                        <TableCell sx={{ width: '140px' }}>Відповідальний</TableCell>
-                        <TableCell sx={{ width: '100px' }}>Дії</TableCell>
+                        <TableCell>Замовлення</TableCell>
+                        <TableCell>Дата</TableCell>
+                        <TableCell>Спосіб доставки</TableCell>
+                        <TableCell>Номер ЕН</TableCell>
+                        <TableCell>Статус</TableCell>
+                        <TableCell sx={{ textAlign: 'center' }}>Сума ($)</TableCell>
+                        <TableCell>Спосіб оплати</TableCell>
+                        <TableCell>Статус угоди</TableCell>
+                        <TableCell>Відповідальний</TableCell>
+                        <TableCell>Дії</TableCell>
                       </TableRow>
                     </TableHead>
                   </Table>
@@ -7057,7 +7069,19 @@ export default function SalesPage() {
                   component={Paper} 
                   sx={{ maxHeight: 'calc(100vh - 300px)' }}
                 >
-                  <Table sx={{ tableLayout: 'fixed' }}>
+                  <Table sx={{ tableLayout: 'fixed', width: '100%' }}>
+                    <colgroup>
+                      <col style={{ width: 160 }} />
+                      <col style={{ width: 110 }} />
+                      <col style={{ width: 130 }} />
+                      <col style={{ width: 130 }} />
+                      <col style={{ width: 70 }} />
+                      <col style={{ width: 90 }} />
+                      <col style={{ width: 200 }} />
+                      <col style={{ width: 130 }} />
+                      <col style={{ width: 120 }} />
+                      <col style={{ width: 56 }} />
+                    </colgroup>
                     {/* Віртуалізована таблиця для продажів */}
                     <VirtualizedTable
                       items={debouncedSearchTerm ? filteredSales : sales}
@@ -7065,16 +7089,16 @@ export default function SalesPage() {
                       itemHeight={53}
                       containerHeight={containerHeight}
                       columns={[
-                        { field: 'saleNumber', label: 'Номер', minWidth: 100 }, 
-                        { field: 'saleDate', label: 'Дата', minWidth: 120 },
-                        { field: 'deliveryMethod', label: 'Доставка', minWidth: 140 },
-                        { field: 'invoiceData', label: 'Номер ЕН', minWidth: 120 },
-                        { field: 'status', label: 'Статус', minWidth: 80 },
-                        { field: 'amountInUSD', label: 'Сума', minWidth: 100 },
-                        { field: 'paymentMethod', label: 'Оплата', minWidth: 140 },
-                        { field: 'saleStatus', label: 'Статус угоди', minWidth: 120 },
-                        { field: 'responsibleUserId', label: 'Відповідальний', minWidth: 140 },
-                        { field: 'actions', label: 'Дії', minWidth: 100 },
+                        { field: 'saleNumber', label: 'Номер', minWidth: 160 }, 
+                        { field: 'saleDate', label: 'Дата', minWidth: 110 },
+                        { field: 'deliveryMethod', label: 'Доставка', minWidth: 130 },
+                        { field: 'invoiceData', label: 'Номер ЕН', minWidth: 130 },
+                        { field: 'status', label: 'Статус', minWidth: 70 },
+                        { field: 'amountInUSD', label: 'Сума', minWidth: 90 },
+                        { field: 'paymentMethod', label: 'Оплата', minWidth: 200 },
+                        { field: 'saleStatus', label: 'Статус угоди', minWidth: 130 },
+                        { field: 'responsibleUserId', label: 'Відповідальний', minWidth: 120 },
+                        { field: 'actions', label: 'Дії', minWidth: 56 },
                       ]}
                       isSimpleView={false}
                       isEditMode={false}
@@ -7092,7 +7116,18 @@ export default function SalesPage() {
                         }
                       }}
                       handleNumberClick={() => () => {}}
-                      columnWidths={{}}
+                      columnWidths={{
+                        saleNumber: 160,
+                        saleDate: 110,
+                        deliveryMethod: 130,
+                        invoiceData: 130,
+                        status: 70,
+                        amountInUSD: 90,
+                        paymentMethod: 200,
+                        saleStatus: 130,
+                        responsibleUserId: 120,
+                        actions: 56,
+                      }}
                       onLoadRange={loadSalesRange}
                       itemsPerPage={SALES_PAGE_SIZE}
                       getRowStyle={(sale: any, index: number) => {
@@ -7204,7 +7239,7 @@ export default function SalesPage() {
                         switch (column.field) {
                           case 'saleNumber':
                             return (
-                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, width: '100%' }}>
                                 <IconButton
                                   size="small"
                                   onClick={(e) => {
@@ -7214,6 +7249,7 @@ export default function SalesPage() {
                                     }
                                   }}
                                   sx={{
+                                    flexShrink: 0,
                                     transform: expandedRowId === sale._id ? 'rotate(180deg)' : 'rotate(0deg)',
                                     transition: 'transform 0.2s',
                                   }}
@@ -7238,14 +7274,12 @@ export default function SalesPage() {
                                 >
                                   <Box sx={{
                                     cursor: 'help',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    height: '100%',
-                                    textDecoration: 'none',
+                                    display: 'block',
+                                    minWidth: 0,
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
                                     transition: 'all 0.2s ease-in-out',
-                                    '&:hover': {
-                                      textDecoration: 'none'
-                                    }
                                   }}>
                                     {sale.saleNumber ? sale.saleNumber.replace(/^#/, '') : '-'}
                                   </Box>
@@ -7255,14 +7289,14 @@ export default function SalesPage() {
                           
                           case 'saleDate':
                             return (
-                              <Box sx={{ width: '100px', py: 1, display: 'flex', alignItems: 'center', height: '100%', transition: 'all 0.2s ease-in-out' }}>
+                              <Box sx={{ py: 1, display: 'flex', alignItems: 'center', height: '100%', whiteSpace: 'nowrap', transition: 'all 0.2s ease-in-out' }}>
                                 {new Date(sale.saleDate).toLocaleDateString('uk-UA')}
                               </Box>
                             );
                           
                           case 'deliveryMethod':
                             return (
-                              <Box sx={{ width: '140px', py: 1, display: 'flex', alignItems: 'center', height: '100%', transition: 'all 0.2s ease-in-out' }}>
+                              <Box sx={{ py: 1, display: 'flex', alignItems: 'center', height: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', transition: 'all 0.2s ease-in-out' }}>
                                 {sale.deliveryMethod === 'nova-poshta'
                                   ? 'Нова Пошта'
                                   : sale.deliveryMethod === 'self-pickup'
@@ -7273,7 +7307,7 @@ export default function SalesPage() {
                           
                           case 'invoiceData':
                             return (
-                              <Box sx={{ width: '120px', py: 1, display: 'flex', alignItems: 'center', height: '100%', transition: 'all 0.2s ease-in-out', flexWrap: 'wrap', gap: 0.5 }}>
+                              <Box sx={{ py: 1, display: 'flex', alignItems: 'center', height: '100%', transition: 'all 0.2s ease-in-out', flexWrap: 'wrap', gap: 0.5, minWidth: 0 }}>
                                 {sale.invoiceData && sale.invoiceData.length > 0 ? (
                                   sale.invoiceData.map((inv: any, idx: number) => (
                                     <Typography
@@ -7325,7 +7359,7 @@ export default function SalesPage() {
                           
                           case 'status':
                             return (
-                              <Box sx={{ width: '80px', py: 1, display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center', transition: 'all 0.2s ease-in-out' }}>
+                              <Box sx={{ py: 1, display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center', transition: 'all 0.2s ease-in-out' }}>
                                 {(() => {
                                   // Для самовивізу показуємо іконки статусу угоди
                                   if (sale.deliveryMethod === 'self-pickup') {
@@ -7343,83 +7377,82 @@ export default function SalesPage() {
                           case 'amountInUSD':
                             const amountWithoutExtra = calculateAmountWithoutExtra(sale);
                             return (
-                              <Box sx={{ width: '100px', py: 1, textAlign: 'center', display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center', transition: 'all 0.2s ease-in-out' }}>
+                              <Box sx={{ py: 1, textAlign: 'center', display: 'flex', alignItems: 'center', height: '100%', justifyContent: 'center', whiteSpace: 'nowrap', transition: 'all 0.2s ease-in-out' }}>
                                 ${amountWithoutExtra.toFixed(2)}
                               </Box>
                             );
                           
-                          case 'paymentMethod':
+                          case 'paymentMethod': {
+                            let paymentLabel = '-';
+                            // Перевіряємо новий формат - масив types в paymentInfo
+                            if (sale.paymentInfo && 'types' in sale.paymentInfo && Array.isArray((sale.paymentInfo as any).types)) {
+                              const paymentLabels: string[] = [];
+                              const types = (sale.paymentInfo as any).types as Array<'cod' | 'fop' | 'transfer' | 'cash'>;
+
+                              types.forEach((type: 'cod' | 'fop' | 'transfer' | 'cash') => {
+                                if (type === 'cash') {
+                                  paymentLabels.push('Готівка');
+                                } else if (type === 'transfer') {
+                                  paymentLabels.push('Переказ');
+                                } else if (type === 'fop') {
+                                  const senderName = sale.paymentInfo.fopSenderName;
+                                  paymentLabels.push(senderName ? `ФОП: ${senderName}` : 'ФОП');
+                                } else if (type === 'cod') {
+                                  const codParts: string[] = [];
+                                  if (sale.paymentInfo.prepaymentAmount && sale.paymentInfo.prepaymentAmount > 0) {
+                                    codParts.push(`Передоплата: ${sale.paymentInfo.prepaymentAmount.toFixed(2)} грн`);
+                                  }
+                                  if (sale.paymentInfo.controlAmount && sale.paymentInfo.controlAmount > 0) {
+                                    codParts.push(`Контроль: ${sale.paymentInfo.controlAmount.toFixed(2)} грн`);
+                                  }
+                                  paymentLabels.push(codParts.length > 0 ? `НП (${codParts.join(', ')})` : 'Накладений платіж');
+                                }
+                              });
+
+                              paymentLabel = paymentLabels.length > 0 ? paymentLabels.join(', ') : '-';
+                            } else if (sale.paymentMethod) {
+                              // Зворотна сумісність - перевіряємо старий формат
+                              if (sale.paymentMethod === 'cash') {
+                                paymentLabel = 'Готівка';
+                              } else if (sale.paymentMethod === 'card') {
+                                paymentLabel = 'Картка';
+                              } else if (sale.paymentMethod === 'fop') {
+                                paymentLabel = `Оплата на ${sale.paymentInfo?.fopSenderName}`;
+                              } else if (sale.paymentMethod === 'transfer') {
+                                paymentLabel = 'Грошовий переказ';
+                              } else if (sale.paymentMethod === 'other') {
+                                paymentLabel = 'Накладений платіж';
+                              } else {
+                                paymentLabel = sale.paymentMethod;
+                              }
+                            } else if (sale.paymentInfo?.type) {
+                              // Якщо paymentMethod немає, перевіряємо paymentInfo.type (старий формат)
+                              if (sale.paymentInfo.type === 'cash') {
+                                paymentLabel = 'Готівка';
+                              } else if (sale.paymentInfo.type === 'transfer') {
+                                paymentLabel = 'Переказ';
+                              } else if (sale.paymentInfo.type === 'fop') {
+                                paymentLabel = `Оплата на ${sale.paymentInfo?.fopSenderName}`;
+                              } else if (sale.paymentInfo.type === 'cod') {
+                                paymentLabel = 'Накладений платіж';
+                              }
+                            }
+
                             return (
-                              <Box sx={{ width: '140px', py: 1, display: 'flex', alignItems: 'center', height: '100%', transition: 'all 0.2s ease-in-out' }}>
-                                {(() => {
-                                  // Перевіряємо новий формат - масив types в paymentInfo
-                                  if (sale.paymentInfo && 'types' in sale.paymentInfo && Array.isArray((sale.paymentInfo as any).types)) {
-                                    const paymentLabels: string[] = [];
-                                    const types = (sale.paymentInfo as any).types as Array<'cod' | 'fop' | 'transfer' | 'cash'>;
-                                    
-                                    types.forEach((type: 'cod' | 'fop' | 'transfer' | 'cash') => {
-                                      if (type === 'cash') {
-                                        paymentLabels.push('Готівка');
-                                      } else if (type === 'transfer') {
-                                        paymentLabels.push('Переказ');
-                                      } else if (type === 'fop') {
-                                        const senderName = sale.paymentInfo.fopSenderName;
-                                        paymentLabels.push(senderName ? `ФОП: ${senderName}` : 'ФОП');
-                                      } else if (type === 'cod') {
-                                        const codParts: string[] = [];
-                                        if (sale.paymentInfo.prepaymentAmount && sale.paymentInfo.prepaymentAmount > 0) {
-                                          codParts.push(`Передоплата: ${sale.paymentInfo.prepaymentAmount.toFixed(2)} грн`);
-                                        }
-                                        if (sale.paymentInfo.controlAmount && sale.paymentInfo.controlAmount > 0) {
-                                          codParts.push(`Контроль: ${sale.paymentInfo.controlAmount.toFixed(2)} грн`);
-                                        }
-                                        paymentLabels.push(codParts.length > 0 ? `НП (${codParts.join(', ')})` : 'Накладений платіж');
-                                      }
-                                    });
-                                    
-                                    return paymentLabels.length > 0 ? paymentLabels.join(', ') : '-';
-                                  }
-                                  
-                                  // Зворотна сумісність - перевіряємо старий формат
-                                  if (sale.paymentMethod) {
-                                    if (sale.paymentMethod === 'cash') {
-                                      return 'Готівка';
-                                    } else if (sale.paymentMethod === 'card') {
-                                      return 'Картка';
-                                    } else if (sale.paymentMethod === 'fop') {
-                                      return `Оплата на ${sale.paymentInfo?.fopSenderName}`;
-                                    } else if (sale.paymentMethod === 'transfer') {
-                                      return 'Грошовий переказ';
-                                    } else if (sale.paymentMethod === 'other') {
-                                      return 'Накладений платіж';
-                                    }
-                                    return sale.paymentMethod;
-                                  }
-                                  
-                                  // Якщо paymentMethod немає, перевіряємо paymentInfo.type (старий формат)
-                                  if (sale.paymentInfo?.type) {
-                                    if (sale.paymentInfo.type === 'cash') {
-                                      return 'Готівка';
-                                    } else if (sale.paymentInfo.type === 'transfer') {
-                                      return 'Переказ';
-                                    } else if (sale.paymentInfo.type === 'fop') {
-                                      return `Оплата на ${sale.paymentInfo?.fopSenderName}`;
-                                    } else if (sale.paymentInfo.type === 'cod') {
-                                      return 'Накладений платіж';
-                                    }
-                                  }
-                                  
-                                  return '-';
-                                })()}
-                              </Box>
+                              <Tooltip title={paymentLabel !== '-' ? paymentLabel : ''} arrow placement="top">
+                                <Box sx={{ py: 1, display: 'block', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', transition: 'all 0.2s ease-in-out' }}>
+                                  {paymentLabel}
+                                </Box>
+                              </Tooltip>
                             );
+                          }
                           
                           case 'saleStatus':
                             // Визначаємо, чи замовлення скасоване (статус cancelled або completed з сумою 0)
                             const effectiveAmount = calculateEffectiveAmount(sale);
                             const isCancelled = sale.status === 'cancelled' || (sale.status === 'completed' && effectiveAmount === 0);
                             return (
-                              <Box sx={{ width: '120px', py: 1, display: 'flex', alignItems: 'center', height: '100%', transition: 'all 0.2s ease-in-out' }}>
+                              <Box sx={{ py: 1, display: 'flex', alignItems: 'center', height: '100%', minWidth: 0, overflow: 'hidden', transition: 'all 0.2s ease-in-out' }}>
                                 <Chip
                                   icon={getStatusIcon(sale.status, sale)}
                                   label={getStatusLabel(sale.status, sale)}
@@ -7445,7 +7478,7 @@ export default function SalesPage() {
                               ? users.find(u => normalizeId(u._id) === rid)?.name
                               : undefined;
                             return (
-                              <Box sx={{ width: '140px', py: 1, display: 'flex', alignItems: 'center', height: '100%', transition: 'all 0.2s ease-in-out' }}>
+                              <Box sx={{ py: 1, display: 'flex', alignItems: 'center', height: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', transition: 'all 0.2s ease-in-out' }}>
                                 {responsibleName ?? '-'}
                               </Box>
                             );
@@ -7453,7 +7486,7 @@ export default function SalesPage() {
                           
                           case 'actions':
                             return (
-                              <Box sx={{ width: '100px', py: 1, display: 'flex', alignItems: 'center', height: '100%', transition: 'all 0.2s ease-in-out' }}>
+                              <Box sx={{ py: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', transition: 'all 0.2s ease-in-out' }}>
                                 {canEdit && (
                                   <ContextMenu
                                     actions={[

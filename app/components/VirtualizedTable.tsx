@@ -145,7 +145,8 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
                 backgroundColor: 'transparent',
                 width: `${width}px !important`,
                 minWidth: `${width}px !important`,
-                maxWidth: 'none',
+                maxWidth: `${width}px !important`,
+                overflow: 'hidden',
               }}
             >
               <Skeleton animation="wave" />
@@ -222,7 +223,8 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
                   backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'transparent',
                   width: `${width}px !important`,
                   minWidth: `${width}px !important`,
-                  maxWidth: 'none',
+                  maxWidth: `${width}px !important`,
+                  overflow: 'hidden',
                   '&:hover': {
                     backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'transparent',
                   },
@@ -342,10 +344,54 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
     }
   }, [visibleRange.start, visibleRange.end, totalCount]);
 
+  // Ширини стовпців для table-layout: fixed.
+  // Важливо: перший рядок таблиці задає ширини; spacer без width ламає розкладку при скролі.
+  const getColumnWidth = useCallback((column: { field: string; minWidth: number }) => {
+    const savedWidth = column.field in columnWidths ? columnWidths[column.field] : undefined;
+    return savedWidth && savedWidth >= 20 ? savedWidth : (column.minWidth ?? 100);
+  }, [columnWidths]);
+
+  const renderWidthCells = useCallback((keyPrefix: string) => (
+    columns.map((column) => {
+      const width = getColumnWidth(column);
+      return (
+        <TableCell
+          key={`${keyPrefix}-${column.field}`}
+          sx={{
+            width: `${width}px !important`,
+            minWidth: `${width}px !important`,
+            maxWidth: `${width}px !important`,
+            p: 0,
+            border: 'none',
+            height: 0,
+            lineHeight: 0,
+            overflow: 'hidden',
+          }}
+        />
+      );
+    })
+  ), [columns, getColumnWidth]);
+
   // Рендер видимих рядків
   // Додаємо activeCell, activeCellValue, localChanges до залежностей, щоб рядки ре-рендерилися при редагуванні
   const visibleRows = useMemo(() => {
     const rows: React.ReactNode[] = [];
+
+    // Завжди перший рядок — фіксує ширини стовпців незалежно від скролу
+    rows.push(
+      <TableRow
+        key="col-widths"
+        aria-hidden
+        sx={{
+          height: 0,
+          maxHeight: 0,
+          visibility: 'collapse',
+          pointerEvents: 'none',
+        }}
+      >
+        {renderWidthCells('col-width')}
+      </TableRow>
+    );
 
     // Розраховуємо висоту верхнього spacer з урахуванням динамічної висоти
     let topSpacerHeight = 0;
@@ -361,9 +407,7 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
     if (topSpacerHeight > 0) {
       rows.push(
         <TableRow key="spacer-top" style={{ height: topSpacerHeight, visibility: 'hidden', pointerEvents: 'none' }}>
-          {columns.map((column) => (
-            <TableCell key={`spacer-top-${column.field}`} />
-          ))}
+          {renderWidthCells('spacer-top')}
         </TableRow>
       );
     }
@@ -389,15 +433,13 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
     if (bottomSpacerHeight > 0) {
       rows.push(
         <TableRow key="spacer-bottom" style={{ height: bottomSpacerHeight, visibility: 'hidden', pointerEvents: 'none' }}>
-          {columns.map((column) => (
-            <TableCell key={`spacer-bottom-${column.field}`} />
-          ))}
+          {renderWidthCells('spacer-bottom')}
         </TableRow>
       );
     }
 
     return rows;
-  }, [visibleRange, items, totalCount, itemHeight, columns, Row, activeCell, activeCellValue, localChanges, isEditMode, renderCell, getRowHeight]);
+  }, [visibleRange, items, totalCount, itemHeight, columns, Row, activeCell, activeCellValue, localChanges, isEditMode, renderCell, getRowHeight, renderWidthCells]);
 
   return (
     <TableBody ref={tbodyRef}>
