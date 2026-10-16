@@ -367,7 +367,7 @@ export async function GET(request: NextRequest) {
         // Знаходимо всі замовлення, де поточний користувач є відповідальним
         const userSales = await Sale.find({
           responsibleUserId: currentUserId
-        }).select('_id invoiceIds').lean();
+        } as any).select('_id invoiceIds').lean();
         
         // Збираємо всі ID відправлень з цих замовлень
         const allowedShipmentIds = new Set<string>();
@@ -581,7 +581,7 @@ export async function PATCH(request: NextRequest) {
       const userShipment = await Sale.findOne({
         invoiceIds: { $in: [shipmentIdStr, shipment._id] },
         responsibleUserId: currentUserId
-      }).select('_id').lean();
+      } as any).select('_id').lean();
       
       if (!userShipment) {
         return NextResponse.json(
