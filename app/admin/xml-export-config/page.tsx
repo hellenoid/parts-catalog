@@ -49,7 +49,8 @@ import {
   Link as LinkIcon,
   ExpandMore as ExpandMoreIcon,
   Info as InfoIcon,
-  Refresh as RefreshIcon
+  Refresh as RefreshIcon,
+  OpenInNew as OpenInNewIcon
 } from '@mui/icons-material';
 
 interface FieldMapping {
@@ -754,6 +755,30 @@ export default function XmlExportConfigPage() {
     showNotification('Посилання скопійовано', 'success');
   };
 
+  const handleDownloadXmlByUrl = async (exportUrl: string) => {
+    try {
+      const response = await fetch(exportUrl);
+      if (!response.ok) {
+        showNotification('Помилка завантаження XML', 'error');
+        return;
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'export.xml';
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+
+      showNotification('XML файл успішно завантажено', 'success');
+    } catch {
+      showNotification('Помилка завантаження XML', 'error');
+    }
+  };
+
   const handleApplyTemplate = (template: MarketplaceTemplate) => {
     setConfigName(template.name);
     setConfigDescription(`Конфігурація на основі шаблону: ${template.description}`);
@@ -1242,6 +1267,15 @@ export default function XmlExportConfigPage() {
                               <IconButton
                                 size="small"
                                 onClick={() => link.exportUrl && window.open(link.exportUrl, '_blank')}
+                                disabled={!link.exportUrl}
+                              >
+                                <OpenInNewIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                            <Tooltip title="Завантажити XML файл">
+                              <IconButton
+                                size="small"
+                                onClick={() => link.exportUrl && handleDownloadXmlByUrl(link.exportUrl)}
                                 disabled={!link.exportUrl}
                               >
                                 <DownloadIcon fontSize="small" />
