@@ -221,7 +221,12 @@ const mapSaleItemsToSnapshot = (items: any[] | undefined, saleId?: string) =>
     priceExtra: saleItem.priceExtra ?? 0,
     priceExtraPlus: saleItem.priceExtraPlus ?? 0,
     pricePercent: saleItem.pricePercent ?? 7,
-    returnedQuantity: saleItem.returnedQuantity || 0
+    returnedQuantity: saleItem.returnedQuantity || 0,
+    isReplacement: saleItem.isReplacement || false,
+    originalSaleId: saleItem.originalSaleId || undefined,
+    originalItemId: saleItem.originalItemId || undefined,
+    originalItemData: saleItem.originalItemData || undefined,
+    replacementInvoiceId: saleItem.replacementInvoiceId || undefined
   }));
 
 /** Знімок позицій зі стану форми (ті самі id, що в saleItems) */
@@ -239,6 +244,11 @@ const saleItemsStateToSnapshot = (items: Array<{
   priceExtraPlus?: number;
   pricePercent?: number;
   returnedQuantity?: number;
+  isReplacement?: boolean;
+  originalSaleId?: string;
+  originalItemId?: string;
+  originalItemData?: any;
+  replacementInvoiceId?: string;
 }>) =>
   (items || []).map(item => ({
     id: item.id,
@@ -253,7 +263,12 @@ const saleItemsStateToSnapshot = (items: Array<{
     priceExtra: item.priceExtra ?? 0,
     priceExtraPlus: item.priceExtraPlus ?? 0,
     pricePercent: item.pricePercent ?? 7,
-    returnedQuantity: item.returnedQuantity || 0
+    returnedQuantity: item.returnedQuantity || 0,
+    isReplacement: item.isReplacement || false,
+    originalSaleId: item.originalSaleId || undefined,
+    originalItemId: item.originalItemId || undefined,
+    originalItemData: item.originalItemData || undefined,
+    replacementInvoiceId: item.replacementInvoiceId || undefined
   }));
 
 const findMatchingInitialSaleItem = (item: { id: string; partId?: string; itemNumber?: string }, initialSaleItems: any[]) => {
@@ -1010,6 +1025,11 @@ export default function SalesPage() {
     available?: number;
     returnedQuantity?: number; // Кількість повернених товарів
     isExtraManuallySet?: boolean; // Прапорець, що вказує, чи користувач явно встановив Екстра
+    isReplacement?: boolean; // Чи є цей товар заміною для іншого
+    originalSaleId?: string; // ID оригінального замовлення, де був замінений товар
+    originalItemId?: string; // ID або itemNumber заміненого товару
+    originalItemData?: any; // Збережені оригінальні дані товару для відновлення
+    replacementInvoiceId?: string; // ID накладної для товару-заміни
   }>>([]);
   const [addItemDialogOpen, setAddItemDialogOpen] = useState(false);
   const [addItemDialogKey, setAddItemDialogKey] = useState(0);
@@ -1046,6 +1066,107 @@ export default function SalesPage() {
   const [invoiceRecipientFilter, setInvoiceRecipientFilter] = useState<string>('');
   const [includeArchived, setIncludeArchived] = useState<boolean>(false);
   const [selectedInvoices, setSelectedInvoices] = useState<Set<string>>(new Set());
+  const [replacementItem, setReplacementItem] = useState<any>(null);
+  const [isSelectingReplacementInvoice, setIsSelectingReplacementInvoice] = useState(false);
+
+  const openReplacementDialog = useCallback((item: any) => {
+    setReplacementItem(item);
+    // Відкриваємо діалог додавання товару
+    setAddItemDialogOpen(true);
+  }, []);
+
+  const openReplacementInvoiceDialog = useCallback((item: any) => {
+    setReplacementItem(item);
+    setIsSelectingReplacementInvoice(true);
+    isSelectingReplacementInvoiceRef.current = true;
+    // Відкриваємо діалог вибору накладних
+    setInvoiceDialogOpen(true);
+  }, []);
+
+  const handleSelectReplacementInvoice = useCallback((invoiceId: string) => {
+    if (replacementItem) {
+      updateSaleItem(replacementItem.id, {
+        replacementInvoiceId: invoiceId
+      });
+      showNotification('Накладну додано до товару-заміни', 'success');
+      setIsSelectingReplacementInvoice(false);
+      setReplacementItem(null);
+    }
+  }, [replacementItem, updateSaleItem]);
+
+  const handleAddReplacementItem = useCallback((itemOrItems: any) => {
+    // Перевіряємо, чи це масив товарів (коли додають кілька)
+    const itemsToAdd = Array.isArray(itemOrItems) ? itemOrItems : [itemOrItems];
+
+    if (replacementItem && itemsToAdd.length > 0) {
+      const newItem = itemsToAdd[0]; // Беремо перший товар
+      const originalItemNumber = replacementItem.itemNumber;
+
+      // Зберігаємо оригінальні дані товару
+      const originalData = {
+        partId: replacementItem.partId,
+        itemNumber: replacementItem.itemNumber,
+        name: replacementItem.name,
+        brandModel: replacementItem.brandModel,
+        quantity: replacementItem.quantity,
+        price: replacementItem.price,
+        price1: replacementItem.price1,
+        pricePercent: replacementItem.pricePercent,
+        available: replacementItem.available
+      };
+
+      // Замінюємо дані поточного товару на нові, але зберігаємо ціну з замовлення
+      updateSaleItem(replacementItem.id, {
+        partId: newItem.partId,
+        itemNumber: newItem.itemNumber,
+        name: newItem.name,
+        brandModel: newItem.brandModel || '',
+        quantity: replacementItem.quantity, // Зберігаємо кількість з замовлення
+        price: replacementItem.price, // Зберігаємо ціну з замовлення
+        price1: replacementItem.price1, // Зберігаємо ціну з замовлення
+        pricePercent: replacementItem.pricePercent, // Зберігаємо % з замовлення
+        available: newItem.available,
+        isReplacement: true,
+        originalSaleId: editingSale?._id,
+        originalItemId: originalItemNumber, // Зберігаємо старий номер
+        originalItemData: originalData // Зберігаємо повні оригінальні дані
+      });
+
+      showNotification(`Товар замінено: ${originalItemNumber} → ${newItem.itemNumber}`, 'success');
+      setAddItemDialogOpen(false);
+      setReplacementItem(null);
+    }
+  }, [replacementItem, updateSaleItem, editingSale]);
+
+  const handleClearReplacement = useCallback((itemId: string) => {
+    // Знаходимо товар в масиві
+    const item = saleItems.find(i => i.id === itemId);
+    if (item && item.originalItemData) {
+      // Відновлюємо оригінальні дані товару
+      const restoredItem = {
+        ...item,
+        ...item.originalItemData,
+        isReplacement: false,
+        originalSaleId: undefined,
+        originalItemId: undefined,
+        originalItemData: undefined // Очищаємо збережені дані
+      };
+
+      // Оновлюємо товар
+      setSaleItems(prev => prev.map(i => i.id === itemId ? restoredItem : i));
+      showNotification('Заміну знято, товар відновлено', 'info');
+    } else {
+      // Просто знімаємо прапорці
+      updateSaleItem(itemId, {
+        isReplacement: false,
+        originalSaleId: undefined,
+        originalItemId: undefined,
+        originalItemData: undefined
+      });
+      showNotification('Позначення заміни знято', 'info');
+    }
+  }, [updateSaleItem, saleItems]);
+
   const [selectedInvoiceData, setSelectedInvoiceData] = useState<Array<{
     documentNumber: string;
     _id: string;
@@ -1159,6 +1280,7 @@ export default function SalesPage() {
   const invoiceToSaleMapRef = useRef<Map<string, { saleNumber?: string; saleId: string }>>(new Map());
   const usedInvoiceIdsCacheRef = useRef<{ usedIds: Set<string>; invoiceMap: Map<string, { saleNumber?: string; saleId: string }>; timestamp: number } | null>(null);
   const USED_INVOICE_CACHE_DURATION = 5 * 60 * 1000;
+  const isSelectingReplacementInvoiceRef = useRef(false); // Синхронна копія для фільтрації відправок
 
   // Встановлюємо isMountedRef при монтуванні та демонтажі компонента
   useEffect(() => {
@@ -2292,7 +2414,8 @@ export default function SalesPage() {
 
             // Якщо відправлення додане до іншого замовлення і не в поточному - не показуємо
             // Це стосується як активних, так і архівних відправлень
-            if (isInOtherSale && !isInCurrentSale) {
+            // Виняток: якщо вибираємо накладну для товару-заміни, дозволяємо показувати всі накладні
+            if (isInOtherSale && !isInCurrentSale && !isSelectingReplacementInvoiceRef.current) {
               return false;
             }
 
@@ -3178,8 +3301,13 @@ export default function SalesPage() {
         available?: number;
         returnedQuantity?: number;
         isExtraManuallySet?: boolean;
+        isReplacement?: boolean;
+        originalSaleId?: string;
+        originalItemId?: string;
+        originalItemData?: any;
+        replacementInvoiceId?: string;
       }> = [];
-      
+
       // Спочатку перевіряємо, чи є saleItems (нові замовлення з збереженими цінами)
       if (fullSale.saleItems && fullSale.saleItems.length > 0) {
         // Використовуємо збережені товари з цінами
@@ -3200,6 +3328,11 @@ export default function SalesPage() {
             available?: number;
             returnedQuantity?: number;
             isExtraManuallySet?: boolean;
+            isReplacement?: boolean;
+            originalSaleId?: string;
+            originalItemId?: string;
+            originalItemData?: any;
+            replacementInvoiceId?: string;
           } = {
             id: getSaleItemLocalId(saleItem, index, fullSale._id),
             partId: saleItem.partId || undefined,
@@ -3216,7 +3349,13 @@ export default function SalesPage() {
             available: saleItem.available !== undefined ? saleItem.available : (saleItem.partId ? undefined : undefined),
             returnedQuantity: saleItem.returnedQuantity || 0,
             // При завантаженні не встановлюємо прапорець - він буде встановлений тільки при ручній зміні
-            isExtraManuallySet: false
+            isExtraManuallySet: false,
+            // Поля заміни
+            isReplacement: saleItem.isReplacement || false,
+            originalSaleId: saleItem.originalSaleId || undefined,
+            originalItemId: saleItem.originalItemId || undefined,
+            originalItemData: saleItem.originalItemData || undefined,
+            replacementInvoiceId: saleItem.replacementInvoiceId || undefined
           };
           itemsToLoad.push(item);
         });
@@ -4015,7 +4154,12 @@ export default function SalesPage() {
         priceExtra: item.priceExtra !== undefined ? item.priceExtra : undefined,
         priceExtraPlus: item.priceExtraPlus !== undefined ? item.priceExtraPlus : undefined,
         pricePercent: item.pricePercent !== undefined ? item.pricePercent : undefined,
-        returnedQuantity: item.returnedQuantity || 0
+        returnedQuantity: item.returnedQuantity || 0,
+        isReplacement: item.isReplacement || false,
+        originalSaleId: item.originalSaleId || undefined,
+        originalItemId: item.originalItemId || undefined,
+        originalItemData: item.originalItemData || undefined,
+        replacementInvoiceId: item.replacementInvoiceId || undefined
       }));
 
       const requestBody = {
@@ -4108,7 +4252,12 @@ export default function SalesPage() {
                 pricePercent: saleItem.pricePercent ?? 7,
                 available: localAvail !== undefined ? localAvail : (saleItem.partId ? undefined : undefined),
                 returnedQuantity: saleItem.returnedQuantity || 0,
-                isExtraManuallySet: false
+                isExtraManuallySet: false,
+                isReplacement: saleItem.isReplacement || false,
+                originalSaleId: saleItem.originalSaleId || undefined,
+                originalItemId: saleItem.originalItemId || undefined,
+                originalItemData: saleItem.originalItemData || undefined,
+                replacementInvoiceId: saleItem.replacementInvoiceId || undefined
               };
             });
             setSaleItems(updatedSaleItems);
@@ -4361,6 +4510,11 @@ export default function SalesPage() {
             priceExtraPlus: item.priceExtraPlus !== undefined ? item.priceExtraPlus : undefined,
             pricePercent: item.pricePercent !== undefined ? item.pricePercent : undefined,
             returnedQuantity: item.returnedQuantity || 0,
+            isReplacement: item.isReplacement || false,
+            originalSaleId: item.originalSaleId || undefined,
+            originalItemId: item.originalItemId || undefined,
+            originalItemData: item.originalItemData || undefined,
+            replacementInvoiceId: item.replacementInvoiceId || undefined,
             // Зберігаємо прапорець isExtraManuallySet, якщо він встановлений
             // (не передаємо його в API, але зберігаємо в локальному стані)
           })),
@@ -4456,11 +4610,11 @@ export default function SalesPage() {
             const existingId = existingItemsMap.get(key);
             const localQuantity = localQuantities.get(key);
             const localAvail = localAvailable.get(key);
-            
-            const manualId = saleItem.partId 
-              ? undefined 
+
+            const manualId = saleItem.partId
+              ? undefined
               : `manual-${savedSale._id || 'sale'}-${index}`;
-            
+
             return {
               id: existingId || `sale-item-${Date.now()}-${index}`,
               partId: saleItem.partId || undefined,
@@ -4476,7 +4630,12 @@ export default function SalesPage() {
               pricePercent: saleItem.pricePercent ?? 7,
               available: localAvail !== undefined ? localAvail : (saleItem.partId ? undefined : undefined),
               returnedQuantity: saleItem.returnedQuantity || 0,
-              isExtraManuallySet: false
+              isExtraManuallySet: false,
+              isReplacement: saleItem.isReplacement || false,
+              originalSaleId: saleItem.originalSaleId || undefined,
+              originalItemId: saleItem.originalItemId || undefined,
+              originalItemData: saleItem.originalItemData || undefined,
+              replacementInvoiceId: saleItem.replacementInvoiceId || undefined
             };
           });
           setSaleItems(syncedSaleItems);
@@ -4744,6 +4903,16 @@ export default function SalesPage() {
     }
 
     try {
+      // Очищаємо поля заміни з товарів при поверненні в роботу
+      const updatedSaleItems = saleItems.map(item => ({
+        ...item,
+        isReplacement: false,
+        originalSaleId: undefined,
+        originalItemId: undefined,
+        originalItemData: undefined,
+        replacementInvoiceId: undefined
+      }));
+
       const response = await fetch(`/api/sales/${editingSale._id}`, {
         method: 'PUT',
         headers: {
@@ -4751,7 +4920,8 @@ export default function SalesPage() {
         },
         credentials: 'include',
         body: JSON.stringify({
-          status: 'pending' // Повертаємо угоду в роботу
+          status: 'pending', // Повертаємо угоду в роботу
+          saleItems: updatedSaleItems // Очищаємо поля заміни
         }),
       });
 
@@ -4764,6 +4934,7 @@ export default function SalesPage() {
         const saleWithInvoiceData = await loadInvoiceDataForSale(updatedSale);
         updateSaleOptimistically(saleWithInvoiceData);
         setEditingSale(updatedSale);
+        setSaleItems(updatedSaleItems); // Оновлюємо локальний стан
         
         // Синхронізуємо saleItems з оновленими даними сервера
         // Зберігаємо існуючі ID для товарів, щоб локальні зміни працювали коректно
@@ -4800,7 +4971,11 @@ export default function SalesPage() {
               pricePercent: saleItem.pricePercent ?? 7,
               available: localAvail !== undefined ? localAvail : (saleItem.partId ? undefined : undefined),
               returnedQuantity: saleItem.returnedQuantity || 0,
-              isExtraManuallySet: false
+              isExtraManuallySet: false,
+              isReplacement: saleItem.isReplacement || false,
+              originalSaleId: saleItem.originalSaleId || undefined,
+              originalItemId: saleItem.originalItemId || undefined,
+              originalItemData: saleItem.originalItemData || undefined
             };
           });
           setSaleItems(updatedSaleItems);
@@ -5066,7 +5241,11 @@ export default function SalesPage() {
               pricePercent: saleItem.pricePercent ?? 7,
               available: localAvail !== undefined ? localAvail : (saleItem.partId ? undefined : undefined),
               returnedQuantity: saleItem.returnedQuantity || 0,
-              isExtraManuallySet: false
+              isExtraManuallySet: false,
+              isReplacement: saleItem.isReplacement || false,
+              originalSaleId: saleItem.originalSaleId || undefined,
+              originalItemId: saleItem.originalItemId || undefined,
+              originalItemData: saleItem.originalItemData || undefined
             };
           });
           setSaleItems(updatedSaleItems);
@@ -8456,11 +8635,25 @@ export default function SalesPage() {
                                 {formatDocumentNumber(invoice.documentNumber)}
                               </Typography>
                               {invoice.senderName && (
-                                <Chip 
+                                <Chip
                                   label={invoice.senderName}
                                   size="small"
                                   variant="outlined"
-                                  sx={{ 
+                                  sx={{
+                                    height: 20,
+                                    fontSize: '0.7rem',
+                                    fontWeight: 500,
+                                    mb: 0.5
+                                  }}
+                                />
+                              )}
+                              {saleItems.some(item => item.replacementInvoiceId === invoice._id) && (
+                                <Chip
+                                  label="заміна"
+                                  size="small"
+                                  variant="filled"
+                                  color="info"
+                                  sx={{
                                     height: 20,
                                     fontSize: '0.7rem',
                                     fontWeight: 500,
@@ -8512,13 +8705,22 @@ export default function SalesPage() {
                                   newSet.delete(invoice._id);
                                   return newSet;
                                 });
-                                
+
+                                // Очищаємо прив'язку накладної від товарів-замін
+                                saleItems.forEach(item => {
+                                  if (item.replacementInvoiceId === invoice._id) {
+                                    updateSaleItem(item.id, {
+                                      replacementInvoiceId: undefined
+                                    });
+                                  }
+                                });
+
                                 // Якщо видалили останню накладну - скидаємо блокування declaredValue
                                 if (updatedInvoices.length === 0) {
                                   setIsDeclaredValueManual(false);
                                 }
                               }}
-                              sx={{ 
+                              sx={{
                                 p: 0.5,
                                 color: 'error.main',
                                 '&:hover': {
@@ -8532,6 +8734,21 @@ export default function SalesPage() {
                           )}
                         </Card>
                       ))}
+
+                      {/* Кнопка для додавання відправки для товарів-замін */}
+                      {editingSale?.status !== 'completed' && saleItems.some(item => item.isReplacement && item.originalItemId && !item.replacementInvoiceId) && (
+                        <Box sx={{ mt: 1 }}>
+                          <Button
+                            variant="text"
+                            size="small"
+                            startIcon={<AddIcon />}
+                            onClick={() => openReplacementInvoiceDialog(null)}
+                            sx={{ textTransform: 'none', justifyContent: 'flex-start', px: 0, fontSize: '0.8rem' }}
+                          >
+                            Додати відправку для замін
+                          </Button>
+                        </Box>
+                      )}
                     </Box>
                   )}
                 </Box>
@@ -8750,9 +8967,18 @@ export default function SalesPage() {
                         <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
                           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 2 }}>
                             <Box sx={{ flex: 1, minWidth: 0, pr: 1 }}>
-                              <Typography variant="body1" sx={{ fontWeight: 600, mb: 1, fontSize: '1rem' }}>
-                                {item.itemNumber}
-                              </Typography>
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
+                                <Typography variant="body1" sx={{ fontWeight: 600, fontSize: '1rem' }}>
+                                  {item.itemNumber}
+                                </Typography>
+                              </Box>
+                              {item.isReplacement && item.originalItemId && (
+                                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.75rem' }}>
+                                    заміна: {item.originalItemId}
+                                  </Typography>
+                                </Box>
+                              )}
                               <EditableText
                                 value={item.name}
                                 onChange={(newValue) => {
@@ -8764,33 +8990,79 @@ export default function SalesPage() {
                             </Box>
                             {/* Для виданих замовлень (completed або cancelled) показуємо кнопку повернення, для інших - видалення */}
                             {(editingSale?.status === 'completed' || editingSale?.status === 'cancelled') ? (
-                              <IconButton
-                                size="medium"
-                                onClick={() => {
-                                  const newReturnedQuantity = Math.max(0, Math.min(item.quantity, (item.returnedQuantity || 0) + ((item.returnedQuantity || 0) < item.quantity ? 1 : -1)));
-                                  updateSaleItem(item.id, { returnedQuantity: newReturnedQuantity });
-                                }}
-                                color={(item.returnedQuantity || 0) > 0 ? "success" : "warning"}
-                                disabled={(item.returnedQuantity || 0) >= item.quantity && (item.returnedQuantity || 0) === 0}
-                                sx={{ width: 44, height: 44 }}
-                              >
-                                {(item.returnedQuantity || 0) > 0 ? (
-                                  <AddIcon />
+                              <Box sx={{ display: 'flex', gap: 0.5 }}>
+                                <IconButton
+                                  size="medium"
+                                  onClick={() => {
+                                    const newReturnedQuantity = Math.max(0, Math.min(item.quantity, (item.returnedQuantity || 0) + ((item.returnedQuantity || 0) < item.quantity ? 1 : -1)));
+                                    updateSaleItem(item.id, { returnedQuantity: newReturnedQuantity });
+                                  }}
+                                  color={(item.returnedQuantity || 0) > 0 ? "success" : "warning"}
+                                  disabled={(item.returnedQuantity || 0) >= item.quantity && (item.returnedQuantity || 0) === 0}
+                                  sx={{ width: 44, height: 44 }}
+                                >
+                                  {(item.returnedQuantity || 0) > 0 ? (
+                                    <AddIcon />
+                                  ) : (
+                                    <RemoveIcon />
+                                  )}
+                                </IconButton>
+                                {item.isReplacement ? (
+                                  <IconButton
+                                    size="medium"
+                                    onClick={() => handleClearReplacement(item.id)}
+                                    color="primary"
+                                    sx={{ width: 44, height: 44 }}
+                                    title="Зняти заміну"
+                                  >
+                                    <SwapHorizIcon />
+                                  </IconButton>
                                 ) : (
-                                  <RemoveIcon />
+                                  <IconButton
+                                    size="medium"
+                                    onClick={() => openReplacementDialog(item)}
+                                    color="info"
+                                    sx={{ width: 44, height: 44 }}
+                                    title="Замінити товар (додати новий замість цього)"
+                                  >
+                                    <SwapHorizIcon />
+                                  </IconButton>
                                 )}
-                              </IconButton>
+                              </Box>
                             ) : (
-                              <IconButton
-                                size="medium"
-                                onClick={() => {
-                                  removeSaleItem(item.id);
-                                }}
-                                color="error"
-                                sx={{ width: 44, height: 44 }}
-                              >
-                                <DeleteIcon />
-                              </IconButton>
+                              <Box sx={{ display: 'flex', gap: 0.5 }}>
+                                <IconButton
+                                  size="medium"
+                                  onClick={() => {
+                                    removeSaleItem(item.id);
+                                  }}
+                                  color="error"
+                                  sx={{ width: 44, height: 44 }}
+                                >
+                                  <DeleteIcon />
+                                </IconButton>
+                                {item.isReplacement ? (
+                                  <IconButton
+                                    size="medium"
+                                    onClick={() => handleClearReplacement(item.id)}
+                                    color="primary"
+                                    sx={{ width: 44, height: 44 }}
+                                    title="Зняти заміну"
+                                  >
+                                    <SwapHorizIcon />
+                                  </IconButton>
+                                ) : (
+                                  <IconButton
+                                    size="medium"
+                                    onClick={() => openReplacementDialog(item)}
+                                    color="info"
+                                    sx={{ width: 44, height: 44 }}
+                                    title="Замінити товар (додати новий замість цього)"
+                                  >
+                                    <SwapHorizIcon />
+                                  </IconButton>
+                                )}
+                              </Box>
                             )}
                           </Box>
                           
@@ -8922,37 +9194,79 @@ export default function SalesPage() {
                     >
                       {/* Для виданих замовлень (completed або cancelled) показуємо кнопку повернення, для інших - видалення */}
                       {(editingSale?.status === 'completed' || editingSale?.status === 'cancelled') ? (
+                        <Box sx={{ display: 'flex', gap: 0.5 }}>
+                          <IconButton
+                            size="small"
+                            sx={{ 
+                              width: '30px',
+                              borderRadius: '50%'
+                            }}
+                            onClick={() => {
+                              const newReturnedQuantity = Math.max(0, Math.min(item.quantity, (item.returnedQuantity || 0) + ((item.returnedQuantity || 0) < item.quantity ? 1 : -1)));
+                              updateSaleItem(item.id, { returnedQuantity: newReturnedQuantity });
+                            }}
+                            color={(item.returnedQuantity || 0) > 0 ? "success" : "warning"}
+                            disabled={(item.returnedQuantity || 0) >= item.quantity && (item.returnedQuantity || 0) === 0}
+                            title={(item.returnedQuantity || 0) > 0 ? "Відмінити повернення" : "Повернути товар"}
+                          >
+                            {(item.returnedQuantity || 0) > 0 ? (
+                              <AddIcon fontSize="small" />
+                            ) : (
+                              <RemoveIcon fontSize="small" />
+                            )}
+                          </IconButton>
+                          {item.isReplacement ? (
+                            <IconButton
+                              size="small"
+                              onClick={() => handleClearReplacement(item.id)}
+                              color="primary"
+                              title="Зняти позначення заміни"
+                            >
+                              <SwapHorizIcon fontSize="small" />
+                            </IconButton>
+                          ) : (
+                            <IconButton
+                              size="small"
+                              onClick={() => openReplacementDialog(item)}
+                              color="info"
+                              title="Позначити як заміну"
+                            >
+                              <SwapHorizIcon fontSize="small" />
+                            </IconButton>
+                          )}
+                        </Box>
+                      ) : (
+                      <Box sx={{ display: 'flex', gap: 0.5 }}>
                         <IconButton
                           size="small"
-                          sx={{ 
-                            width: '30px',
-                            borderRadius: '50%'
-                          }}
+                          sx={{ width: '40px' }}
                           onClick={() => {
-                            const newReturnedQuantity = Math.max(0, Math.min(item.quantity, (item.returnedQuantity || 0) + ((item.returnedQuantity || 0) < item.quantity ? 1 : -1)));
-                            updateSaleItem(item.id, { returnedQuantity: newReturnedQuantity });
+                            removeSaleItem(item.id);
                           }}
-                          color={(item.returnedQuantity || 0) > 0 ? "success" : "warning"}
-                          disabled={(item.returnedQuantity || 0) >= item.quantity && (item.returnedQuantity || 0) === 0}
-                          title={(item.returnedQuantity || 0) > 0 ? "Відмінити повернення" : "Повернути товар"}
+                          color="error"
                         >
-                          {(item.returnedQuantity || 0) > 0 ? (
-                            <AddIcon fontSize="small" />
-                          ) : (
-                            <RemoveIcon fontSize="small" />
-                          )}
+                          <DeleteIcon fontSize="small" />
                         </IconButton>
-                      ) : (
-                      <IconButton
-                        size="small"
-                        sx={{ width: '40px' }}
-                        onClick={() => {
-                          removeSaleItem(item.id);
-                        }}
-                        color="error"
-                      >
-                        <DeleteIcon fontSize="small" />
-                      </IconButton>
+                        {item.isReplacement ? (
+                          <IconButton
+                            size="small"
+                            onClick={() => handleClearReplacement(item.id)}
+                            color="primary"
+                            title="Зняти позначення заміни"
+                          >
+                            <SwapHorizIcon fontSize="small" />
+                          </IconButton>
+                        ) : (
+                          <IconButton
+                            size="small"
+                            onClick={() => openReplacementDialog(item)}
+                            color="info"
+                            title="Позначити як заміну"
+                          >
+                            <SwapHorizIcon fontSize="small" />
+                          </IconButton>
+                        )}
+                      </Box>
                       )}
                       <Box sx={{ width: '120px' }}>
                         <EditableText
@@ -8965,7 +9279,18 @@ export default function SalesPage() {
                         />
                       </Box>
                       <Box sx={{ width: '120px' }}>
-                        {item.itemNumber}
+                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                            {item.itemNumber}
+                          </Box>
+                          {item.isReplacement && item.originalItemId && (
+                            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+                              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
+                                заміна: {item.originalItemId}
+                              </Typography>
+                            </Box>
+                          )}
+                        </Box>
                       </Box>
                       <Box sx={{ flex: 2 }}>
                         <EditableText
@@ -9593,9 +9918,15 @@ export default function SalesPage() {
             key={addItemDialogKey}
             existingItems={saleItems}
             onAdd={(items) => {
+              // Якщо це заміна, обробляємо через handleAddReplacementItem
+              if (replacementItem) {
+                handleAddReplacementItem(items);
+                return true;
+              }
+
               // Може бути один товар або масив товарів
               const itemsToAdd = Array.isArray(items) ? items : [items];
-              
+
               // Перевіряємо доступну кількість перед додаванням (тільки для товарів з partId)
               const itemsWithInsufficientQuantity = itemsToAdd.filter((item: { partId?: string; itemNumber: string; name: string; quantity?: number; available?: number }) => {
                 if (item.partId && item.available !== undefined && item.quantity && item.quantity > item.available) {
@@ -9603,18 +9934,18 @@ export default function SalesPage() {
                 }
                 return false;
               });
-              
+
               if (itemsWithInsufficientQuantity.length > 0) {
                 const itemNames = itemsWithInsufficientQuantity.map(item => item.name || item.itemNumber).join(', ');
                 alert(`Недостатня кількість на складі для: ${itemNames}`);
                 return false;
               }
-              
+
               let addedCount = 0;
               setSaleItems(prev => {
                 const existingPartIds = new Set(prev.map(item => item.partId).filter(Boolean));
                 const existingItemNumbers = new Set(prev.map(item => item.itemNumber));
-                
+
                 const newItems = itemsToAdd
                   .filter((item: { partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number }) => {
                     if (item.partId && existingPartIds.has(item.partId)) {
@@ -9660,7 +9991,10 @@ export default function SalesPage() {
               }
 
               markOrderDirty();
-              setAddItemDialogOpen(false);
+              // Закриваємо діалог тільки якщо це не заміна
+              if (!replacementItem) {
+                setAddItemDialogOpen(false);
+              }
               return true;
             }}
             onClose={() => setAddItemDialogOpen(false)}
@@ -9713,6 +10047,12 @@ export default function SalesPage() {
       <Dialog
         open={invoiceDialogOpen}
         onClose={(event, reason) => {
+          // Якщо закриваємо діалог без вибору для заміни - скидаємо флаг
+          if (isSelectingReplacementInvoice) {
+            setIsSelectingReplacementInvoice(false);
+            isSelectingReplacementInvoiceRef.current = false;
+            setReplacementItem(null);
+          }
           // Забороняємо закриття при кліку поза межами вікна
           if (reason === 'backdropClick') {
             return;
@@ -9737,9 +10077,21 @@ export default function SalesPage() {
       >
         <DialogTitle>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Typography variant="h6" component="span">Вибір накладної</Typography>
+            <Typography variant="h6" component="span">
+              {isSelectingReplacementInvoice ? 'Вибір накладної для товару-заміни' : 'Вибір накладної'}
+            </Typography>
+            {isSelectingReplacementInvoice && (
+              <Typography variant="caption" color="info.main" sx={{ mr: 2 }}>
+                {replacementItem
+                  ? `Товар: ${replacementItem.itemNumber} → Замінює: ${replacementItem.originalItemId}`
+                  : 'Вибір накладної для замін'}
+              </Typography>
+            )}
             <IconButton
               onClick={() => {
+                setIsSelectingReplacementInvoice(false);
+                isSelectingReplacementInvoiceRef.current = false;
+                setReplacementItem(null);
                 setInvoiceDialogOpen(false);
                 setTempSelectedInvoices(new Set());
                 setTempSelectedInvoiceData([]);
@@ -9943,46 +10295,122 @@ export default function SalesPage() {
                         return date.toISOString().split('T')[0];
                       };
                       const firstDateNormalized = normalizeDate(firstDate);
-                      
-                      // Перевіряємо всі нові накладні
+
+                      // Перевіряємо всі нові накладні (крім випадку заміни)
                       for (const invoice of tempSelectedInvoiceData) {
                         const newPhone = invoice.recipientPhone?.replace(/\D/g, '') || '';
                         const newDate = invoice.dateCreated || invoice.createdAt || '';
                         const newDateNormalized = normalizeDate(newDate);
-                        
+
                         if (firstPhone && newPhone && firstPhone !== newPhone) {
                           showNotification('Накладні повинні мати однаковий номер телефону', 'error');
                           return;
                         }
-                        
-                        if (firstDateNormalized && newDateNormalized && firstDateNormalized !== newDateNormalized) {
-                          showNotification('Накладні повинні мати однакову дату відправки', 'error');
-                          return;
+
+                        // Пропускаємо перевірку дати для вибору накладної для товару-заміни
+                        if (!isSelectingReplacementInvoice) {
+                          if (firstDateNormalized && newDateNormalized && firstDateNormalized !== newDateNormalized) {
+                            showNotification('Накладні повинні мати однакову дату відправки', 'error');
+                            return;
+                          }
                         }
                       }
-                      
-                      // Якщо всі перевірки пройшли - додаємо всі накладні
+                      // Якщо вибираємо накладну для товару-заміни
+                      if (isSelectingReplacementInvoice && tempSelectedInvoiceData.length > 0) {
+                        const invoice = tempSelectedInvoiceData[0];
+
+                        // Якщо обрано конкретний товар - прив'язуємо тільки до нього
+                        if (replacementItem) {
+                          // Перевіряємо, чи ця накладна вже прив'язана до іншого товару-заміни
+                          const isAlreadyUsedByOther = saleItems.some(item =>
+                            item.id !== replacementItem.id &&
+                            item.replacementInvoiceId === invoice._id
+                          );
+
+                          if (isAlreadyUsedByOther) {
+                            showNotification('Ця накладна вже використана для іншого товару-заміни', 'error');
+                            setIsSelectingReplacementInvoice(false);
+                            isSelectingReplacementInvoiceRef.current = false;
+                            setReplacementItem(null);
+                            // Очищаємо тимчасовий стан та закриваємо діалог
+                            setTempSelectedInvoices(new Set());
+                            setTempSelectedInvoiceData([]);
+                            setInvoiceDialogOpen(false);
+                            return;
+                          }
+
+                          // Додаємо накладну до загального списку замовлення
+                          setSelectedInvoiceData(prev => [...prev, invoice]);
+                          setSelectedInvoices(prev => new Set([...prev, invoice._id]));
+                          // Прив'язуємо накладну до товару-заміни
+                          updateSaleItem(replacementItem.id, {
+                            replacementInvoiceId: invoice._id
+                          });
+                          showNotification(`Накладну ${invoice.documentNumber} додано до товару-заміни`, 'success');
+                        } else {
+                          // Якщо товар не обрано - прив'язуємо до всіх товарів-замін без відправки
+                          const itemsWithoutInvoice = saleItems.filter(item =>
+                            item.isReplacement && item.originalItemId && !item.replacementInvoiceId
+                          );
+
+                          if (itemsWithoutInvoice.length === 0) {
+                            showNotification('Немає товарів-замін без відправки', 'error');
+                            setIsSelectingReplacementInvoice(false);
+                            isSelectingReplacementInvoiceRef.current = false;
+                            setReplacementItem(null);
+                            // Очищаємо тимчасовий стан та закриваємо діалог
+                            setTempSelectedInvoices(new Set());
+                            setTempSelectedInvoiceData([]);
+                            setInvoiceDialogOpen(false);
+                            return;
+                          }
+
+                          // Додаємо накладну до загального списку замовлення
+                          setSelectedInvoiceData(prev => [...prev, invoice]);
+                          setSelectedInvoices(prev => new Set([...prev, invoice._id]));
+
+                          // Прив'язуємо накладну до всіх товарів-замін
+                          itemsWithoutInvoice.forEach(item => {
+                            updateSaleItem(item.id, {
+                              replacementInvoiceId: invoice._id
+                            });
+                          });
+
+                          showNotification(`Накладну ${invoice.documentNumber} додано до ${itemsWithoutInvoice.length} товарів-замін`, 'success');
+                        }
+
+                        setIsSelectingReplacementInvoice(false);
+                        isSelectingReplacementInvoiceRef.current = false;
+                        setReplacementItem(null);
+                        // Очищаємо тимчасовий стан та закриваємо діалог
+                        setTempSelectedInvoices(new Set());
+                        setTempSelectedInvoiceData([]);
+                        setInvoiceDialogOpen(false);
+                        return;
+                      }
+
+                      // Якщо всі перевірки пройшли - додаємо всі накладні до замовлення
                       setSelectedInvoiceData(prev => [...prev, ...tempSelectedInvoiceData]);
-                      setSelectedInvoices(prev => new Set([...prev, ...tempSelectedInvoiceData.map(inv => inv._id)]));
-                      
-                      // Перераховуємо загальну оголошену вартість
-                      const totalAnnouncedPrice = [...selectedInvoiceData, ...tempSelectedInvoiceData].reduce((sum: number, invoice: any) => {
-                        return sum + (invoice.announcedPrice || 0);
-                      }, 0);
-                      
-                      if (totalAnnouncedPrice > 0) {
-                        const roundedValue = Math.round(totalAnnouncedPrice);
-                        setDeclaredValue(roundedValue);
-                        setIsDeclaredValueManual(true);
-                        
-                        if (formData.saleDate) {
-                          fetchUsdRateByDate(formData.saleDate);
+                        setSelectedInvoices(prev => new Set([...prev, ...tempSelectedInvoiceData.map(inv => inv._id)]));
+
+                        // Перераховуємо загальну оголошену вартість
+                        const totalAnnouncedPrice = [...selectedInvoiceData, ...tempSelectedInvoiceData].reduce((sum: number, invoice: any) => {
+                          return sum + (invoice.announcedPrice || 0);
+                        }, 0);
+
+                        if (totalAnnouncedPrice > 0) {
+                          const roundedValue = Math.round(totalAnnouncedPrice);
+                          setDeclaredValue(roundedValue);
+                          setIsDeclaredValueManual(true);
+
+                          if (formData.saleDate) {
+                            fetchUsdRateByDate(formData.saleDate);
+                          }
                         }
+
+                        showNotification(`Додано ${tempSelectedInvoiceData.length} накладних до угоди`, 'success');
                       }
-                    }
-                    
-                    showNotification(`Додано ${tempSelectedInvoiceData.length} накладних до угоди`, 'success');
-                    
+
                     // Очищаємо тимчасовий стан та закриваємо діалог
                     setTempSelectedInvoices(new Set());
                     setTempSelectedInvoiceData([]);
@@ -10014,11 +10442,11 @@ export default function SalesPage() {
               let hasMatchingInvoice = false;
               let matchingInvoices: Array<{_id: string; documentNumber: string; recipientFullName?: string; recipientPhone?: string}> = [];
               
-              // Перевіряємо тільки якщо є фільтр
-              if (invoiceNumberFilter && invoiceNumberFilter.trim().length > 0) {
+              // Перевіряємо тільки якщо є фільтр і це не вибір для заміни
+              if (invoiceNumberFilter && invoiceNumberFilter.trim().length > 0 && !isSelectingReplacementInvoice) {
                 // Нормалізуємо номер фільтра (тільки цифри)
                 const filterDigits = invoiceNumberFilter.replace(/\D/g, '').trim();
-                
+
                 // Перевіряємо, чи є додані накладні
                 if (filterDigits && selectedInvoiceData && Array.isArray(selectedInvoiceData) && selectedInvoiceData.length > 0) {
                   // Шукаємо накладні, які вже додані
@@ -10031,9 +10459,9 @@ export default function SalesPage() {
                     const originalMatch = String(inv.documentNumber) === invoiceNumberFilter || String(inv.documentNumber) === filterDigits;
                     return exactMatch || originalMatch;
                   });
-                  
+
                   hasMatchingInvoice = matchingInvoices.length > 0;
-                  
+
                   if (hasMatchingInvoice) {
                     matchingInvoicesWarning = (
                       <Box sx={{ p: 2, borderBottom: '1px solid', borderColor: 'divider' }}>

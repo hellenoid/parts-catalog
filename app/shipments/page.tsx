@@ -142,6 +142,7 @@ interface Shipment {
     _id: string;
     name: string;
   };
+  isReplacement?: boolean; // Чи використана накладна для замін
 }
 
 interface Stats {
@@ -4286,30 +4287,45 @@ export default function ShipmentsPage() {
                             {/* Номер ЕН */}
                             <Box sx={{ mb: 1.5 }}>
                               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                                <Typography 
-                                  variant="h6" 
-                                  fontWeight="bold" 
-                                  sx={{ 
-                                    wordBreak: 'break-word',
-                                    cursor: 'pointer'
-                                  }}
-                                  onClick={async () => {
-                                    try {
-                                      await navigator.clipboard.writeText(shipment.documentNumber);
-                                      showNotification('Номер ЕН скопійовано!', 'success');
-                                    } catch (error) {
-                                      const textArea = document.createElement('textarea');
-                                      textArea.value = shipment.documentNumber;
-                                      document.body.appendChild(textArea);
-                                      textArea.select();
-                                      document.execCommand('copy');
-                                      document.body.removeChild(textArea);
-                                      showNotification('Номер ЕН скопійовано!', 'success');
-                                    }
-                                  }}
-                                >
-                                  {formatDocumentNumber(shipment.documentNumber)}
-                                </Typography>
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                                  <Typography
+                                    variant="h6"
+                                    fontWeight="bold"
+                                    sx={{
+                                      wordBreak: 'break-word',
+                                      cursor: 'pointer'
+                                    }}
+                                    onClick={async () => {
+                                      try {
+                                        await navigator.clipboard.writeText(shipment.documentNumber);
+                                        showNotification('Номер ЕН скопійовано!', 'success');
+                                      } catch (error) {
+                                        const textArea = document.createElement('textarea');
+                                        textArea.value = shipment.documentNumber;
+                                        document.body.appendChild(textArea);
+                                        textArea.select();
+                                        document.execCommand('copy');
+                                        document.body.removeChild(textArea);
+                                        showNotification('Номер ЕН скопійовано!', 'success');
+                                      }
+                                    }}
+                                  >
+                                    {formatDocumentNumber(shipment.documentNumber)}
+                                  </Typography>
+                                  {shipment.isReplacement && (
+                                    <Chip
+                                      label="заміна"
+                                      size="small"
+                                      variant="filled"
+                                      color="info"
+                                      sx={{
+                                        height: 18,
+                                        fontSize: '0.65rem',
+                                        fontWeight: 500
+                                      }}
+                                    />
+                                  )}
+                                </Box>
                                 <IconButton
                                   size="small"
                                   onClick={() => {
@@ -4571,7 +4587,7 @@ export default function ShipmentsPage() {
                                           }}
                                         >
                                           {orderNumber}
-                                          {index < shipment.orderNumbers!.length - 1 && ','}
+                                          {index < shipment.orderNumbers!.length - 1 && <span>,</span>}
                                         </Box>
                                       ))}
                                     </Box>

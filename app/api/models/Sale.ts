@@ -18,6 +18,11 @@ export interface ISale extends Document {
     priceExtraPlus?: number;
     pricePercent?: number;
     returnedQuantity?: number;
+    isReplacement?: boolean; // Чи є цей товар заміною для іншого
+    originalSaleId?: string; // ID оригінального замовлення, де був замінений товар
+    originalItemId?: string; // ID або itemNumber заміненого товару
+    originalItemData?: any; // Збережені оригінальні дані товару для відновлення
+    replacementInvoiceId?: string; // ID накладної для товару-заміни
   }>;
   manualItems?: Array<{ // Товари, додані вручну (без partId) - залишається для сумісності
     itemNumber: string;
@@ -96,7 +101,12 @@ const saleSchema: Schema = new Schema({
       priceExtra: { type: Number, min: 0 },
       priceExtraPlus: { type: Number, min: 0 },
       pricePercent: { type: Number, min: 0, max: 100 },
-      returnedQuantity: { type: Number, min: 0, default: 0 }
+      returnedQuantity: { type: Number, min: 0, default: 0 },
+      isReplacement: { type: Boolean, default: false },
+      originalSaleId: { type: String },
+      originalItemId: { type: String },
+      originalItemData: { type: mongoose.Schema.Types.Mixed },
+      replacementInvoiceId: { type: String }
     }],
     default: []
   },

@@ -403,7 +403,7 @@ export async function GET(request: NextRequest) {
           { invoiceIds: { $in: shipmentIds } },
           { invoiceIds: { $in: shipmentObjectIds } }
         ]
-      }).select('_id saleNumber invoiceIds responsibleUserId').lean();
+      }).select('_id saleNumber invoiceIds responsibleUserId saleItems').lean();
       
       // Створюємо мапу: shipmentId -> [sales]
       const shipmentToSalesMap = new Map<string, any[]>();
@@ -451,12 +451,22 @@ export async function GET(request: NextRequest) {
       shipments = shipments.map((shipment: any) => {
         const shipmentIdStr = shipment._id.toString();
         const relatedSales = shipmentToSalesMap.get(shipmentIdStr) || [];
-        
+
         const orderNumbers = relatedSales
           .map((sale: any) => sale.saleNumber)
           .filter((num: string) => num) // Видаляємо порожні значення
           .sort();
-        
+
+        // Перевіряємо, чи накладна використана для замін в якомусь замовленні
+        const isReplacement = relatedSales.some((sale: any) => {
+          if (sale.saleItems && Array.isArray(sale.saleItems)) {
+            return sale.saleItems.some((item: any) =>
+              item.replacementInvoiceId === shipmentIdStr
+            );
+          }
+          return false;
+        });
+
         // Знаходимо відповідального користувача (беремо першого знайденого)
         let responsibleUser = null;
         for (const sale of relatedSales) {
@@ -472,11 +482,12 @@ export async function GET(request: NextRequest) {
             }
           }
         }
-        
+
         return {
           ...shipment,
           orderNumbers: orderNumbers.length > 0 ? orderNumbers : undefined,
-          responsibleUser: responsibleUser || undefined
+          responsibleUser: responsibleUser || undefined,
+          isReplacement: isReplacement || undefined
         };
       });
     }
