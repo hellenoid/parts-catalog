@@ -5,6 +5,7 @@ import { ObjectId } from 'mongodb';
 import {
   generateXmlExport,
   type XmlExportFilters,
+  getPartsDataVersion,
 } from '../../../lib/xml-export-generator';
 
 type JobStatus = 'queued' | 'running' | 'done' | 'error';
@@ -81,7 +82,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string) {
   }
 }
 
-/** Статус останнього джоба оновлення */
+/** Статус останнього джоба оновлення + інформація про зміни даних */
 export async function GET(
   _req: Request,
   context: { params: Promise<{ id: string }> }
@@ -105,8 +106,31 @@ export async function GET(
       .limit(1)
       .next();
 
+    // Отримуємо інформацію про останню зміну даних в базі
+    const partsCol = db.collection('parts');
+    const sample = await partsCol.findOne({}, { projection: { _id: 1 } });
+    const target = sample ? partsCol : db.collection('partreferences');
+
+    const [newestUpdated, partsCount] = await Promise.all([
+      target
+        .find(
+          { updatedAt: { $exists: true, $ne: null } },
+          { projection: { updatedAt: 1 } }
+        )
+        .sort({ updatedAt: -1 })
+        .limit(1)
+        .toArray(),
+      target.estimatedDocumentCount(),
+    ]);
+
+    const lastDataUpdate = newestUpdated[0]?.updatedAt || null;
+
     if (!job) {
-      return NextResponse.json({ job: null });
+      return NextResponse.json({
+        job: null,
+        lastDataUpdate,
+        partsCount,
+      });
     }
 
     return NextResponse.json({
@@ -114,6 +138,8 @@ export async function GET(
         ...job,
         _id: job._id.toString(),
       },
+      lastDataUpdate,
+      partsCount,
     });
   } catch (error) {
     console.error('Error fetching XML refresh job:', error);

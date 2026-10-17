@@ -366,7 +366,7 @@ async function fetchPartsParallel(db: Db, collectionName: string, projection: Do
 }
 
 /** Дешевий відбиток стану каталогу — щоб не віддавати застарілий кеш. */
-async function getPartsDataVersion(db: Db): Promise<string> {
+export async function getPartsDataVersion(db: Db): Promise<string> {
   const partsCol = db.collection('parts');
   const sample = await partsCol.findOne({}, { projection: { _id: 1 } });
   const target = sample ? partsCol : db.collection('partreferences');

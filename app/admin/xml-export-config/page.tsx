@@ -210,6 +210,8 @@ interface XmlRefreshJob {
   error?: string | null;
   bytes?: number;
   linksRefreshed?: number;
+  lastDataUpdate?: string | null;
+  partsCount?: number;
 }
 
 export default function XmlExportConfigPage() {
@@ -521,7 +523,12 @@ export default function XmlExportConfigPage() {
     }
     if (job.status === 'done') {
       const when = job.finishedAt ? new Date(job.finishedAt).toLocaleString('uk-UA') : '';
-      return { label: when ? `Оновлено: ${when}` : 'Оновлено', color: 'success' as const };
+      const dataUpdate = job.lastDataUpdate ? new Date(job.lastDataUpdate).toLocaleString('uk-UA') : '';
+      return {
+        label: when ? `Ручне: ${when}` : 'Оновлено',
+        dataUpdate: dataUpdate ? `Дані: ${dataUpdate}` : null,
+        color: 'success' as const
+      };
     }
     if (job.status === 'error') {
       return { label: `Помилка: ${job.error || 'невідома'}`, color: 'error' as const };
@@ -924,12 +931,21 @@ export default function XmlExportConfigPage() {
                     const status = formatJobStatus(refreshJobs[config._id!]);
                     if (!status) return null;
                     return (
-                      <Chip
-                        label={status.label}
-                        color={status.color}
-                        size="small"
-                        sx={{ mb: 1.5 }}
-                      />
+                      <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mb: 1.5 }}>
+                        <Chip
+                          label={status.label}
+                          color={status.color}
+                          size="small"
+                        />
+                        {status.dataUpdate && (
+                          <Chip
+                            label={status.dataUpdate}
+                            color="info"
+                            size="small"
+                            variant="outlined"
+                          />
+                        )}
+                      </Box>
                     );
                   })()}
                   <Typography variant="body2" color="text.secondary">
