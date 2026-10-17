@@ -1064,7 +1064,7 @@ export default function SalesPage() {
   const [invoiceNumberFilter, setInvoiceNumberFilter] = useState<string>('');
   const [invoicePhoneFilter, setInvoicePhoneFilter] = useState<string>('');
   const [invoiceRecipientFilter, setInvoiceRecipientFilter] = useState<string>('');
-  const [includeArchived, setIncludeArchived] = useState<boolean>(false);
+  const [invoiceArchiveFilter, setInvoiceArchiveFilter] = useState<'active' | 'archived' | 'all'>('active');
   const [selectedInvoices, setSelectedInvoices] = useState<Set<string>>(new Set());
   const [replacementItem, setReplacementItem] = useState<any>(null);
   const [isSelectingReplacementInvoice, setIsSelectingReplacementInvoice] = useState(false);
@@ -1207,7 +1207,13 @@ export default function SalesPage() {
     usedInvoiceIdsRef.current = usedInvoiceIds;
     invoiceToSaleMapRef.current = invoiceToSaleMap;
   }, [usedInvoiceIds, invoiceToSaleMap]);
-  const [foundInvoiceInOtherSale, setFoundInvoiceInOtherSale] = useState<{ documentNumber: string; saleNumber?: string; isArchived?: boolean } | null>(null); // Накладна, яка вже додана до іншого замовлення
+  const [foundInvoiceInOtherSale, setFoundInvoiceInOtherSale] = useState<{
+    documentNumber: string;
+    saleNumber?: string;
+    isArchived?: boolean;
+    /** Накладна знайдена, але в іншому режимі архіву (active ↔ archived) */
+    wrongArchiveMode?: 'archived' | 'active';
+  } | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [saleToDelete, setSaleToDelete] = useState<string | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -1224,8 +1230,9 @@ export default function SalesPage() {
     onCancel: () => {}
   });
   const [initialFormData, setInitialFormData] = useState<any>(null); // Початкові дані для порівняння
+  const [originalSaleData, setOriginalSaleData] = useState<any>(null); // Оригінальні дані замовлення при першому відкритті (для відновлення при скасуванні)
   const [originalDeclaredValue, setOriginalDeclaredValue] = useState<number | null>(null); // Оригінальне початкове значення declaredValue (до будь-яких змін)
-  const [originalUsdRate, setOriginalUsdRate] = useState<number | null>(null); // Оригінальний курс на дату (не повинен змінюватися автоматично)
+  const [originalUsdRate, setOriginalUsdRate] = useState<number | null>(null); // Оригінальний курс на дату (не повинен змінюатися автоматично)
   const [hasChanges, setHasChanges] = useState(false); // Відстеження змін для показу кнопки "Зберегти"
   const [hasInitialLoad, setHasInitialLoad] = useState(false); // Відстеження початкового завантаження
   const [isUsdRateManual, setIsUsdRateManual] = useState(false); // Чи курс USD встановлено вручну
@@ -1281,6 +1288,21 @@ export default function SalesPage() {
   const usedInvoiceIdsCacheRef = useRef<{ usedIds: Set<string>; invoiceMap: Map<string, { saleNumber?: string; saleId: string }>; timestamp: number } | null>(null);
   const USED_INVOICE_CACHE_DURATION = 5 * 60 * 1000;
   const isSelectingReplacementInvoiceRef = useRef(false); // Синхронна копія для фільтрації відправок
+  const saleDateInputRef = useRef<HTMLInputElement>(null); // Ref для поля дати замовлення
+  const saleDateMobileInputRef = useRef<HTMLInputElement>(null); // Ref для поля дати замовлення (mobile)
+  const dateFromFilterRef = useRef<HTMLInputElement>(null); // Ref для фільтра "Дата від"
+  const dateToFilterRef = useRef<HTMLInputElement>(null); // Ref для фільтра "Дата до"
+  const invoiceDateFilterRef = useRef<HTMLInputElement>(null); // Ref для фільтра дати в діалозі накладних
+
+  const openDatePicker = (input: HTMLInputElement | null) => {
+    if (!input) return;
+    try {
+      input.focus();
+      input.showPicker?.();
+    } catch {
+      // showPicker може бути недоступний або заблокований браузером
+    }
+  };
 
   // Встановлюємо isMountedRef при монтуванні та демонтажі компонента
   useEffect(() => {
@@ -2119,21 +2141,22 @@ export default function SalesPage() {
     }
 
     setLoadingShipments(true);
+    setFoundInvoiceInOtherSale(null);
     try {
       const params = new URLSearchParams();
-      params.append('limit', '200');
       
       // Фільтруємо тільки вихідні відправки (відправки ВІД відправників, а не НА відправників)
       params.append('outgoingShipments', 'true');
-      
-      // Включаємо архівні відправлення тільки якщо галочка встановлена
-      // Якщо галочка встановлена, використовуємо includeAll, щоб показати і активні, і архівні
-      // Якщо галочка не встановлена, завантажуємо тільки активні
-      if (includeArchived) {
-        // Використовуємо includeAll, щоб показати і активні, і архівні відправлення
+
+      // Фільтруємо за статусом архіву
+      if (invoiceArchiveFilter === 'all') {
+        // Показуємо всі відправлення (і активні, і архівні)
         params.append('includeAll', 'true');
+      } else if (invoiceArchiveFilter === 'archived') {
+        // Показуємо тільки архівовані відправлення
+        params.append('includeArchived', 'true');
       } else {
-        // Явно вказуємо, що не включаємо архівні
+        // Показуємо тільки неархівовані відправлення (active)
         params.append('includeArchived', 'false');
       }
       
@@ -2165,7 +2188,7 @@ export default function SalesPage() {
       // Перевіряємо чи є актуальний кеш (тільки для активних відправлень без фільтрів)
       // Не використовуємо кеш, якщо включено архівні, оскільки кеш містить тільки активні
       const hasFilters = invoiceDateFilter || invoiceNumberFilter || invoicePhoneFilter || invoiceRecipientFilter;
-      const shouldUseCache = !includeArchived && !hasFilters && shipmentsCache && (cacheTimestamp - shipmentsCache.timestamp) < SHIPMENTS_CACHE_DURATION;
+      const shouldUseCache = invoiceArchiveFilter === 'active' && !hasFilters && shipmentsCache && (cacheTimestamp - shipmentsCache.timestamp) < SHIPMENTS_CACHE_DURATION;
       
       if (shouldUseCache) {
         setAllShipments(shipmentsCache.data);
@@ -2185,22 +2208,17 @@ export default function SalesPage() {
             return normalizeId(id) === shipmentId;
           }));
           
-          // Перевіряємо, чи відправлення архівоване (якщо галочка не встановлена, не показуємо архівні)
-          // Але якщо відправлення вже додане до поточного замовлення, показуємо його навіть якщо воно архівоване
+          // Кеш використовується лише для active — архівні ховаємо (крім уже в поточному замовленні)
           const isArchived = shipment.isArchived || shipment.status === 'archived';
           
-          // Перевіряємо, чи накладна вже додана до іншого замовлення
-          const isInOtherSale = usedInvoiceIdsRef.current.has(shipmentId);
+          // Накладна вже в іншому замовленні (поточне виключаємо)
+          const isInOtherSale = usedInvoiceIdsRef.current.has(shipmentId) && !isInCurrentSale;
 
-          if (!includeArchived && !isInCurrentSale) {
-            if (isArchived) {
-              return false;
-            }
+          if (!isInCurrentSale && isArchived) {
+            return false;
           }
 
-          // Якщо відправлення додане до іншого замовлення і не в поточному - не показуємо
-          // Це стосується як активних, так і архівних відправлень
-          if (isInOtherSale && !isInCurrentSale) {
+          if (isInOtherSale) {
             return false;
           }
 
@@ -2270,8 +2288,8 @@ export default function SalesPage() {
           const total = firstPageData.pagination?.total || firstPageData.total || allShipmentsData.shipments.length;
           
           // Якщо є ще сторінки, завантажуємо їх у фоні
-          // Обмежуємо кількість сторінок, щоб не завантажувати занадто багато даних
-          const MAX_PAGES_TO_LOAD = 20; // Максимум 20 сторінок (1000 відправлень при розмірі сторінки 50)
+          // Для архівних / усіх накладних збільшуємо ліміт — їх зазвичай більше
+          const MAX_PAGES_TO_LOAD = invoiceArchiveFilter === 'active' ? 20 : 100;
           if (total && total > SHIPMENTS_PAGE_SIZE) {
             const totalPages = Math.min(
               Math.ceil(total / SHIPMENTS_PAGE_SIZE),
@@ -2332,21 +2350,12 @@ export default function SalesPage() {
           }
           
           // Оновлюємо кеш тільки для активних відправлень без фільтрів
-          if (!includeArchived && !hasFilters) {
+          if (invoiceArchiveFilter === 'active' && !hasFilters) {
             setShipmentsCache({
               data: allShipmentsData.shipments,
               timestamp: cacheTimestamp
             });
           }
-          
-          setAllShipments(allShipmentsData.shipments || []);
-          
-          // Перевіряємо, чи є відправлення з конкретним номером документа
-          const specificDocumentNumber = '59001547736700';
-          const foundShipment = allShipmentsData.shipments?.find((s: any) => {
-            const docNum = String(s.documentNumber || '').replace(/\D/g, '');
-            return docNum === specificDocumentNumber.replace(/\D/g, '');
-          });
           
           setAllShipments(allShipmentsData.shipments || []);
           
@@ -2388,8 +2397,8 @@ export default function SalesPage() {
               return saleInvId === shipmentId;
             }));
             
-            // Перевіряємо, чи накладна вже додана до іншого замовлення
-            const isInOtherSale = usedInvoiceIdsRef.current.has(shipmentId);
+            // Перевіряємо, чи накладна вже додана до іншого замовлення (виключаючи поточне замовлення)
+            const isInOtherSale = usedInvoiceIdsRef.current.has(shipmentId) && !isInCurrentSale;
             
             // Якщо є lastCreatedOnTheBasisNumber, не показуємо незалежно від статусу
             // АЛЕ: якщо є пошук за конкретним номером накладної, показуємо відправку
@@ -2397,25 +2406,18 @@ export default function SalesPage() {
             if (shipment.lastCreatedOnTheBasisNumber && !invoiceNumberFilter) {
               return false;
             }
-            
-            // Перевіряємо, чи відправлення архівоване (якщо галочка не встановлена, не показуємо архівні)
-            // Але якщо відправлення вже додане до поточного замовлення, показуємо його навіть якщо воно архівоване
-            // Якщо includeArchived встановлено, показуємо всі відправлення (і активні, і архівні)
-            if (!includeArchived && !isInCurrentSale) {
-              const isArchived = shipment.isArchived || shipment.status === 'archived';
-              if (isArchived) {
-                return false;
-              }
-            }
-            // Якщо includeArchived встановлено, показуємо всі відправлення незалежно від статусу архіву
-            
-            // Для архівних відправлень теж перевіряємо, чи вони додані до інших замовлень
+
             const isArchived = (shipment as any).isArchived || shipment.status === 'archived';
 
-            // Якщо відправлення додане до іншого замовлення і не в поточному - не показуємо
-            // Це стосується як активних, так і архівних відправлень
-            // Виняток: якщо вибираємо накладну для товару-заміни, дозволяємо показувати всі накладні
-            if (isInOtherSale && !isInCurrentSale && !isSelectingReplacementInvoiceRef.current) {
+            if (!isInCurrentSale && invoiceArchiveFilter === 'active' && isArchived) {
+              return false;
+            }
+            if (!isInCurrentSale && invoiceArchiveFilter === 'archived' && !isArchived) {
+              return false;
+            }
+
+            // Виняток: при виборі накладної для товару-заміни показуємо всі накладні
+            if (isInOtherSale && !isSelectingReplacementInvoiceRef.current) {
               return false;
             }
 
@@ -2471,7 +2473,7 @@ export default function SalesPage() {
             return usedInvoiceIdsRef.current.has(id) && isArchived;
           }).length || 0;
           
-          setShipments(filteredShipments);// Видаляємо дублікати за _id перед встановленням стану
+          // Видаляємо дублікати за _id перед встановленням стану
           const uniqueShipments = filteredShipments.filter((shipment: any, index: number, self: any[]) => {
             // Нормалізуємо shipment._id для порівняння
             let shipmentId: string;
@@ -2527,8 +2529,14 @@ export default function SalesPage() {
               } else {
                 matchingShipmentId = '';
               }
+
+              const isInCurrentSale = selectedInvoiceData.some(inv =>
+                inv._id ? normalizeId(inv._id) === matchingShipmentId : false
+              ) || (editingSale?.invoiceIds && editingSale.invoiceIds.some((id: any) =>
+                normalizeId(id) === matchingShipmentId
+              ));
               
-              if (usedInvoiceIdsRef.current.has(matchingShipmentId)) {
+              if (usedInvoiceIdsRef.current.has(matchingShipmentId) && !isInCurrentSale) {
                 // Накладна знайдена, але вже додана до іншого замовлення
                 const saleInfo = invoiceToSaleMap.get(matchingShipmentId);
                 setFoundInvoiceInOtherSale({
@@ -2536,25 +2544,31 @@ export default function SalesPage() {
                   saleNumber: saleInfo?.saleNumber,
                   isArchived: isArchived
                 });
-              } else if (isArchived && !includeArchived) {
-                // Накладна знайдена в архіві, але не додана до замовлення і галочка не встановлена
+              } else if (isArchived && invoiceArchiveFilter === 'active' && !isInCurrentSale) {
+                // Знайдена в архіві, а режим — активні
                 setFoundInvoiceInOtherSale({
                   documentNumber: matchingShipment.documentNumber || invoiceNumberFilter,
-                  isArchived: true
+                  isArchived: true,
+                  wrongArchiveMode: 'archived'
+                });
+              } else if (!isArchived && invoiceArchiveFilter === 'archived' && !isInCurrentSale) {
+                // Знайдена серед активних, а режим — архівні
+                setFoundInvoiceInOtherSale({
+                  documentNumber: matchingShipment.documentNumber || invoiceNumberFilter,
+                  isArchived: false,
+                  wrongArchiveMode: 'active'
                 });
               } else {
                 setFoundInvoiceInOtherSale(null);
               }
             } else {
-              // Накладна не знайдена в завантажених відправленнях
-              // Перевіряємо, чи вона в архіві, якщо галочка не встановлена
-              if (!includeArchived) {
-                // Робимо окремий запит до API для перевірки архіву
+              // Накладна не знайдена в завантажених — перевіряємо протилежний режим архіву
+              if (invoiceArchiveFilter === 'active' || invoiceArchiveFilter === 'archived') {
                 setTimeout(async () => {
                   try {
                     const allParams = new URLSearchParams();
                     allParams.append('limit', '100');
-                    allParams.append('includeAll', 'true'); // Включаємо архівні для перевірки
+                    allParams.append('includeAll', 'true');
                     allParams.append('documentNumber', invoiceNumberFilter);
                     
                     const allShipmentsResponse = await fetch(`/api/shipments?${allParams}`, {
@@ -2565,43 +2579,51 @@ export default function SalesPage() {
                       const allShipmentsData = await allShipmentsResponse.json();
                       const allShipments = allShipmentsData.shipments || [];
                       
-                      // Шукаємо накладну в архіві
-                      const archivedShipment = allShipments.find((shipment: any) => {
+                      const crossModeShipment = allShipments.find((shipment: any) => {
                         const shipmentDigits = String(shipment.documentNumber || '').replace(/\D/g, '').trim();
+                        const matchesNumber = shipmentDigits === filterDigits || shipment.documentNumber === invoiceNumberFilter;
+                        if (!matchesNumber) return false;
                         const isArchived = shipment.isArchived || shipment.status === 'archived';
-                        return (shipmentDigits === filterDigits || shipment.documentNumber === invoiceNumberFilter) && isArchived;
+                        // Шукаємо в «протилежному» режимі
+                        return invoiceArchiveFilter === 'active' ? isArchived : !isArchived;
                       });
                       
-                      if (archivedShipment) {
-                        // Накладна знайдена в архіві
+                      if (crossModeShipment) {
                         let shipmentId: string;
-                        if (archivedShipment._id) {
-                          if (typeof archivedShipment._id === 'object' && archivedShipment._id !== null && 'toString' in archivedShipment._id && typeof (archivedShipment._id as any).toString === 'function') {
-                            shipmentId = (archivedShipment._id as any).toString();
+                        if (crossModeShipment._id) {
+                          if (typeof crossModeShipment._id === 'object' && crossModeShipment._id !== null && 'toString' in crossModeShipment._id && typeof (crossModeShipment._id as any).toString === 'function') {
+                            shipmentId = (crossModeShipment._id as any).toString();
                           } else {
-                            shipmentId = String(archivedShipment._id);
+                            shipmentId = String(crossModeShipment._id);
                           }
                         } else {
                           shipmentId = '';
                         }
+
+                        const isArchived = crossModeShipment.isArchived || crossModeShipment.status === 'archived';
+                        const isInCurrentSale = selectedInvoiceData.some(inv =>
+                          inv._id ? normalizeId(inv._id) === shipmentId : false
+                        ) || (editingSale?.invoiceIds && editingSale.invoiceIds.some((id: any) =>
+                          normalizeId(id) === shipmentId
+                        ));
                         
-                        if (usedInvoiceIdsRef.current.has(shipmentId)) {
-                          // Накладна в архіві і додана до іншого замовлення
+                        if (usedInvoiceIdsRef.current.has(shipmentId) && !isInCurrentSale) {
                           const saleInfo = invoiceToSaleMap.get(shipmentId);
                           setFoundInvoiceInOtherSale({
-                            documentNumber: archivedShipment.documentNumber || invoiceNumberFilter,
+                            documentNumber: crossModeShipment.documentNumber || invoiceNumberFilter,
                             saleNumber: saleInfo?.saleNumber,
-                            isArchived: true
+                            isArchived: !!isArchived
+                          });
+                        } else if (!isInCurrentSale) {
+                          setFoundInvoiceInOtherSale({
+                            documentNumber: crossModeShipment.documentNumber || invoiceNumberFilter,
+                            isArchived: !!isArchived,
+                            wrongArchiveMode: isArchived ? 'archived' : 'active'
                           });
                         } else {
-                          // Накладна в архіві, але не додана до замовлення
-                          setFoundInvoiceInOtherSale({
-                            documentNumber: archivedShipment.documentNumber || invoiceNumberFilter,
-                            isArchived: true
-                          });
+                          setFoundInvoiceInOtherSale(null);
                         }
                       } else {
-                        // Накладна не знайдена навіть в архіві
                         setFoundInvoiceInOtherSale(null);
                       }
                     }
@@ -2613,7 +2635,7 @@ export default function SalesPage() {
                 setFoundInvoiceInOtherSale(null);
               }
             }
-          } else if (!includeArchived && (invoiceDateFilter || invoicePhoneFilter || invoiceRecipientFilter)) {
+          } else if (invoiceArchiveFilter === 'active' && (invoiceDateFilter || invoicePhoneFilter || invoiceRecipientFilter)) {
             // Перевіряємо інші фільтри (дата, телефон, отримувач) на наявність архівних відправлень
             // Шукаємо в завантажених відправленнях (allShipmentsData), які вже включають архівні, якщо вони були завантажені
             // Але оскільки ми не завантажуємо архівні за замовчуванням, потрібно зробити окремий запит
@@ -2669,11 +2691,11 @@ export default function SalesPage() {
                   });
                   
                   if (archivedShipments.length > 0) {
-                    // Знайдено архівні відправлення, які відповідають фільтрам
                     const firstArchived = archivedShipments[0];
                     setFoundInvoiceInOtherSale({
                       documentNumber: firstArchived.documentNumber || 'знайдено',
-                      isArchived: true
+                      isArchived: true,
+                      wrongArchiveMode: 'archived'
                     });
                   } else {
                     setFoundInvoiceInOtherSale(null);
@@ -2708,7 +2730,7 @@ export default function SalesPage() {
     debounce(() => {
       loadShipments();
     }, 2000),
-    [invoiceDateFilter, invoiceNumberFilter, invoicePhoneFilter, invoiceRecipientFilter, includeArchived]
+    [invoiceDateFilter, invoiceNumberFilter, invoicePhoneFilter, invoiceRecipientFilter, invoiceArchiveFilter]
   );
 
   // Відкриття діалогу вибору накладної
@@ -2718,24 +2740,21 @@ export default function SalesPage() {
     setInvoiceNumberFilter('');
     setInvoicePhoneFilter('');
     setInvoiceRecipientFilter('');
-    setIncludeArchived(false);
+    setInvoiceArchiveFilter('active');
     // Очищаємо тимчасовий стан при відкритті
     setTempSelectedInvoices(new Set());
     setTempSelectedInvoiceData([]);
     setFoundInvoiceInOtherSale(null);
 
-    // Відкриваємо діалог відразу для швидкості
-    setInvoiceDialogOpen(true);
-
-    // Оновлюємо карту використаних накладних (з кешем) і лише потім вантажимо список
+    // Спочатку оновлюємо used IDs, щоб useEffect при відкритті фільтрував коректно
     try {
       await refreshUsedInvoiceIds(false);
     } catch (error) {
       console.error('Помилка при завантаженні всіх invoiceIds при відкритті діалогу:', error);
     }
 
-    // Завантажуємо відправки після оновлення ref — фільтр бачить актуальні used IDs
-    loadShipments();
+    // Відкриття діалогу тригерить useEffect → loadShipments з актуальними used IDs
+    setInvoiceDialogOpen(true);
   };
 
   // Додавання накладної до угоди
@@ -2916,19 +2935,23 @@ export default function SalesPage() {
   // Ефект для оновлення usedInvoiceIds при зміні editingSale
   // Видалилено - usedInvoiceIds тепер будується з основного запиту продажів
 
-  // Ефект для завантаження відправок при зміні фільтрів
+  // Відкриття діалогу та зміна режиму архіву — без debounce
   useEffect(() => {
-    if (invoiceDialogOpen) {
-      // При першому відкритті завантажуємо одразу, інакше з debounce
-      const isFirstLoad = !invoiceDateFilter && !invoiceNumberFilter && !invoicePhoneFilter && !invoiceRecipientFilter && !includeArchived;
-      
-      if (isFirstLoad && invoiceDialogOpen) {
-        loadShipments();
-      } else if (!isFirstLoad && invoiceDialogOpen) {
-        debouncedLoadShipments();
-      }
-    }
-  }, [invoiceDateFilter, invoiceNumberFilter, invoicePhoneFilter, invoiceRecipientFilter, includeArchived, invoiceDialogOpen]);
+    if (!invoiceDialogOpen) return;
+    loadShipments();
+  }, [invoiceArchiveFilter, invoiceDialogOpen]);
+
+  // Текстові фільтри — з debounce (режим архіву вже оброблено вище)
+  useEffect(() => {
+    if (!invoiceDialogOpen) return;
+
+    const hasTextFilters = Boolean(
+      invoiceDateFilter || invoiceNumberFilter || invoicePhoneFilter || invoiceRecipientFilter
+    );
+    if (!hasTextFilters) return;
+
+    debouncedLoadShipments();
+  }, [invoiceDateFilter, invoiceNumberFilter, invoicePhoneFilter, invoiceRecipientFilter, invoiceDialogOpen]);
 
   // Завантаження діапазону продажів
   const loadSalesRange = useCallback(async (startIndex: number, stopIndex: number) => {
@@ -3210,6 +3233,7 @@ export default function SalesPage() {
       setUsdRate(null);
       setWebsiteSalesSplit(false);
       setWebsiteOrderNumber('');
+      setOriginalSaleData(null); // Скидаємо оригінальні дані попереднього замовлення
       // Завантажуємо повну інформацію про замовлення з бази даних
       try {
         const response = await fetch(`/api/sales/${sale._id}`, {
@@ -3661,8 +3685,10 @@ export default function SalesPage() {
         usdRate: fullSale.usdRate ?? null,
         paymentInfo: normalizePaymentInfoSnapshot(fullSale.paymentInfo)
       };
-      
+
       setInitialFormData(initialFormDataValue);
+      // Зберігаємо оригінальні дані замовлення для відновлення при скасуванні
+      setOriginalSaleData(JSON.parse(JSON.stringify(initialFormDataValue)));
       resetOrderBaseline();
 
       // Скидаємо прапорець ініціації оплати при завантаженні замовлення
@@ -3787,6 +3813,8 @@ export default function SalesPage() {
             paymentInfo: normalizePaymentInfoSnapshot(sale.paymentInfo)
           };
           setInitialFormData(initialFormDataValue);
+          // Зберігаємо оригінальні дані замовлення для відновлення при скасуванні
+          setOriginalSaleData(JSON.parse(JSON.stringify(initialFormDataValue)));
           resetOrderBaseline();
 
           // Скидаємо прапорець ініціації оплати при завантаженні замовлення
@@ -3877,6 +3905,8 @@ export default function SalesPage() {
           paymentInfo: normalizePaymentInfoSnapshot(sale.paymentInfo)
         };
         setInitialFormData(initialFormDataValue);
+        // Зберігаємо оригінальні дані замовлення для відновлення при скасуванні
+        setOriginalSaleData(JSON.parse(JSON.stringify(initialFormDataValue)));
         resetOrderBaseline();
 
         // Скидаємо прапорець ініціації оплати при завантаженні замовлення
@@ -3941,6 +3971,7 @@ export default function SalesPage() {
       setEditingSale(null);
       setWebsiteSalesSplit(false);
       setWebsiteOrderNumber('');
+      setOriginalSaleData(null); // Скидаємо оригінальні дані для нового замовлення
       const currentDate = new Date().toISOString().split('T')[0]; // Поточна дата
 
       // Примусово скидаємо прапорець ініціації оплати для нового замовлення
@@ -4036,7 +4067,12 @@ export default function SalesPage() {
     setWebsiteOrderNumber('');
     setSelectedInvoiceData([]);
     setSelectedInvoices(new Set());
-    setInitialFormData(null);
+    // Відновлюємо initialFormData з оригінальних даних замовлення
+    if (originalSaleData) {
+      setInitialFormData(JSON.parse(JSON.stringify(originalSaleData)));
+    } else {
+      setInitialFormData(null);
+    }
     resetOrderBaseline();
     setConfirmDialogOpen(false);
     setIsPaid(false);
@@ -4056,7 +4092,7 @@ export default function SalesPage() {
     resetPaymentDialogFields();
     setPaymentDialogOpen(false);
     // Карту використаних накладних не скидаємо — вона потрібна для наступного відкриття
-    
+
     // Відновлюємо позицію скролу після закриття діалогу
     setTimeout(() => {
       if (tableContainerElementRef.current && savedScrollPosition.current > 0) {
@@ -4383,6 +4419,7 @@ export default function SalesPage() {
           paymentInfo: savedPaymentInfoSnapshot
         };
         setInitialFormData(updatedInitialFormData);
+        // НЕ оновлюємо originalSaleData при звичайному збереженні - зберігаємо стан при першому відкритті
         resetOrderBaseline();
         
         // Ховаємо кнопку "Зберегти" тільки після успішного збереження
@@ -4724,6 +4761,7 @@ export default function SalesPage() {
           paymentInfo: syncedPaymentInfo
         };
         setInitialFormData(updatedInitialFormData);
+        // НЕ оновлюємо originalSaleData при звичайному збереженні - зберігаємо стан при першому відкритті
         resetOrderBaseline();
         
         // Знімаємо прапорець збереження з невеликою затримкою, щоб useEffect не спрацював
@@ -5017,8 +5055,8 @@ export default function SalesPage() {
         // Використовуємо дані з сервера (updatedSale) для коректного порівняння
         setTimeout(() => {
           const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
-          
-          setInitialFormData({
+
+          const updatedInitialFormData = {
             formData: {
               saleDate: updatedSale.saleDate || formData.saleDate,
               customerName: updatedSale.customerName || formData.customerName || '',
@@ -5033,12 +5071,12 @@ export default function SalesPage() {
             saleItems: (updatedSale.saleItems || []).map((saleItem: any, index: number) => {
               const key = saleItem.partId || saleItem.itemNumber;
               const existingId = existingItemsMap.get(key);
-              
+
               // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
-              const manualId = saleItem.partId 
-                ? undefined 
+              const manualId = saleItem.partId
+                ? undefined
                 : `manual-${updatedSale._id || 'sale'}-${index}`;
-              
+
               return {
                 id: existingId || saleItem.partId || manualId,
                 partId: saleItem.partId || undefined,
@@ -5075,7 +5113,10 @@ export default function SalesPage() {
             declaredValue: updatedSale.declaredValue !== undefined && updatedSale.declaredValue !== null ? updatedSale.declaredValue : null,
             usdRate: updatedSale.usdRate !== undefined && updatedSale.usdRate !== null ? updatedSale.usdRate : null,
             paymentInfo: updatedSale.paymentInfo ? JSON.parse(JSON.stringify(updatedSale.paymentInfo)) : null
-          });
+          };
+          setInitialFormData(updatedInitialFormData);
+          // Оновлюємо оригінальні дані при зміні статусу
+          setOriginalSaleData(JSON.parse(JSON.stringify(updatedInitialFormData)));
           resetOrderBaseline();
         }, 100);
       } else {
@@ -5287,8 +5328,8 @@ export default function SalesPage() {
         // Використовуємо дані з сервера (updatedSale) для коректного порівняння
         setTimeout(() => {
           const existingItemsMap = new Map((saleItems || []).map(item => [item.partId || item.itemNumber, item.id]));
-          
-          setInitialFormData({
+
+          const updatedInitialFormData = {
             formData: {
               saleDate: updatedSale.saleDate || formData.saleDate,
               customerName: updatedSale.customerName || formData.customerName || '',
@@ -5303,12 +5344,12 @@ export default function SalesPage() {
             saleItems: (updatedSale.saleItems || []).map((saleItem: any, index: number) => {
               const key = saleItem.partId || saleItem.itemNumber;
               const existingId = existingItemsMap.get(key);
-              
+
               // Для вручну доданих товарів (без partId) використовуємо стабільний ID на основі індексу
-              const manualId = saleItem.partId 
-                ? undefined 
+              const manualId = saleItem.partId
+                ? undefined
                 : `manual-${updatedSale._id || 'sale'}-${index}`;
-              
+
               return {
                 id: existingId || saleItem.partId || manualId,
                 partId: saleItem.partId || undefined,
@@ -5345,7 +5386,10 @@ export default function SalesPage() {
             declaredValue: updatedSale.declaredValue !== undefined && updatedSale.declaredValue !== null ? updatedSale.declaredValue : null,
             usdRate: updatedSale.usdRate !== undefined && updatedSale.usdRate !== null ? updatedSale.usdRate : null,
             paymentInfo: updatedSale.paymentInfo ? JSON.parse(JSON.stringify(updatedSale.paymentInfo)) : null
-          });
+          };
+          setInitialFormData(updatedInitialFormData);
+          // Оновлюємо оригінальні дані при зміні статусу
+          setOriginalSaleData(JSON.parse(JSON.stringify(updatedInitialFormData)));
           resetOrderBaseline();
         }, 100);
       } else {
@@ -6779,6 +6823,7 @@ export default function SalesPage() {
               type="date"
               label="Дата від"
               value={dateFromFilter}
+              inputRef={dateFromFilterRef}
               onChange={(e) => setDateFromFilter(e.target.value)}
               InputLabelProps={{
                 shrink: true,
@@ -6793,12 +6838,26 @@ export default function SalesPage() {
               type="date"
               label="Дата до"
               value={dateToFilter}
+              inputRef={dateToFilterRef}
               onChange={(e) => setDateToFilter(e.target.value)}
               InputLabelProps={{
                 shrink: true,
               }}
               inputProps={{
                 min: dateFromFilter || undefined,
+              }}
+              InputProps={{
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <IconButton
+                      size="small"
+                      onClick={() => openDatePicker(dateToFilterRef.current)}
+                      edge="end"
+                    >
+                      <CalendarTodayIcon fontSize="small" />
+                    </IconButton>
+                  </InputAdornment>
+                ),
               }}
             />
             <Divider />
@@ -6874,8 +6933,8 @@ export default function SalesPage() {
                         sx={{
                           '&:hover': { boxShadow: 3 },
                           ...(highlightExtra && hasExtra(sale) ? {
-                            bgcolor: 'action.hover',
-                            borderLeft: '4px solid #ff9800'
+                            bgcolor: '#ffdc42',
+                            borderLeft: '4px solid #ffdc42'
                           } : {}),
                           ...(shouldHighlightYellow ? {
                             bgcolor: 'amber.light'
@@ -7132,19 +7191,27 @@ export default function SalesPage() {
                       itemsPerPage={SALES_PAGE_SIZE}
                       getRowStyle={(sale: any, index: number) => {
                         if (!sale) return undefined;
-                        
-                        // Візуальне розділення по датах
-                        const currentDate = new Date(sale.saleDate).toDateString();
+
+                        // Роздільник дат — лише якщо попередній рядок УЖЕ завантажений.
+                        // Інакше sales[index-1] === null (віртуалізація) → previousDate '' ≠ currentDate
+                        // і синя смуга з'являється посеред однієї дати при скролі.
                         const previousSale = index > 0 ? sales[index - 1] : null;
-                        const previousDate = previousSale && previousSale.saleDate ? new Date(previousSale.saleDate).toDateString() : '';
-                        
-                        const isDifferentDate = currentDate !== previousDate;
+                        const currentDate = normalizeSaleDateForCompare(sale.saleDate);
+                        const previousDate = previousSale
+                          ? normalizeSaleDateForCompare(previousSale.saleDate)
+                          : null;
+                        const isDifferentDate = Boolean(
+                          previousSale &&
+                          currentDate &&
+                          previousDate &&
+                          currentDate !== previousDate
+                        );
                         const isExpanded = sale._id === expandedRowId;
 
                         let baseStyle = {};
                         if (highlightExtra && hasExtra(sale)) {
                           baseStyle = {
-                            backgroundColor: '#fff9e6',
+                            backgroundColor: '#ffdc42',
                             borderLeft: '4px solid #ff9800'
                           };
                         }
@@ -7157,7 +7224,7 @@ export default function SalesPage() {
                         if (isNotCompletedOrCancelled && novaPoshtaWithoutInvoice) {
                           baseStyle = {
                             ...baseStyle,
-                            backgroundColor: '#835a03'
+                            backgroundColor: '#ffdc42'
                           };
                         }
 
@@ -7170,7 +7237,7 @@ export default function SalesPage() {
                           };
                         }
 
-                        if (isDifferentDate && index > 0) {
+                        if (isDifferentDate) {
                           return {
                             ...baseStyle,
                             borderTop: '3px solid #1976d2'
@@ -8495,6 +8562,7 @@ export default function SalesPage() {
                     label="Дата"
                     type="date"
                     value={formData.saleDate}
+                    inputRef={saleDateInputRef}
                     onChange={async (e) => {
                       const newDate = e.target.value;
                       // Only mark dirty if value actually changed
@@ -9739,6 +9807,7 @@ export default function SalesPage() {
                       label="Дата"
                       type="date"
                       value={formData.saleDate}
+                      inputRef={saleDateMobileInputRef}
                       onChange={(e) => {
                         setFormData({ ...formData, saleDate: e.target.value });
                         markOrderDirty();
@@ -9746,6 +9815,19 @@ export default function SalesPage() {
                       size="small"
                       sx={{ mb: 2 }}
                       InputLabelProps={{ shrink: true }}
+                      InputProps={{
+                        endAdornment: (
+                          <InputAdornment position="end">
+                            <IconButton
+                              size="small"
+                              onClick={() => openDatePicker(saleDateMobileInputRef.current)}
+                              edge="end"
+                            >
+                              <CalendarTodayIcon fontSize="small" />
+                            </IconButton>
+                          </InputAdornment>
+                        ),
+                      }}
                     />
                     <FormControl fullWidth size="small">
                       <InputLabel>Відповідальний</InputLabel>
@@ -10160,19 +10242,30 @@ export default function SalesPage() {
               label="Дата"
               type="date"
               value={invoiceDateFilter}
+              inputRef={invoiceDateFilterRef}
               onChange={(e) => setInvoiceDateFilter(e.target.value)}
               size="small"
               InputLabelProps={{
                 shrink: true,
               }}
               InputProps={{
-                endAdornment: invoiceDateFilter && (
-                  <InputAdornment position="end">
+                endAdornment: (
+                  <InputAdornment position="end" sx={{ display: 'flex', gap: 0.5 }}>
+                    {invoiceDateFilter && (
+                      <IconButton
+                        size="small"
+                        onClick={() => setInvoiceDateFilter('')}
+                        sx={{ mr: -0.5 }}
+                      >
+                        <ClearIcon fontSize="small" />
+                      </IconButton>
+                    )}
                     <IconButton
                       size="small"
-                      onClick={() => setInvoiceDateFilter('')}
+                      onClick={() => openDatePicker(invoiceDateFilterRef.current)}
+                      edge="end"
                     >
-                      <ClearIcon />
+                      <CalendarTodayIcon fontSize="small" />
                     </IconButton>
                   </InputAdornment>
                 ),
@@ -10250,17 +10343,32 @@ export default function SalesPage() {
               sx={{ mb: 2 }}
             />
 
-            {/* Галочка для включення архіву */}
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={includeArchived}
-                  onChange={(e) => setIncludeArchived(e.target.checked)}
+            {/* Режим відображення накладних */}
+            <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>
+              Режим відображення
+            </Typography>
+            <FormControl component="fieldset" sx={{ mb: 2 }}>
+              <RadioGroup
+                value={invoiceArchiveFilter}
+                onChange={(e) => setInvoiceArchiveFilter(e.target.value as 'active' | 'archived' | 'all')}
+              >
+                <FormControlLabel
+                  value="active"
+                  control={<Radio size="small" />}
+                  label="Активні"
                 />
-              }
-              label="Накладні з архіву "
-              sx={{ mb: 2 }}
-            />
+                <FormControlLabel
+                  value="archived"
+                  control={<Radio size="small" />}
+                  label="Архівні"
+                />
+                <FormControlLabel
+                  value="all"
+                  control={<Radio size="small" />}
+                  label="Всі"
+                />
+              </RadioGroup>
+            </FormControl>
             </Box>
 
             {/* Кнопка ОК та інформація про вибір - знизу */}
@@ -10556,18 +10664,42 @@ export default function SalesPage() {
                                     </Typography>
                                   </Alert>
                                 );
-                              } else if (foundInvoiceInOtherSale.isArchived) {
-                                // Накладна в архіві, але не додана до замовлення
+                              } else if (foundInvoiceInOtherSale.wrongArchiveMode === 'archived' || foundInvoiceInOtherSale.isArchived) {
                                 return (
                                   <Alert severity="info">
                                     <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                                      {foundInvoiceInOtherSale.documentNumber !== 'знайдено' 
+                                      {foundInvoiceInOtherSale.documentNumber !== 'знайдено'
                                         ? `Накладна ${foundInvoiceInOtherSale.documentNumber} знаходиться в архіві`
                                         : 'Знайдено відправлення в архіві, які відповідають фільтрам'}
                                     </Typography>
                                     <Typography variant="body2" sx={{ mt: 1, fontSize: '0.875rem' }}>
-                                      Увімкніть "Накладні з архіву", щоб переглянути їх
+                                      Оберіть режим «Архівні» або «Всі», щоб переглянути їх
                                     </Typography>
+                                    <Button
+                                      size="small"
+                                      sx={{ mt: 1 }}
+                                      onClick={() => setInvoiceArchiveFilter('archived')}
+                                    >
+                                      Показати архівні
+                                    </Button>
+                                  </Alert>
+                                );
+                              } else if (foundInvoiceInOtherSale.wrongArchiveMode === 'active') {
+                                return (
+                                  <Alert severity="info">
+                                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                      Накладна {foundInvoiceInOtherSale.documentNumber} є активною (не в архіві)
+                                    </Typography>
+                                    <Typography variant="body2" sx={{ mt: 1, fontSize: '0.875rem' }}>
+                                      Оберіть режим «Активні» або «Всі», щоб переглянути її
+                                    </Typography>
+                                    <Button
+                                      size="small"
+                                      sx={{ mt: 1 }}
+                                      onClick={() => setInvoiceArchiveFilter('active')}
+                                    >
+                                      Показати активні
+                                    </Button>
                                   </Alert>
                                 );
                               }
@@ -10634,7 +10766,7 @@ export default function SalesPage() {
                       
                       const isSelected = tempSelectedInvoices.has(shipmentId);
                       const isAlreadyAdded = selectedInvoices.has(shipmentId);
-                      const isInOtherSale = usedInvoiceIdsRef.current.has(shipmentId);
+                      const isInOtherSale = usedInvoiceIdsRef.current.has(shipmentId) && !isAlreadyAdded;
                       const isArchived = (shipment as any).isArchived || shipment.status === 'archived';
                       const isArchivedInOtherSale = isArchived && isInOtherSale;
                       return (
