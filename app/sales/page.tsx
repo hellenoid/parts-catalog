@@ -1064,7 +1064,7 @@ export default function SalesPage() {
   const [invoiceNumberFilter, setInvoiceNumberFilter] = useState<string>('');
   const [invoicePhoneFilter, setInvoicePhoneFilter] = useState<string>('');
   const [invoiceRecipientFilter, setInvoiceRecipientFilter] = useState<string>('');
-  const [invoiceArchiveFilter, setInvoiceArchiveFilter] = useState<'active' | 'archived' | 'all'>('active');
+  const [invoiceArchiveFilter, setInvoiceArchiveFilter] = useState<'active' | 'archived' | 'all'>('all');
   const [selectedInvoices, setSelectedInvoices] = useState<Set<string>>(new Set());
   const [replacementItem, setReplacementItem] = useState<any>(null);
   const [isSelectingReplacementInvoice, setIsSelectingReplacementInvoice] = useState(false);
@@ -8184,14 +8184,51 @@ export default function SalesPage() {
                           onChange={(newValue) => {
                             const roundedValue = Math.round(newValue);
                             markOrderDirty();
-                            
+
                             // Для Нової Пошти з відправкою: просто встановлюємо declaredValue та курс БЕЗ змін Екстра
                             if (deliveryMethod === 'nova-poshta' && selectedInvoiceData.length > 0) {
+                              // Спеціальний випадок: якщо в замовленні 1 товар без ціни, проставляємо price1
+                              if (saleItems.length === 1 && roundedValue > 0 && usdRate && usdRate > 0) {
+                                const item = saleItems[0];
+                                const price1 = item.price1 ?? item.price ?? 0;
+                                const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+
+                                // Якщо товар без ціни (price1 === 0), розраховуємо price1
+                                if (price1 === 0 && effectiveQuantity > 0) {
+                                  const newPrice1 = (roundedValue / usdRate) / effectiveQuantity;
+                                  const roundedPrice1 = Math.round(newPrice1 * 100) / 100;
+
+                                  setSaleItems(prev => prev.map((item, index) => {
+                                    if (index === 0) {
+                                      return {
+                                        ...item,
+                                        price1: roundedPrice1,
+                                        price: roundedPrice1
+                                      };
+                                    }
+                                    return item;
+                                  }));
+
+                                  // Встановлюємо declaredValue та курс
+                                  setDeclaredValue(roundedValue);
+                                  setIsDeclaredValueManual(true);
+                                  setIsOrderJustLoaded(false);
+                                  setIsUsdRateManual(true);
+
+                                  // Скидаємо прапорець ручної зміни
+                                  setTimeout(() => {
+                                    isDeclaredValueManualChangeRef.current = false;
+                                  }, 100);
+                                  return;
+                                }
+                              }
+
+                              // Звичайна логіка для Нової Пошти з відправкою
                               // Просто встановлюємо declaredValue та курс без змін Екстра
                               setDeclaredValue(roundedValue);
                               setIsDeclaredValueManual(true);
                               setIsOrderJustLoaded(false);
-                              
+
                               // Розраховуємо загальну суму товарів БЕЗ Екстра
                               const totalAmountWithoutExtra = saleItems.reduce((sum, item) => {
                                 const price1 = item.price1 ?? item.price ?? 0;
@@ -8200,7 +8237,7 @@ export default function SalesPage() {
                                 const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
                                 return sum + ((price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity));
                               }, 0);
-                              
+
                               // Обчислюємо курс
                               if (totalAmountWithoutExtra > 0 && roundedValue > 0) {
                                 const newRate = roundedValue / totalAmountWithoutExtra;
@@ -8208,15 +8245,51 @@ export default function SalesPage() {
                                 setUsdRate(roundedRate);
                                 setIsUsdRateManual(true);
                               }
-                              
+
                               // НЕ змінюємо Екстра - залишаємо як є
                               return;
                             }
-                            
+
                             // Зв'язок код для інших способів доставки
                             // Встановлюємо прапорець ручної зміни перед оновленням стану
                             isDeclaredValueManualChangeRef.current = true;
-                            
+
+                            // Спеціальний випадок: якщо в замовленні 1 товар без ціни, проставляємо price1
+                            if (saleItems.length === 1 && roundedValue > 0 && usdRate && usdRate > 0) {
+                              const item = saleItems[0];
+                              const price1 = item.price1 ?? item.price ?? 0;
+                              const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+
+                              // Якщо товар без ціни (price1 === 0), розраховуємо price1
+                              if (price1 === 0 && effectiveQuantity > 0) {
+                                const newPrice1 = (roundedValue / usdRate) / effectiveQuantity;
+                                const roundedPrice1 = Math.round(newPrice1 * 100) / 100;
+
+                                setSaleItems(prev => prev.map((item, index) => {
+                                  if (index === 0) {
+                                    return {
+                                      ...item,
+                                      price1: roundedPrice1,
+                                      price: roundedPrice1
+                                    };
+                                  }
+                                  return item;
+                                }));
+
+                                // Встановлюємо declaredValue та курс
+                                setDeclaredValue(roundedValue);
+                                setIsDeclaredValueManual(true);
+                                setIsOrderJustLoaded(false);
+                                setIsUsdRateManual(true);
+
+                                // Скидаємо прапорець ручної зміни
+                                setTimeout(() => {
+                                  isDeclaredValueManualChangeRef.current = false;
+                                }, 100);
+                                return;
+                              }
+                            }
+
                             // Розраховуємо загальну суму товарів БЕЗ Екстра (тільки price1 + price2 + priceExtraPlus)
                             const totalAmountWithoutExtra = saleItems.reduce((sum, item) => {
                               const price1 = item.price1 ?? item.price ?? 0;
@@ -8225,7 +8298,7 @@ export default function SalesPage() {
                               const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
                               return sum + ((price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity));
                             }, 0);
-                            
+
                             // ПЕРШИМ: встановлюємо товари з відповідним Екстра
                             // Для інших способів доставки: перераховуємо Екстра
                             if (roundedValue === 0) {
