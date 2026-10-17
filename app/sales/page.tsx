@@ -6870,15 +6870,15 @@ export default function SalesPage() {
                             }} 
                           />
                         )}
-                        <Card 
-                        sx={{ 
+                        <Card
+                        sx={{
                           '&:hover': { boxShadow: 3 },
                           ...(highlightExtra && hasExtra(sale) ? {
                             bgcolor: 'action.hover',
                             borderLeft: '4px solid #ff9800'
                           } : {}),
                           ...(shouldHighlightYellow ? {
-                            bgcolor: 'warning.light'
+                            bgcolor: 'amber.light'
                           } : {})
                         }}
                       >
@@ -7157,7 +7157,7 @@ export default function SalesPage() {
                         if (isNotCompletedOrCancelled && novaPoshtaWithoutInvoice) {
                           baseStyle = {
                             ...baseStyle,
-                            backgroundColor: '#fcff4b'
+                            backgroundColor: '#835a03'
                           };
                         }
 
@@ -12540,8 +12540,8 @@ function AddItemToSaleDialog({
             >
               {/* Індикатор завантаження поверх таблиці */}
           {(searching || loadingCatalog) && (
-                <Box 
-                  sx={{ 
+                <Box
+                  sx={{
                     position: 'absolute',
                     top: 0,
                     left: 0,
@@ -12550,7 +12550,8 @@ function AddItemToSaleDialog({
                     display: 'flex',
                     justifyContent: 'center',
                     alignItems: 'center',
-                    bgcolor: 'rgba(255, 255, 255, 0.9)',
+                    bgcolor: 'background.paper',
+                    opacity: 0.9,
                     py: 1,
                     borderBottom: '1px solid',
                     borderColor: 'divider'
