@@ -9202,15 +9202,15 @@ export default function SalesPage() {
                       </Card>
                     ) : (
                       // Десктопна версія - рядок таблиці
-                    <Box 
+                    <Box
                       key={item.id}
-                      sx={{ 
+                      sx={{
                         display: 'flex',
                         alignItems: 'center',
                         p: 1.5,
                         borderBottom: '1px solid',
                         borderColor: 'divider',
-                        '&:hover': { bgcolor: 'grey.50' }
+                        '&:hover': { bgcolor: 'action.hover' }
                       }}
                     >
                       {/* Для виданих замовлень (completed або cancelled) показуємо кнопку повернення, для інших - видалення */}
@@ -10131,7 +10131,7 @@ export default function SalesPage() {
           overflow: 'hidden' 
         }}>
           {/* Ліва панель з фільтрами */}
-          <Box sx={{ 
+          <Box sx={{
             width: { xs: '100%', md: '280px' },
             minWidth: { xs: '100%', md: '280px' },
             borderRight: { xs: 'none', md: '1px solid' },
@@ -10140,7 +10140,7 @@ export default function SalesPage() {
             p: { xs: 1, md: 2 },
             display: 'flex',
             flexDirection: 'column',
-            bgcolor: { xs: 'transparent', md: 'grey.50' },
+            bgcolor: { xs: 'transparent', md: 'background.paper' },
             maxHeight: { xs: '40%', md: '100%' },
             overflow: 'hidden'
           }}>
