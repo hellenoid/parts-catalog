@@ -287,8 +287,6 @@ function renderPartXml(
       if (lower.includes('нова') || lower.includes('new')) continue;
     }
 
-    if (!mapping.required && (value === '' || value == null)) continue;
-
     // Нормалізуємо null/undefined до порожнього рядка — завжди <tag></tag>
     const content = value == null ? '' : value;
     xml += `    ${xmlElement(mapping.targetField, content)}\n`;
