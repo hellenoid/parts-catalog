@@ -8552,54 +8552,59 @@ export default function SalesPage() {
               </Grid>
 
               {/* Спосіб доставки + «Сайт» */}
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                <FormControl fullWidth size="small" sx={{ flex: 1 }}>
-                  <InputLabel>Спосіб доставки</InputLabel>
-                  <Select
-                    value={deliveryMethod}
-                    label="Спосіб доставки"
-                    onChange={(e) => {
-                      const newValue = e.target.value;
-                      if (newValue !== deliveryMethod) {
-                        setDeliveryMethod(newValue);
-                        markOrderDirty();
-                      }
-                    }}
-                  >
-                    <MenuItem value="">- Не вибрано -</MenuItem>
-                    <MenuItem value="nova-poshta">Нова Пошта</MenuItem>
-                    <MenuItem value="self-pickup">Самовивіз</MenuItem>
-                  </Select>
-                </FormControl>
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      checked={websiteSalesSplit}
+              <Grid container spacing={2}>
+                <Grid item xs={6}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>Спосіб доставки</InputLabel>
+                    <Select
+                      value={deliveryMethod}
+                      label="Спосіб доставки"
                       onChange={(e) => {
-                        setWebsiteSalesSplit(e.target.checked);
-                        markOrderDirty();
+                        const newValue = e.target.value;
+                        if (newValue !== deliveryMethod) {
+                          setDeliveryMethod(newValue);
+                          markOrderDirty();
+                        }
                       }}
-                      size="small"
+                    >
+                      <MenuItem value="">- Не вибрано -</MenuItem>
+                      <MenuItem value="nova-poshta">Нова Пошта</MenuItem>
+                      <MenuItem value="self-pickup">Самовивіз</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={6}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={websiteSalesSplit}
+                          onChange={(e) => {
+                            setWebsiteSalesSplit(e.target.checked);
+                            markOrderDirty();
+                          }}
+                          size="small"
+                        />
+                      }
+                      label="Сайт"
+                      sx={{ m: 0, flexShrink: 0, userSelect: 'none' }}
                     />
-                  }
-                  label="Сайт"
-                  sx={{ m: 0, flexShrink: 0, userSelect: 'none' }}
-                />
-              </Box>
-              {websiteSalesSplit && (
-                <TextField
-                  label="Номер замовлення"
-                  value={websiteOrderNumber}
-                  onChange={(e) => {
-                    setWebsiteOrderNumber(e.target.value);
-                    markOrderDirty();
-                  }}
-                  fullWidth
-                  size="small"
-                  sx={{ mb: 1 }}
-                  placeholder="Введіть номер замовлення з сайту"
-                />
-              )}
+                    {websiteSalesSplit && (
+                      <TextField
+                        label="# замовлення"
+                        value={websiteOrderNumber}
+                        onChange={(e) => {
+                          setWebsiteOrderNumber(e.target.value);
+                          markOrderDirty();
+                        }}
+                        size="small"
+                        sx={{ width: 140 }}
+                        placeholder="#"
+                      />
+                    )}
+                  </Box>
+                </Grid>
+              </Grid>
               {(deliveryMethod === 'nova-poshta' || selectedInvoiceData.length > 0) && (
                 <Box sx={{ mb: 2 }}>
                   {editingSale?.status !== 'completed' && (
