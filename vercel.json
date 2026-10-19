@@ -3,11 +3,18 @@
     {
       "path": "/api/currency-rates/auto-import",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/xml-export-cron",
+      "schedule": "0 3 * * *"
     }
   ],
   "functions": {
     "app/api/currency-rates/import/route.ts": {
       "maxDuration": 60
+    },
+    "app/api/xml-export-cron/route.ts": {
+      "maxDuration": 300
     }
   }
 }

@@ -168,18 +168,38 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
       { _id: jobId, status: 'running' },
       {
         $set: {
-          progress: 'Читання каталогу / генерація XML',
+          progress: 'Читання каталогу',
           updatedAt: new Date(),
         },
       }
     );
 
-    console.log(`[xml-refresh] generating full XML job=${jobKey}`);
+    console.log(`[xml-refresh] reading catalog job=${jobKey}`);
+
+    await db.collection('xmlExportJobs').updateOne(
+      { _id: jobId, status: 'running' },
+      {
+        $set: {
+          progress: 'Генерація XML',
+          updatedAt: new Date(),
+        },
+      }
+    );
 
     const main = await generateXmlExport(db, config, undefined, {
       forceRefresh: true,
       signal,
     });
+
+    await db.collection('xmlExportJobs').updateOne(
+      { _id: jobId, status: 'running' },
+      {
+        $set: {
+          progress: `XML готово (${(Buffer.byteLength(main.xml) / 1024 / 1024).toFixed(1)} MB)`,
+          updatedAt: new Date(),
+        },
+      }
+    );
 
     console.log(`[xml-refresh] main XML ready job=${jobKey}`);
 

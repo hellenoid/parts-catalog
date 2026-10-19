@@ -100,12 +100,12 @@ export async function POST(
 
     const exportUrl = resolveLinkExportUrl(token, linkData.customBaseUrl, req);
 
-    // Прогрів кешу у фоні (нормалізовані фільтри = спільний кеш з повним експортом)
-    void import('../../../lib/xml-export-generator')
-      .then(({ generateXmlExport }) =>
-        generateXmlExport(db, config, normalizedFilters, { forceRefresh: true })
-      )
-      .catch((error) => console.error('Failed to warm new XML feed:', error));
+    // Запускаємо повне оновлення XML у фоні при створенні посилання
+    // Це гарантує, що маркетплейс отримає готовий результат
+    void fetch(`${req.nextUrl.origin}/api/xml-export-config/${id}/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    }).catch((error) => console.error('Failed to trigger XML refresh:', error));
 
     const serializedLink = createdLink
       ? {

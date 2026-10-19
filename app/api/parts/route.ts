@@ -544,17 +544,12 @@ export async function POST(request: Request) {
 
     const part = await Part.create(body);
 
-    // Оновлюємо XML кеш при зміні каталогу
-    try {
-      const { invalidateXmlExportCache, refreshPublicXmlFeedsInBackground } = await import('../lib/xml-export-generator');
-      const db = await connectToDatabase();
-      if (db) {
-        await invalidateXmlExportCache();
-        void refreshPublicXmlFeedsInBackground(db);
+    return new NextResponse(JSON.stringify(part), {
+      status: 201,
+      headers: {
+        'Content-Type': 'application/json'
       }
-    } catch {
-      // Кеш XML не критичний для створення частини
-    }
+    });
 
     return new NextResponse(JSON.stringify(part), {
       status: 201,

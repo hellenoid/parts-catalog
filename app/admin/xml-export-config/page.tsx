@@ -648,11 +648,30 @@ export default function XmlExportConfigPage() {
   const formatJobStatus = (job: XmlRefreshJob | null | undefined) => {
     if (!job) return null;
     if (job.status === 'queued' || job.status === 'running') {
-      const progress = job.progress ? ` (${job.progress})` : '';
+      const progress = job.progress ? `: ${job.progress}` : '';
+      const elapsed = job.startedAt
+        ? Math.floor((Date.now() - new Date(job.startedAt).getTime()) / 1000)
+        : 0;
+
+      // Форматування часу в хвилини/години
+      const formatDuration = (seconds: number): string => {
+        if (seconds < 60) return `${seconds} сек`;
+        if (seconds < 3600) {
+          const minutes = Math.floor(seconds / 60);
+          const remainingSeconds = seconds % 60;
+          return remainingSeconds > 0 ? `${minutes} хв ${remainingSeconds} сек` : `${minutes} хв`;
+        }
+        const hours = Math.floor(seconds / 3600);
+        const remainingMinutes = Math.floor((seconds % 3600) / 60);
+        return remainingMinutes > 0 ? `${hours} год ${remainingMinutes} хв` : `${hours} год`;
+      };
+
+      const elapsedText = elapsed > 0 ? ` (${formatDuration(elapsed)})` : '';
       return {
-        label: `Оновлюється на сервері…${progress}`,
+        label: `Оновлюється на сервері${progress}${elapsedText}`,
         color: 'warning' as const,
         canCancel: true,
+        elapsed,
       };
     }
     if (job.status === 'cancelled') {
@@ -661,8 +680,27 @@ export default function XmlExportConfigPage() {
     if (job.status === 'done') {
       const when = job.finishedAt ? new Date(job.finishedAt).toLocaleString('uk-UA') : '';
       const dataUpdate = job.lastDataUpdate ? new Date(job.lastDataUpdate).toLocaleString('uk-UA') : '';
+      const duration = job.startedAt && job.finishedAt
+        ? Math.floor((new Date(job.finishedAt).getTime() - new Date(job.startedAt).getTime()) / 1000)
+        : 0;
+
+      // Форматування часу в хвилини/години
+      const formatDuration = (seconds: number): string => {
+        if (seconds < 60) return `${seconds} сек`;
+        if (seconds < 3600) {
+          const minutes = Math.floor(seconds / 60);
+          const remainingSeconds = seconds % 60;
+          return remainingSeconds > 0 ? `${minutes} хв ${remainingSeconds} сек` : `${minutes} хв`;
+        }
+        const hours = Math.floor(seconds / 3600);
+        const remainingMinutes = Math.floor((seconds % 3600) / 60);
+        return remainingMinutes > 0 ? `${hours} год ${remainingMinutes} хв` : `${hours} год`;
+      };
+
+      const durationText = duration > 0 ? ` (${formatDuration(duration)})` : '';
+      const bytesText = job.bytes ? ` | ${(job.bytes / 1024 / 1024).toFixed(1)} MB` : '';
       return {
-        label: when ? `Ручне: ${when}` : 'Оновлено',
+        label: when ? `Оновлено: ${when}${durationText}${bytesText}` : 'Оновлено',
         dataUpdate: dataUpdate ? `Дані: ${dataUpdate}` : null,
         color: 'success' as const,
         canCancel: false
@@ -1274,13 +1312,18 @@ export default function XmlExportConfigPage() {
                     if (!status) return null;
                     const inProgress = status.canCancel;
                     return (
-                      <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mb: 1.5, alignItems: 'center' }}>
-                        <Chip
-                          label={status.label}
-                          color={status.color}
-                          size="small"
-                          variant="filled"
-                        />
+                      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mb: 1.5 }}>
+                        <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <Chip
+                            label={status.label}
+                            color={status.color}
+                            size="small"
+                            variant="filled"
+                          />
+                          {inProgress && (
+                            <CircularProgress size={16} thickness={2} />
+                          )}
+                        </Box>
                         {status.dataUpdate && (
                           <Chip
                             label={status.dataUpdate}

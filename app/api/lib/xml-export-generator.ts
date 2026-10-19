@@ -1119,7 +1119,7 @@ export async function generateXmlExport(
       key: cacheKey,
       dataVersion: freshVersion,
     });
-    void writeDiskCache(cacheKey, xml, freshVersion);
+    await writeDiskCache(cacheKey, xml, freshVersion);
 
     console.log(
       `XML export built: ${parts.length} parts, ${Buffer.byteLength(xml)} bytes, ${generatedAt - started}ms, version=${freshVersion}`
