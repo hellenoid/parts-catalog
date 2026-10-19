@@ -211,13 +211,6 @@ interface ExportLink {
   description: string;
   token?: string;
   customBaseUrl?: string;
-  filters?: {
-    limit?: number;
-    startFrom?: string;
-    endTo?: string;
-    filterBy?: string;
-    filterValue?: string;
-  };
   active: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -268,13 +261,6 @@ export default function XmlExportConfigPage() {
   const [linkName, setLinkName] = useState('');
   const [linkDescription, setLinkDescription] = useState('');
   const [linkCustomBaseUrl, setLinkCustomBaseUrl] = useState('');
-  const [linkFilters, setLinkFilters] = useState({
-    limit: '',
-    startFrom: '',
-    endTo: '',
-    filterBy: '',
-    filterValue: ''
-  });
   
   // Шаблони маркетплейсів
   const [marketplaceTemplates, setMarketplaceTemplates] = useState<MarketplaceTemplate[]>([]);
@@ -528,7 +514,10 @@ export default function XmlExportConfigPage() {
         });
         if (response.ok) {
           showNotification('Конфігурація оновлена', 'success');
-          fetchConfigs();
+          // Оновлюємо тільки локальний стан, не перезавантажуємо весь список
+          setConfigs(prevConfigs =>
+            prevConfigs.map(c => c._id === editingConfig._id ? { ...configData, _id: editingConfig._id } : c)
+          );
         } else {
           showNotification('Помилка оновлення конфігурації', 'error');
         }
@@ -539,8 +528,10 @@ export default function XmlExportConfigPage() {
           body: JSON.stringify(configData)
         });
         if (response.ok) {
+          const data = await response.json();
           showNotification('Конфігурація створена', 'success');
-          fetchConfigs();
+          // Додаємо нову конфігурацію до локального стану
+          setConfigs(prevConfigs => [{ ...configData, _id: data.id }, ...prevConfigs]);
         } else {
           showNotification('Помилка створення конфігурації', 'error');
         }
@@ -879,13 +870,6 @@ export default function XmlExportConfigPage() {
     setLinkName('');
     setLinkDescription('');
     setLinkCustomBaseUrl('');
-    setLinkFilters({
-      limit: '',
-      startFrom: '',
-      endTo: '',
-      filterBy: '',
-      filterValue: ''
-    });
     setOpenCreateLinkDialog(true);
   };
 
@@ -894,13 +878,6 @@ export default function XmlExportConfigPage() {
     setLinkName('');
     setLinkDescription('');
     setLinkCustomBaseUrl('');
-    setLinkFilters({
-      limit: '',
-      startFrom: '',
-      endTo: '',
-      filterBy: '',
-      filterValue: ''
-    });
   };
 
   const handleOpenEditLinkDialog = (link: ExportLink) => {
@@ -908,13 +885,6 @@ export default function XmlExportConfigPage() {
     setLinkName(link.name);
     setLinkDescription(link.description || '');
     setLinkCustomBaseUrl(link.customBaseUrl || '');
-    setLinkFilters({
-      limit: link.filters?.limit?.toString() || '',
-      startFrom: link.filters?.startFrom || '',
-      endTo: link.filters?.endTo || '',
-      filterBy: link.filters?.filterBy || '',
-      filterValue: link.filters?.filterValue || ''
-    });
     setOpenEditLinkDialog(true);
   };
 
@@ -924,13 +894,6 @@ export default function XmlExportConfigPage() {
     setLinkName('');
     setLinkDescription('');
     setLinkCustomBaseUrl('');
-    setLinkFilters({
-      limit: '',
-      startFrom: '',
-      endTo: '',
-      filterBy: '',
-      filterValue: ''
-    });
   };
 
   const handleUpdateLink = async () => {
@@ -948,14 +911,7 @@ export default function XmlExportConfigPage() {
       const linkData = {
         name: linkName,
         description: linkDescription,
-        customBaseUrl: linkCustomBaseUrl || undefined,
-        filters: {
-          limit: linkFilters.limit ? parseInt(linkFilters.limit) : undefined,
-          startFrom: linkFilters.startFrom || undefined,
-          endTo: linkFilters.endTo || undefined,
-          filterBy: linkFilters.filterBy || undefined,
-          filterValue: linkFilters.filterValue || undefined
-        }
+        customBaseUrl: linkCustomBaseUrl || undefined
       };
 
       const response = await fetch(`/api/xml-export-config/${currentConfigId}/links/${editingLinkId}`, {
@@ -993,14 +949,7 @@ export default function XmlExportConfigPage() {
       const linkData = {
         name: linkName,
         description: linkDescription,
-        customBaseUrl: linkCustomBaseUrl || undefined,
-        filters: {
-          limit: linkFilters.limit ? parseInt(linkFilters.limit) : undefined,
-          startFrom: linkFilters.startFrom || undefined,
-          endTo: linkFilters.endTo || undefined,
-          filterBy: linkFilters.filterBy || undefined,
-          filterValue: linkFilters.filterValue || undefined
-        }
+        customBaseUrl: linkCustomBaseUrl || undefined
       };
 
       const response = await fetch(`/api/xml-export-config/${currentConfigId}/links`, {
@@ -1083,7 +1032,7 @@ export default function XmlExportConfigPage() {
       const response = await fetch(exportUrl);
       if (response.status === 503) {
         showNotification(
-          "XML ще генерується на сервері. Спочатку зробіть «Оновити → Увесь каталог», потім відкрийте знову.",
+          "XML ще не готовий. Зачекайте завершення генерації або натисніть «Оновити XML (увесь каталог)».",
           'info'
         );
         return;
@@ -1395,6 +1344,7 @@ export default function XmlExportConfigPage() {
             {editingConfig ? 'Редагувати конфігурацію' : 'Створити конфігурацію'}
           </DialogTitle>
           <DialogContent>
+            <Box component="form" onSubmit={(e) => { e.preventDefault(); handleSaveConfig(); }}>
             <TextField
               autoFocus
               margin="dense"
@@ -1403,6 +1353,12 @@ export default function XmlExportConfigPage() {
               variant="outlined"
               value={configName}
               onChange={(e) => setConfigName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSaveConfig();
+                }
+              }}
               sx={{ mb: 2 }}
             />
             <TextField
@@ -1414,6 +1370,11 @@ export default function XmlExportConfigPage() {
               rows={2}
               value={configDescription}
               onChange={(e) => setConfigDescription(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                }
+              }}
               sx={{ mb: 2 }}
             />
             <TextField
@@ -1423,6 +1384,12 @@ export default function XmlExportConfigPage() {
               variant="outlined"
               value={rootElement}
               onChange={(e) => setRootElement(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSaveConfig();
+                }
+              }}
               sx={{ mb: 2 }}
               placeholder="наприклад: products, catalog, yml_catalog"
               helperText="Назва кореневого тегу (зазвичай products, catalog)"
@@ -1443,6 +1410,12 @@ export default function XmlExportConfigPage() {
               variant="outlined"
               value={itemElement}
               onChange={(e) => setItemElement(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSaveConfig();
+                }
+              }}
               sx={{ mb: 2 }}
               placeholder="наприклад: product, offer, item"
               helperText="Назва тегу для кожного товару"
@@ -1748,6 +1721,7 @@ export default function XmlExportConfigPage() {
                 Додати поле
               </Button>
             )}
+            </Box>
           </DialogContent>
           <DialogActions>
             <Button onClick={handleCloseDialog}>Скасувати</Button>
@@ -1936,67 +1910,6 @@ export default function XmlExportConfigPage() {
               helperText="Якщо не заповнено, використовується поточний домен. Якщо посилання недоступні зовні - вкажіть ваш публічний домен."
               sx={{ mb: 2 }}
             />
-
-            <Accordion>
-              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                <Typography>Фільтри</Typography>
-              </AccordionSummary>
-              <AccordionDetails>
-                <Grid container spacing={2}>
-                  <Grid item xs={6}>
-                    <TextField
-                      label="Ліміт товарів"
-                      fullWidth
-                      variant="outlined"
-                      type="number"
-                      value={linkFilters.limit}
-                      onChange={(e) => setLinkFilters({ ...linkFilters, limit: e.target.value })}
-                    />
-                  </Grid>
-                  <Grid item xs={6}>
-                    <TextField
-                      label="Від номера"
-                      fullWidth
-                      variant="outlined"
-                      value={linkFilters.startFrom}
-                      onChange={(e) => setLinkFilters({ ...linkFilters, startFrom: e.target.value })}
-                    />
-                  </Grid>
-                  <Grid item xs={6}>
-                    <TextField
-                      label="До номера"
-                      fullWidth
-                      variant="outlined"
-                      value={linkFilters.endTo}
-                      onChange={(e) => setLinkFilters({ ...linkFilters, endTo: e.target.value })}
-                    />
-                  </Grid>
-                  <Grid item xs={6}>
-                    <FormControl fullWidth>
-                      <InputLabel>Тип фільтра</InputLabel>
-                      <Select
-                        value={linkFilters.filterBy}
-                        onChange={(e) => setLinkFilters({ ...linkFilters, filterBy: e.target.value })}
-                        label="Тип фільтра"
-                      >
-                        <MenuItem value="">Без фільтра</MenuItem>
-                        <MenuItem value="partNumber">За номером запчастини</MenuItem>
-                        <MenuItem value="crossNumber">За крос-номером</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <TextField
-                      label="Значення фільтра"
-                      fullWidth
-                      variant="outlined"
-                      value={linkFilters.filterValue}
-                      onChange={(e) => setLinkFilters({ ...linkFilters, filterValue: e.target.value })}
-                    />
-                  </Grid>
-                </Grid>
-              </AccordionDetails>
-            </Accordion>
           </DialogContent>
           <DialogActions>
             <Button onClick={handleCloseCreateLinkDialog}>Скасувати</Button>
@@ -2043,67 +1956,6 @@ export default function XmlExportConfigPage() {
               helperText="Якщо не заповнено, використовується поточний домен. Якщо посилання недоступні зовні - вкажіть ваш публічний домен."
               sx={{ mb: 2 }}
             />
-
-            <Accordion>
-              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                <Typography>Фільтри</Typography>
-              </AccordionSummary>
-              <AccordionDetails>
-                <Grid container spacing={2}>
-                  <Grid item xs={6}>
-                    <TextField
-                      label="Ліміт товарів"
-                      fullWidth
-                      variant="outlined"
-                      type="number"
-                      value={linkFilters.limit}
-                      onChange={(e) => setLinkFilters({ ...linkFilters, limit: e.target.value })}
-                    />
-                  </Grid>
-                  <Grid item xs={6}>
-                    <TextField
-                      label="Від номера"
-                      fullWidth
-                      variant="outlined"
-                      value={linkFilters.startFrom}
-                      onChange={(e) => setLinkFilters({ ...linkFilters, startFrom: e.target.value })}
-                    />
-                  </Grid>
-                  <Grid item xs={6}>
-                    <TextField
-                      label="До номера"
-                      fullWidth
-                      variant="outlined"
-                      value={linkFilters.endTo}
-                      onChange={(e) => setLinkFilters({ ...linkFilters, endTo: e.target.value })}
-                    />
-                  </Grid>
-                  <Grid item xs={6}>
-                    <FormControl fullWidth>
-                      <InputLabel>Тип фільтра</InputLabel>
-                      <Select
-                        value={linkFilters.filterBy}
-                        onChange={(e) => setLinkFilters({ ...linkFilters, filterBy: e.target.value })}
-                        label="Тип фільтра"
-                      >
-                        <MenuItem value="">Без фільтра</MenuItem>
-                        <MenuItem value="partNumber">За номером запчастини</MenuItem>
-                        <MenuItem value="crossNumber">За крос-номером</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <TextField
-                      label="Значення фільтра"
-                      fullWidth
-                      variant="outlined"
-                      value={linkFilters.filterValue}
-                      onChange={(e) => setLinkFilters({ ...linkFilters, filterValue: e.target.value })}
-                    />
-                  </Grid>
-                </Grid>
-              </AccordionDetails>
-            </Accordion>
           </DialogContent>
           <DialogActions>
             <Button onClick={handleCloseEditLinkDialog}>Скасувати</Button>

@@ -4,7 +4,6 @@ import { ObjectId } from 'mongodb';
 import { randomBytes } from 'crypto';
 import {
   buildPublicExportUrl,
-  normalizeXmlFilters,
 } from '../../../lib/xml-export-generator';
 
 function resolveLinkExportUrl(
@@ -62,7 +61,7 @@ export async function POST(
   const { id } = await context.params;
 
   try {
-    const { name, description, customBaseUrl, filters } = await req.json();
+    const { name, description, customBaseUrl } = await req.json();
 
     const db = await connectToDatabase();
     if (!db) {
@@ -80,14 +79,12 @@ export async function POST(
 
     const token = randomBytes(32).toString('hex');
     const now = new Date();
-    const normalizedFilters = normalizeXmlFilters(filters);
     const linkData = {
       configId: id,
       name,
       description,
       token,
       customBaseUrl: customBaseUrl?.trim() || undefined,
-      filters: normalizedFilters, // Зберігаємо undefined замість {} для порожніх фільтрів
       createdAt: now,
       updatedAt: now,
       active: true,

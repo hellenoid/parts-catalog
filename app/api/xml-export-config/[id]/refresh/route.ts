@@ -8,7 +8,6 @@ import {
   type XmlExportFilters,
   XmlExportAbortedError,
   abortXmlGenerationsForConfig,
-  normalizeXmlFilters,
 } from '../../../lib/xml-export-generator';
 
 /** Великі каталоги можуть генеруватися довго — дозволяємо фоновій задачі жити довше. */
@@ -203,34 +202,14 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
 
     console.log(`[xml-refresh] main XML ready job=${jobKey}`);
 
-    // Оновлюємо публічні посилання маркетплейсів
-    let linksRefreshed = 0;
-    await assertJobActive(db, jobId, signal);
-
+    // Оновлюємо публічні посилання маркетплейсів - тепер без фільтрів
+    // Всі посилання використовують спільний кеш конфігурації
     const links = await db
       .collection('xmlExportLinks')
       .find({ configId, active: true })
       .toArray();
 
-    for (let i = 0; i < links.length; i++) {
-      await assertJobActive(db, jobId, signal);
-
-      const link = links[i];
-      const filters: XmlExportFilters | undefined = normalizeXmlFilters(link.filters);
-
-      await db.collection('xmlExportJobs').updateOne(
-        { _id: jobId, status: 'running' },
-        {
-          $set: {
-            progress: `Посилання ${i + 1}/${links.length}`,
-            updatedAt: new Date(),
-          },
-        }
-      );
-
-      await generateXmlExport(db, config, filters, { forceRefresh: true, signal });
-      linksRefreshed += 1;
-    }
+    console.log(`[xml-refresh] ${links.length} active links (all use shared cache) job=${jobKey}`);
 
     const done = await db.collection('xmlExportJobs').updateOne(
       { _id: jobId, status: 'running' },
@@ -241,7 +220,6 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
           updatedAt: new Date(),
           progress: null,
           bytes: Buffer.byteLength(main.xml),
-          linksRefreshed,
           dataVersion: main.dataVersion,
           error: null,
         },
@@ -250,7 +228,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
 
     if (done.matchedCount > 0) {
       console.log(
-        `[xml-refresh] done job=${jobKey} links=${linksRefreshed}`
+        `[xml-refresh] done job=${jobKey}`
       );
     } else {
       console.log(`[xml-refresh] finished but status was not running (cancelled?) job=${jobKey}`);

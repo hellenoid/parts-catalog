@@ -24,29 +24,6 @@ export interface XmlExportFilters {
   filterValue?: string;
 }
 
-/** Порожній {} і undefined мають давати ОДИН cache key (інакше публічний фід завжди cold → timeout). */
-export function normalizeXmlFilters(raw?: unknown): XmlExportFilters | undefined {
-  if (!raw || typeof raw !== 'object') return undefined;
-  const src = raw as Record<string, unknown>;
-  const filters: XmlExportFilters = {};
-  const limitNum =
-    src.limit != null && src.limit !== '' ? Number(src.limit) : NaN;
-  if (Number.isFinite(limitNum) && limitNum > 0) filters.limit = Math.floor(limitNum);
-  if (src.startFrom != null && String(src.startFrom).trim()) {
-    filters.startFrom = String(src.startFrom).trim();
-  }
-  if (src.endTo != null && String(src.endTo).trim()) {
-    filters.endTo = String(src.endTo).trim();
-  }
-  if (src.filterBy != null && String(src.filterBy).trim()) {
-    filters.filterBy = String(src.filterBy).trim();
-  }
-  if (src.filterValue != null && String(src.filterValue).trim()) {
-    filters.filterValue = String(src.filterValue).trim();
-  }
-  return Object.keys(filters).length > 0 ? filters : undefined;
-}
-
 export class XmlExportColdCacheError extends Error {
   constructor(message = 'XML cache is cold; rebuild scheduled') {
     super(message);
@@ -815,7 +792,6 @@ export async function getPartsDataVersion(db: Db): Promise<string> {
 function buildCacheKey(config: XmlExportConfigLike, filters?: XmlExportFilters): string {
   const configId = String(config._id || 'unknown');
   const updated = config.updatedAt ? new Date(config.updatedAt).getTime() : 0;
-  const normalized = normalizeXmlFilters(filters) || null;
   const payload = JSON.stringify({
     configId,
     updated,
@@ -823,7 +799,6 @@ function buildCacheKey(config: XmlExportConfigLike, filters?: XmlExportFilters):
     itemElement: config.itemElement,
     fieldMappings: config.fieldMappings,
     onlyInStock: config.onlyInStock || false,
-    filters: normalized,
   });
   return createHash('sha1').update(payload).digest('hex');
 }
@@ -1178,18 +1153,20 @@ export async function refreshPublicXmlFeedsInBackground(db: Db) {
       .find({ active: true })
       .toArray();
 
-    for (const link of links) {
+    // Отримуємо унікальні конфігурації
+    const uniqueConfigIds = new Set(links.map(link => link.configId));
+
+    for (const configId of uniqueConfigIds) {
       const config = await db.collection('xmlExportConfigs').findOne({
-        _id: new ObjectId(link.configId),
+        _id: new ObjectId(configId),
       });
       if (!config) continue;
 
-      const filters = normalizeXmlFilters(link.filters);
-      const cacheKey = buildCacheKey(config, filters);
-      scheduleBackgroundRebuild(db, config, filters, cacheKey);
+      const cacheKey = buildCacheKey(config, undefined);
+      scheduleBackgroundRebuild(db, config, undefined, cacheKey);
     }
 
-    console.log(`Scheduled background refresh for ${links.length} public XML feeds`);
+    console.log(`Scheduled background refresh for ${uniqueConfigIds.size} XML configurations`);
   } catch (error) {
     console.error('Failed to schedule public XML feed refresh:', error);
   }

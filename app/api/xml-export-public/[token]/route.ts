@@ -3,7 +3,6 @@ import { connectToDatabase } from '../../../lib/mongodb';
 import { ObjectId } from 'mongodb';
 import {
   generateXmlExport,
-  normalizeXmlFilters,
   XmlExportColdCacheError,
   type XmlExportFilters,
 } from '../../lib/xml-export-generator';
@@ -45,16 +44,6 @@ function parsePreviewLimit(req: Request): number | undefined {
   return Math.min(n, 2000);
 }
 
-function mergeFilters(
-  linkFilters: XmlExportFilters | undefined,
-  previewLimit?: number
-): XmlExportFilters | undefined {
-  if (previewLimit) {
-    return normalizeXmlFilters({ ...(linkFilters || {}), limit: previewLimit });
-  }
-  return linkFilters;
-}
-
 async function resolveFeed(token: string) {
   const db = await connectToDatabase();
   if (!db) {
@@ -76,8 +65,7 @@ async function resolveFeed(token: string) {
     return { error: NextResponse.json({ error: 'Configuration not found' }, { status: 404 }) };
   }
 
-  const filters: XmlExportFilters | undefined = normalizeXmlFilters(link.filters);
-  return { db, link, config, filters };
+  return { db, link, config };
 }
 
 function isColdCacheError(error: unknown): boolean {
@@ -151,19 +139,18 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
   const resolved = await resolveFeed(token);
   if ('error' in resolved && resolved.error) return resolved.error;
 
-  const { db, config, filters: linkFilters } = resolved as Exclude<
+  const { db, config } = resolved as Exclude<
     Awaited<ReturnType<typeof resolveFeed>>,
     { error: NextResponse }
   >;
 
   const forceRefresh = new URL(req.url).searchParams.get('refresh') === '1';
   const previewLimit = parsePreviewLimit(req);
-  const filters = mergeFilters(linkFilters, previewLimit);
   const isPreview = Boolean(previewLimit);
 
   // Прев'ю (?limit=N) — завжди швидка свіжа вибірка, без cold-блокування
   // Повний фід — кеш / SWR; якщо кешу немає — плануємо генерацію у фоні і повертаємо 503
-  const result = await generateXmlExport(db, config, filters, {
+  const result = await generateXmlExport(db, config, undefined, {
     forceRefresh: isPreview || forceRefresh,
     staleWhileRevalidate: !isPreview && !forceRefresh,
     backgroundIfCold: !isPreview && !forceRefresh, // Для маркетплейсів: плануємо генерацію у фоні при холодному кеші

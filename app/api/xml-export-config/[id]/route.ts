@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '../../../lib/mongodb';
 import { ObjectId } from 'mongodb';
+import { invalidateConfigCache } from '../../lib/xml-export-generator';
 
 export async function GET(
   req: Request,
@@ -66,7 +67,10 @@ export async function PUT(
     if (result.matchedCount === 0) {
       return NextResponse.json({ error: 'Configuration not found' }, { status: 404 });
     }
-    
+
+    // Інвалідуємо кеш при оновленні конфігурації
+    await invalidateConfigCache(id);
+
     console.log('XML export configuration updated successfully');
     
     // Отримуємо оновлений документ

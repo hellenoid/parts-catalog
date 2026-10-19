@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '../../lib/mongodb';
+import { invalidateConfigCache } from '../lib/xml-export-generator';
 
 export async function GET() {
   try {
@@ -56,7 +57,10 @@ export async function POST(req: NextRequest) {
     };
     
     const result = await db.collection('xmlExportConfigs').insertOne(dataToInsert);
-    
+
+    // Інвалідуємо кеш при створенні конфігурації (на випадок якщо був старий кеш з тим же ID)
+    await invalidateConfigCache(result.insertedId.toString());
+
     console.log('XML export configuration created successfully:', result.insertedId);
     
     // Отримуємо створений документ
