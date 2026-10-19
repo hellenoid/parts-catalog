@@ -5,14 +5,20 @@
 Ця архітектура вирішує проблеми з генерацією великих XML-фідів (70k+ товарів) на Vercel:
 
 - **Проблема:** Таймаути (5 хв на Pro, 10-60 сек на Hobby), OutOfMemory помилки
-- **Рішення:** Streaming генерація + Vercel Blob Storage + Cron Job для фонової генерації
+- **Рішення:** Streaming генерація + Vercel Blob Storage + Cron Job (щодня) + Manual trigger
 
 ## 🏗️ Архітектура
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                   Vercel Cron Job (кожні 6 годин)             │
+│              Vercel Cron Job (щодня о 3:00 ночі)              │
 │  GET /api/xml-feed-generator (CRON_SECRET авторизація)        │
+└──────────────────────────┬──────────────────────────────────┘
+                           │
+                           ▼
+┌─────────────────────────────────────────────────────────────┐
+│              Manual Trigger (з адмінки)                       │
+│  POST /api/xml-feed-generator/manual (сесія користувача)      │
 └──────────────────────────┬──────────────────────────────────┘
                            │
                            ▼
@@ -92,7 +98,21 @@ Cron Job endpoint для фонової генерації.
 Authorization: Bearer {CRON_SECRET}
 ```
 
-**Розклад:** Кожні 6 годин (налаштовано в `vercel.json`)
+**Розклад:** Щодня о 3:00 ночі (налаштовано в `vercel.json`)
+**Примітка:** Hobby план обмежує cron jobs до одного на день.
+
+### 4. `app/api/xml-feed-generator/manual/route.ts`
+Manual trigger endpoint для ручного запуску з адмінки.
+
+**Endpoint:** `POST /api/xml-feed-generator/manual`
+
+**Параметри:**
+- `configId` (опційно) - ID конкретного конфігу
+- `force=1` (опційно) - примусове оновлення
+
+**Авторизація:** Сесія користувача (через middleware)
+
+**Використання:** Кнопка в адмінці для ручного запуску генерації
 
 ## ⚙️ Налаштування
 
@@ -126,7 +146,7 @@ npm install @vercel/blob
 ```json
 {
   "dependencies": {
-    "@vercel/blob": "^1.0.0"
+    "@vercel/blob": "^1.1.1"
   }
 }
 ```
@@ -139,25 +159,35 @@ npm install @vercel/blob
 
 ### 3. vercel.json
 
-Конфігурація вже оновлена:
+Конфігурація вже оновлена для Hobby плану:
 
 ```json
 {
   "crons": [
     {
+      "path": "/api/currency-rates/auto-import",
+      "schedule": "0 9 * * *"
+    },
+    {
       "path": "/api/xml-feed-generator",
-      "schedule": "0 */6 * * *"
+      "schedule": "0 3 * * *"
     }
   ],
   "functions": {
+    "app/api/currency-rates/import/route.ts": {
+      "maxDuration": 60
+    },
     "app/api/xml-feed-generator/route.ts": {
-      "maxDuration": 600
+      "maxDuration": 300
     }
   }
 }
 ```
 
-**Примітка:** `maxDuration: 600` (10 хв) вимагає Pro план Vercel.
+**Примітки:**
+- `schedule: "0 3 * * *"` - щодня о 3:00 ночі (Hobby план обмежує до одного cron job на день)
+- `maxDuration: 300` (5 хв) - максимум для Hobby плану
+- Для Pro плану можна змінити на `maxDuration: 600` та schedule `0 */6 * * *` (кожні 6 годин)
 
 ### 4. Ліміти Vercel
 
@@ -193,10 +223,16 @@ curl -H "Authorization: Bearer YOUR_CRON_SECRET" \
   "https://your-domain.vercel.app/api/xml-feed-generator"
 ```
 
-#### Тест конкретного конфігу:
+#### Тест конкретного конфігу через Cron:
 ```bash
 curl -H "Authorization: Bearer YOUR_CRON_SECRET" \
   "https://your-domain.vercel.app/api/xml-feed-generator?configId=507f1f77bcf86cd799439011"
+```
+
+#### Тест manual trigger (з адмінки):
+```bash
+curl -X POST \
+  "https://your-domain.vercel.app/api/xml-feed-generator/manual?configId=507f1f77bcf86cd799439011"
 ```
 
 #### Тест публічного фіду:
@@ -210,11 +246,12 @@ curl "https://your-domain.vercel.app/api/xml-export-public/YOUR_TOKEN"
 
 Перевірте логи в Vercel Dashboard:
 - Functions → xml-feed-generator
+- Functions → xml-feed-generator/manual
 - Functions → xml-export-public
 
 ### Метрики
 
-Cron Job повертає JSON з результатами:
+Cron Job та manual trigger повертають JSON з результатами:
 ```json
 {
   "success": true,
@@ -231,6 +268,41 @@ Cron Job повертає JSON з результатами:
   ],
   "timestamp": "2026-10-19T12:00:00.000Z"
 }
+```
+
+## 🎛️ Кнопка в адмінці
+
+Для ручного запуску генерації додайте кнопку в адмінку на сторінці `XML Export Config`:
+
+```tsx
+// admin/xml-export-config/page.tsx
+<button
+  onClick={async () => {
+    const response = await fetch('/api/xml-feed-generator/manual', {
+      method: 'POST',
+    });
+    const result = await response.json();
+    alert(result.success ? 'Генерація запущена' : 'Помилка');
+  }}
+>
+  Генерувати всі фіди
+</button>
+```
+
+Або для конкретного конфігу:
+
+```tsx
+<button
+  onClick={async () => {
+    const response = await fetch(`/api/xml-feed-generator/manual?configId=${configId}`, {
+      method: 'POST',
+    });
+    const result = await response.json();
+    alert(result.success ? 'Генерація запущена' : 'Помилка');
+  }}
+>
+  Оновити цей фід
+</button>
 ```
 
 ## 🔧 Troubleshooting
@@ -252,9 +324,17 @@ Cron Job повертає JSON з результатами:
 ### 3. Таймаут генерації
 
 **Рішення:**
-- Зменшіть BATCH_SIZE в `xml-stream-generator.ts`
-- Зменшіть OE_BATCH_SIZE
+- Зменшіть BATCH_SIZE в `xml-stream-generator.ts` (зараз 1000)
+- Зменшіть OE_BATCH_SIZE (зараз 5000)
 - Перейдіть на Pro план для 10 хв maxDuration
+- Використовуйте manual trigger для частіших оновлень
+
+### 4. Hobby Plan обмеження
+
+**Рішення:**
+- Cron Job обмежений до одного на день (налаштовано на 3:00 ночі)
+- Використовуйте manual trigger з адмінки для додаткових оновлень
+- Або розгляньте Pro план для частіших cron jobs (кожні 6 годин)
 
 ### 4. Memory overflow
 
@@ -288,7 +368,22 @@ Cron Job повертає JSON з результатами:
 | Моніторинг прогресу | ❌ | ✅ (progress callback) |
 | Abort підтримка | ✅ | ✅ |
 | Blob Storage | ❌ | ✅ |
-| Cron Job | ❌ (видалено) | ✅ |
+| Cron Job | ❌ (видалено) | ✅ (щодня) |
+| Manual trigger | ❌ | ✅ (з адмінки) |
+
+## 💰 Порівняння Vercel планів
+
+| Функція | Hobby (Free) | Pro ($20/міс) |
+|---------|--------------|---------------|
+| Cron Jobs | 1 на день | Безліміт |
+| maxDuration | 60 сек (Hobby) | 60-600 сек (Pro) |
+| Blob Storage | 500MB | 500GB |
+| Memory | 1GB | 4GB |
+| Рекомендовано для | Тестування, MVP | Production |
+
+**Рекомендація:**
+- Hobby план: достатньо для тестування та неактивних маркетплейсів
+- Pro план: рекомендовано для production з частими оновленнями
 
 ## 🎯 Подальші оптимізації
 

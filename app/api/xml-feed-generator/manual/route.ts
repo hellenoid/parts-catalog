@@ -1,0 +1,154 @@
+import { NextResponse } from 'next/server';
+import { connectToDatabase } from '../../lib/mongodb';
+import { ObjectId } from 'mongodb';
+import { Readable } from 'stream';
+import { generateXmlStream } from '../../lib/xml-stream-generator';
+import { storeXmlFile, cleanupOldFiles } from '../../lib/blob-storage';
+
+export const maxDuration = 300; // 5 хвилин для Hobby плану
+export const runtime = 'nodejs';
+
+/**
+ * Manual trigger endpoint для генерації XML фідів з адмінки
+ * Не вимагає CRON_SECRET авторизації - використовує сесію користувача
+ *
+ * Usage:
+ * POST /api/xml-feed-generator/manual?configId=xxx (для конкретного конфігу)
+ * POST /api/xml-feed-generator/manual (для всіх активних конфігів)
+ */
+
+export async function POST(req: Request) {
+  const url = new URL(req.url);
+  const configId = url.searchParams.get('configId');
+  const forceRefresh = url.searchParams.get('force') === '1';
+
+  console.log('[xml-feed-gen-manual] Starting manual generation task');
+
+  try {
+    const db = await connectToDatabase();
+    if (!db) {
+      return NextResponse.json(
+        { error: 'Database connection failed' },
+        { status: 500 }
+      );
+    }
+
+    // Очищаємо старі файли перед генерацією
+    const cleanedUp = await cleanupOldFiles();
+    console.log(`[xml-feed-gen-manual] Cleaned up ${cleanedUp} old files`);
+
+    let configsToProcess;
+
+    if (configId) {
+      // Генеруємо тільки конкретний конфіг
+      const config = await db.collection('xmlExportConfigs').findOne({
+        _id: new ObjectId(configId),
+      });
+      if (!config) {
+        return NextResponse.json(
+          { error: 'Configuration not found' },
+          { status: 404 }
+        );
+      }
+      configsToProcess = [config];
+    } else {
+      // Генеруємо всі конфіги з активними посиланнями
+      const links = await db
+        .collection('xmlExportLinks')
+        .find({ active: true })
+        .toArray();
+
+      const uniqueConfigIds = new Set(links.map((link) => link.configId));
+      configsToProcess = await db
+        .collection('xmlExportConfigs')
+        .find({
+          _id: { $in: Array.from(uniqueConfigIds).map((id) => new ObjectId(id)) },
+        })
+        .toArray();
+    }
+
+    console.log(`[xml-feed-gen-manual] Processing ${configsToProcess.length} configurations`);
+
+    const results = [];
+
+    for (const config of configsToProcess) {
+      const configIdStr = String(config._id);
+      const configName = config.name || 'unnamed';
+
+      console.log(`[xml-feed-gen-manual] Processing config: ${configIdStr} (${configName})`);
+
+      try {
+        // Генеруємо XML stream
+        const { stream, metadata } = await generateXmlStream(db, {
+          config,
+          onProgress: (processed: number, total: number) => {
+            console.log(`[xml-feed-gen-manual] Progress for ${configName}: ${processed}/${total}`);
+          },
+        });
+
+        // Конвертуємо stream в string для зберігання в Blob
+        const xmlContent = await streamToString(stream);
+
+        // Зберігаємо в Blob Storage
+        const stored = await storeXmlFile(configIdStr, configName, xmlContent, {
+          dataVersion: metadata.dataVersion,
+          totalItems: metadata.totalItems,
+        });
+
+        console.log(`[xml-feed-gen-manual] Generated ${configName}: ${stored.size} bytes, ${metadata.totalItems} items`);
+
+        results.push({
+          configId: configIdStr,
+          configName,
+          status: 'success',
+          size: stored.size,
+          totalItems: metadata.totalItems,
+          url: stored.url,
+        });
+      } catch (error) {
+        console.error(`[xml-feed-gen-manual] Error processing ${configName}:`, error);
+        results.push({
+          configId: configIdStr,
+          configName,
+          status: 'error',
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      processed: configsToProcess.length,
+      results,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error('[xml-feed-gen-manual] Fatal error:', error);
+    return NextResponse.json(
+      {
+        error: 'Generation failed',
+        details: error instanceof Error ? error.message : 'Unknown error',
+      },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * Helper: конвертує Node.js Readable stream в string
+ */
+async function streamToString(stream: Readable): Promise<string> {
+  const chunks: Buffer[] = [];
+
+  return new Promise((resolve, reject) => {
+    stream.on('data', (chunk) => {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    });
+
+    stream.on('end', () => {
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+
+    stream.on('error', reject);
+  });
+}

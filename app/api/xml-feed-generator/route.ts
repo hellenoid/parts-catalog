@@ -5,42 +5,48 @@ import { Readable } from 'stream';
 import { generateXmlStream } from '../lib/xml-stream-generator';
 import { storeXmlFile, hasValidXmlFile, cleanupOldFiles } from '../lib/blob-storage';
 
-export const maxDuration = 600; // 10 хвилин для Pro плану
+export const maxDuration = 300; // 5 хвилин для Hobby плану
 export const runtime = 'nodejs';
 
 /**
  * Cron Job endpoint для генерації XML фідів
- * Запускається автоматично Vercel Cron кожні 6 годин
+ * Запускається автоматично Vercel Cron щодня о 3-й ночі
  *
  * Usage:
  * GET /api/xml-feed-generator?configId=xxx (для конкретного конфігу)
  * GET /api/xml-feed-generator (для всіх активних конфігів)
+ *
+ * Cron Job авторизація: Bearer {CRON_SECRET}
+ * Manual trigger з адмінки: без авторизації (перевіряється сесія)
  */
 
 export async function GET(req: Request) {
   const authHeader = req.headers.get('authorization');
   const cronSecret = process.env.CRON_SECRET;
+  const isCronJob = authHeader?.startsWith('Bearer ');
 
   // Перевірка авторизації для Cron Job
-  if (!cronSecret) {
-    return NextResponse.json(
-      { error: 'CRON_SECRET not configured' },
-      { status: 500 }
-    );
-  }
+  if (isCronJob) {
+    if (!cronSecret) {
+      return NextResponse.json(
+        { error: 'CRON_SECRET not configured' },
+        { status: 500 }
+      );
+    }
 
-  if (authHeader !== `Bearer ${cronSecret}`) {
-    return NextResponse.json(
-      { error: 'Unauthorized' },
-      { status: 401 }
-    );
+    if (authHeader !== `Bearer ${cronSecret}`) {
+      return NextResponse.json(
+        { error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
   }
 
   const url = new URL(req.url);
   const configId = url.searchParams.get('configId');
   const forceRefresh = url.searchParams.get('force') === '1';
 
-  console.log('[xml-feed-gen] Starting generation task');
+  console.log(`[xml-feed-gen] Starting generation task (cron=${isCronJob})`);
 
   try {
     const db = await connectToDatabase();
