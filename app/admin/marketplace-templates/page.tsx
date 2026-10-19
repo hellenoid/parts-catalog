@@ -205,7 +205,9 @@ export default function MarketplaceTemplatesPage() {
         targetLabel: m.targetLabel || m.targetField,
         targetDescription: m.targetDescription || '',
         required: m.required !== undefined ? m.required : true,
-        lockSources: m.lockSources !== undefined ? m.lockSources : true
+        lockSources: m.lockSources !== undefined ? m.lockSources : true,
+        // Відновлюємо sourceFields з allowedSources для зворотної сумісності
+        sourceFields: m.sourceFields || m.allowedSources || []
       }));
       setFieldMappings(normalizedMappings);
     } else {

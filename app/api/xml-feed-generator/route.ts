@@ -167,20 +167,34 @@ export async function GET(req: Request) {
         }
 
         // Оновлюємо кеш в MongoDB (для сумісності з існуючою системою)
-        const cacheKey = buildCacheKey(config);
-        await db.collection('xmlExportCache').updateOne(
-          { key: cacheKey },
-          {
-            $set: {
-              xml: xmlContent,
-              generatedAt: Date.now(),
-              bytes: stored.size,
-              dataVersion: metadata.dataVersion,
-            },
-          },
-          { upsert: true }
-        );
-        console.log(`[xml-feed-gen] Updated MongoDB cache for ${configName}`);
+        // Тільки якщо Blob Storage налаштований, оскільки MongoDB має ліміт 16MB на документ
+        if (stored.url) {
+          const cacheKey = buildCacheKey(config);
+          try {
+            await db.collection('xmlExportCache').updateOne(
+              { key: cacheKey },
+              {
+                $set: {
+                  xml: xmlContent,
+                  generatedAt: Date.now(),
+                  bytes: stored.size,
+                  dataVersion: metadata.dataVersion,
+                },
+              },
+              { upsert: true }
+            );
+            console.log(`[xml-feed-gen] Updated MongoDB cache for ${configName}`);
+          } catch (error) {
+            // Якщо файл завеликий для MongoDB кешу (>16MB), ігноруємо помилку
+            if (error instanceof Error && error.message.includes('out of range')) {
+              console.log(`[xml-feed-gen] XML too large for MongoDB cache (${stored.size} bytes), relying on Blob Storage only`);
+            } else {
+              throw error;
+            }
+          }
+        } else {
+          console.log(`[xml-feed-gen] Blob Storage not configured, skipping MongoDB cache update`);
+        }
 
         results.push({
           configId: configIdStr,

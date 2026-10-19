@@ -935,6 +935,10 @@ export default function XmlExportConfigPage() {
   };
 
   const handleOpenCreateLinkDialog = () => {
+    if (!currentConfigId) {
+      showNotification('Спочатку відкрийте посилання через кнопку на карточці конфігурації', 'error');
+      return;
+    }
     setLinkName('');
     setLinkDescription('');
     setLinkCustomBaseUrl('');
@@ -1264,8 +1268,8 @@ export default function XmlExportConfigPage() {
         </Box>
 
         <Grid container spacing={3}>
-          {configs.map((config) => (
-            <Grid item xs={12} md={6} key={config._id}>
+          {configs.map((config, index) => (
+            <Grid item xs={12} md={6} key={config._id || index}>
               <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
                 <CardHeader
                   title={config.name}
@@ -1852,10 +1856,10 @@ export default function XmlExportConfigPage() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {links.map((link) => {
+                  {links.map((link, index) => {
                     const url = resolveLinkUrl(link);
                     return (
-                    <TableRow key={link._id}>
+                    <TableRow key={link._id || index}>
                       <TableCell>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                           {link.name}
@@ -2058,8 +2062,8 @@ export default function XmlExportConfigPage() {
               Оберіть шаблон - всі налаштування заповняться автоматично. Вам залишиться тільки зберегти конфігурацію.
             </Typography>
             <Grid container spacing={2}>
-              {marketplaceTemplates.map((template) => (
-                <Grid item xs={12} md={6} key={template._id}>
+              {marketplaceTemplates.map((template, index) => (
+                <Grid item xs={12} md={6} key={template._id || index}>
                   <Card 
                     sx={{ 
                       cursor: 'pointer',
