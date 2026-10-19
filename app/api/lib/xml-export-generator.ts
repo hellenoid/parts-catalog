@@ -47,6 +47,41 @@ const CACHE_DIR = path.join(process.cwd(), 'data', 'xml-exports');
 const OE_CACHE_TTL_MS = 60 * 60 * 1000; // 1 год
 const OE_CACHE_COLLECTION = 'oePartsCache';
 
+// Флаг для перевірки ініціалізації індексів
+let indexesInitialized = false;
+
+/** Ініціалізація індексів для пришвидшення запитів з фільтрами */
+async function ensurePartsIndexes(db: Db): Promise<void> {
+  if (indexesInitialized) return;
+
+  try {
+    const partsCollection = db.collection('parts');
+
+    // Індекс для availability.free
+    await partsCollection.createIndex(
+      { 'availability.free': 1 },
+      { name: 'availability.free_1' }
+    ).catch(() => {}); // Ігноруємо помилку, якщо індекс вже існує
+
+    // Індекс для price
+    await partsCollection.createIndex(
+      { price: 1 },
+      { name: 'price_1' }
+    ).catch(() => {});
+
+    // Комбінований індекс для both filters
+    await partsCollection.createIndex(
+      { 'availability.free': 1, price: 1 },
+      { name: 'availability.free_price_1' }
+    ).catch(() => {});
+
+    indexesInitialized = true;
+    console.log('[indexes] Parts indexes ensured');
+  } catch (error) {
+    console.error('[indexes] Error ensuring parts indexes:', error);
+  }
+}
+
 type MemoryCacheEntry = {
   xml: string;
   generatedAt: number;
@@ -229,7 +264,7 @@ function needsOeData(sourceFields: string[]): boolean {
   return sourceFields.some((field) => field.startsWith('oe_'));
 }
 
-function buildPartsProjection(sourceFields: string[]): Document {
+export function buildPartsProjection(sourceFields: string[]): Document {
   const hasAvailabilityFree = sourceFields.includes('availability.free');
 
   const projection: Document = {
@@ -664,6 +699,8 @@ async function loadOePartsMapCached(
   return freshMap;
 }
 
+
+
 /** Швидка вибірка для прев'ю: останні N документів, потім той самий sort що в повному експорті. */
 async function fetchPartsLimited(
   db: Db,
@@ -726,6 +763,10 @@ async function fetchPartsParallel(
   signal?: AbortSignal
 ): Promise<any[]> {
   throwIfAborted(signal);
+
+  // Ініціалізуємо індекси для пришвидшення
+  await ensurePartsIndexes(db);
+
   const col = db.collection(collectionName);
 
   // Будуємо MongoDB query filter
