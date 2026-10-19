@@ -1,0 +1,232 @@
+/**
+ * Vercel Blob Storage Service
+ * Зберігає та віддає XML файли для маркетплейсів
+ * Використовує Vercel Blob або S3-сумісне сховище
+ */
+
+import { put, list, del, head } from '@vercel/blob';
+import { Readable } from 'stream';
+
+// Extend types for @vercel/blob metadata support
+declare module '@vercel/blob' {
+  interface PutBlobResult {
+    size: number;
+    uploadedAt: Date;
+  }
+
+  interface ListBlobResultBlob {
+    metadata?: Record<string, any>;
+  }
+
+  interface PutCommandOptions {
+    metadata?: Record<string, any>;
+  }
+}
+
+export interface BlobMetadata {
+  configId: string;
+  configName: string;
+  generatedAt: number;
+  dataVersion: string;
+  totalItems: number;
+  size: number;
+}
+
+export interface StoredXmlFile {
+  url: string;
+  pathname: string;
+  size: number;
+  uploadedAt: Date;
+  metadata: BlobMetadata;
+}
+
+const BLOB_PREFIX = 'xml-feeds/';
+const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 годин
+
+/**
+ * Генерує унікальний ім'я файлу для XML фіду
+ */
+export function getBlobPathname(configId: string, configName: string): string {
+  const safeName = configName
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+  return `${BLOB_PREFIX}${configId}-${safeName}.xml`;
+}
+
+/**
+ * Зберігає XML файл у Blob Storage
+ */
+export async function storeXmlFile(
+  configId: string,
+  configName: string,
+  xmlContent: string | Readable,
+  metadata: Partial<BlobMetadata>
+): Promise<StoredXmlFile> {
+  const pathname = getBlobPathname(configId, configName);
+
+  const fullMetadata: BlobMetadata = {
+    configId,
+    configName,
+    generatedAt: Date.now(),
+    dataVersion: metadata.dataVersion || '',
+    totalItems: metadata.totalItems || 0,
+    size: typeof xmlContent === 'string' ? Buffer.byteLength(xmlContent) : 0,
+    ...metadata,
+  };
+
+  console.log(`[blob-store] Storing XML file: ${pathname}, size: ${fullMetadata.size} bytes`);
+
+  const blob = await put(pathname, xmlContent, {
+    access: 'public',
+    addRandomSuffix: false,
+    metadata: fullMetadata as Record<string, any>,
+  });
+
+  console.log(`[blob-store] Stored successfully: ${blob.url}`);
+
+  return {
+    url: blob.url,
+    pathname: blob.pathname,
+    size: blob.size,
+    uploadedAt: blob.uploadedAt,
+    metadata: fullMetadata,
+  };
+}
+
+/**
+ * Отримує URL XML файлу з Blob Storage
+ */
+export async function getXmlFileUrl(
+  configId: string,
+  configName: string
+): Promise<{ url: string; metadata: BlobMetadata } | null> {
+  const pathname = getBlobPathname(configId, configName);
+
+  try {
+    const blobs = await list({ prefix: pathname });
+    const blob = blobs.blobs.find((b: any) => b.pathname === pathname);
+
+    if (!blob) {
+      console.log(`[blob-store] File not found: ${pathname}`);
+      return null;
+    }
+
+    // Перевіряємо TTL
+    const age = Date.now() - blob.uploadedAt.getTime();
+    if (age > CACHE_TTL_MS) {
+      console.log(`[blob-store] File expired: ${pathname}, age: ${Math.floor(age / 1000)}s`);
+      return null;
+    }
+
+    const metadata = blob.metadata as unknown as BlobMetadata;
+
+    console.log(`[blob-store] Found file: ${pathname}, age: ${Math.floor(age / 1000)}s`);
+
+    return {
+      url: blob.url,
+      metadata: metadata || {
+        configId,
+        configName,
+        generatedAt: blob.uploadedAt.getTime(),
+        dataVersion: '',
+        totalItems: 0,
+        size: blob.size,
+      },
+    };
+  } catch (error) {
+    console.error('[blob-store] Error getting file:', error);
+    return null;
+  }
+}
+
+/**
+ * Перевіряє, чи існує актуальний файл
+ */
+export async function hasValidXmlFile(
+  configId: string,
+  configName: string,
+  expectedDataVersion?: string
+): Promise<boolean> {
+  const result = await getXmlFileUrl(configId, configName);
+
+  if (!result) {
+    return false;
+  }
+
+  // Якщо передано dataVersion, перевіряємо збіг
+  if (expectedDataVersion && result.metadata.dataVersion !== expectedDataVersion) {
+    console.log(`[blob-store] Data version mismatch: expected ${expectedDataVersion}, got ${result.metadata.dataVersion}`);
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Видаляє XML файл з Blob Storage
+ */
+export async function deleteXmlFile(configId: string, configName: string): Promise<void> {
+  const pathname = getBlobPathname(configId, configName);
+
+  try {
+    await del(pathname);
+    console.log(`[blob-store] Deleted file: ${pathname}`);
+  } catch (error) {
+    console.error('[blob-store] Error deleting file:', error);
+  }
+}
+
+/**
+ * Очищає застарілі файли старші за TTL
+ */
+export async function cleanupOldFiles(): Promise<number> {
+  try {
+    const blobs = await list({ prefix: BLOB_PREFIX });
+    const now = Date.now();
+    let deleted = 0;
+
+    for (const blob of blobs.blobs) {
+      const age = now - blob.uploadedAt.getTime();
+      if (age > CACHE_TTL_MS) {
+        await del(blob.pathname);
+        deleted++;
+        console.log(`[blob-store] Cleanup: deleted ${blob.pathname} (age: ${Math.floor(age / 1000)}s)`);
+      }
+    }
+
+    console.log(`[blob-store] Cleanup completed: ${deleted} files deleted`);
+    return deleted;
+  } catch (error) {
+    console.error('[blob-store] Error during cleanup:', error);
+    return 0;
+  }
+}
+
+/**
+ * Отримує всі XML файли для моніторингу
+ */
+export async function listAllXmlFiles(): Promise<StoredXmlFile[]> {
+  try {
+    const blobs = await list({ prefix: BLOB_PREFIX });
+
+    return blobs.blobs.map((blob: any) => ({
+      url: blob.url,
+      pathname: blob.pathname,
+      size: blob.size,
+      uploadedAt: blob.uploadedAt,
+      metadata: (blob.metadata as unknown as BlobMetadata) || {
+        configId: '',
+        configName: '',
+        generatedAt: blob.uploadedAt.getTime(),
+        dataVersion: '',
+        totalItems: 0,
+        size: blob.size,
+      },
+    }));
+  } catch (error) {
+    console.error('[blob-store] Error listing files:', error);
+    return [];
+  }
+}
