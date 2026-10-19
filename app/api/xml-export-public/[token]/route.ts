@@ -163,7 +163,6 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
 
   // Прев'ю (?limit=N) — завжди швидка свіжа вибірка, без cold-блокування
   // Повний фід — кеш / SWR; якщо кешу немає — чекаємо на генерацію (не background)
-  // @ts-expect-error Mongoose Db vs mongodb Db
   const result = await generateXmlExport(db, config, filters, {
     forceRefresh: isPreview || forceRefresh,
     staleWhileRevalidate: !isPreview && !forceRefresh,

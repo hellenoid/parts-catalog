@@ -103,7 +103,6 @@ export async function POST(
     // Прогрів кешу у фоні (нормалізовані фільтри = спільний кеш з повним експортом)
     void import('../../../lib/xml-export-generator')
       .then(({ generateXmlExport }) =>
-        // @ts-expect-error Mongoose Db vs mongodb Db
         generateXmlExport(db, config, normalizedFilters, { forceRefresh: true })
       )
       .catch((error) => console.error('Failed to warm new XML feed:', error));
