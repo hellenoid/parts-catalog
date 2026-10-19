@@ -7,8 +7,6 @@ import {
   generateXmlExport,
   XmlExportAbortedError,
   abortXmlGenerationsForConfig,
-  buildCacheKey,
-  invalidateConfigCache,
   invalidateXmlExportCache,
 } from '../../../lib/xml-export-generator';
 
@@ -162,9 +160,6 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
     if (!config) {
       throw new Error('Configuration not found');
     }
-
-    const cacheKey = buildCacheKey(config);
-    console.log(`[xml-refresh] config=${configId} cacheKey=${cacheKey.slice(0, 8)}... configUpdatedAt=${config.updatedAt}`);
 
     // Очищаємо весь кеш перед генерацією (memory + disk/mongo)
     await invalidateXmlExportCache();

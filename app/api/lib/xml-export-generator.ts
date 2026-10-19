@@ -43,6 +43,11 @@ const PARALLEL_WORKERS = 8;
 const USE_DISK_CACHE = process.env.NODE_ENV === 'development';
 const CACHE_DIR = path.join(process.cwd(), 'data', 'xml-exports');
 
+// Кеш для OE даних
+const OE_CACHE_TTL_MS = 60 * 60 * 1000; // 1 год
+let oePartsCache: Map<string, any> | null = null;
+let oeCacheGeneratedAt = 0;
+
 type MemoryCacheEntry = {
   xml: string;
   generatedAt: number;
@@ -618,6 +623,31 @@ async function loadOePartsMapForParts(
   return oePartsMap;
 }
 
+/** Кешований варіант завантаження OE даних */
+async function loadOePartsMapCached(
+  db: Db,
+  sourceFields: string[],
+  signal?: AbortSignal
+): Promise<Map<string, any>> {
+  if (!needsOeData(sourceFields)) return new Map();
+
+  throwIfAborted(signal);
+
+  const now = Date.now();
+  // Якщо кеш дійсний і не застарів - повертаємо його
+  if (oePartsCache && now - oeCacheGeneratedAt < OE_CACHE_TTL_MS) {
+    console.log(`[oe-data] Using cached OE data (${oePartsCache.size} entries, ${(now - oeCacheGeneratedAt) / 1000}s old)`);
+    return oePartsCache;
+  }
+
+  // Кеш застарів або не існує - завантажуємо заново
+  console.log(`[oe-data] Loading fresh OE data (cache ${oePartsCache ? 'stale' : 'empty'})`);
+  const freshMap = await loadOePartsMap(db, sourceFields, signal);
+  oePartsCache = freshMap;
+  oeCacheGeneratedAt = now;
+  return freshMap;
+}
+
 /** Швидка вибірка для прев'ю: останні N документів, потім той самий sort що в повному експорті. */
 async function fetchPartsLimited(
   db: Db,
@@ -1161,7 +1191,8 @@ export async function generateXmlExport(
       throwIfAborted(signal);
       oePartsMap = await loadOePartsMapForParts(db, sourceFields, parts, signal);
     } else {
-      oePartsMap = await loadOePartsMap(db, sourceFields, signal);
+      // Повний експорт: використовуємо кешований OE map
+      oePartsMap = await loadOePartsMapCached(db, sourceFields, signal);
       throwIfAborted(signal);
       parts = await fetchPartsParallel(db, partsCollection, projection, signal);
       throwIfAborted(signal);

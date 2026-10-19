@@ -4,7 +4,6 @@ import { ObjectId } from 'mongodb';
 import {
   generateXmlExport,
   XmlExportColdCacheError,
-  buildCacheKey,
 } from '../../lib/xml-export-generator';
 
 export const maxDuration = 300; // 5 хвилин (максимум для hobby плану Vercel)
@@ -73,9 +72,6 @@ async function resolveFeed(token: string) {
   if (!config) {
     return { error: NextResponse.json({ error: 'Configuration not found' }, { status: 404 }) };
   }
-
-  const cacheKey = buildCacheKey(config);
-  console.log(`[resolve-feed] token=${token.slice(0, 8)}... configId=${config._id} configUpdatedAt=${config.updatedAt} cacheKey=${cacheKey.slice(0, 8)}...`);
 
   // Перевіряємо, чи є активний джоб генерации
   const activeJob = await db.collection('xmlExportJobs').findOne({
