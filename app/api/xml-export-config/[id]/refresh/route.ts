@@ -217,14 +217,6 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
 
       const link = links[i];
       const filters: XmlExportFilters | undefined = normalizeXmlFilters(link.filters);
-      const hasFilters = Boolean(filters);
-
-      if (!hasFilters) {
-        console.log(
-          `[xml-refresh] skip link ${i + 1}/${links.length} (same as main cache) job=${jobKey}`
-        );
-        continue;
-      }
 
       await db.collection('xmlExportJobs').updateOne(
         { _id: jobId, status: 'running' },

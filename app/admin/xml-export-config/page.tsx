@@ -41,6 +41,8 @@ import {
   Menu,
   ListItemIcon,
   ListItemText,
+  FormControlLabel,
+  Checkbox,
 } from '@mui/material';
 import {
   Add as AddIcon,
@@ -196,6 +198,7 @@ interface XmlExportConfig {
   rootElement: string;
   itemElement: string;
   fieldMappings: FieldMapping[];
+  onlyInStock?: boolean; // Тільки товари в наявності (availability.free > 0)
   createdAt?: string;
   updatedAt?: string;
   fromTemplate?: string; // ID шаблону, з якого створено конфігурацію
@@ -252,6 +255,7 @@ export default function XmlExportConfigPage() {
   const [rootElement, setRootElement] = useState('catalog');
   const [itemElement, setItemElement] = useState('item');
   const [fieldMappings, setFieldMappings] = useState<FieldMapping[]>([]);
+  const [onlyInStock, setOnlyInStock] = useState(false);
   const [showXmlPreview, setShowXmlPreview] = useState(false);
   
   // Посилання
@@ -282,6 +286,7 @@ export default function XmlExportConfigPage() {
   /** null = легка перевірка всіх; інакше полімо лише ці id (активне оновлення) */
   const pollOnlyIdsRef = useRef<string[] | null>(null);
   const bumpStatusPollRef = useRef<() => void>(() => undefined);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const [downloadMenu, setDownloadMenu] = useState<{
     anchor: HTMLElement;
     id: string;
@@ -359,7 +364,7 @@ export default function XmlExportConfigPage() {
       const activeIds = entries.filter((e) => isActive(e?.job)).map((e) => e!.id);
       if (activeIds.length > 0) {
         pollOnlyIdsRef.current = activeIds;
-        scheduleNext(2000);
+        scheduleNext(1000); // Оновлюємо кожну секунду для плавного таймера
       } else {
         pollOnlyIdsRef.current = null;
         // Немає активного оновлення — зупиняємо полінг повністю
@@ -444,6 +449,7 @@ export default function XmlExportConfigPage() {
       setRootElement(config.rootElement);
       setItemElement(config.itemElement);
       setFieldMappings(config.fieldMappings || []);
+      setOnlyInStock(config.onlyInStock || false);
     } else {
       setEditingConfig(null);
       setFromTemplateId(null);
@@ -452,6 +458,7 @@ export default function XmlExportConfigPage() {
       setRootElement('catalog');
       setItemElement('item');
       setFieldMappings([]);
+      setOnlyInStock(false);
     }
     setOpenDialog(true);
   };
@@ -465,6 +472,7 @@ export default function XmlExportConfigPage() {
     setRootElement('catalog');
     setItemElement('item');
     setFieldMappings([]);
+    setOnlyInStock(false);
   };
 
   const handleSaveConfig = async () => {
@@ -506,6 +514,7 @@ export default function XmlExportConfigPage() {
         rootElement,
         itemElement,
         fieldMappings,
+        onlyInStock,
         fromTemplate: fromTemplateId || undefined
       };
 
@@ -725,9 +734,13 @@ export default function XmlExportConfigPage() {
       setDownloadProgressSec(Math.floor((Date.now() - startedAt) / 1000));
     }, 1000);
 
+    abortControllerRef.current = new AbortController();
+
     try {
       const qs = limit ? `?limit=${limit}` : '';
-      const response = await fetch(`/api/xml-export-config/${id}/export${qs}`);
+      const response = await fetch(`/api/xml-export-config/${id}/export${qs}`, {
+        signal: abortControllerRef.current.signal
+      });
       if (!response.ok) {
         let details = '';
         try {
@@ -769,13 +782,24 @@ export default function XmlExportConfigPage() {
             : 'XML файл успішно завантажено',
         'success'
       );
-    } catch {
-      showNotification('Помилка завантаження XML', 'error');
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        showNotification('Завантаження скасовано', 'info');
+      } else {
+        showNotification('Помилка завантаження XML', 'error');
+      }
     } finally {
       window.clearInterval(timer);
       setDownloadingXml(null);
       setDownloadProgressSec(0);
       setDownloadingConfigName('');
+      abortControllerRef.current = null;
+    }
+  };
+
+  const handleCancelDownload = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
     }
   };
 
@@ -1046,18 +1070,12 @@ export default function XmlExportConfigPage() {
     showNotification('Посилання скопійовано', 'success');
   };
 
-  const handleOpenLinkXml = (exportUrl: string) => {
+  const handleOpenLinkXml = async (exportUrl: string) => {
     if (!exportUrl) {
       showNotification('URL посилання відсутній', 'error');
       return;
     }
-    // Відкриваємо повний фід (з кешу після оновлення)
-    const opened = window.open(exportUrl, '_blank', 'noopener,noreferrer');
-    if (!opened) {
-      showNotification('Браузер заблокував нову вкладку — дозвольте pop-up або скопіюйте URL', 'warning');
-      return;
-    }
-    showNotification('Відкрито XML фід', 'info');
+    await handleDownloadXmlByUrl(exportUrl);
   };
 
   const handleDownloadXmlByUrl = async (exportUrl: string, linkName?: string) => {
@@ -1437,6 +1455,18 @@ export default function XmlExportConfigPage() {
                   </InputAdornment>
                 )
               }}
+            />
+
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={onlyInStock}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setOnlyInStock(e.target.checked)}
+                  size="small"
+                />
+              }
+              label="Додавати у файл тільки товари в наявності"
+              sx={{ mb: 2 }}
             />
 
             <Divider sx={{ my: 2 }} />
@@ -2166,7 +2196,6 @@ export default function XmlExportConfigPage() {
         {/* Діалог очікування генерації/завантаження XML */}
         <Dialog
           open={!!downloadingXml}
-          disableEscapeKeyDown
           PaperProps={{ sx: { minWidth: 360, textAlign: 'center', p: 1 } }}
         >
           <DialogTitle>Завантаження XML</DialogTitle>
@@ -2191,6 +2220,11 @@ export default function XmlExportConfigPage() {
               </Typography>
             </Box>
           </DialogContent>
+          <DialogActions sx={{ justifyContent: 'center', pb: 2 }}>
+            <Button onClick={handleCancelDownload} color="error">
+              Скасувати
+            </Button>
+          </DialogActions>
         </Dialog>
 
         {/* Діалог підтвердження видалення конфігурації */}

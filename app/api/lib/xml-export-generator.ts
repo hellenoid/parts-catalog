@@ -60,6 +60,7 @@ export interface XmlExportConfigLike {
   rootElement?: string;
   itemElement?: string;
   fieldMappings?: FieldMapping[];
+  onlyInStock?: boolean;
   updatedAt?: Date | string;
 }
 
@@ -675,6 +676,7 @@ async function fetchPartsLimited(
   collectionName: string,
   projection: Document,
   limit: number,
+  config: XmlExportConfigLike,
   signal?: AbortSignal
 ): Promise<any[]> {
   throwIfAborted(signal);
@@ -693,7 +695,12 @@ async function fetchPartsLimited(
     if (bNum !== aNum) return bNum - aNum;
     return String(b._id).localeCompare(String(a._id));
   });
-  return docs.slice(0, limit);
+
+  let result = docs.slice(0, limit);
+  if (config.onlyInStock) {
+    result = result.filter((part) => part.availability?.free > 0);
+  }
+  return result;
 }
 
 function canUseLimitedFetch(filters?: XmlExportFilters): number | null {
@@ -815,6 +822,7 @@ function buildCacheKey(config: XmlExportConfigLike, filters?: XmlExportFilters):
     rootElement: config.rootElement,
     itemElement: config.itemElement,
     fieldMappings: config.fieldMappings,
+    onlyInStock: config.onlyInStock || false,
     filters: normalized,
   });
   return createHash('sha1').update(payload).digest('hex');
@@ -1081,7 +1089,7 @@ export async function generateXmlExport(
 
     if (previewLimit) {
       // Прев'ю: не скануємо всі 70k — лише обмежену вибірку
-      parts = await fetchPartsLimited(db, partsCollection, projection, previewLimit, signal);
+      parts = await fetchPartsLimited(db, partsCollection, projection, previewLimit, config, signal);
       throwIfAborted(signal);
       oePartsMap = await loadOePartsMapForParts(db, sourceFields, parts, signal);
     } else {
@@ -1092,6 +1100,9 @@ export async function generateXmlExport(
 
       if (filters) {
         parts = parts.filter((part) => matchesFilters(part, filters));
+      }
+      if (config.onlyInStock) {
+        parts = parts.filter((part) => part.availability?.free > 0);
       }
       if (limit) {
         parts = parts.slice(0, limit);
