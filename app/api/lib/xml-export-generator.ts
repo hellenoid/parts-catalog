@@ -43,10 +43,9 @@ const PARALLEL_WORKERS = 8;
 const USE_DISK_CACHE = process.env.NODE_ENV === 'development';
 const CACHE_DIR = path.join(process.cwd(), 'data', 'xml-exports');
 
-// Кеш для OE даних
+// Кеш для OE даних в MongoDB
 const OE_CACHE_TTL_MS = 60 * 60 * 1000; // 1 год
-let oePartsCache: Map<string, any> | null = null;
-let oeCacheGeneratedAt = 0;
+const OE_CACHE_COLLECTION = 'oePartsCache';
 
 type MemoryCacheEntry = {
   xml: string;
@@ -623,7 +622,7 @@ async function loadOePartsMapForParts(
   return oePartsMap;
 }
 
-/** Кешований варіант завантаження OE даних */
+/** Кешований варіант завантаження OE даних з MongoDB */
 async function loadOePartsMapCached(
   db: Db,
   sourceFields: string[],
@@ -634,17 +633,34 @@ async function loadOePartsMapCached(
   throwIfAborted(signal);
 
   const now = Date.now();
-  // Якщо кеш дійсний і не застарів - повертаємо його
-  if (oePartsCache && now - oeCacheGeneratedAt < OE_CACHE_TTL_MS) {
-    console.log(`[oe-data] Using cached OE data (${oePartsCache.size} entries, ${(now - oeCacheGeneratedAt) / 1000}s old)`);
-    return oePartsCache;
+  const cacheKey = 'oe-parts-full';
+
+  // Спробуємо знайти дійсний кеш в MongoDB
+  const cached = await db.collection(OE_CACHE_COLLECTION).findOne({ key: cacheKey });
+  if (cached && cached.data && now - cached.generatedAt < OE_CACHE_TTL_MS) {
+    console.log(`[oe-data] Using cached OE data from MongoDB (${cached.data.length} entries, ${(now - cached.generatedAt) / 1000}s old)`);
+    return new Map(cached.data);
   }
 
   // Кеш застарів або не існує - завантажуємо заново
-  console.log(`[oe-data] Loading fresh OE data (cache ${oePartsCache ? 'stale' : 'empty'})`);
+  console.log(`[oe-data] Loading fresh OE data (cache ${cached ? 'stale' : 'empty'})`);
   const freshMap = await loadOePartsMap(db, sourceFields, signal);
-  oePartsCache = freshMap;
-  oeCacheGeneratedAt = now;
+  const dataArray = Array.from(freshMap.entries());
+
+  // Зберігаємо в MongoDB
+  await db.collection(OE_CACHE_COLLECTION).updateOne(
+    { key: cacheKey },
+    {
+      $set: {
+        data: dataArray,
+        generatedAt: now,
+        updatedAt: now,
+      }
+    },
+    { upsert: true }
+  );
+
+  console.log(`[oe-data] Saved OE data to MongoDB cache (${dataArray.length} entries)`);
   return freshMap;
 }
 
