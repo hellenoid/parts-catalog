@@ -87,7 +87,7 @@ export async function POST(
       description,
       token,
       customBaseUrl: customBaseUrl?.trim() || undefined,
-      filters: normalizedFilters || {},
+      filters: normalizedFilters, // Зберігаємо undefined замість {} для порожніх фільтрів
       createdAt: now,
       updatedAt: now,
       active: true,

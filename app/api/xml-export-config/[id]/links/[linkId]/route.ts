@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '../../../../../lib/mongodb';
 import { ObjectId } from 'mongodb';
+import { normalizeXmlFilters } from '../../../../lib/xml-export-generator';
 
 export async function PUT(
   req: Request,
@@ -28,7 +29,7 @@ export async function PUT(
       name: body.name,
       description: body.description,
       customBaseUrl: body.customBaseUrl,
-      filters: body.filters,
+      filters: normalizeXmlFilters(body.filters), // Нормалізуємо фільтри при оновленні
       updatedAt: new Date()
     };
 
