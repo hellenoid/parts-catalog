@@ -14,7 +14,7 @@
       "maxDuration": 60
     },
     "app/api/xml-feed-generator/route.ts": {
-      "maxDuration": 600
+      "maxDuration": 300
     }
   }
 }
