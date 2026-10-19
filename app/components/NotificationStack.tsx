@@ -104,14 +104,14 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, index
         pointerEvents: 'auto'
       }}
     >
-      <Box sx={{ position: 'relative' }}>
+      <Box sx={{ position: 'relative', overflow: 'hidden', borderRadius: 2 }}>
         <Alert
           severity={notification.severity}
           onClose={handleClose}
           sx={{
             width: '100%',
             boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
-            borderRadius: 2,
+            borderRadius: 0,
             '& .MuiAlert-message': {
               width: '100%',
               wordWrap: 'break-word',
@@ -140,13 +140,11 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, index
             left: 0,
             right: 0,
             height: 3,
-            borderRadius: '0 0 8px 8px',
             backgroundColor: 'transparent',
             '& .MuiLinearProgress-bar': {
               backgroundColor: notification.severity === 'error' ? '#f44336' :
                               notification.severity === 'warning' ? '#ff9800' :
-                              notification.severity === 'success' ? '#4caf50' : '#2196f3',
-              borderRadius: '0 0 8px 8px'
+                              notification.severity === 'success' ? '#4caf50' : '#2196f3'
             }
           }}
         />
