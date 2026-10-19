@@ -906,6 +906,8 @@ export default function XmlExportConfigPage() {
         showNotification('Посилання оновлено', 'success');
         handleCloseEditLinkDialog();
         fetchLinks(currentConfigId);
+        // Очищаємо кеш конфігурації при зміні посилання
+        await fetch(`/api/xml-export-config/${currentConfigId}/clear-cache`, { method: 'POST' });
       } else {
         showNotification('Помилка оновлення посилання', 'error');
       }

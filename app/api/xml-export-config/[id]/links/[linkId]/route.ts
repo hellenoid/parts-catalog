@@ -7,7 +7,7 @@ export async function PUT(
   context: { params: Promise<{ id: string; linkId: string }> }
 ) {
   const params = await context.params;
-  const { linkId } = params;
+  const { id, linkId } = params;
 
   try {
     const body = await req.json();
@@ -16,7 +16,15 @@ export async function PUT(
       return NextResponse.json({ error: 'Database connection failed' }, { status: 500 });
     }
 
-    const updateData: any = {
+    if (!ObjectId.isValid(linkId)) {
+      return NextResponse.json({ error: 'Invalid link id' }, { status: 400 });
+    }
+
+    if (!ObjectId.isValid(id)) {
+      return NextResponse.json({ error: 'Invalid configuration id' }, { status: 400 });
+    }
+
+    const updateData: Record<string, unknown> = {
       name: body.name,
       description: body.description,
       customBaseUrl: body.customBaseUrl,
@@ -25,7 +33,7 @@ export async function PUT(
     };
 
     const result = await db.collection('xmlExportLinks').updateOne(
-      { _id: new ObjectId(linkId) },
+      { _id: new ObjectId(linkId), configId: id },
       { $set: updateData }
     );
 
