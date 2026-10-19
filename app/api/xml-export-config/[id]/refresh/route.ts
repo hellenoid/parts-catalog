@@ -12,7 +12,7 @@ import {
 } from '../../../lib/xml-export-generator';
 
 /** Великі каталоги можуть генеруватися довго — дозволяємо фоновій задачі жити довше. */
-export const maxDuration = 1200; // 20 хвилин для великих каталогів
+export const maxDuration = 300; // 5 хвилин (максимум для hobby плану Vercel)
 export const runtime = 'nodejs';
 
 type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled';

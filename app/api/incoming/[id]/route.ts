@@ -78,6 +78,21 @@ export async function PUT(
       );
     }
 
+    // Оновлюємо XML кеш при зміні статусу на completed (додали частини в каталог)
+    if (status === 'completed' || (updatedIncoming.status === 'completed' && status !== undefined)) {
+      try {
+        const { invalidateXmlExportCache, refreshPublicXmlFeedsInBackground } = await import('../../lib/xml-export-generator');
+        const { connectToDatabase } = await import('../../lib/mongodb');
+        const db = await connectToDatabase();
+        if (db) {
+          await invalidateXmlExportCache();
+          void refreshPublicXmlFeedsInBackground(db);
+        }
+      } catch {
+        // Кеш XML не критичний для оновлення надходження
+      }
+    }
+
     return NextResponse.json({
       success: true,
       data: updatedIncoming

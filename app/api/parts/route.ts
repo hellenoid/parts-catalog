@@ -530,9 +530,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    
+
     await connectToDatabase();
-    
+
     // Нормалізація даних перед збереженням
     if (body.crossNumbers) {
       body.normalizedCrossNumbers = body.crossNumbers.map(normalizeSearchValue);
@@ -541,9 +541,21 @@ export async function POST(request: Request) {
       body.normalizedManufacturerNumber = normalizeSearchValue(body.manufacturerNumber);
       // originalManufacturerNumber зберігає дефіси!
     }
-    
+
     const part = await Part.create(body);
-    
+
+    // Оновлюємо XML кеш при зміні каталогу
+    try {
+      const { invalidateXmlExportCache, refreshPublicXmlFeedsInBackground } = await import('../lib/xml-export-generator');
+      const db = await connectToDatabase();
+      if (db) {
+        await invalidateXmlExportCache();
+        void refreshPublicXmlFeedsInBackground(db);
+      }
+    } catch {
+      // Кеш XML не критичний для створення частини
+    }
+
     return new NextResponse(JSON.stringify(part), {
       status: 201,
       headers: {
@@ -551,7 +563,7 @@ export async function POST(request: Request) {
       }
     });
   } catch (error) {
-    return new NextResponse(JSON.stringify({ 
+    return new NextResponse(JSON.stringify({
       error: 'Помилка при створенні запчастини',
       details: error instanceof Error ? error.message : 'Невідома помилка'
     }), {

@@ -8,7 +8,7 @@ import {
   type XmlExportFilters,
 } from '../../lib/xml-export-generator';
 
-export const maxDuration = 1200; // 20 хвилин для великих каталогів
+export const maxDuration = 300; // 5 хвилин (максимум для hobby плану Vercel)
 export const runtime = 'nodejs';
 
 function buildFeedHeaders(opts: {
@@ -162,11 +162,11 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
   const isPreview = Boolean(previewLimit);
 
   // Прев'ю (?limit=N) — завжди швидка свіжа вибірка, без cold-блокування
-  // Повний фід — кеш / SWR; якщо кешу немає — чекаємо на генерацію (не background)
+  // Повний фід — кеш / SWR; якщо кешу немає — плануємо генерацію у фоні і повертаємо 503
   const result = await generateXmlExport(db, config, filters, {
     forceRefresh: isPreview || forceRefresh,
     staleWhileRevalidate: !isPreview && !forceRefresh,
-    backgroundIfCold: false, // Вимкнено для маркетплейсів - вони повинні отримати дані
+    backgroundIfCold: !isPreview && !forceRefresh, // Для маркетплейсів: плануємо генерацію у фоні при холодному кеші
   });
 
   const safeName = String(config.name || 'export').replace(/[^\w\-а-яА-ЯіїєґІЇЄҐ]+/gi, '_');

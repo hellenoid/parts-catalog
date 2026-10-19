@@ -3,7 +3,7 @@ import { connectToDatabase } from '../../../../lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { generateXmlExport } from '../../../lib/xml-export-generator';
 
-export const maxDuration = 1200; // 20 хвилин для великих каталогів
+export const maxDuration = 300; // 5 хвилин (максимум для hobby плану Vercel)
 export const runtime = 'nodejs';
 
 export async function GET(
