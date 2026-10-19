@@ -4,6 +4,7 @@ import { ObjectId } from 'mongodb';
 import {
   generateXmlExport,
   XmlExportColdCacheError,
+  buildCacheKey,
 } from '../../lib/xml-export-generator';
 
 export const maxDuration = 300; // 5 хвилин (максимум для hobby плану Vercel)
@@ -72,6 +73,9 @@ async function resolveFeed(token: string) {
   if (!config) {
     return { error: NextResponse.json({ error: 'Configuration not found' }, { status: 404 }) };
   }
+
+  const cacheKey = buildCacheKey(config);
+  console.log(`[resolve-feed] token=${token.slice(0, 8)}... configId=${config._id} configUpdatedAt=${config.updatedAt} cacheKey=${cacheKey.slice(0, 8)}...`);
 
   return { db, link, config };
 }
@@ -156,6 +160,8 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
   const previewLimit = parsePreviewLimit(req);
   const isPreview = Boolean(previewLimit);
 
+  console.log(`[public-feed] token=${token.slice(0, 8)}... configId=${config._id} isPreview=${isPreview} forceRefresh=${forceRefresh} previewLimit=${previewLimit}`);
+
   // Прев'ю (?limit=N) — завжди швидка свіжа вибірка, без cold-блокування
   // Повний фід — кеш / SWR; якщо кешу немає — плануємо генерацію у фоні і повертаємо 503
   const result = await generateXmlExport(db, config, previewLimit, {
@@ -163,6 +169,8 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
     staleWhileRevalidate: !isPreview && !forceRefresh,
     backgroundIfCold: !isPreview && !forceRefresh, // Для маркетплейсів: плануємо генерацію у фоні при холодному кеші
   });
+
+  console.log(`[public-feed-result] token=${token.slice(0, 8)}... fromCache=${result.fromCache} stale=${result.stale} bytes=${Buffer.byteLength(result.xml)}`);
 
   // Транслітерація українських літер для імені файлу
   const transliterate = (text: string): string => {

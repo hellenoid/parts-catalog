@@ -7,6 +7,7 @@ import {
   generateXmlExport,
   XmlExportAbortedError,
   abortXmlGenerationsForConfig,
+  buildCacheKey,
 } from '../../../lib/xml-export-generator';
 
 /** Великі каталоги можуть генеруватися довго — дозволяємо фоновій задачі жити довше. */
@@ -159,6 +160,9 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
     if (!config) {
       throw new Error('Configuration not found');
     }
+
+    const cacheKey = buildCacheKey(config);
+    console.log(`[xml-refresh] config=${configId} cacheKey=${cacheKey.slice(0, 8)}... configUpdatedAt=${config.updatedAt}`);
 
     await assertJobActive(db, jobId, signal);
 

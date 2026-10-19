@@ -226,13 +226,16 @@ function needsOeData(sourceFields: string[]): boolean {
 }
 
 function buildPartsProjection(sourceFields: string[]): Document {
+  const hasAvailabilityFree = sourceFields.includes('availability.free');
+
   const projection: Document = {
     manufacturerNumber: 1,
     partNumber: 1,
     itemNumber: 1,
     catalogNumber: 1,
     price: 1,
-    availability: 1,
+    // Якщо потрібен availability.free, не проєктуємо весь availability об'єкт
+    ...(hasAvailabilityFree ? {} : { availability: 1 }),
   };
 
   for (const field of sourceFields) {
@@ -1195,7 +1198,7 @@ export async function generateXmlExport(
     await writeDiskCache(cacheKey, xml, freshVersion);
 
     console.log(
-      `XML export built: ${parts.length} parts, ${Buffer.byteLength(xml)} bytes, ${generatedAt - started}ms, version=${freshVersion}`
+      `[xml-gen-done] config=${configId} cacheKey=${cacheKey.slice(0, 8)}... parts=${parts.length} bytes=${Buffer.byteLength(xml)} duration=${generatedAt - started}ms version=${freshVersion.slice(0, 20)}...`
     );
 
     return { xml, fromCache: false, generatedAt, dataVersion: freshVersion };
