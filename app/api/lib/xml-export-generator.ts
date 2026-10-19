@@ -721,24 +721,35 @@ async function fetchPartsParallel(
   db: Db,
   collectionName: string,
   projection: Document,
+  onlyInStock: boolean = false,
+  skipZeroPrice: boolean = false,
   signal?: AbortSignal
 ): Promise<any[]> {
   throwIfAborted(signal);
   const col = db.collection(collectionName);
-  const [first] = await col.find({}, { projection: { _id: 1 } }).sort({ _id: 1 }).limit(1).toArray();
-  const [last] = await col.find({}, { projection: { _id: 1 } }).sort({ _id: -1 }).limit(1).toArray();
+
+  // Будуємо MongoDB query filter
+  const filter: Document = {};
+  if (onlyInStock) {
+    filter['availability.free'] = { $gt: 0 };
+  }
+  if (skipZeroPrice) {
+    filter.price = { $gt: 0 };
+  }
+
+  const [first] = await col.find(filter, { projection: { _id: 1 } }).sort({ _id: 1 }).limit(1).toArray();
+  const [last] = await col.find(filter, { projection: { _id: 1 } }).sort({ _id: -1 }).limit(1).toArray();
 
   if (!first || !last) return [];
 
   const bounds = splitObjectIdRange(first._id as ObjectId, last._id as ObjectId, PARALLEL_WORKERS);
 
   const fetchBound = (from: ObjectId, to: ObjectId, i: number) => {
-    const cursor = col.find(
-      i === PARALLEL_WORKERS - 1
-        ? { _id: { $gte: from, $lte: last._id } }
-        : { _id: { $gte: from, $lt: to } },
-      { projection, batchSize: 1500 }
-    );
+    const query: Document = i === PARALLEL_WORKERS - 1
+      ? { _id: { $gte: from, $lte: last._id }, ...filter }
+      : { _id: { $gte: from, $lt: to }, ...filter };
+
+    const cursor = col.find(query, { projection, batchSize: 1500 });
     return cursorToArrayWithAbort(cursor, signal);
   };
 
@@ -1210,15 +1221,16 @@ export async function generateXmlExport(
       // Повний експорт: використовуємо кешований OE map
       oePartsMap = await loadOePartsMapCached(db, sourceFields, signal);
       throwIfAborted(signal);
-      parts = await fetchPartsParallel(db, partsCollection, projection, signal);
+      // Використовуємо MongoDB query filters для оптимізації
+      parts = await fetchPartsParallel(
+        db,
+        partsCollection,
+        projection,
+        config.onlyInStock || false,
+        config.skipZeroPrice || false,
+        signal
+      );
       throwIfAborted(signal);
-
-      if (config.onlyInStock) {
-        parts = parts.filter((part) => part.availability?.free > 0);
-      }
-      if (config.skipZeroPrice) {
-        parts = parts.filter((part) => part.price > 0);
-      }
     }
 
     const oeMapOrNull = oePartsMap.size > 0 ? oePartsMap : null;
