@@ -109,7 +109,6 @@ export async function POST(request: Request) {
       const { connectToDatabase } = await import('../../lib/mongodb');
       const db = await connectToDatabase();
       if (db) {
-        // @ts-expect-error - Mongoose's Db type is compatible but has duplicate mongodb types
         void refreshPublicXmlFeedsInBackground(db);
       }
     } catch {

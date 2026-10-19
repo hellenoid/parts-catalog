@@ -2,7 +2,23 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '../../../../lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { randomBytes } from 'crypto';
-import { buildPublicExportUrl } from '../../../lib/xml-export-generator';
+import {
+  buildPublicExportUrl,
+  normalizeXmlFilters,
+} from '../../../lib/xml-export-generator';
+
+function resolveLinkExportUrl(
+  token: string,
+  customBaseUrl: string | undefined,
+  req: Request
+): string {
+  if (customBaseUrl && String(customBaseUrl).trim()) {
+    const baseUrl = String(customBaseUrl).trim().replace(/\/$/, '');
+    const normalizedBaseUrl = baseUrl.startsWith('http') ? baseUrl : `https://${baseUrl}`;
+    return `${normalizedBaseUrl}/api/xml-export-public/${token}`;
+  }
+  return buildPublicExportUrl(token, req);
+}
 
 export async function GET(
   req: Request,
@@ -19,14 +35,15 @@ export async function GET(
     const links = await db.collection('xmlExportLinks').find({ configId: id }).toArray();
 
     const serializedLinks = links.map((link) => {
-      // Використовуємо customBaseUrl якщо задано в посиланні, інакше - автоматичне визначення
-      const exportUrl = link.customBaseUrl
-        ? `${link.customBaseUrl.replace(/\/$/, '')}/api/xml-export-public/${link.token}`
-        : buildPublicExportUrl(link.token, req);
-      
+      const token = String(link.token || '');
+      const exportUrl = token
+        ? resolveLinkExportUrl(token, link.customBaseUrl, req)
+        : '';
+
       return {
         ...link,
         _id: link._id.toString(),
+        token,
         exportUrl,
       };
     });
@@ -63,13 +80,14 @@ export async function POST(
 
     const token = randomBytes(32).toString('hex');
     const now = new Date();
+    const normalizedFilters = normalizeXmlFilters(filters);
     const linkData = {
       configId: id,
       name,
       description,
       token,
-      customBaseUrl: customBaseUrl || undefined,
-      filters: filters || {},
+      customBaseUrl: customBaseUrl?.trim() || undefined,
+      filters: normalizedFilters || {},
       createdAt: now,
       updatedAt: now,
       active: true,
@@ -79,17 +97,14 @@ export async function POST(
 
     const result = await db.collection('xmlExportLinks').insertOne(linkData);
     const createdLink = await db.collection('xmlExportLinks').findOne({ _id: result.insertedId });
-    
-    // Використовуємо customBaseUrl якщо задано, інакше - автоматичне визначення
-    const exportUrl = customBaseUrl
-      ? `${customBaseUrl.replace(/\/$/, '')}/api/xml-export-public/${token}`
-      : buildPublicExportUrl(token, req);
 
-    // Прогрів кешу фіда у фоні, щоб маркетплейс одразу отримував швидку відповідь
+    const exportUrl = resolveLinkExportUrl(token, linkData.customBaseUrl, req);
+
+    // Прогрів кешу у фоні (нормалізовані фільтри = спільний кеш з повним експортом)
     void import('../../../lib/xml-export-generator')
       .then(({ generateXmlExport }) =>
-        // @ts-expect-error - Mongoose's Db type is compatible but has duplicate mongodb types
-        generateXmlExport(db, config, linkData.filters, { forceRefresh: true })
+        // @ts-expect-error Mongoose Db vs mongodb Db
+        generateXmlExport(db, config, normalizedFilters, { forceRefresh: true })
       )
       .catch((error) => console.error('Failed to warm new XML feed:', error));
 

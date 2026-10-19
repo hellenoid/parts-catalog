@@ -2,37 +2,84 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '../../../../../lib/mongodb';
 import { ObjectId } from 'mongodb';
 
+export async function PUT(
+  req: Request,
+  context: { params: Promise<{ id: string; linkId: string }> }
+) {
+  const params = await context.params;
+  const { linkId } = params;
+
+  try {
+    const body = await req.json();
+    const db = await connectToDatabase();
+    if (!db) {
+      return NextResponse.json({ error: 'Database connection failed' }, { status: 500 });
+    }
+
+    const updateData: any = {
+      name: body.name,
+      description: body.description,
+      customBaseUrl: body.customBaseUrl,
+      filters: body.filters,
+      updatedAt: new Date()
+    };
+
+    const result = await db.collection('xmlExportLinks').updateOne(
+      { _id: new ObjectId(linkId) },
+      { $set: updateData }
+    );
+
+    if (result.matchedCount === 0) {
+      return NextResponse.json({ error: 'Link not found' }, { status: 404 });
+    }
+
+    console.log('XML export link updated successfully');
+
+    return NextResponse.json({
+      success: true,
+      message: 'Link updated'
+    });
+  } catch (error) {
+    console.error('Error updating XML export link:', error);
+    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+    return NextResponse.json({
+      error: 'Error updating link',
+      details: errorMessage
+    }, { status: 500 });
+  }
+}
+
 export async function DELETE(
   req: Request,
   context: { params: Promise<{ id: string; linkId: string }> }
 ) {
   const params = await context.params;
   const { linkId } = params;
-  
+
   try {
     const db = await connectToDatabase();
     if (!db) {
       return NextResponse.json({ error: 'Database connection failed' }, { status: 500 });
     }
-    
+
     const result = await db.collection('xmlExportLinks').deleteOne({ _id: new ObjectId(linkId) });
-    
+
     if (result.deletedCount === 0) {
       return NextResponse.json({ error: 'Link not found' }, { status: 404 });
     }
-    
+
     console.log('XML export link deleted successfully');
-    
-    return NextResponse.json({ 
-      success: true, 
+
+    return NextResponse.json({
+      success: true,
       message: 'Link deleted'
     });
   } catch (error) {
     console.error('Error deleting XML export link:', error);
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-    return NextResponse.json({ 
+    return NextResponse.json({
       error: 'Error deleting link',
-      details: errorMessage 
+      details: errorMessage
     }, { status: 500 });
   }
 }

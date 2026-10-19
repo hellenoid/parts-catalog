@@ -1,5 +1,11 @@
 import mongoose from 'mongoose';
+import type { Db } from 'mongodb';
 import * as dns from 'dns';
+
+/** Mongoose bundles its own mongodb copy; cast so callers share one Db type. */
+function asDb(db: NonNullable<typeof mongoose.connection.db>): Db {
+  return db as unknown as Db;
+}
 
 const ORIGINAL_MONGODB_URI = process.env.MONGODB_URI || process.env.DATABASE_URL || '';
 
@@ -139,68 +145,62 @@ if (!global.mongoose) {
  * Підключається до MongoDB бази даних
  * Для Node.js 24+ автоматично конвертує mongodb+srv:// в стандартний формат
  */
-export async function connectToDatabase() {
+export async function connectToDatabase(): Promise<Db> {
   if (cached.conn) {
     if (!mongoose.connection.db) {
       throw new Error('Database connection not established');
     }
-    return mongoose.connection.db;
+    return asDb(mongoose.connection.db);
   }
 
-  if (cached.promise) {
-    try {
-      cached.conn = await cached.promise;
-      if (!mongoose.connection.db) {
-        throw new Error('Database connection not established');
+  // Важливо: promise ставимо синхронно, ДО будь-якого await (SRV DNS),
+  // інакше паралельні запити викликають mongoose.connect з різними URI.
+  if (!cached.promise) {
+    cached.promise = (async () => {
+      let connectionUri = ORIGINAL_MONGODB_URI;
+      if (ORIGINAL_MONGODB_URI.startsWith('mongodb+srv://')) {
+        try {
+          connectionUri = await convertSrvToStandard(ORIGINAL_MONGODB_URI);
+        } catch (e: any) {
+          throw new Error(`Failed to convert SRV URI to standard format: ${e.message}`);
+        }
       }
-      return mongoose.connection.db;
-    } catch (e) {
+
+      const opts: mongoose.ConnectOptions = {
+        bufferCommands: false,
+        maxPoolSize: 16,
+        serverSelectionTimeoutMS: 30000,
+        connectTimeoutMS: 30000,
+        socketTimeoutMS: 300000, // XML/CSV експорт великих каталогів
+        family: 4,
+        retryWrites: true,
+        tls: connectionUri.startsWith('mongodb://') && !connectionUri.startsWith('mongodb+srv://'),
+        tlsAllowInvalidCertificates: false,
+      };
+
+      mongoose.set('strictQuery', false);
+
+      // Якщо вже підключені (HMR / гонка) — не викликаємо connect повторно
+      if (mongoose.connection.readyState === 1 && mongoose.connection.db) {
+        return mongoose;
+      }
+
+      return mongoose.connect(connectionUri, opts);
+    })().catch((error) => {
       cached.promise = null;
-      throw e;
-    }
-  }
-
-  let connectionUri = ORIGINAL_MONGODB_URI;
-  if (ORIGINAL_MONGODB_URI.startsWith('mongodb+srv://')) {
-    try {
-      connectionUri = await convertSrvToStandard(ORIGINAL_MONGODB_URI);
-    } catch (e: any) {
-      throw new Error(`Failed to convert SRV URI to standard format: ${e.message}`);
-    }
-  }
-
-  const opts: mongoose.ConnectOptions = {
-    bufferCommands: false,
-    maxPoolSize: 16,
-    serverSelectionTimeoutMS: 30000,
-    connectTimeoutMS: 30000,
-    socketTimeoutMS: 300000, // XML/CSV експорт великих каталогів
-    family: 4,
-    retryWrites: true,
-    tls: connectionUri.startsWith('mongodb://') && !connectionUri.startsWith('mongodb+srv://'),
-    tlsAllowInvalidCertificates: false
-  };
-
-  mongoose.set('strictQuery', false);
-
-  cached.promise = mongoose.connect(connectionUri, opts)
-    .then((mongoose) => {
-      return mongoose;
-    })
-    .catch((error) => {
       throw error;
     });
+  }
 
   try {
     cached.conn = await cached.promise;
-    
     if (!mongoose.connection.db) {
       throw new Error('Database connection not established');
     }
-    
-    return mongoose.connection.db;
+    return asDb(mongoose.connection.db);
   } catch (e: any) {
     cached.promise = null;
+    cached.conn = null;
     throw e;
   }
 }

@@ -1,5 +1,11 @@
 import mongoose from 'mongoose';
+import type { Db } from 'mongodb';
 import * as dns from 'dns';
+
+/** Mongoose bundles its own mongodb copy; cast so callers share one Db type. */
+function asDb(db: NonNullable<typeof mongoose.connection.db>): Db {
+  return db as unknown as Db;
+}
 
 const ORIGINAL_MONGODB_URI = process.env.MONGODB_URI || process.env.DATABASE_URL || '';
 
@@ -139,12 +145,12 @@ if (!global.mongoose) {
  * Підключається до MongoDB бази даних
  * Для Node.js 24+ автоматично конвертує mongodb+srv:// в стандартний формат
  */
-export async function connectToDatabase() {
+export async function connectToDatabase(): Promise<Db> {
   if (cached.conn) {
     if (!mongoose.connection.db) {
       throw new Error('Database connection not established');
     }
-    return mongoose.connection.db;
+    return asDb(mongoose.connection.db);
   }
 
   if (cached.promise) {
@@ -153,7 +159,7 @@ export async function connectToDatabase() {
       if (!mongoose.connection.db) {
         throw new Error('Database connection not established');
       }
-      return mongoose.connection.db;
+      return asDb(mongoose.connection.db);
     } catch (e) {
       cached.promise = null;
       throw e;
@@ -200,7 +206,7 @@ export async function connectToDatabase() {
       throw new Error('Database connection not established');
     }
     
-    return mongoose.connection.db;
+    return asDb(mongoose.connection.db);
   } catch (e: any) {
     cached.promise = null;
     throw e;

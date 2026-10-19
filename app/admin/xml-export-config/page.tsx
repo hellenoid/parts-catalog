@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNotificationContext } from '../../contexts/NotificationContext';
 import { useRouter } from 'next/navigation';
 import {
@@ -37,7 +37,10 @@ import {
   Accordion,
   AccordionSummary,
   AccordionDetails,
-  InputAdornment
+  InputAdornment,
+  Menu,
+  ListItemIcon,
+  ListItemText,
 } from '@mui/material';
 import {
   Add as AddIcon,
@@ -46,12 +49,18 @@ import {
   Edit as EditIcon,
   Download as DownloadIcon,
   Close as CloseIcon,
+  ContentCopy as ContentCopyIcon,
   Link as LinkIcon,
   ExpandMore as ExpandMoreIcon,
   Info as InfoIcon,
   Refresh as RefreshIcon,
-  OpenInNew as OpenInNewIcon
+  OpenInNew as OpenInNewIcon,
+  Cancel as CancelIcon,
+  Clear as ClearIcon,
+  Preview as PreviewIcon,
 } from '@mui/icons-material';
+
+const XML_PREVIEW_LIMITS = [50, 100, 500] as const;
 
 interface FieldMapping {
   targetField: string;
@@ -61,6 +70,11 @@ interface FieldMapping {
   mergeStrategy: 'first' | 'concat' | 'concat-space' | 'priority'; // Як об'єднувати декілька джерел
   required: boolean; // Чи обов'язкове поле
   dataType?: 'text' | 'number' | 'url' | 'image'; // Тип даних для валідації
+  optional?: boolean; // Чи може бути порожнім у конфігурації
+  skipField?: boolean; // Залишити порожнім у конфігурації
+  allowedSources?: string[]; // Дозволені джерела для шаблонів (обмеження)
+  parentField?: string; // Батьківський тег для вкладених структур (наприклад "details")
+  lockSources?: boolean; // Блокувати джерела в конфігурації
 }
 
 interface FieldOption {
@@ -90,68 +104,73 @@ interface MarketplaceTemplate {
 // Людяні назви для полів джерела з категоріями
 const FIELD_OPTIONS: FieldOption[] = [
   // Основні поля
-  { value: 'manufacturerNumber', label: 'Артикул запчастини', category: 'Основні' },
-  { value: 'partNumber', label: 'Номер запчастини', category: 'Основні' },
-  { value: 'catalogNumber', label: 'Номер у каталозі', category: 'Основні' },
+  { value: 'manufacturerNumber', label: 'Номер запчастини', category: 'Основні' },
   { value: 'itemNumber', label: 'Номер товару', category: 'Основні' },
-  { value: 'name', label: 'Назва', category: 'Основні' },
-  { value: 'nameUA', label: 'Назва українською', category: 'Основні' },
-  { value: 'nameRU', label: 'Назва російською', category: 'Основні' },
+  { value: 'name', label: 'Назва російською', category: 'Основні' },
+  { value: 'nameUa', label: 'Назва українською', category: 'Основні' },
+  { value: 'oe_nameUA', label: 'Назва українською (з OE каталогу)', category: 'Основні' },
+  { value: 'oe_nameRU', label: 'Назва російською (з OE каталогу)', category: 'Основні' },
   { value: 'price', label: 'Ціна', category: 'Основні' },
   { value: 'description', label: 'Опис', category: 'Основні' },
   { value: 'images', label: 'Фото', category: 'Основні' },
-  
+
   // Наявність
   { value: 'availability.free', label: 'Кількість в наявності', category: 'Наявність' },
   { value: 'availability', label: 'Наявність', category: 'Наявність' },
-  
+
   // Категорії
   { value: 'group', label: 'Група', category: 'Категорії' },
   { value: 'category', label: 'Категорія', category: 'Категорії' },
   { value: 'subgroup', label: 'Підгрупа', category: 'Категорії' },
-  
+
   // Донор
   { value: 'donorNumber', label: 'Номер донора', category: 'Донор' },
   { value: 'brand', label: 'Виробник (Бренд)', category: 'Донор' },
+  { value: 'manufacturer', label: 'Виробник', category: 'Донор' },
   { value: 'make', label: 'Марка', category: 'Донор' },
   { value: 'model', label: 'Модель', category: 'Донор' },
-  { value: 'modelName', label: 'Назва моделі', category: 'Донор' },
   { value: 'year', label: 'Рік', category: 'Донор' },
   { value: 'engine', label: 'Двигун', category: 'Донор' },
+  { value: 'body', label: 'Кузов', category: 'Донор' },
   { value: 'driveTrain', label: 'Привід', category: 'Донор' },
   { value: 'drive', label: 'Привід (старе поле)', category: 'Донор' },
-  
+
   // Крос-номери
   { value: 'crossNumbers', label: 'Крос-номери', category: 'Крос-номери' },
-  
+
   // Стан
   { value: 'condition', label: 'Стан', category: 'Стан' },
-  
-  // OE поля (з OE бази) - тільки специфічні поля без дублювання
-  { value: 'oe_partNumber', label: 'OE: Номер запчастини', category: 'OE база' },
-  { value: 'oe_group', label: 'OE: Група', category: 'OE база' },
-  { value: 'oe_category', label: 'OE: Категорія', category: 'OE база' },
-  { value: 'oe_subgroup', label: 'OE: Підгрупа', category: 'OE база' },
-  { value: 'oe_crossNumbers', label: 'OE: Крос-номери', category: 'OE база' },
-  { value: 'oe_price', label: 'OE: Ціна', category: 'OE база' },
-  { value: 'oe_description', label: 'OE: Опис', category: 'OE база' },
-  { value: 'oe_siteSection', label: 'OE: Розділ сайту', category: 'OE база' },
-  
+  { value: 'conditionAssessment', label: 'Оцінка стану', category: 'Стан' },
+  { value: 'condition_2', label: 'Стан (скорочено)', category: 'Стан' },
+
+  // OE поля (з OE каталогу) - тільки специфічні поля без дублювання
+  { value: 'oe_partNumber', label: 'Номер запчастини (з OE каталогу)', category: 'OE база' },
+  { value: 'oe_group', label: 'Група (з OE каталогу)', category: 'OE база' },
+  { value: 'oe_category', label: 'Категорія (з OE каталогу)', category: 'OE база' },
+  { value: 'oe_subgroup', label: 'Підгрупа (з OE каталогу)', category: 'OE база' },
+  { value: 'oe_crossNumbers', label: 'Крос-номери (з OE каталогу)', category: 'OE база' },
+  { value: 'oe_price', label: 'Ціна (з OE каталогу)', category: 'OE база' },
+  { value: 'oe_description', label: 'Опис (з OE каталогу)', category: 'OE база' },
+  { value: 'oe_siteSection', label: 'Розділ сайту (з OE каталогу)', category: 'OE база' },
+
   // Дата створення
   { value: 'createdAt', label: 'Дата створення', category: 'Інше' },
-  
+
   // Очищені версії
   { value: 'manufacturerNumberClean', label: 'Артикул без дефісів', category: 'Очищені' },
   { value: 'crossNumbersClean', label: 'Крос-номери без дефісів', category: 'Очищені' },
   { value: 'oe_partNumberClean', label: 'OE: Артикул без дефісів', category: 'Очищені' },
   { value: 'oe_crossNumbersClean', label: 'OE: Крос-номери без дефісів', category: 'Очищені' },
-  
-  // Стан (іконки)
-  { value: 'condition_icon', label: 'Стан (іконка)', category: 'Стан' },
-  { value: 'condition_2', label: 'Стан (скорочено)', category: 'Стан' },
-  
+
   // Донор Plus
   { value: 'donorPlus', label: 'Донор (повна інформація)', category: 'Донор' },
+
+  // Додаткові поля з /catalog
+  { value: 'equipment', label: 'Комплектація', category: 'Інше' },
+  { value: 'position', label: 'Передн./Задн.', category: 'Інше' },
+  { value: 'side', label: 'Лів./Прав.', category: 'Інше' },
+  { value: 'supply', label: 'Поставка', category: 'Інше' },
+  { value: 'color', label: 'Колір', category: 'Інше' },
 ];
 
 // Словник для пошуку за технічним назвою
@@ -179,6 +198,7 @@ interface XmlExportConfig {
   fieldMappings: FieldMapping[];
   createdAt?: string;
   updatedAt?: string;
+  fromTemplate?: string; // ID шаблону, з якого створено конфігурацію
 }
 
 interface ExportLink {
@@ -186,7 +206,7 @@ interface ExportLink {
   configId: string;
   name: string;
   description: string;
-  token: string;
+  token?: string;
   customBaseUrl?: string;
   filters?: {
     limit?: number;
@@ -197,17 +217,19 @@ interface ExportLink {
   };
   active: boolean;
   createdAt?: string;
+  updatedAt?: string;
   exportUrl?: string;
 }
 
 interface XmlRefreshJob {
   _id?: string;
-  configId: string;
-  status: 'queued' | 'running' | 'done' | 'error';
+  configId?: string;
+  status: 'queued' | 'running' | 'done' | 'error' | 'cancelled';
   createdAt?: string;
   startedAt?: string | null;
   finishedAt?: string | null;
   error?: string | null;
+  progress?: string | null;
   bytes?: number;
   linksRefreshed?: number;
   lastDataUpdate?: string | null;
@@ -223,6 +245,7 @@ export default function XmlExportConfigPage() {
   const [saving, setSaving] = useState(false);
   const [openDialog, setOpenDialog] = useState(false);
   const [editingConfig, setEditingConfig] = useState<XmlExportConfig | null>(null);
+  const [fromTemplateId, setFromTemplateId] = useState<string | null>(null);
   const [availableColumns, setAvailableColumns] = useState<string[]>([]);
   const [configName, setConfigName] = useState('');
   const [configDescription, setConfigDescription] = useState('');
@@ -235,7 +258,9 @@ export default function XmlExportConfigPage() {
   const [links, setLinks] = useState<ExportLink[]>([]);
   const [openLinksDialog, setOpenLinksDialog] = useState(false);
   const [openCreateLinkDialog, setOpenCreateLinkDialog] = useState(false);
+  const [openEditLinkDialog, setOpenEditLinkDialog] = useState(false);
   const [currentConfigId, setCurrentConfigId] = useState<string | null>(null);
+  const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
   const [linkName, setLinkName] = useState('');
   const [linkDescription, setLinkDescription] = useState('');
   const [linkCustomBaseUrl, setLinkCustomBaseUrl] = useState('');
@@ -254,6 +279,14 @@ export default function XmlExportConfigPage() {
   const [downloadProgressSec, setDownloadProgressSec] = useState(0);
   const [downloadingConfigName, setDownloadingConfigName] = useState('');
   const [refreshJobs, setRefreshJobs] = useState<Record<string, XmlRefreshJob | null>>({});
+  /** null = легка перевірка всіх; інакше полімо лише ці id (активне оновлення) */
+  const pollOnlyIdsRef = useRef<string[] | null>(null);
+  const bumpStatusPollRef = useRef<() => void>(() => undefined);
+  const [downloadMenu, setDownloadMenu] = useState<{
+    anchor: HTMLElement;
+    id: string;
+    name: string;
+  } | null>(null);
 
   // Діалоги підтвердження
   const [openDeleteConfigDialog, setOpenDeleteConfigDialog] = useState(false);
@@ -270,18 +303,40 @@ export default function XmlExportConfigPage() {
     fetchMarketplaceTemplates();
   }, []);
 
-  // Статуси фонових оновлень
+  const configIdsKey = configs.map((c) => c._id).filter(Boolean).join(',');
+
+  // Статуси refresh: один раз при відкритті; далі полінг ТІЛЬКИ якщо є активний джоб.
+  // У простої запитів у термінал немає — це не генерація XML.
   useEffect(() => {
-    if (configs.length === 0) return;
+    if (!configIdsKey) return;
 
     let cancelled = false;
+    let timer: number | null = null;
 
-    const loadStatuses = async () => {
+    const isActive = (job: XmlRefreshJob | null | undefined) =>
+      job?.status === 'queued' || job?.status === 'running';
+
+    const scheduleNext = (ms: number) => {
+      if (cancelled) return;
+      timer = window.setTimeout(() => {
+        void loadStatuses({ onlyActive: true });
+      }, ms);
+    };
+
+    const loadStatuses = async (opts?: { onlyActive?: boolean }) => {
+      const onlyIds = pollOnlyIdsRef.current;
+      const targets =
+        opts?.onlyActive && onlyIds && onlyIds.length > 0
+          ? configs.filter((c) => c._id && onlyIds.includes(c._id))
+          : configs;
+
       const entries = await Promise.all(
-        configs.map(async (config) => {
+        targets.map(async (config) => {
           if (!config._id) return null;
           try {
-            const response = await fetch(`/api/xml-export-config/${config._id}/refresh`);
+            const response = await fetch(
+              `/api/xml-export-config/${config._id}/refresh?light=1`
+            );
             if (!response.ok) return { id: config._id, job: null };
             const data = await response.json();
             return { id: config._id, job: (data.job as XmlRefreshJob | null) || null };
@@ -292,32 +347,39 @@ export default function XmlExportConfigPage() {
       );
 
       if (cancelled) return;
-      const next: Record<string, XmlRefreshJob | null> = {};
-      entries.forEach((entry) => {
-        if (entry) next[entry.id] = entry.job;
+
+      setRefreshJobs((prev) => {
+        const next = { ...prev };
+        entries.forEach((entry) => {
+          if (entry) next[entry.id] = entry.job;
+        });
+        return next;
       });
-      setRefreshJobs(next);
+
+      const activeIds = entries.filter((e) => isActive(e?.job)).map((e) => e!.id);
+      if (activeIds.length > 0) {
+        pollOnlyIdsRef.current = activeIds;
+        scheduleNext(2000);
+      } else {
+        pollOnlyIdsRef.current = null;
+        // Немає активного оновлення — зупиняємо полінг повністю
+      }
     };
 
-    void loadStatuses();
-    const timer = window.setInterval(() => {
-      void loadStatuses();
-    }, 5000);
+    bumpStatusPollRef.current = () => {
+      if (timer) window.clearTimeout(timer);
+      void loadStatuses({ onlyActive: false });
+    };
+
+    void loadStatuses({ onlyActive: false });
 
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      if (timer) window.clearTimeout(timer);
     };
-  }, [configs]);
-
-  // Прогрів кешу XML у фоні — наступне завантаження буде миттєвим
-  useEffect(() => {
-    if (configs.length === 0) return;
-    configs.forEach((config) => {
-      if (!config._id) return;
-      void fetch(`/api/xml-export-config/${config._id}/export?warm=1`).catch(() => undefined);
-    });
-  }, [configs]);
+    // configs у closure оновлюється разом із configIdsKey
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [configIdsKey]);
 
   // Попередження при спробі залишити сторінку під час генерації XML
   useEffect(() => {
@@ -336,7 +398,18 @@ export default function XmlExportConfigPage() {
       const response = await fetch('/api/xml-export-config');
       if (response.ok) {
         const data = await response.json();
-        setConfigs(data.configs || []);
+        const configs = data.configs || [];
+        // Сортуємо від дати створення (перша свіжіша), стабільне сортування за _id
+        configs.sort((a: XmlExportConfig, b: XmlExportConfig) => {
+          const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+          const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+          if (dateB !== dateA) {
+            return dateB - dateA;
+          }
+          // Якщо дати однакові, сортуємо за _id для стабільності
+          return String(a._id || '').localeCompare(String(b._id || ''));
+        });
+        setConfigs(configs);
       }
     } catch (error) {
       showNotification('Помилка завантаження конфігурацій', 'error');
@@ -365,6 +438,7 @@ export default function XmlExportConfigPage() {
   const handleOpenDialog = (config?: XmlExportConfig) => {
     if (config) {
       setEditingConfig(config);
+      setFromTemplateId(config.fromTemplate || null);
       setConfigName(config.name);
       setConfigDescription(config.description);
       setRootElement(config.rootElement);
@@ -372,6 +446,7 @@ export default function XmlExportConfigPage() {
       setFieldMappings(config.fieldMappings || []);
     } else {
       setEditingConfig(null);
+      setFromTemplateId(null);
       setConfigName('');
       setConfigDescription('');
       setRootElement('catalog');
@@ -384,6 +459,7 @@ export default function XmlExportConfigPage() {
   const handleCloseDialog = () => {
     setOpenDialog(false);
     setEditingConfig(null);
+    setFromTemplateId(null);
     setConfigName('');
     setConfigDescription('');
     setRootElement('catalog');
@@ -399,7 +475,7 @@ export default function XmlExportConfigPage() {
 
     // Перевіряємо обов'язкові поля
     const missingRequiredSources = fieldMappings.filter(m =>
-      m.required && (!m.sourceFields || m.sourceFields.length === 0)
+      m.required && !m.optional && (!m.sourceFields || m.sourceFields.length === 0)
     );
 
     if (missingRequiredSources.length > 0) {
@@ -411,11 +487,11 @@ export default function XmlExportConfigPage() {
 
     // Попередження про порожні необов'язкові поля
     const missingOptionalSources = fieldMappings.filter(m =>
-      !m.required && (!m.sourceFields || m.sourceFields.length === 0)
+      (!m.required || m.optional) && (!m.sourceFields || m.sourceFields.length === 0)
     );
 
     if (missingOptionalSources.length > 0) {
-      showNotification(`Поля без джерел (не вивантажуватимуться): ${missingOptionalSources.map(m => m.targetLabel || m.targetField).join(', ')}`, 'warning');
+      showNotification(`Опціональні поля без джерел (вивантажуватимуться як порожні теги): ${missingOptionalSources.map(m => m.targetLabel || m.targetField).join(', ')}`, 'warning');
     }
 
     executeSaveConfig();
@@ -429,11 +505,13 @@ export default function XmlExportConfigPage() {
         description: configDescription,
         rootElement,
         itemElement,
-        fieldMappings
+        fieldMappings,
+        fromTemplate: fromTemplateId || undefined
       };
 
       if (editingConfig?._id) {
         configData._id = editingConfig._id;
+        configData.fromTemplate = editingConfig.fromTemplate || fromTemplateId || undefined;
         const response = await fetch(`/api/xml-export-config/${editingConfig._id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -494,7 +572,11 @@ export default function XmlExportConfigPage() {
 
   const handleRefreshXml = async (id: string) => {
     try {
-      const response = await fetch(`/api/xml-export-config/${id}/refresh`, { method: 'POST' });
+      const response = await fetch(`/api/xml-export-config/${id}/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         showNotification(data.details || data.error || 'Не вдалося запустити оновлення', 'error');
@@ -504,11 +586,13 @@ export default function XmlExportConfigPage() {
       if (data.job) {
         setRefreshJobs((prev) => ({ ...prev, [id]: data.job as XmlRefreshJob }));
       }
+      pollOnlyIdsRef.current = [id];
+      bumpStatusPollRef.current();
 
       showNotification(
         data.alreadyRunning
           ? 'Оновлення вже виконується на сервері — можна закрити сторінку'
-          : 'Оновлення XML запущено на сервері. Можна закрити сторінку або вимкнути ПК (якщо сервер у хмарі).',
+          : 'Повне оновлення XML запущено на сервері. Можна закрити сторінку.',
         'info'
       );
     } catch {
@@ -516,10 +600,63 @@ export default function XmlExportConfigPage() {
     }
   };
 
+  const handleCancelRefresh = async (id: string) => {
+    try {
+      // Оптимістично ховаємо «Оновлюється…», щоб кнопка одразу реагувала
+      setRefreshJobs((prev) => ({
+        ...prev,
+        [id]: prev[id]
+          ? { ...prev[id]!, status: 'cancelled', finishedAt: new Date().toISOString(), progress: null }
+          : { status: 'cancelled' },
+      }));
+      pollOnlyIdsRef.current = null;
+
+      const response = await fetch(`/api/xml-export-config/${id}/refresh`, { method: 'DELETE' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showNotification(data.details || data.error || 'Не вдалося скасувати оновлення', 'error');
+        pollOnlyIdsRef.current = [id];
+        bumpStatusPollRef.current();
+        return;
+      }
+
+      if (data.job) {
+        setRefreshJobs((prev) => ({ ...prev, [id]: data.job as XmlRefreshJob }));
+      }
+      bumpStatusPollRef.current();
+      showNotification('Оновлення скасовано', 'success');
+    } catch {
+      showNotification('Не вдалося скасувати оновлення', 'error');
+    }
+  };
+
+  const handleClearCache = async (id: string) => {
+    try {
+      const response = await fetch(`/api/xml-export-config/${id}/clear-cache`, { method: 'POST' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showNotification(data.details || data.error || 'Не вдалося очистити кеш', 'error');
+        return;
+      }
+
+      showNotification('Кеш очищено', 'success');
+    } catch {
+      showNotification('Не вдалося очистити кеш', 'error');
+    }
+  };
+
   const formatJobStatus = (job: XmlRefreshJob | null | undefined) => {
     if (!job) return null;
     if (job.status === 'queued' || job.status === 'running') {
-      return { label: 'Оновлюється на сервері…', color: 'warning' as const };
+      const progress = job.progress ? ` (${job.progress})` : '';
+      return {
+        label: `Оновлюється на сервері…${progress}`,
+        color: 'warning' as const,
+        canCancel: true,
+      };
+    }
+    if (job.status === 'cancelled') {
+      return { label: 'Скасовано', color: 'default' as const, canCancel: false };
     }
     if (job.status === 'done') {
       const when = job.finishedAt ? new Date(job.finishedAt).toLocaleString('uk-UA') : '';
@@ -527,18 +664,22 @@ export default function XmlExportConfigPage() {
       return {
         label: when ? `Ручне: ${when}` : 'Оновлено',
         dataUpdate: dataUpdate ? `Дані: ${dataUpdate}` : null,
-        color: 'success' as const
+        color: 'success' as const,
+        canCancel: false
       };
     }
     if (job.status === 'error') {
-      return { label: `Помилка: ${job.error || 'невідома'}`, color: 'error' as const };
+      return { label: `Помилка: ${job.error || 'невідома'}`, color: 'error' as const, canCancel: false };
     }
     return null;
   };
 
-  const handleDownloadXml = async (id: string, configName?: string) => {
+  const handleDownloadXml = async (id: string, configName?: string, limit?: number) => {
+    setDownloadMenu(null);
     setDownloadingXml(id);
-    setDownloadingConfigName(configName || 'export');
+    setDownloadingConfigName(
+      limit ? `${configName || 'export'} (прев'ю ${limit})` : configName || 'export'
+    );
     setDownloadProgressSec(0);
 
     const startedAt = Date.now();
@@ -547,7 +688,8 @@ export default function XmlExportConfigPage() {
     }, 1000);
 
     try {
-      const response = await fetch(`/api/xml-export-config/${id}/export`);
+      const qs = limit ? `?limit=${limit}` : '';
+      const response = await fetch(`/api/xml-export-config/${id}/export${qs}`);
       if (!response.ok) {
         let details = '';
         try {
@@ -566,7 +708,9 @@ export default function XmlExportConfigPage() {
       const blob = await response.blob();
       const disposition = response.headers.get('Content-Disposition') || '';
       const fileNameMatch = disposition.match(/filename="?([^"]+)"?/i);
-      const fileName = fileNameMatch?.[1] || `${configName || 'export'}.xml`;
+      const fileName =
+        fileNameMatch?.[1] ||
+        (limit ? `${configName || 'export'}_preview_${limit}.xml` : `${configName || 'export'}.xml`);
 
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -578,8 +722,13 @@ export default function XmlExportConfigPage() {
       document.body.removeChild(a);
 
       const fromCache = response.headers.get('X-XML-Cache') === 'HIT';
+      const previewLimit = response.headers.get('X-XML-Preview-Limit');
       showNotification(
-        fromCache ? 'XML завантажено з кешу' : 'XML файл успішно завантажено',
+        previewLimit
+          ? `Прев'ю XML завантажено (${previewLimit} товарів)`
+          : fromCache
+            ? 'XML завантажено з кешу'
+            : 'XML файл успішно завантажено',
         'success'
       );
     } catch {
@@ -609,22 +758,22 @@ export default function XmlExportConfigPage() {
   };
 
   const handleFieldMappingChange = (index: number, field: keyof FieldMapping, value: string | string[] | boolean | 'first' | 'concat' | 'concat-space' | 'priority' | 'text' | 'number' | 'url' | 'image') => {
-    const newMappings = [...fieldMappings];
-    (newMappings[index] as any)[field] = value;
-    setFieldMappings(newMappings);
+    setFieldMappings((prev) =>
+      prev.map((m, i) => (i === index ? { ...m, [field]: value } : m))
+    );
   };
 
   const handleSourceFieldToggle = (index: number, sourceField: string) => {
-    const newMappings = [...fieldMappings];
-    const currentSources = newMappings[index].sourceFields || [];
-    
-    if (currentSources.includes(sourceField)) {
-      newMappings[index].sourceFields = currentSources.filter(f => f !== sourceField);
-    } else {
-      newMappings[index].sourceFields = [...currentSources, sourceField];
-    }
-    
-    setFieldMappings(newMappings);
+    setFieldMappings((prev) =>
+      prev.map((m, i) => {
+        if (i !== index) return m;
+        const currentSources = m.sourceFields || [];
+        const sourceFields = currentSources.includes(sourceField)
+          ? currentSources.filter((f) => f !== sourceField)
+          : [...currentSources, sourceField];
+        return { ...m, sourceFields };
+      })
+    );
   };
 
   // Функції для роботи з посиланнями
@@ -634,12 +783,30 @@ export default function XmlExportConfigPage() {
     setOpenLinksDialog(true);
   };
 
+  const resolveLinkUrl = (link: ExportLink): string => {
+    if (link.exportUrl && String(link.exportUrl).trim()) {
+      return String(link.exportUrl).trim();
+    }
+    if (link.token && typeof window !== 'undefined') {
+      return `${window.location.origin}/api/xml-export-public/${link.token}`;
+    }
+    return '';
+  };
+
   const fetchLinks = async (configId: string) => {
     try {
       const response = await fetch(`/api/xml-export-config/${configId}/links`);
       if (response.ok) {
         const data = await response.json();
-        setLinks(data.links || []);
+        const origin = typeof window !== 'undefined' ? window.location.origin : '';
+        const nextLinks: ExportLink[] = (data.links || []).map((link: ExportLink) => {
+          const token = link.token || '';
+          const exportUrl =
+            (link.exportUrl && String(link.exportUrl).trim()) ||
+            (token && origin ? `${origin}/api/xml-export-public/${token}` : '');
+          return { ...link, token, exportUrl };
+        });
+        setLinks(nextLinks);
       }
     } catch (error) {
       showNotification('Помилка завантаження посилань', 'error');
@@ -672,6 +839,79 @@ export default function XmlExportConfigPage() {
       filterBy: '',
       filterValue: ''
     });
+  };
+
+  const handleOpenEditLinkDialog = (link: ExportLink) => {
+    setEditingLinkId(link._id || null);
+    setLinkName(link.name);
+    setLinkDescription(link.description || '');
+    setLinkCustomBaseUrl(link.customBaseUrl || '');
+    setLinkFilters({
+      limit: link.filters?.limit?.toString() || '',
+      startFrom: link.filters?.startFrom || '',
+      endTo: link.filters?.endTo || '',
+      filterBy: link.filters?.filterBy || '',
+      filterValue: link.filters?.filterValue || ''
+    });
+    setOpenEditLinkDialog(true);
+  };
+
+  const handleCloseEditLinkDialog = () => {
+    setOpenEditLinkDialog(false);
+    setEditingLinkId(null);
+    setLinkName('');
+    setLinkDescription('');
+    setLinkCustomBaseUrl('');
+    setLinkFilters({
+      limit: '',
+      startFrom: '',
+      endTo: '',
+      filterBy: '',
+      filterValue: ''
+    });
+  };
+
+  const handleUpdateLink = async () => {
+    if (!linkName.trim()) {
+      showNotification('Введіть назву посилання', 'error');
+      return;
+    }
+
+    if (!currentConfigId || !editingLinkId) {
+      showNotification('Помилка оновлення посилання', 'error');
+      return;
+    }
+
+    try {
+      const linkData = {
+        name: linkName,
+        description: linkDescription,
+        customBaseUrl: linkCustomBaseUrl || undefined,
+        filters: {
+          limit: linkFilters.limit ? parseInt(linkFilters.limit) : undefined,
+          startFrom: linkFilters.startFrom || undefined,
+          endTo: linkFilters.endTo || undefined,
+          filterBy: linkFilters.filterBy || undefined,
+          filterValue: linkFilters.filterValue || undefined
+        }
+      };
+
+      const response = await fetch(`/api/xml-export-config/${currentConfigId}/links/${editingLinkId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(linkData)
+      });
+
+      if (response.ok) {
+        showNotification('Посилання оновлено', 'success');
+        handleCloseEditLinkDialog();
+        fetchLinks(currentConfigId);
+      } else {
+        showNotification('Помилка оновлення посилання', 'error');
+      }
+    } catch (error) {
+      showNotification('Помилка оновлення посилання', 'error');
+    }
   };
 
   const handleCreateLink = async () => {
@@ -758,13 +998,38 @@ export default function XmlExportConfigPage() {
   };
 
   const handleCopyLink = (exportUrl: string) => {
+    if (!exportUrl) {
+      showNotification('URL посилання відсутній', 'error');
+      return;
+    }
     navigator.clipboard.writeText(exportUrl);
     showNotification('Посилання скопійовано', 'success');
   };
 
-  const handleDownloadXmlByUrl = async (exportUrl: string) => {
+  const handleOpenLinkXml = (exportUrl: string) => {
+    if (!exportUrl) {
+      showNotification('URL посилання відсутній', 'error');
+      return;
+    }
+    // Відкриваємо повний фід (з кешу після оновлення)
+    const opened = window.open(exportUrl, '_blank', 'noopener,noreferrer');
+    if (!opened) {
+      showNotification('Браузер заблокував нову вкладку — дозвольте pop-up або скопіюйте URL', 'warning');
+      return;
+    }
+    showNotification('Відкрито XML фід', 'info');
+  };
+
+  const handleDownloadXmlByUrl = async (exportUrl: string, linkName?: string) => {
     try {
       const response = await fetch(exportUrl);
+      if (response.status === 503) {
+        showNotification(
+          "XML ще генерується на сервері. Спочатку зробіть «Оновити → Увесь каталог», потім відкрийте знову.",
+          'info'
+        );
+        return;
+      }
       if (!response.ok) {
         showNotification('Помилка завантаження XML', 'error');
         return;
@@ -774,14 +1039,16 @@ export default function XmlExportConfigPage() {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'export.xml';
+      const fileName = linkName ? `${linkName.replace(/[^a-zA-Z0-9а-яА-ЯіїєІЇЄґҐ_\-\s]/g, '_').trim()}.xml` : 'export.xml';
+      a.download = fileName;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
 
       showNotification('XML файл успішно завантажено', 'success');
-    } catch {
+    } catch (error) {
+      console.error('Download error:', error);
       showNotification('Помилка завантаження XML', 'error');
     }
   };
@@ -791,19 +1058,34 @@ export default function XmlExportConfigPage() {
     setConfigDescription(`Конфігурація на основі шаблону: ${template.description}`);
     setRootElement(template.rootElement);
     setItemElement(template.itemElement);
-    
+
     // Перетворюємо fieldMappings з новою структурою
     const convertedMappings = template.fieldMappings.map((mapping: any) => {
       // Перевіряємо чи це стара чи нова структура
       if (mapping.sourceFields && Array.isArray(mapping.sourceFields)) {
+        // Якщо є allowedSources і sourceFields порожній, беремо перший дозволений
+        const sourceFields = mapping.sourceFields.length > 0
+          ? mapping.sourceFields
+          : (mapping.allowedSources && mapping.allowedSources.length > 0 ? [mapping.allowedSources[0]] : []);
+
         return {
           targetField: mapping.targetField,
-          targetLabel: mapping.targetLabel || mapping.targetField,
+          // Якщо targetLabel є і не порожній, використовуємо його, інакше targetField
+          targetLabel: mapping.targetLabel && mapping.targetLabel.trim() ? mapping.targetLabel : mapping.targetField,
           targetDescription: mapping.targetDescription || '',
-          sourceFields: mapping.sourceFields,
+          sourceFields,
           mergeStrategy: (mapping.mergeStrategy || 'first') as 'first' | 'concat' | 'concat-space' | 'priority',
           required: mapping.required !== undefined ? mapping.required : true,
-          dataType: (mapping.dataType || 'text') as 'text' | 'number' | 'url' | 'image'
+          dataType: (mapping.dataType || 'text') as 'text' | 'number' | 'url' | 'image',
+          // optional: можна «залишити порожнім» лише для цього поля (не чіпає sibling-маппінги)
+          optional:
+            mapping.optional !== undefined
+              ? mapping.optional
+              : mapping.required === false && mapping.dataType === 'image',
+          skipField: false,
+          allowedSources: mapping.allowedSources,
+          parentField: mapping.parentField,
+          lockSources: mapping.lockSources !== undefined ? mapping.lockSources : true
         };
       } else {
         // Конвертуємо зі старої структури
@@ -814,16 +1096,21 @@ export default function XmlExportConfigPage() {
           sourceFields: [mapping.sourceField || ''],
           mergeStrategy: 'first' as const,
           required: true,
-          dataType: 'text' as const
+          dataType: 'text' as const,
+          optional: false,
+          allowedSources: undefined,
+          parentField: undefined,
+          lockSources: true
         };
       }
     });
-    
+
     setFieldMappings(convertedMappings);
     setOpenTemplateDialog(false);
     setEditingConfig(null);
+    setFromTemplateId(template.id);
     setOpenDialog(true);
-    showNotification(`Шаблон "${template.name}" застосовано - налаштуйте джерела даних`, 'success');
+    showNotification(`Шаблон "${template.name}" застосовано - назви полів перенесено зі шаблону`, 'success');
   };
 
   if (loading) {
@@ -868,36 +1155,61 @@ export default function XmlExportConfigPage() {
         <Grid container spacing={3}>
           {configs.map((config) => (
             <Grid item xs={12} md={6} key={config._id}>
-              <Card>
+              <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
                 <CardHeader
                   title={config.name}
                   subheader={config.description}
                   action={
                     <Box sx={{ display: 'flex', gap: 1 }}>
-                      <Tooltip title="Оновити XML на сервері (можна закрити сторінку)">
+                      <Tooltip title="Оновити XML (увесь каталог)">
                         <span>
                           <IconButton
                             onClick={() => handleRefreshXml(config._id!)}
                             disabled={
                               !!downloadingXml ||
-                              refreshJobs[config._id!]?.status === 'queued' ||
-                              refreshJobs[config._id!]?.status === 'running'
+                              (refreshJobs[config._id!]?.status === 'queued' ||
+                                refreshJobs[config._id!]?.status === 'running')
                             }
                             color="primary"
                           >
-                            {refreshJobs[config._id!]?.status === 'queued' ||
-                            refreshJobs[config._id!]?.status === 'running' ? (
-                              <CircularProgress size={24} />
-                            ) : (
-                              <RefreshIcon />
-                            )}
+                            <RefreshIcon />
                           </IconButton>
                         </span>
                       </Tooltip>
-                      <Tooltip title="Завантажити XML">
+                      <Tooltip title="Очистити кеш (примусове оновлення)">
+                        <IconButton
+                          onClick={() => handleClearCache(config._id!)}
+                          color="warning"
+                        >
+                          <ClearIcon />
+                        </IconButton>
+                      </Tooltip>
+                      {(() => {
+                        const status = formatJobStatus(refreshJobs[config._id!]);
+                        if (status?.canCancel) {
+                          return (
+                            <Tooltip title="Скасувати оновлення">
+                              <IconButton
+                                onClick={() => handleCancelRefresh(config._id!)}
+                                color="error"
+                              >
+                                <CancelIcon />
+                              </IconButton>
+                            </Tooltip>
+                          );
+                        }
+                        return null;
+                      })()}
+                      <Tooltip title="Завантажити XML (повністю або прев'ю)">
                         <span>
-                          <IconButton 
-                            onClick={() => handleDownloadXml(config._id!, config.name)}
+                          <IconButton
+                            onClick={(e) =>
+                              setDownloadMenu({
+                                anchor: e.currentTarget,
+                                id: config._id!,
+                                name: config.name,
+                              })
+                            }
                             disabled={!!downloadingXml}
                           >
                             {downloadingXml === config._id ? (
@@ -926,16 +1238,18 @@ export default function XmlExportConfigPage() {
                     </Box>
                   }
                 />
-                <CardContent>
+                <CardContent sx={{ flexGrow: 1 }}>
                   {(() => {
                     const status = formatJobStatus(refreshJobs[config._id!]);
                     if (!status) return null;
+                    const inProgress = status.canCancel;
                     return (
-                      <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mb: 1.5 }}>
+                      <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mb: 1.5, alignItems: 'center' }}>
                         <Chip
                           label={status.label}
                           color={status.color}
                           size="small"
+                          variant="filled"
                         />
                         {status.dataUpdate && (
                           <Chip
@@ -948,6 +1262,12 @@ export default function XmlExportConfigPage() {
                       </Box>
                     );
                   })()}
+                  <Typography variant="body2" color="text.secondary">
+                    Створено: {config.createdAt ? new Date(config.createdAt).toLocaleString('uk-UA') : 'Невідомо'}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Останнє редагування: {config.updatedAt ? new Date(config.updatedAt).toLocaleString('uk-UA') : 'Невідомо'}
+                  </Typography>
                   <Typography variant="body2" color="text.secondary">
                     Кореневий елемент: {config.rootElement}
                   </Typography>
@@ -1094,20 +1414,43 @@ export default function XmlExportConfigPage() {
                   &lt;?xml version="1.0" encoding="UTF-8"?&gt;<br />
                   &lt;{rootElement}&gt;<br />
                   &nbsp;&nbsp;&lt;{itemElement}&gt;<br />
-                  {fieldMappings.slice(0, 3).map(m => {
-                    const sourceFields = m.sourceFields || [];
-                    const previewValue = sourceFields.length > 0 ? sourceFields[0] : 'дані';
-                    return (
-                      <React.Fragment key={m.targetField}>
-                        &nbsp;&nbsp;&nbsp;&nbsp;&lt;{m.targetField}&gt;{previewValue}&lt;/{m.targetField}&gt;<br />
-                      </React.Fragment>
+                  {(() => {
+                    const top = fieldMappings.filter((m) => !m.parentField);
+                    const nestedParents = Array.from(
+                      new Set(fieldMappings.filter((m) => m.parentField).map((m) => m.parentField!))
                     );
-                  })}
-                  {fieldMappings.length > 3 && (
-                    <React.Fragment>
-                      &nbsp;&nbsp;&nbsp;&nbsp;... та ще {fieldMappings.length - 3} полів<br />
-                    </React.Fragment>
-                  )}
+                    const previewTop = top.slice(0, 3);
+                    return (
+                      <>
+                        {previewTop.map((m) => {
+                          const previewValue = (m.sourceFields || [])[0] || 'дані';
+                          return (
+                            <React.Fragment key={m.targetField}>
+                              &nbsp;&nbsp;&nbsp;&nbsp;&lt;{m.targetField}&gt;{previewValue}&lt;/{m.targetField}&gt;<br />
+                            </React.Fragment>
+                          );
+                        })}
+                        {nestedParents.slice(0, 1).map((parent) => (
+                          <React.Fragment key={parent}>
+                            &nbsp;&nbsp;&nbsp;&nbsp;&lt;{parent}&gt;<br />
+                            {fieldMappings
+                              .filter((m) => m.parentField === parent)
+                              .map((m) => (
+                                <React.Fragment key={m.targetField}>
+                                  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;{m.targetField}&gt;…&lt;/{m.targetField}&gt;<br />
+                                </React.Fragment>
+                              ))}
+                            &nbsp;&nbsp;&nbsp;&nbsp;&lt;/{parent}&gt;<br />
+                          </React.Fragment>
+                        ))}
+                        {top.length > 3 && (
+                          <React.Fragment>
+                            &nbsp;&nbsp;&nbsp;&nbsp;... та ще {top.length - 3} полів<br />
+                          </React.Fragment>
+                        )}
+                      </>
+                    );
+                  })()}
                   &nbsp;&nbsp;&lt;/{itemElement}&gt;<br />
                   &lt;/{rootElement}&gt;
                 </Box>
@@ -1118,56 +1461,137 @@ export default function XmlExportConfigPage() {
               <Paper key={index} sx={{ p: 2, mb: 2, border: 1, borderColor: 'divider' }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 2 }}>
                   <Box sx={{ flex: 1 }}>
-                    <Typography variant="subtitle1" gutterBottom>
-                      {mapping.targetLabel || mapping.targetField}
-                      {mapping.required && <Chip label="Обов'язково" size="small" color="error" sx={{ ml: 1 }} />}
-                    </Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                      <Typography variant="h6" sx={{ flex: 1 }}>
+                        {mapping.targetLabel || mapping.targetField}
+                      </Typography>
+                      {mapping.optional && !mapping.skipField && <Chip label="Опціональне" size="small" color="info" />}
+                      {mapping.optional && mapping.skipField && <Chip label="Залишити порожнім" size="small" color="warning" />}
+                    </Box>
                     <Typography variant="body2" color="text.secondary" gutterBottom>
                       {mapping.targetDescription || `XML поле: ${mapping.targetField}`}
                     </Typography>
-                    <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                    <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
                       <Typography variant="caption" color="text.secondary">
-                        XML тег: &lt;{mapping.targetField}&gt;
+                        XML тег:{' '}
+                        {mapping.parentField
+                          ? `<${mapping.parentField}><${mapping.targetField}>`
+                          : `<${mapping.targetField}>`}
                       </Typography>
+                      {mapping.parentField && (
+                        <Chip
+                          label={`всередині <${mapping.parentField}>`}
+                          size="small"
+                          color="secondary"
+                          variant="outlined"
+                        />
+                      )}
                       {mapping.dataType && (
-                        <Chip 
-                          label={mapping.dataType === 'text' ? 'Текст' : 
-                                mapping.dataType === 'number' ? 'Число' : 
-                                mapping.dataType === 'url' ? 'URL' : 'Фото'} 
-                          size="small" 
+                        <Chip
+                          label={mapping.dataType === 'text' ? 'Текст' :
+                                mapping.dataType === 'number' ? 'Число' :
+                                mapping.dataType === 'url' ? 'URL' : 'Фото'}
+                          size="small"
                           variant="outlined"
                         />
                       )}
                     </Box>
                   </Box>
-                  <IconButton onClick={() => handleRemoveFieldMapping(index)} color="error">
-                    <DeleteIcon />
-                  </IconButton>
+                  {!fromTemplateId && (
+                    <IconButton onClick={() => handleRemoveFieldMapping(index)} color="error">
+                      <DeleteIcon />
+                    </IconButton>
+                  )}
                 </Box>
 
                 <Divider sx={{ my: 2 }} />
                 
                 <Typography variant="subtitle2" gutterBottom>
-                  Оберіть джерела даних з бази:
+                  Джерела даних:
+                  {mapping.allowedSources !== undefined && mapping.allowedSources.length === 1 && (
+                    <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
+                      (Автоматично: {FIELD_OPTIONS.find(opt => opt.value === mapping.allowedSources![0])?.label})
+                    </Typography>
+                  )}
+                  {mapping.allowedSources !== undefined && mapping.allowedSources.length > 1 && (
+                    <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
+                      (Тільки дозволені джерела для цього шаблону)
+                    </Typography>
+                  )}
                 </Typography>
-                
-                <Grid container spacing={1} sx={{ mb: 2 }}>
-                  {FIELD_OPTIONS.map((option) => (
-                    <Grid item xs={6} md={4} key={option.value}>
-                      <Chip
-                        label={option.label}
-                        size="small"
-                        color={(mapping.sourceFields || []).includes(option.value) ? 'primary' : 'default'}
-                        onClick={() => handleSourceFieldToggle(index, option.value)}
-                        sx={{ 
-                          cursor: 'pointer',
-                          width: '100%',
-                          justifyContent: 'flex-start'
-                        }}
-                      />
-                    </Grid>
-                  ))}
-                </Grid>
+
+                {mapping.allowedSources !== undefined && mapping.allowedSources.length === 1 ? (
+                  <Box sx={{ mb: 2 }}>
+                    <Chip
+                      label={FIELD_OPTIONS.find(opt => opt.value === mapping.allowedSources![0])?.label}
+                      size="small"
+                      color={(mapping.sourceFields || []).includes(mapping.allowedSources![0]) ? 'primary' : 'default'}
+                      sx={{ justifyContent: 'flex-start' }}
+                    />
+                  </Box>
+                ) : (
+                  <Grid container spacing={1} sx={{ mb: 2 }}>
+                    {(() => {
+                      // Фільтруємо доступні чіпи для поточного маппінгу
+                      const availableOptions = FIELD_OPTIONS.filter(
+                        option => mapping.lockSources === false || mapping.allowedSources === undefined || mapping.allowedSources.includes(option.value)
+                      );
+
+                      // Сортуємо: спочатку обрані (в порядку sourceFields), потім необрані
+                      const sortedOptions = [...availableOptions].sort((a, b) => {
+                        const aSelected = (mapping.sourceFields || []).includes(a.value);
+                        const bSelected = (mapping.sourceFields || []).includes(b.value);
+                        const aIndex = (mapping.sourceFields || []).indexOf(a.value);
+                        const bIndex = (mapping.sourceFields || []).indexOf(b.value);
+
+                        if (aSelected && !bSelected) return -1;
+                        if (!aSelected && bSelected) return 1;
+                        if (aSelected && bSelected) return aIndex - bIndex;
+                        return 0;
+                      });
+
+                      // Обчислюємо фактичний порядковий номер обраних чіпів
+                      const selectedSources = (mapping.sourceFields || []).filter(s =>
+                        availableOptions.some(opt => opt.value === s)
+                      );
+
+                      return sortedOptions.map((option) => {
+                        const isSelected = (mapping.sourceFields || []).includes(option.value);
+                        // Фактичний порядковий номер серед обраних чіпів
+                        const selectedIndex = selectedSources.indexOf(option.value);
+                        const showNumber = selectedSources.length > 1 && isSelected;
+                        const label = showNumber ? `${selectedIndex + 1}. ${option.label}` : option.label;
+
+                        return (
+                          <Grid item xs={6} md={4} key={option.value}>
+                            <Chip
+                              label={label}
+                              size="small"
+                              color={isSelected ? 'primary' : 'default'}
+                              onClick={() => {
+                                // Блокуємо зміну джерел якщо встановлено lockSources в шаблоні
+                                if (fromTemplateId && mapping.lockSources) {
+                                  return;
+                                }
+                                handleSourceFieldToggle(index, option.value);
+                              }}
+                              sx={{
+                                cursor: (fromTemplateId && mapping.lockSources)
+                                  ? 'default'
+                                  : 'pointer',
+                                opacity: (fromTemplateId && mapping.lockSources)
+                                  ? 0.6
+                                  : 1,
+                                width: '100%',
+                                justifyContent: 'flex-start'
+                              }}
+                            />
+                          </Grid>
+                        );
+                      });
+                    })()}
+                  </Grid>
+                )}
 
                 {(mapping.sourceFields || []).length > 1 && (
                   <Box sx={{ mt: 2 }}>
@@ -1193,17 +1617,34 @@ export default function XmlExportConfigPage() {
                     ⚠️ Оберіть хоча б одне джерело даних
                   </Typography>
                 )}
+
+                {mapping.optional && (
+                  <Box sx={{ mt: 2 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <Typography variant="body2">Залишити порожнім:</Typography>
+                      <Chip
+                        label={mapping.skipField ? 'Так' : 'Ні'}
+                        size="small"
+                        color={mapping.skipField ? 'warning' : 'default'}
+                        onClick={() => handleFieldMappingChange(index, 'skipField', !mapping.skipField)}
+                        sx={{ cursor: 'pointer' }}
+                      />
+                    </Box>
+                  </Box>
+                )}
               </Paper>
             ))}
-            
-            <Button
-              variant="outlined"
-              startIcon={<AddIcon />}
-              onClick={handleAddFieldMapping}
-              fullWidth
-            >
-              Додати поле
-            </Button>
+
+            {!fromTemplateId && (
+              <Button
+                variant="outlined"
+                startIcon={<AddIcon />}
+                onClick={handleAddFieldMapping}
+                fullWidth
+              >
+                Додати поле
+              </Button>
+            )}
           </DialogContent>
           <DialogActions>
             <Button onClick={handleCloseDialog}>Скасувати</Button>
@@ -1225,7 +1666,8 @@ export default function XmlExportConfigPage() {
                 1. Створіть посилання нижче і скопіюйте повний URL.<br />
                 2. Вставте його в налаштуваннях маркетплейсу як «посилання на прайс / XML / автооновлення».<br />
                 3. Маркетплейс сам періодично звертатиметься до цього URL і отримуватиме актуальний каталог.<br />
-                4. Після синхронізації товарів фід оновлюється автоматично у фоні.
+                4. Після синхронізації товарів фід оновлюється автоматично у фоні.<br />
+                <strong>Важливо:</strong> для повного фіду спочатку натисніть «Оновити XML (увесь каталог)» на плитці конфігурації.
               </Typography>
             </Paper>
 
@@ -1250,9 +1692,23 @@ export default function XmlExportConfigPage() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {links.map((link) => (
+                  {links.map((link) => {
+                    const url = resolveLinkUrl(link);
+                    return (
                     <TableRow key={link._id}>
-                      <TableCell>{link.name}</TableCell>
+                      <TableCell>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                          {link.name}
+                          <Tooltip title="Редагувати назву">
+                            <IconButton
+                              size="small"
+                              onClick={() => handleOpenEditLinkDialog(link)}
+                            >
+                              <EditIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        </Box>
+                      </TableCell>
                       <TableCell>{link.description}</TableCell>
                       <TableCell>
                         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
@@ -1267,23 +1723,23 @@ export default function XmlExportConfigPage() {
                               borderRadius: 1,
                             }}
                           >
-                            {link.exportUrl || '—'}
+                            {url || '—'}
                           </Typography>
                           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                             <Tooltip title="Копіювати URL">
                               <IconButton
                                 size="small"
-                                onClick={() => link.exportUrl && handleCopyLink(link.exportUrl)}
-                                disabled={!link.exportUrl}
+                                onClick={() => handleCopyLink(url)}
+                                disabled={!url}
                               >
-                                <LinkIcon fontSize="small" />
+                                <ContentCopyIcon fontSize="small" />
                               </IconButton>
                             </Tooltip>
-                            <Tooltip title="Відкрити XML у новій вкладці">
+                            <Tooltip title="Відкрити XML фід">
                               <IconButton
                                 size="small"
-                                onClick={() => link.exportUrl && window.open(link.exportUrl, '_blank')}
-                                disabled={!link.exportUrl}
+                                onClick={() => handleOpenLinkXml(url)}
+                                disabled={!url}
                               >
                                 <OpenInNewIcon fontSize="small" />
                               </IconButton>
@@ -1291,8 +1747,8 @@ export default function XmlExportConfigPage() {
                             <Tooltip title="Завантажити XML файл">
                               <IconButton
                                 size="small"
-                                onClick={() => link.exportUrl && handleDownloadXmlByUrl(link.exportUrl)}
-                                disabled={!link.exportUrl}
+                                onClick={() => handleDownloadXmlByUrl(url, link.name)}
+                                disabled={!url}
                               >
                                 <DownloadIcon fontSize="small" />
                               </IconButton>
@@ -1314,7 +1770,8 @@ export default function XmlExportConfigPage() {
                         </IconButton>
                       </TableCell>
                     </TableRow>
-                  ))}
+                    );
+                  })}
                   {links.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={5}>
@@ -1439,6 +1896,113 @@ export default function XmlExportConfigPage() {
             <Button onClick={handleCloseCreateLinkDialog}>Скасувати</Button>
             <Button onClick={handleCreateLink} variant="contained">
               Створити
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Діалог редагування посилання */}
+        <Dialog open={openEditLinkDialog} onClose={handleCloseEditLinkDialog} maxWidth="md" fullWidth>
+          <DialogTitle>Редагувати посилання для маркетплейсу</DialogTitle>
+          <DialogContent>
+            <TextField
+              autoFocus
+              margin="dense"
+              label="Назва"
+              fullWidth
+              variant="outlined"
+              value={linkName}
+              onChange={(e) => setLinkName(e.target.value)}
+              placeholder="Наприклад: Avtopro.ua — повний каталог"
+              sx={{ mb: 2 }}
+            />
+            <TextField
+              margin="dense"
+              label="Опис"
+              fullWidth
+              variant="outlined"
+              multiline
+              rows={2}
+              value={linkDescription}
+              onChange={(e) => setLinkDescription(e.target.value)}
+              sx={{ mb: 2 }}
+            />
+            <TextField
+              margin="dense"
+              label="Базовий URL (опціонально)"
+              fullWidth
+              variant="outlined"
+              value={linkCustomBaseUrl}
+              onChange={(e) => setLinkCustomBaseUrl(e.target.value)}
+              placeholder="https://at-ua.vercel.app"
+              helperText="Якщо не заповнено, використовується поточний домен. Якщо посилання недоступні зовні - вкажіть ваш публічний домен."
+              sx={{ mb: 2 }}
+            />
+
+            <Accordion>
+              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                <Typography>Фільтри</Typography>
+              </AccordionSummary>
+              <AccordionDetails>
+                <Grid container spacing={2}>
+                  <Grid item xs={6}>
+                    <TextField
+                      label="Ліміт товарів"
+                      fullWidth
+                      variant="outlined"
+                      type="number"
+                      value={linkFilters.limit}
+                      onChange={(e) => setLinkFilters({ ...linkFilters, limit: e.target.value })}
+                    />
+                  </Grid>
+                  <Grid item xs={6}>
+                    <TextField
+                      label="Від номера"
+                      fullWidth
+                      variant="outlined"
+                      value={linkFilters.startFrom}
+                      onChange={(e) => setLinkFilters({ ...linkFilters, startFrom: e.target.value })}
+                    />
+                  </Grid>
+                  <Grid item xs={6}>
+                    <TextField
+                      label="До номера"
+                      fullWidth
+                      variant="outlined"
+                      value={linkFilters.endTo}
+                      onChange={(e) => setLinkFilters({ ...linkFilters, endTo: e.target.value })}
+                    />
+                  </Grid>
+                  <Grid item xs={6}>
+                    <FormControl fullWidth>
+                      <InputLabel>Тип фільтра</InputLabel>
+                      <Select
+                        value={linkFilters.filterBy}
+                        onChange={(e) => setLinkFilters({ ...linkFilters, filterBy: e.target.value })}
+                        label="Тип фільтра"
+                      >
+                        <MenuItem value="">Без фільтра</MenuItem>
+                        <MenuItem value="partNumber">За номером запчастини</MenuItem>
+                        <MenuItem value="crossNumber">За крос-номером</MenuItem>
+                      </Select>
+                    </FormControl>
+                  </Grid>
+                  <Grid item xs={12}>
+                    <TextField
+                      label="Значення фільтра"
+                      fullWidth
+                      variant="outlined"
+                      value={linkFilters.filterValue}
+                      onChange={(e) => setLinkFilters({ ...linkFilters, filterValue: e.target.value })}
+                    />
+                  </Grid>
+                </Grid>
+              </AccordionDetails>
+            </Accordion>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={handleCloseEditLinkDialog}>Скасувати</Button>
+            <Button onClick={handleUpdateLink} variant="contained">
+              Зберегти
             </Button>
           </DialogActions>
         </Dialog>
@@ -1609,6 +2173,43 @@ export default function XmlExportConfigPage() {
             </Button>
           </DialogActions>
         </Dialog>
+
+        <Menu
+          anchorEl={downloadMenu?.anchor ?? null}
+          open={Boolean(downloadMenu)}
+          onClose={() => setDownloadMenu(null)}
+        >
+          <MenuItem disabled>
+            <ListItemText primary="Завантажити XML" secondary={downloadMenu?.name} />
+          </MenuItem>
+          <Divider />
+          <MenuItem
+            onClick={() =>
+              downloadMenu && handleDownloadXml(downloadMenu.id, downloadMenu.name)
+            }
+          >
+            <ListItemIcon>
+              <DownloadIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText primary="Увесь каталог" secondary="Повний файл (може зайняти час)" />
+          </MenuItem>
+          {XML_PREVIEW_LIMITS.map((limit) => (
+            <MenuItem
+              key={`download-${limit}`}
+              onClick={() =>
+                downloadMenu && handleDownloadXml(downloadMenu.id, downloadMenu.name, limit)
+              }
+            >
+              <ListItemIcon>
+                <PreviewIcon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText
+                primary={`Прев'ю: перші ${limit}`}
+                secondary="Щоб подивитись структуру і поля"
+              />
+            </MenuItem>
+          ))}
+        </Menu>
       </Box>
     </Container>
   );

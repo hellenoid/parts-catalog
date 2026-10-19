@@ -1,8 +1,9 @@
-import type { Db, Document } from 'mongodb';
+import type { Db, Document, FindCursor } from 'mongodb';
 import { ObjectId } from 'mongodb';
 import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import path from 'path';
+import { connectToDatabase } from './mongodb';
 
 export interface FieldMapping {
   targetField: string;
@@ -11,6 +12,8 @@ export interface FieldMapping {
   mergeStrategy?: 'first' | 'concat' | 'concat-space' | 'priority';
   required?: boolean;
   dataType?: 'text' | 'number' | 'url' | 'image';
+  parentField?: string; // Батьківський тег для вкладених структур
+  skipField?: boolean; // Залишити порожнім у конфігурації
 }
 
 export interface XmlExportFilters {
@@ -19,6 +22,36 @@ export interface XmlExportFilters {
   endTo?: string;
   filterBy?: string;
   filterValue?: string;
+}
+
+/** Порожній {} і undefined мають давати ОДИН cache key (інакше публічний фід завжди cold → timeout). */
+export function normalizeXmlFilters(raw?: unknown): XmlExportFilters | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const src = raw as Record<string, unknown>;
+  const filters: XmlExportFilters = {};
+  const limitNum =
+    src.limit != null && src.limit !== '' ? Number(src.limit) : NaN;
+  if (Number.isFinite(limitNum) && limitNum > 0) filters.limit = Math.floor(limitNum);
+  if (src.startFrom != null && String(src.startFrom).trim()) {
+    filters.startFrom = String(src.startFrom).trim();
+  }
+  if (src.endTo != null && String(src.endTo).trim()) {
+    filters.endTo = String(src.endTo).trim();
+  }
+  if (src.filterBy != null && String(src.filterBy).trim()) {
+    filters.filterBy = String(src.filterBy).trim();
+  }
+  if (src.filterValue != null && String(src.filterValue).trim()) {
+    filters.filterValue = String(src.filterValue).trim();
+  }
+  return Object.keys(filters).length > 0 ? filters : undefined;
+}
+
+export class XmlExportColdCacheError extends Error {
+  constructor(message = 'XML cache is cold; rebuild scheduled') {
+    super(message);
+    this.name = 'XmlExportColdCacheError';
+  }
 }
 
 export interface XmlExportConfigLike {
@@ -45,11 +78,138 @@ type MemoryCacheEntry = {
 const memoryCache = new Map<string, MemoryCacheEntry>();
 const rebuildInFlight = new Set<string>();
 
+type GenerationRegistry = Map<string, Set<AbortController>>;
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __xmlGenerationAbortByConfig: GenerationRegistry | undefined;
+}
+
+function getGenerationRegistry(): GenerationRegistry {
+  if (!globalThis.__xmlGenerationAbortByConfig) {
+    globalThis.__xmlGenerationAbortByConfig = new Map();
+  }
+  return globalThis.__xmlGenerationAbortByConfig;
+}
+
+/**
+ * Зупиняє ВСІ активні generateXmlExport для конфіга (refresh, warm, background, links).
+ * Саме тому після «Скасувати» у терміналі більше не має з’являтись XML export built.
+ */
+export function abortXmlGenerationsForConfig(configId: string) {
+  const registry = getGenerationRegistry();
+  const set = registry.get(configId);
+  if (!set) return 0;
+  let n = 0;
+  for (const controller of set) {
+    if (!controller.signal.aborted) {
+      controller.abort();
+      n += 1;
+    }
+  }
+  registry.delete(configId);
+  console.log(`[xml-gen] aborted ${n} in-flight generation(s) for config=${configId}`);
+  return n;
+}
+
+function registerGeneration(configId: string, external?: AbortSignal): AbortController {
+  const registry = getGenerationRegistry();
+  const controller = new AbortController();
+  let set = registry.get(configId);
+  if (!set) {
+    set = new Set();
+    registry.set(configId, set);
+  }
+  set.add(controller);
+
+  if (external) {
+    if (external.aborted) {
+      controller.abort();
+    } else {
+      external.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+  }
+
+  return controller;
+}
+
+function unregisterGeneration(configId: string, controller: AbortController) {
+  const registry = getGenerationRegistry();
+  const set = registry.get(configId);
+  if (!set) return;
+  set.delete(controller);
+  if (set.size === 0) registry.delete(configId);
+}
+
 export type GenerateXmlOptions = {
   forceRefresh?: boolean;
   /** Для публічних фідів маркетплейсів: віддати останній файл одразу, оновити у фоні */
   staleWhileRevalidate?: boolean;
+  /** Дозволяє перервати довгу генерацію (скасування оновлення XML) */
+  signal?: AbortSignal;
+  /**
+   * Лише читати кеш — без генерації.
+   * Для warm=1 на сторінці адмінки: не запускати 70k-товарний rebuild у фоні.
+   */
+  cacheOnly?: boolean;
+  /**
+   * Якщо кешу немає — не блокувати запит на 5–10 хв, а запланувати rebuild у фоні
+   * і кинути XmlExportColdCacheError (для публічного URL у браузері).
+   */
+  backgroundIfCold?: boolean;
 };
+
+export class XmlExportAbortedError extends Error {
+  constructor(message = 'XML export aborted') {
+    super(message);
+    this.name = 'XmlExportAbortedError';
+  }
+}
+
+function throwIfAborted(signal?: AbortSignal) {
+  if (signal?.aborted) {
+    throw new XmlExportAbortedError();
+  }
+}
+
+/** toArray з миттєвим скасуванням через cursor.close() при abort. */
+async function cursorToArrayWithAbort<T extends Document>(
+  cursor: FindCursor<T>,
+  signal?: AbortSignal
+): Promise<T[]> {
+  throwIfAborted(signal);
+  if (!signal) {
+    return cursor.toArray();
+  }
+
+  return new Promise<T[]>((resolve, reject) => {
+    const onAbort = () => {
+      void cursor.close().catch(() => undefined);
+      reject(new XmlExportAbortedError());
+    };
+
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    cursor
+      .toArray()
+      .then((docs) => {
+        signal.removeEventListener('abort', onAbort);
+        if (signal.aborted) {
+          reject(new XmlExportAbortedError());
+          return;
+        }
+        resolve(docs);
+      })
+      .catch((err) => {
+        signal.removeEventListener('abort', onAbort);
+        if (signal.aborted || (err instanceof Error && /cursor|closed|killed/i.test(err.message))) {
+          reject(new XmlExportAbortedError());
+          return;
+        }
+        reject(err);
+      });
+  });
+}
 
 function escapeXml(unsafe: unknown): string {
   if (unsafe === null || unsafe === undefined) return '';
@@ -70,7 +230,8 @@ function xmlElement(tag: string, content: unknown): string {
 
 function normalizeNumber(num: string): string {
   if (!num) return '';
-  return num.replace(/[-\s]/g, '').toUpperCase();
+  // Видаляємо всі не-алфавітно-цифрові символи, залишаємо тільки букви та цифри
+  return num.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 }
 
 function collectSourceFields(fieldMappings: FieldMapping[]): string[] {
@@ -98,17 +259,27 @@ function buildPartsProjection(sourceFields: string[]): Document {
   };
 
   for (const field of sourceFields) {
-    if (field.startsWith('oe_')) continue;
+    // Пропускаємо oe_ поля, крім oe_nameUA та oe_nameRU (для них потрібен fallback)
+    if (field.startsWith('oe_') && field !== 'oe_nameUA' && field !== 'oe_nameRU') continue;
 
     if (field === 'availability.free') {
       projection['availability.free'] = 1;
-    } else if (field === 'nameUA') {
+    } else if (field === 'name') {
+      projection.name = 1;
+    } else if (field === 'nameUa') {
       projection.nameUA = 1;
       projection.nameUa = 1;
       projection.name = 1;
-    } else if (field === 'nameRU') {
-      projection.nameRU = 1;
+    } else if (field === 'oe_nameUA') {
+      // oe_nameUA береться з OE каталогу, але потрібен fallback з основного каталогу
+      projection.nameUA = 1;
+      projection.nameUa = 1;
+      continue;
+    } else if (field === 'oe_nameRU') {
+      // oe_nameRU береться з OE каталогу, але потрібен fallback з основного каталогу
       projection.name = 1;
+      projection.nameRU = 1;
+      continue;
     } else if (field === 'manufacturerNumberClean') {
       projection.manufacturerNumber = 1;
     } else if (field === 'crossNumbersClean') {
@@ -133,10 +304,16 @@ function buildPartsProjection(sourceFields: string[]): Document {
 }
 
 function buildOeProjection(sourceFields: string[]): Document {
-  const projection: Document = { partNumber: 1 };
+  const projection: Document = {
+    partNumber: 1,
+    name: 1,
+    nameUA: 1,
+    nameRU: 1,
+  };
   for (const field of sourceFields) {
     if (field.startsWith('oe_')) {
-      projection[field.replace(/^oe_/, '').replace(/Clean$/, '')] = 1;
+      const fieldName = field.replace(/^oe_/, '').replace(/Clean$/, '');
+      projection[fieldName] = 1;
     }
   }
   return projection;
@@ -147,14 +324,11 @@ function getValue(col: string, partData: any, oeData?: any): unknown {
     case 'availability.free':
       return partData.availability?.free ?? 0;
     case 'manufacturerNumber':
-      // Fallback: щоб <article> не був порожнім, якщо артикул відсутній
-      return (
-        partData.manufacturerNumber ||
-        partData.partNumber ||
-        partData.catalogNumber ||
-        partData.itemNumber ||
-        ''
-      );
+      // Тільки manufacturerNumber — без fallback на itemNumber/catalogNumber/partNumber
+      {
+        const mfr = String(partData.manufacturerNumber ?? '').trim();
+        return mfr;
+      }
     case 'condition': {
       const condition = partData.condition || '';
       const lower = condition.toLowerCase();
@@ -190,10 +364,30 @@ function getValue(col: string, partData: any, oeData?: any): unknown {
         .join(' ');
     case 'brand':
       return partData.brand || oeData?.brand || '';
-    case 'nameUA':
-      return partData.nameUA || partData.nameUa || oeData?.nameUA || partData.name || '';
-    case 'nameRU':
-      return partData.nameRU || oeData?.nameRU || partData.name || '';
+    case 'name':
+      // Тільки з основного каталогу (parts)
+      return partData.name || '';
+    case 'nameUa':
+      // Тільки з основного каталогу (parts)
+      return partData.nameUa || '';
+    case 'oe_nameUA':
+      // Пріоритетно з OE каталогу (part-references) при збігу partNumber
+      // Якщо oeData знайдено і має nameUA → повертаємо тільки OE назву
+      // Якщо oeData не знайдено або немає nameUA → fallback на основний каталог (тільки українські варіанти)
+      if (oeData) {
+        if (oeData.nameUA) return oeData.nameUA;
+        if (oeData.name) return oeData.name;
+      }
+      return partData.nameUa || partData.nameUA || '';
+    case 'oe_nameRU':
+      // Пріоритетно з OE каталогу (part-references) при збігу partNumber
+      // Якщо oeData знайдено і має nameRU → повертаємо тільки OE назву
+      // Якщо oeData не знайдено або немає nameRU → fallback на основний каталог (тільки російські варіанти)
+      if (oeData) {
+        if (oeData.nameRU) return oeData.nameRU;
+        if (oeData.name) return oeData.name;
+      }
+      return partData.name || '';
     case 'make':
       return partData.make || partData.brand || oeData?.make || '';
     case 'images': {
@@ -210,6 +404,54 @@ function getValue(col: string, partData: any, oeData?: any): unknown {
       return Array.isArray(value) ? value.join(', ') : value;
     }
   }
+}
+
+/** Порожній / лише пробіли — вважаємо відсутнім (для mergeStrategy first). */
+function isEmptyValue(v: unknown): boolean {
+  if (v == null) return true;
+  if (typeof v === 'string') return v.trim() === '';
+  return false;
+}
+
+/** Значення одного маппінгу; skipField сюди не входить — обробляється окремо. */
+function resolveMappingValue(
+  mapping: FieldMapping,
+  part: any,
+  oePart: any
+): unknown {
+  let value: unknown = '';
+
+  if (mapping.sourceFields?.length) {
+    const values: unknown[] = [];
+    const seenFields = new Set<string>();
+
+    for (const sourceField of mapping.sourceFields) {
+      // Пропускаємо дублікати джерел
+      if (seenFields.has(sourceField)) continue;
+      seenFields.add(sourceField);
+
+      const v = getValue(sourceField, part, oePart);
+      // Додаємо непорожні значення
+      if (!isEmptyValue(v)) values.push(v);
+    }
+    if (values.length > 0) {
+      value =
+        mapping.mergeStrategy === 'concat'
+          ? values.join('')
+          : mapping.mergeStrategy === 'concat-space'
+            ? values.join(' ')
+            : values[0];
+    }
+  } else if (mapping.sourceField) {
+    value = getValue(mapping.sourceField, part, oePart);
+  }
+
+  if (mapping.dataType === 'number' && !isEmptyValue(value)) {
+    const numValue = parseFloat(String(value));
+    if (!isNaN(numValue)) value = String(numValue);
+  }
+
+  return value == null ? '' : value;
 }
 
 function matchesFilters(part: any, filters?: XmlExportFilters): boolean {
@@ -249,68 +491,216 @@ function renderPartXml(
   fieldMappings: FieldMapping[],
   itemElement: string
 ): string {
-  const oePart =
-    oePartsMap && oePartsMap.size > 0
-      ? oePartsMap.get(normalizeNumber(part.manufacturerNumber || part.partNumber || ''))
-      : null;
+  const manufacturerNumber = part.manufacturerNumber || '';
+  const partNumber = part.partNumber || '';
+  const catalogNumber = part.catalogNumber || '';
+
+  // Спробуємо знайти OE дані за кількома варіантами номерів
+  let oePart: any = null;
+  if (oePartsMap && oePartsMap.size > 0) {
+    // Пробуємо всі варіанти номерів
+    const numbersToTry = [
+      manufacturerNumber,
+      partNumber,
+      catalogNumber,
+      normalizeNumber(manufacturerNumber),
+      normalizeNumber(partNumber),
+      normalizeNumber(catalogNumber),
+    ].filter(Boolean);
+
+    for (const num of numbersToTry) {
+      oePart = oePartsMap.get(num);
+      if (oePart) break;
+    }
+  }
+
+
 
   let xml = `  <${itemElement}>\n`;
 
+  // Розділяємо поля на дві групи: без батьківського тега та з батьківським тегом
+  const topLevelFields: FieldMapping[] = [];
+  const nestedFieldsMap = new Map<string, FieldMapping[]>();
+
   for (const mapping of fieldMappings) {
-    let value: unknown = '';
+    if (mapping.parentField) {
+      if (!nestedFieldsMap.has(mapping.parentField)) {
+        nestedFieldsMap.set(mapping.parentField, []);
+      }
+      nestedFieldsMap.get(mapping.parentField)!.push(mapping);
+    } else {
+      topLevelFields.push(mapping);
+    }
+  }
 
-    if (mapping.sourceFields?.length) {
-      const values: unknown[] = [];
-      for (const sourceField of mapping.sourceFields) {
-        const v = getValue(sourceField, part, oePart);
-        if (v !== '' && v != null) values.push(v);
-      }
-      if (values.length > 0) {
-        value =
-          mapping.mergeStrategy === 'concat'
-            ? values.join('')
-            : mapping.mergeStrategy === 'concat-space'
-              ? values.join(' ')
-              : values[0];
-      }
-    } else if (mapping.sourceField) {
-      value = getValue(mapping.sourceField, part, oePart);
+  // Спочатку виводимо поля верхнього рівня
+  for (const mapping of topLevelFields) {
+    // «Залишити порожнім» = не додавати тег взагалі
+    if (mapping.skipField) {
+      continue;
     }
 
-    if (mapping.dataType === 'number' && value !== '' && value != null) {
-      const numValue = parseFloat(String(value));
-      if (!isNaN(numValue)) value = String(numValue);
-    }
+    const value = resolveMappingValue(mapping, part, oePart);
 
     if (mapping.targetField === 'condition' && value) {
       const lower = String(value).toLowerCase();
       if (lower.includes('нова') || lower.includes('new')) continue;
     }
 
-    // Нормалізуємо null/undefined до порожнього рядка — завжди <tag></tag>
-    const content = value == null ? '' : value;
-    xml += `    ${xmlElement(mapping.targetField, content)}\n`;
+    xml += `    ${xmlElement(mapping.targetField, value)}\n`;
+  }
+
+  // Вкладені теги (напр. details → description + image). skipField кожного поля незалежний.
+  for (const [parentTag, fields] of nestedFieldsMap) {
+    xml += `    <${parentTag}>\n`;
+    for (const mapping of fields) {
+      if (mapping.skipField) {
+        continue;
+      }
+      xml += `      ${xmlElement(mapping.targetField, resolveMappingValue(mapping, part, oePart))}\n`;
+    }
+    xml += `    </${parentTag}>\n`;
   }
 
   xml += `  </${itemElement}>\n`;
   return xml;
 }
 
-async function loadOePartsMap(db: Db, sourceFields: string[]): Promise<Map<string, any>> {
+async function loadOePartsMap(
+  db: Db,
+  sourceFields: string[],
+  signal?: AbortSignal
+): Promise<Map<string, any>> {
   const oePartsMap = new Map<string, any>();
   if (!needsOeData(sourceFields)) return oePartsMap;
 
-  const oeParts = await db
+  throwIfAborted(signal);
+
+  // Батчами — щоб abort не чекав повного toArray() на всій колекції
+  const cursor = db
     .collection('partreferences')
-    .find({}, { projection: buildOeProjection(sourceFields) })
-    .toArray();
+    .find({}, { projection: buildOeProjection(sourceFields), batchSize: 1500 });
+
+  const onAbort = () => {
+    void cursor.close().catch(() => undefined);
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+
+  try {
+    let n = 0;
+    for await (const part of cursor) {
+      if (n % 300 === 0) throwIfAborted(signal);
+      n += 1;
+      if (!part.partNumber) continue;
+
+      const normalized = normalizeNumber(part.partNumber);
+      // Зберігаємо за нормалізованим номером
+      if (normalized && !oePartsMap.has(normalized)) oePartsMap.set(normalized, part);
+      // Зберігаємо за оригінальним номером
+      if (part.partNumber && !oePartsMap.has(part.partNumber)) {
+        oePartsMap.set(part.partNumber, part);
+      }
+      // Зберігаємо за оригінальним номером в нижньому регістрі
+      if (part.partNumber && !oePartsMap.has(part.partNumber.toLowerCase())) {
+        oePartsMap.set(part.partNumber.toLowerCase(), part);
+      }
+    }
+  } catch (error) {
+    throwIfAborted(signal);
+    throw error;
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+    await cursor.close().catch(() => undefined);
+  }
+
+  throwIfAborted(signal);
+  console.log(`[oe-data] Loaded ${oePartsMap.size} OE parts into map (full scan)`);
+  return oePartsMap;
+}
+
+/** OE лише для номерів з обмеженої вибірки (прев'ю) — без скану всієї колекції. */
+async function loadOePartsMapForParts(
+  db: Db,
+  sourceFields: string[],
+  parts: any[],
+  signal?: AbortSignal
+): Promise<Map<string, any>> {
+  const oePartsMap = new Map<string, any>();
+  if (!needsOeData(sourceFields) || parts.length === 0) return oePartsMap;
+
+  throwIfAborted(signal);
+
+  const rawNumbers = new Set<string>();
+  for (const part of parts) {
+    if (part.manufacturerNumber) rawNumbers.add(String(part.manufacturerNumber));
+    if (part.partNumber) rawNumbers.add(String(part.partNumber));
+    if (part.catalogNumber) rawNumbers.add(String(part.catalogNumber));
+  }
+  if (rawNumbers.size === 0) return oePartsMap;
+
+  const list = Array.from(rawNumbers);
+  const oeParts = await cursorToArrayWithAbort(
+    db
+      .collection('partreferences')
+      .find(
+        { partNumber: { $in: list } },
+        { projection: buildOeProjection(sourceFields), batchSize: 500 }
+      ),
+    signal
+  );
 
   for (const part of oeParts) {
     if (!part.partNumber) continue;
     const normalized = normalizeNumber(part.partNumber);
+    // Зберігаємо за нормалізованим номером
     if (normalized && !oePartsMap.has(normalized)) oePartsMap.set(normalized, part);
+    // Зберігаємо за оригінальним номером
+    if (part.partNumber && !oePartsMap.has(part.partNumber)) {
+      oePartsMap.set(part.partNumber, part);
+    }
+    // Зберігаємо за оригінальним номером в нижньому регістрі
+    if (part.partNumber && !oePartsMap.has(part.partNumber.toLowerCase())) {
+      oePartsMap.set(part.partNumber.toLowerCase(), part);
+    }
   }
+
+  throwIfAborted(signal);
+  console.log(`[oe-data] Loaded ${oePartsMap.size} OE parts for ${parts.length} parts (preview), searched ${list.length} unique numbers`);
   return oePartsMap;
+}
+
+/** Швидка вибірка для прев'ю: останні N документів, потім той самий sort що в повному експорті. */
+async function fetchPartsLimited(
+  db: Db,
+  collectionName: string,
+  projection: Document,
+  limit: number,
+  signal?: AbortSignal
+): Promise<any[]> {
+  throwIfAborted(signal);
+  const col = db.collection(collectionName);
+  // Беремо з запасом (новіші за _id), далі сортуємо як у повному експорті
+  const fetchLimit = Math.min(Math.max(limit * 3, limit), 5000);
+  const docs = await cursorToArrayWithAbort(
+    col.find({}, { projection, batchSize: 500 }).sort({ _id: -1 }).limit(fetchLimit),
+    signal
+  );
+  throwIfAborted(signal);
+
+  docs.sort((a, b) => {
+    const aNum = parseInt(String(a.itemNumber || a.catalogNumber || '0'), 10) || 0;
+    const bNum = parseInt(String(b.itemNumber || b.catalogNumber || '0'), 10) || 0;
+    if (bNum !== aNum) return bNum - aNum;
+    return String(b._id).localeCompare(String(a._id));
+  });
+  return docs.slice(0, limit);
+}
+
+function canUseLimitedFetch(filters?: XmlExportFilters): number | null {
+  const limit = filters?.limit && filters.limit > 0 ? filters.limit : null;
+  if (!limit || limit > 2000) return null;
+  if (filters?.filterBy || filters?.startFrom || filters?.endTo) return null;
+  return limit;
 }
 
 function splitObjectIdRange(firstId: ObjectId, lastId: ObjectId, parts: number) {
@@ -330,7 +720,13 @@ function splitObjectIdRange(firstId: ObjectId, lastId: ObjectId, parts: number) 
   return bounds;
 }
 
-async function fetchPartsParallel(db: Db, collectionName: string, projection: Document): Promise<any[]> {
+async function fetchPartsParallel(
+  db: Db,
+  collectionName: string,
+  projection: Document,
+  signal?: AbortSignal
+): Promise<any[]> {
+  throwIfAborted(signal);
   const col = db.collection(collectionName);
   const [first] = await col.find({}, { projection: { _id: 1 } }).sort({ _id: 1 }).limit(1).toArray();
   const [last] = await col.find({}, { projection: { _id: 1 } }).sort({ _id: -1 }).limit(1).toArray();
@@ -339,19 +735,30 @@ async function fetchPartsParallel(db: Db, collectionName: string, projection: Do
 
   const bounds = splitObjectIdRange(first._id as ObjectId, last._id as ObjectId, PARALLEL_WORKERS);
 
-  const batches = await Promise.all(
-    bounds.map(({ from, to }, i) =>
-      col
-        .find(
-          i === PARALLEL_WORKERS - 1
-            ? { _id: { $gte: from, $lte: last._id } }
-            : { _id: { $gte: from, $lt: to } },
-          { projection }
-        )
-        .toArray()
-    )
-  );
+  const fetchBound = (from: ObjectId, to: ObjectId, i: number) => {
+    const cursor = col.find(
+      i === PARALLEL_WORKERS - 1
+        ? { _id: { $gte: from, $lte: last._id } }
+        : { _id: { $gte: from, $lt: to } },
+      { projection, batchSize: 1500 }
+    );
+    return cursorToArrayWithAbort(cursor, signal);
+  };
 
+  let batches: any[][];
+  if (signal) {
+    // Послідовно — скасування між батчами + cursor.close при abort
+    batches = [];
+    for (let i = 0; i < bounds.length; i++) {
+      throwIfAborted(signal);
+      const { from, to } = bounds[i];
+      batches.push(await fetchBound(from, to, i));
+    }
+  } else {
+    batches = await Promise.all(bounds.map(({ from, to }, i) => fetchBound(from, to, i)));
+  }
+
+  throwIfAborted(signal);
   const parts = batches.flat();
   // Нові товари зверху (як у старому експорті / зручно перевіряти)
   parts.sort((a, b) => {
@@ -401,13 +808,14 @@ export async function getPartsDataVersion(db: Db): Promise<string> {
 function buildCacheKey(config: XmlExportConfigLike, filters?: XmlExportFilters): string {
   const configId = String(config._id || 'unknown');
   const updated = config.updatedAt ? new Date(config.updatedAt).getTime() : 0;
+  const normalized = normalizeXmlFilters(filters) || null;
   const payload = JSON.stringify({
     configId,
     updated,
     rootElement: config.rootElement,
     itemElement: config.itemElement,
     fieldMappings: config.fieldMappings,
-    filters: filters || null,
+    filters: normalized,
   });
   return createHash('sha1').update(payload).digest('hex');
 }
@@ -486,19 +894,49 @@ export async function invalidateXmlExportCache() {
   }
 }
 
+export async function invalidateConfigCache(configId: string) {
+  const db = await connectToDatabase();
+  if (!db) return;
+
+  try {
+    const config = await db.collection('xmlExportConfigs').findOne({ _id: new ObjectId(configId) });
+    if (!config) return;
+
+    const cacheKey = buildCacheKey(config, undefined);
+    memoryCache.delete(cacheKey);
+
+    try {
+      await ensureCacheDir();
+      await Promise.all([
+        fs.unlink(path.join(CACHE_DIR, `${cacheKey}.xml`)).catch(() => undefined),
+        fs.unlink(path.join(CACHE_DIR, `${cacheKey}.json`)).catch(() => undefined),
+      ]);
+    } catch {
+      // ignore
+    }
+
+    console.log(`Cache invalidated for config ${configId}`);
+  } catch (error) {
+    console.error('Error invalidating config cache:', error);
+  }
+}
+
 function buildXmlFromParts(
   parts: any[],
   fieldMappings: FieldMapping[],
   rootElement: string,
   itemElement: string,
-  oePartsMap: Map<string, any> | null
+  oePartsMap: Map<string, any> | null,
+  signal?: AbortSignal
 ): string {
   const chunks = new Array<string>(parts.length + 3);
   chunks[0] = '<?xml version="1.0" encoding="UTF-8"?>\n';
   chunks[1] = `<${rootElement}>\n`;
   for (let i = 0; i < parts.length; i++) {
+    if (i % 500 === 0) throwIfAborted(signal);
     chunks[i + 2] = renderPartXml(parts[i], oePartsMap, fieldMappings, itemElement);
   }
+  throwIfAborted(signal);
   chunks[parts.length + 2] = `</${rootElement}>\n`;
   return chunks.join('');
 }
@@ -513,117 +951,184 @@ export async function generateXmlExport(
   config: XmlExportConfigLike,
   filters?: XmlExportFilters,
   options?: GenerateXmlOptions
-): Promise<{ xml: string; fromCache: boolean; stale?: boolean; generatedAt: number; dataVersion: string }> {
-  const cacheKey = buildCacheKey(config, filters);
-  const now = Date.now();
-  const dataVersion = await getPartsDataVersion(db);
+): Promise<{
+  xml: string;
+  fromCache: boolean;
+  stale?: boolean;
+  skipped?: boolean;
+  generatedAt: number;
+  dataVersion: string;
+}> {
+  const configId = String(config._id || 'unknown');
+  const genController = registerGeneration(configId, options?.signal);
+  const signal = genController.signal;
 
-  if (!options?.forceRefresh) {
-    const mem = memoryCache.get(cacheKey);
-    if (
-      mem &&
-      now - mem.generatedAt < CACHE_TTL_MS &&
-      mem.dataVersion === dataVersion
-    ) {
-      return {
-        xml: mem.xml,
-        fromCache: true,
-        generatedAt: mem.generatedAt,
-        dataVersion: mem.dataVersion,
-      };
-    }
+  try {
+    throwIfAborted(signal);
 
-    const disk = await readDiskCache(cacheKey, dataVersion);
-    if (disk) {
-      memoryCache.set(cacheKey, {
-        xml: disk.xml,
-        generatedAt: disk.generatedAt,
-        key: cacheKey,
-        dataVersion,
-      });
-      return {
-        xml: disk.xml,
-        fromCache: true,
-        generatedAt: disk.generatedAt,
-        dataVersion,
-      };
-    }
+    const cacheKey = buildCacheKey(config, filters);
+    const now = Date.now();
+    const dataVersion = await getPartsDataVersion(db);
+    throwIfAborted(signal);
 
-    if (options?.staleWhileRevalidate) {
-      const staleMem =
-        mem && mem.xml
-          ? mem
-          : null;
-      const staleDisk = staleMem ? null : await readStaleDiskCache(cacheKey);
-      const stale = staleMem
-        ? {
-            xml: staleMem.xml,
-            generatedAt: staleMem.generatedAt,
-            dataVersion: staleMem.dataVersion,
-          }
-        : staleDisk;
-
-      if (stale?.xml) {
-        scheduleBackgroundRebuild(db, config, filters, cacheKey);
+    if (!options?.forceRefresh) {
+      const mem = memoryCache.get(cacheKey);
+      if (
+        mem &&
+        now - mem.generatedAt < CACHE_TTL_MS &&
+        mem.dataVersion === dataVersion
+      ) {
         return {
-          xml: stale.xml,
+          xml: mem.xml,
           fromCache: true,
-          stale: true,
-          generatedAt: stale.generatedAt,
-          dataVersion: stale.dataVersion || dataVersion,
+          generatedAt: mem.generatedAt,
+          dataVersion: mem.dataVersion,
         };
       }
+
+      const disk = await readDiskCache(cacheKey, dataVersion);
+      if (disk) {
+        memoryCache.set(cacheKey, {
+          xml: disk.xml,
+          generatedAt: disk.generatedAt,
+          key: cacheKey,
+          dataVersion,
+        });
+        return {
+          xml: disk.xml,
+          fromCache: true,
+          generatedAt: disk.generatedAt,
+          dataVersion,
+        };
+      }
+
+      if (options?.cacheOnly) {
+        return {
+          xml: '',
+          fromCache: false,
+          skipped: true,
+          generatedAt: now,
+          dataVersion,
+        };
+      }
+
+      if (options?.staleWhileRevalidate) {
+        const staleMem = mem && mem.xml ? mem : null;
+        const staleDisk = staleMem ? null : await readStaleDiskCache(cacheKey);
+        const stale = staleMem
+          ? {
+              xml: staleMem.xml,
+              generatedAt: staleMem.generatedAt,
+              dataVersion: staleMem.dataVersion,
+            }
+          : staleDisk;
+
+        if (stale?.xml) {
+          scheduleBackgroundRebuild(db, config, filters, cacheKey);
+          return {
+            xml: stale.xml,
+            fromCache: true,
+            stale: true,
+            generatedAt: stale.generatedAt,
+            dataVersion: stale.dataVersion || dataVersion,
+          };
+        }
+      }
+
+      // Немає жодного кешу — не тримаємо браузер 5–10 хв (timeout)
+      if (options?.backgroundIfCold) {
+        scheduleBackgroundRebuild(db, config, filters, cacheKey);
+        throw new XmlExportColdCacheError();
+      }
+    } else if (options?.cacheOnly) {
+      // forceRefresh + cacheOnly не має сенсу — нічого не будуємо
+      return {
+        xml: '',
+        fromCache: false,
+        skipped: true,
+        generatedAt: now,
+        dataVersion,
+      };
     }
+
+    const started = Date.now();
+    const fieldMappings = config.fieldMappings || [];
+    const sourceFields = collectSourceFields(fieldMappings);
+    const projection = buildPartsProjection(sourceFields);
+    const rootElement = config.rootElement || 'catalog';
+    const itemElement = config.itemElement || 'item';
+    const limit = filters?.limit && filters.limit > 0 ? filters.limit : undefined;
+
+    if (filters?.filterBy === 'crossNumber') {
+      projection.crossNumbers = 1;
+    }
+
+    projection.itemNumber = 1;
+    projection.catalogNumber = 1;
+
+    const previewLimit = canUseLimitedFetch(filters);
+
+    console.log(
+      `[xml-gen] building config=${configId} cacheKey=${cacheKey.slice(0, 8)}… force=${Boolean(options?.forceRefresh)} previewLimit=${previewLimit ?? 'full'}`
+    );
+
+    const sample = await db.collection('parts').findOne({}, { projection: { _id: 1 } });
+    throwIfAborted(signal);
+    const partsCollection = sample ? 'parts' : 'partreferences';
+
+    let parts: any[];
+    let oePartsMap: Map<string, any>;
+
+    if (previewLimit) {
+      // Прев'ю: не скануємо всі 70k — лише обмежену вибірку
+      parts = await fetchPartsLimited(db, partsCollection, projection, previewLimit, signal);
+      throwIfAborted(signal);
+      oePartsMap = await loadOePartsMapForParts(db, sourceFields, parts, signal);
+    } else {
+      oePartsMap = await loadOePartsMap(db, sourceFields, signal);
+      throwIfAborted(signal);
+      parts = await fetchPartsParallel(db, partsCollection, projection, signal);
+      throwIfAborted(signal);
+
+      if (filters) {
+        parts = parts.filter((part) => matchesFilters(part, filters));
+      }
+      if (limit) {
+        parts = parts.slice(0, limit);
+      }
+    }
+
+    const oeMapOrNull = oePartsMap.size > 0 ? oePartsMap : null;
+    console.log(`[xml-gen] Building XML for ${parts.length} parts with ${oePartsMap.size} OE entries`);
+
+    const xml = buildXmlFromParts(
+      parts,
+      fieldMappings,
+      rootElement,
+      itemElement,
+      oeMapOrNull,
+      signal
+    );
+    throwIfAborted(signal);
+    const generatedAt = Date.now();
+    const freshVersion = await getPartsDataVersion(db);
+
+    memoryCache.set(cacheKey, {
+      xml,
+      generatedAt,
+      key: cacheKey,
+      dataVersion: freshVersion,
+    });
+    void writeDiskCache(cacheKey, xml, freshVersion);
+
+    console.log(
+      `XML export built: ${parts.length} parts, ${Buffer.byteLength(xml)} bytes, ${generatedAt - started}ms, version=${freshVersion}`
+    );
+
+    return { xml, fromCache: false, generatedAt, dataVersion: freshVersion };
+  } finally {
+    unregisterGeneration(configId, genController);
   }
-
-  const started = Date.now();
-  const fieldMappings = config.fieldMappings || [];
-  const sourceFields = collectSourceFields(fieldMappings);
-  const projection = buildPartsProjection(sourceFields);
-  const rootElement = config.rootElement || 'catalog';
-  const itemElement = config.itemElement || 'item';
-  const limit = filters?.limit && filters.limit > 0 ? filters.limit : undefined;
-
-  if (filters?.filterBy === 'crossNumber') {
-    projection.crossNumbers = 1;
-  }
-
-  projection.itemNumber = 1;
-  projection.catalogNumber = 1;
-
-  const [oePartsMap, sample] = await Promise.all([
-    loadOePartsMap(db, sourceFields),
-    db.collection('parts').findOne({}, { projection: { _id: 1 } }),
-  ]);
-
-  const partsCollection = sample ? 'parts' : 'partreferences';
-  let parts = await fetchPartsParallel(db, partsCollection, projection);
-
-  if (filters) {
-    parts = parts.filter((part) => matchesFilters(part, filters));
-  }
-  if (limit) {
-    parts = parts.slice(0, limit);
-  }
-
-  const oeMapOrNull = oePartsMap.size > 0 ? oePartsMap : null;
-  const xml = buildXmlFromParts(parts, fieldMappings, rootElement, itemElement, oeMapOrNull);
-  const generatedAt = Date.now();
-  const freshVersion = await getPartsDataVersion(db);
-
-  memoryCache.set(cacheKey, {
-    xml,
-    generatedAt,
-    key: cacheKey,
-    dataVersion: freshVersion,
-  });
-  void writeDiskCache(cacheKey, xml, freshVersion);
-
-  console.log(
-    `XML export built: ${parts.length} parts, ${Buffer.byteLength(xml)} bytes, ${generatedAt - started}ms, version=${freshVersion}`
-  );
-
-  return { xml, fromCache: false, generatedAt, dataVersion: freshVersion };
 }
 
 function scheduleBackgroundRebuild(
@@ -634,10 +1139,24 @@ function scheduleBackgroundRebuild(
 ) {
   if (rebuildInFlight.has(cacheKey)) return;
   rebuildInFlight.add(cacheKey);
-  void generateXmlExport(db, config, filters, { forceRefresh: true })
-    .then(() => console.log(`XML feed background refresh done: ${cacheKey}`))
-    .catch((error) => console.error(`XML feed background refresh failed: ${cacheKey}`, error))
-    .finally(() => rebuildInFlight.delete(cacheKey));
+
+  // setTimeout(0) від’єднує від HTTP-запиту — інакше вкладка «вічно вантажить»,
+  // поки в тому ж тіку крутиться повна генерація 70k товарів.
+  setTimeout(() => {
+    void generateXmlExport(db, config, filters, { forceRefresh: true })
+      .then(() => console.log(`XML feed background refresh done: ${cacheKey}`))
+      .catch((error) => {
+        if (
+          error instanceof XmlExportAbortedError ||
+          (error as Error)?.name === 'XmlExportAbortedError'
+        ) {
+          console.log(`XML feed background refresh aborted: ${cacheKey}`);
+          return;
+        }
+        console.error(`XML feed background refresh failed: ${cacheKey}`, error);
+      })
+      .finally(() => rebuildInFlight.delete(cacheKey));
+  }, 0);
 }
 
 /** Після синхронізації каталогу — оновити всі активні публічні фіди у фоні. */
@@ -654,16 +1173,7 @@ export async function refreshPublicXmlFeedsInBackground(db: Db) {
       });
       if (!config) continue;
 
-      const filters: XmlExportFilters | undefined = link.filters
-        ? {
-            limit: link.filters.limit,
-            startFrom: link.filters.startFrom,
-            endTo: link.filters.endTo,
-            filterBy: link.filters.filterBy,
-            filterValue: link.filters.filterValue,
-          }
-        : undefined;
-
+      const filters = normalizeXmlFilters(link.filters);
       const cacheKey = buildCacheKey(config, filters);
       scheduleBackgroundRebuild(db, config, filters, cacheKey);
     }
