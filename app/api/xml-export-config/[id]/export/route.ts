@@ -56,7 +56,7 @@ export async function GET(
     }
 
     const { xml, fromCache, generatedAt } = await generateXmlExport(db, config, limit, {
-      forceRefresh,
+      forceRefresh: forceRefresh || limit !== undefined, // Прев'ю завжди свіже
     });
 
     // Транслітерація українських літер для імені файлу

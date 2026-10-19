@@ -32,12 +32,15 @@ export interface XmlExportConfigLike {
   itemElement?: string;
   fieldMappings?: FieldMapping[];
   onlyInStock?: boolean;
+  skipZeroPrice?: boolean;
   updatedAt?: Date | string;
 }
 
 const XML_SPECIAL = /[&<>"']/;
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 хв (або раніше, якщо змінилися товари)
 const PARALLEL_WORKERS = 8;
+// На Vercel локальна файлова система ефемерна - використовуємо MongoDB для кешу
+const USE_DISK_CACHE = process.env.NODE_ENV === 'development';
 const CACHE_DIR = path.join(process.cwd(), 'data', 'xml-exports');
 
 type MemoryCacheEntry = {
@@ -228,6 +231,8 @@ function buildPartsProjection(sourceFields: string[]): Document {
     partNumber: 1,
     itemNumber: 1,
     catalogNumber: 1,
+    price: 1,
+    availability: 1,
   };
 
   for (const field of sourceFields) {
@@ -640,6 +645,9 @@ async function fetchPartsLimited(
   if (config.onlyInStock) {
     result = result.filter((part) => part.availability?.free > 0);
   }
+  if (config.skipZeroPrice) {
+    result = result.filter((part) => part.price > 0);
+  }
   return result;
 }
 
@@ -735,7 +743,7 @@ export async function getPartsDataVersion(db: Db): Promise<string> {
 
   const inserted = newestInserted[0];
   const updated = newestUpdated[0];
-  return [
+  const version = [
     count,
     String(inserted?._id || ''),
     inserted?.itemNumber || '',
@@ -743,6 +751,8 @@ export async function getPartsDataVersion(db: Db): Promise<string> {
     updated?.updatedAt || '',
     updated?.itemNumber || '',
   ].join('|');
+  console.log(`[data-version] count=${count} version=${version.slice(0, 50)}…`);
+  return version;
 }
 
 function buildCacheKey(config: XmlExportConfigLike): string {
@@ -755,8 +765,11 @@ function buildCacheKey(config: XmlExportConfigLike): string {
     itemElement: config.itemElement,
     fieldMappings: config.fieldMappings,
     onlyInStock: config.onlyInStock || false,
+    skipZeroPrice: config.skipZeroPrice || false,
   });
-  return createHash('sha1').update(payload).digest('hex');
+  const key = createHash('sha1').update(payload).digest('hex');
+  console.log(`[cache-key] config=${configId} updatedAt=${updated} key=${key.slice(0, 8)}…`);
+  return key;
 }
 
 async function ensureCacheDir() {
@@ -767,16 +780,67 @@ async function readDiskCache(
   key: string,
   dataVersion: string
 ): Promise<{ xml: string; generatedAt: number; dataVersion: string } | null> {
+  // На production використовуємо MongoDB для кешу
+  if (!USE_DISK_CACHE) {
+    try {
+      const db = await connectToDatabase();
+      if (!db) return null;
+
+      // Створюємо індекси при першому зверненні
+      try {
+        await db.collection('xmlExportCache').createIndex({ key: 1 }, { name: 'xmlExportCache_key_idx', unique: true });
+        await db.collection('xmlExportCache').createIndex({ generatedAt: 1 }, { name: 'xmlExportCache_generatedAt_idx' });
+      } catch {
+        // Індекси вже існують
+      }
+
+      const cached = await db.collection('xmlExportCache').findOne({ key });
+      if (!cached) {
+        console.log(`[cache-read-mongo] key=${key.slice(0, 8)}... MISS (not found)`);
+        return null;
+      }
+
+      const age = Date.now() - cached.generatedAt;
+      console.log(`[cache-read-mongo] key=${key.slice(0, 8)}... age=${Math.floor(age / 1000)}s cachedVersion=${cached.dataVersion?.slice(0, 20)}... currentVersion=${dataVersion.slice(0, 20)}...`);
+
+      if (Date.now() - cached.generatedAt > CACHE_TTL_MS) {
+        console.log(`[cache-read-mongo] key=${key.slice(0, 8)}... TTL expired`);
+        return null;
+      }
+      if (!cached.dataVersion || cached.dataVersion !== dataVersion) {
+        console.log(`[cache-read-mongo] key=${key.slice(0, 8)}... dataVersion mismatch`);
+        return null;
+      }
+
+      console.log(`[cache-read-mongo] key=${key.slice(0, 8)}... HIT (${Buffer.byteLength(cached.xml)} bytes)`);
+      return { xml: cached.xml, generatedAt: cached.generatedAt, dataVersion: cached.dataVersion };
+    } catch (error) {
+      console.log(`[cache-read-mongo] key=${key.slice(0, 8)}... ERROR: ${error instanceof Error ? error.message : 'unknown'}`);
+      return null;
+    }
+  }
+
+  // Локальна файлова система (тільки для development)
   try {
     const filePath = path.join(CACHE_DIR, `${key}.xml`);
     const metaPath = path.join(CACHE_DIR, `${key}.json`);
     const metaRaw = await fs.readFile(metaPath, 'utf8');
     const meta = JSON.parse(metaRaw) as { generatedAt: number; dataVersion?: string };
-    if (Date.now() - meta.generatedAt > CACHE_TTL_MS) return null;
-    if (!meta.dataVersion || meta.dataVersion !== dataVersion) return null;
+    const age = Date.now() - meta.generatedAt;
+    console.log(`[cache-read-disk] key=${key.slice(0, 8)}... age=${Math.floor(age / 1000)}s cachedVersion=${meta.dataVersion?.slice(0, 20)}... currentVersion=${dataVersion.slice(0, 20)}...`);
+    if (Date.now() - meta.generatedAt > CACHE_TTL_MS) {
+      console.log(`[cache-read-disk] key=${key.slice(0, 8)}... TTL expired`);
+      return null;
+    }
+    if (!meta.dataVersion || meta.dataVersion !== dataVersion) {
+      console.log(`[cache-read-disk] key=${key.slice(0, 8)}... dataVersion mismatch`);
+      return null;
+    }
     const xml = await fs.readFile(filePath, 'utf8');
+    console.log(`[cache-read-disk] key=${key.slice(0, 8)}... HIT (${Buffer.byteLength(xml)} bytes)`);
     return { xml, generatedAt: meta.generatedAt, dataVersion: meta.dataVersion };
-  } catch {
+  } catch (error) {
+    console.log(`[cache-read-disk] key=${key.slice(0, 8)}... MISS (error: ${error instanceof Error ? error.message : 'unknown'})`);
     return null;
   }
 }
@@ -785,23 +849,77 @@ async function readDiskCache(
 async function readStaleDiskCache(
   key: string
 ): Promise<{ xml: string; generatedAt: number; dataVersion: string } | null> {
+  if (!USE_DISK_CACHE) {
+    try {
+      const db = await connectToDatabase();
+      if (!db) return null;
+
+      const cached = await db.collection('xmlExportCache').findOne({ key });
+      if (!cached) {
+        console.log(`[cache-stale-mongo] key=${key.slice(0, 8)}... not found`);
+        return null;
+      }
+
+      console.log(`[cache-stale-mongo] key=${key.slice(0, 8)}... found (${Buffer.byteLength(cached.xml)} bytes)`);
+      return {
+        xml: cached.xml,
+        generatedAt: cached.generatedAt || Date.now(),
+        dataVersion: cached.dataVersion || '',
+      };
+    } catch (error) {
+      console.log(`[cache-stale-mongo] key=${key.slice(0, 8)}... ERROR: ${error instanceof Error ? error.message : 'unknown'}`);
+      return null;
+    }
+  }
+
   try {
     const filePath = path.join(CACHE_DIR, `${key}.xml`);
     const metaPath = path.join(CACHE_DIR, `${key}.json`);
     const metaRaw = await fs.readFile(metaPath, 'utf8');
     const meta = JSON.parse(metaRaw) as { generatedAt: number; dataVersion?: string };
     const xml = await fs.readFile(filePath, 'utf8');
+    console.log(`[cache-stale-disk] key=${key.slice(0, 8)}... found (${Buffer.byteLength(xml)} bytes)`);
     return {
       xml,
       generatedAt: meta.generatedAt || Date.now(),
       dataVersion: meta.dataVersion || '',
     };
   } catch {
+    console.log(`[cache-stale-disk] key=${key.slice(0, 8)}... not found`);
     return null;
   }
 }
 
 async function writeDiskCache(key: string, xml: string, dataVersion: string) {
+  // На production використовуємо MongoDB для кешу
+  if (!USE_DISK_CACHE) {
+    try {
+      const db = await connectToDatabase();
+      if (!db) {
+        console.error('[cache-write-mongo] Failed to connect to database');
+        return;
+      }
+
+      await db.collection('xmlExportCache').updateOne(
+        { key },
+        {
+          $set: {
+            xml,
+            generatedAt: Date.now(),
+            bytes: Buffer.byteLength(xml),
+            dataVersion,
+          },
+        },
+        { upsert: true }
+      );
+      console.log(`[cache-write-mongo] key=${key.slice(0, 8)}... saved (${Buffer.byteLength(xml)} bytes) version=${dataVersion.slice(0, 20)}...`);
+    } catch (error) {
+      console.error('[cache-write-mongo] Failed to write XML export cache:', error);
+    }
+    return;
+  }
+
+  // Локальна файлова система (тільки для development)
   try {
     await ensureCacheDir();
     await Promise.all([
@@ -816,18 +934,34 @@ async function writeDiskCache(key: string, xml: string, dataVersion: string) {
         'utf8'
       ),
     ]);
+    console.log(`[cache-write-disk] key=${key.slice(0, 8)}... saved (${Buffer.byteLength(xml)} bytes) version=${dataVersion.slice(0, 20)}...`);
   } catch (error) {
-    console.error('Failed to write XML export cache:', error);
+    console.error('[cache-write-disk] Failed to write XML export cache:', error);
   }
 }
 
 /** Скидає весь кеш XML-експортів (після синхронізації товарів). */
 export async function invalidateXmlExportCache() {
   memoryCache.clear();
+
+  if (!USE_DISK_CACHE) {
+    try {
+      const db = await connectToDatabase();
+      if (db) {
+        await db.collection('xmlExportCache').deleteMany({});
+        console.log('[cache-invalidate-mongo] All XML cache entries cleared');
+      }
+    } catch (error) {
+      console.error('[cache-invalidate-mongo] Failed to clear XML cache:', error);
+    }
+    return;
+  }
+
   try {
     await ensureCacheDir();
     const files = await fs.readdir(CACHE_DIR);
     await Promise.all(files.map((file) => fs.unlink(path.join(CACHE_DIR, file)).catch(() => undefined)));
+    console.log('[cache-invalidate-disk] All XML cache files cleared');
   } catch {
     // ignore
   }
@@ -844,17 +978,21 @@ export async function invalidateConfigCache(configId: string) {
     const cacheKey = buildCacheKey(config);
     memoryCache.delete(cacheKey);
 
-    try {
-      await ensureCacheDir();
-      await Promise.all([
-        fs.unlink(path.join(CACHE_DIR, `${cacheKey}.xml`)).catch(() => undefined),
-        fs.unlink(path.join(CACHE_DIR, `${cacheKey}.json`)).catch(() => undefined),
-      ]);
-    } catch {
-      // ignore
+    if (!USE_DISK_CACHE) {
+      await db.collection('xmlExportCache').deleteOne({ key: cacheKey });
+      console.log(`[cache-invalidate-mongo] Cache invalidated for config ${configId} key=${cacheKey.slice(0, 8)}...`);
+    } else {
+      try {
+        await ensureCacheDir();
+        await Promise.all([
+          fs.unlink(path.join(CACHE_DIR, `${cacheKey}.xml`)).catch(() => undefined),
+          fs.unlink(path.join(CACHE_DIR, `${cacheKey}.json`)).catch(() => undefined),
+        ]);
+        console.log(`[cache-invalidate-disk] Cache invalidated for config ${configId} key=${cacheKey.slice(0, 8)}...`);
+      } catch {
+        // ignore
+      }
     }
-
-    console.log(`Cache invalidated for config ${configId}`);
   } catch (error) {
     console.error('Error invalidating config cache:', error);
   }
@@ -976,6 +1114,7 @@ export async function generateXmlExport(
 
       // Немає жодного кешу — не тримаємо браузер 5–10 хв (timeout)
       if (options?.backgroundIfCold) {
+        console.log(`[cache] Cold cache detected for config=${configId}, scheduling background rebuild`);
         scheduleBackgroundRebuild(db, config, cacheKey);
         throw new XmlExportColdCacheError();
       }
@@ -1026,6 +1165,9 @@ export async function generateXmlExport(
 
       if (config.onlyInStock) {
         parts = parts.filter((part) => part.availability?.free > 0);
+      }
+      if (config.skipZeroPrice) {
+        parts = parts.filter((part) => part.price > 0);
       }
     }
 

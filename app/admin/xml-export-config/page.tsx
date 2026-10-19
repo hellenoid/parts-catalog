@@ -199,6 +199,7 @@ interface XmlExportConfig {
   itemElement: string;
   fieldMappings: FieldMapping[];
   onlyInStock?: boolean; // Тільки товари в наявності (availability.free > 0)
+  skipZeroPrice?: boolean; // Пропускати товари з ціною 0
   createdAt?: string;
   updatedAt?: string;
   fromTemplate?: string; // ID шаблону, з якого створено конфігурацію
@@ -249,6 +250,7 @@ export default function XmlExportConfigPage() {
   const [itemElement, setItemElement] = useState('item');
   const [fieldMappings, setFieldMappings] = useState<FieldMapping[]>([]);
   const [onlyInStock, setOnlyInStock] = useState(false);
+  const [skipZeroPrice, setSkipZeroPrice] = useState(false);
   const [showXmlPreview, setShowXmlPreview] = useState(false);
   
   // Посилання
@@ -436,6 +438,7 @@ export default function XmlExportConfigPage() {
       setItemElement(config.itemElement);
       setFieldMappings(config.fieldMappings || []);
       setOnlyInStock(config.onlyInStock || false);
+      setSkipZeroPrice(config.skipZeroPrice || false);
     } else {
       setEditingConfig(null);
       setFromTemplateId(null);
@@ -445,6 +448,7 @@ export default function XmlExportConfigPage() {
       setItemElement('item');
       setFieldMappings([]);
       setOnlyInStock(false);
+      setSkipZeroPrice(false);
     }
     setOpenDialog(true);
   };
@@ -459,6 +463,7 @@ export default function XmlExportConfigPage() {
     setItemElement('item');
     setFieldMappings([]);
     setOnlyInStock(false);
+    setSkipZeroPrice(false);
   };
 
   const handleSaveConfig = async () => {
@@ -501,6 +506,7 @@ export default function XmlExportConfigPage() {
         itemElement,
         fieldMappings,
         onlyInStock,
+        skipZeroPrice,
         fromTemplate: fromTemplateId || undefined
       };
 
@@ -1430,17 +1436,31 @@ export default function XmlExportConfigPage() {
               }}
             />
 
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={onlyInStock}
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setOnlyInStock(e.target.checked)}
-                  size="small"
-                />
-              }
-              label="Додавати у файл тільки товари в наявності"
-              sx={{ mb: 2 }}
-            />
+            <Box sx={{ mb: 2 }}>
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={onlyInStock}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setOnlyInStock(e.target.checked)}
+                    size="small"
+                  />
+                }
+                label="Додавати у файл тільки товари в наявності"
+                sx={{ display: 'flex', alignItems: 'center' }}
+              />
+
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={skipZeroPrice}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSkipZeroPrice(e.target.checked)}
+                    size="small"
+                  />
+                }
+                label="Пропускати товари з ціною 0"
+                sx={{ display: 'flex', alignItems: 'center' }}
+              />
+            </Box>
 
             <Divider sx={{ my: 2 }} />
             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
