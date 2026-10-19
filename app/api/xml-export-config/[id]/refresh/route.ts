@@ -5,7 +5,6 @@ import type { Db } from 'mongodb';
 import { ObjectId } from 'mongodb';
 import {
   generateXmlExport,
-  type XmlExportFilters,
   XmlExportAbortedError,
   abortXmlGenerationsForConfig,
 } from '../../../lib/xml-export-generator';

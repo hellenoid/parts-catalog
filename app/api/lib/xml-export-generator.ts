@@ -16,13 +16,7 @@ export interface FieldMapping {
   skipField?: boolean; // Залишити порожнім у конфігурації
 }
 
-export interface XmlExportFilters {
-  limit?: number;
-  startFrom?: string;
-  endTo?: string;
-  filterBy?: string;
-  filterValue?: string;
-}
+
 
 export class XmlExportColdCacheError extends Error {
   constructor(message = 'XML cache is cold; rebuild scheduled') {
@@ -432,37 +426,6 @@ function resolveMappingValue(
   return value == null ? '' : value;
 }
 
-function matchesFilters(part: any, filters?: XmlExportFilters): boolean {
-  if (!filters) return true;
-  const { startFrom, endTo, filterBy, filterValue } = filters;
-
-  if (filterBy && filterValue) {
-    if (filterBy === 'partNumber') {
-      const search = filterValue.toLowerCase();
-      if (
-        !(part.manufacturerNumber || '').toLowerCase().includes(search) &&
-        !(part.partNumber || '').toLowerCase().includes(search)
-      ) {
-        return false;
-      }
-    } else if (filterBy === 'crossNumber') {
-      const search = filterValue.toLowerCase();
-      if (!(part.crossNumbers || []).some((cn: string) => cn.toLowerCase().includes(search))) {
-        return false;
-      }
-    }
-  }
-
-  if (startFrom && endTo) {
-    const partNum = parseInt(part.itemNumber || part.catalogNumber || '0', 10);
-    if (!(partNum >= parseInt(endTo, 10) && partNum <= parseInt(startFrom, 10))) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
 function renderPartXml(
   part: any,
   oePartsMap: Map<string, any> | null,
@@ -680,13 +643,6 @@ async function fetchPartsLimited(
   return result;
 }
 
-function canUseLimitedFetch(filters?: XmlExportFilters): number | null {
-  const limit = filters?.limit && filters.limit > 0 ? filters.limit : null;
-  if (!limit || limit > 2000) return null;
-  if (filters?.filterBy || filters?.startFrom || filters?.endTo) return null;
-  return limit;
-}
-
 function splitObjectIdRange(firstId: ObjectId, lastId: ObjectId, parts: number) {
   const startN = BigInt('0x' + firstId.toString());
   const endN = BigInt('0x' + lastId.toString());
@@ -789,7 +745,7 @@ export async function getPartsDataVersion(db: Db): Promise<string> {
   ].join('|');
 }
 
-function buildCacheKey(config: XmlExportConfigLike, filters?: XmlExportFilters): string {
+function buildCacheKey(config: XmlExportConfigLike): string {
   const configId = String(config._id || 'unknown');
   const updated = config.updatedAt ? new Date(config.updatedAt).getTime() : 0;
   const payload = JSON.stringify({
@@ -885,7 +841,7 @@ export async function invalidateConfigCache(configId: string) {
     const config = await db.collection('xmlExportConfigs').findOne({ _id: new ObjectId(configId) });
     if (!config) return;
 
-    const cacheKey = buildCacheKey(config, undefined);
+    const cacheKey = buildCacheKey(config);
     memoryCache.delete(cacheKey);
 
     try {
@@ -932,7 +888,7 @@ function buildXmlFromParts(
 export async function generateXmlExport(
   db: Db,
   config: XmlExportConfigLike,
-  filters?: XmlExportFilters,
+  limit?: number,
   options?: GenerateXmlOptions
 ): Promise<{
   xml: string;
@@ -949,7 +905,7 @@ export async function generateXmlExport(
   try {
     throwIfAborted(signal);
 
-    const cacheKey = buildCacheKey(config, filters);
+    const cacheKey = buildCacheKey(config);
     const now = Date.now();
     const dataVersion = await getPartsDataVersion(db);
     throwIfAborted(signal);
@@ -1007,7 +963,7 @@ export async function generateXmlExport(
           : staleDisk;
 
         if (stale?.xml) {
-          scheduleBackgroundRebuild(db, config, filters, cacheKey);
+          scheduleBackgroundRebuild(db, config, cacheKey);
           return {
             xml: stale.xml,
             fromCache: true,
@@ -1020,7 +976,7 @@ export async function generateXmlExport(
 
       // Немає жодного кешу — не тримаємо браузер 5–10 хв (timeout)
       if (options?.backgroundIfCold) {
-        scheduleBackgroundRebuild(db, config, filters, cacheKey);
+        scheduleBackgroundRebuild(db, config, cacheKey);
         throw new XmlExportColdCacheError();
       }
     } else if (options?.cacheOnly) {
@@ -1040,16 +996,11 @@ export async function generateXmlExport(
     const projection = buildPartsProjection(sourceFields);
     const rootElement = config.rootElement || 'catalog';
     const itemElement = config.itemElement || 'item';
-    const limit = filters?.limit && filters.limit > 0 ? filters.limit : undefined;
-
-    if (filters?.filterBy === 'crossNumber') {
-      projection.crossNumbers = 1;
-    }
 
     projection.itemNumber = 1;
     projection.catalogNumber = 1;
 
-    const previewLimit = canUseLimitedFetch(filters);
+    const previewLimit = limit && limit > 0 && limit <= 2000 ? limit : null;
 
     console.log(
       `[xml-gen] building config=${configId} cacheKey=${cacheKey.slice(0, 8)}… force=${Boolean(options?.forceRefresh)} previewLimit=${previewLimit ?? 'full'}`
@@ -1073,14 +1024,8 @@ export async function generateXmlExport(
       parts = await fetchPartsParallel(db, partsCollection, projection, signal);
       throwIfAborted(signal);
 
-      if (filters) {
-        parts = parts.filter((part) => matchesFilters(part, filters));
-      }
       if (config.onlyInStock) {
         parts = parts.filter((part) => part.availability?.free > 0);
-      }
-      if (limit) {
-        parts = parts.slice(0, limit);
       }
     }
 
@@ -1120,7 +1065,7 @@ export async function generateXmlExport(
 function scheduleBackgroundRebuild(
   db: Db,
   config: XmlExportConfigLike,
-  filters: XmlExportFilters | undefined,
+
   cacheKey: string
 ) {
   if (rebuildInFlight.has(cacheKey)) return;
@@ -1129,7 +1074,7 @@ function scheduleBackgroundRebuild(
   // setTimeout(0) від’єднує від HTTP-запиту — інакше вкладка «вічно вантажить»,
   // поки в тому ж тіку крутиться повна генерація 70k товарів.
   setTimeout(() => {
-    void generateXmlExport(db, config, filters, { forceRefresh: true })
+    void generateXmlExport(db, config, undefined, { forceRefresh: true })
       .then(() => console.log(`XML feed background refresh done: ${cacheKey}`))
       .catch((error) => {
         if (
@@ -1162,8 +1107,8 @@ export async function refreshPublicXmlFeedsInBackground(db: Db) {
       });
       if (!config) continue;
 
-      const cacheKey = buildCacheKey(config, undefined);
-      scheduleBackgroundRebuild(db, config, undefined, cacheKey);
+      const cacheKey = buildCacheKey(config);
+      scheduleBackgroundRebuild(db, config, cacheKey);
     }
 
     console.log(`Scheduled background refresh for ${uniqueConfigIds.size} XML configurations`);
@@ -1196,14 +1141,13 @@ export function buildPublicExportUrl(token: string, req?: Request): string {
 
 export function createXmlExportStream(
   db: Db,
-  config: XmlExportConfigLike,
-  filters?: XmlExportFilters
+  config: XmlExportConfigLike
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
-        const { xml } = await generateXmlExport(db, config, filters);
+        const { xml } = await generateXmlExport(db, config);
         controller.enqueue(encoder.encode(xml));
         controller.close();
       } catch (error) {

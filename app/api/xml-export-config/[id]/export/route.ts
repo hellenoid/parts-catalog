@@ -40,11 +40,10 @@ export async function GET(
       }
       limit = Math.min(n, 2000);
     }
-    const filters = limit ? { limit } : undefined;
 
     // warm=1 — лише кеш, без генерації
     if (warmOnly) {
-      const result = await generateXmlExport(db, config, filters, {
+      const result = await generateXmlExport(db, config, limit, {
         cacheOnly: true,
       });
       return NextResponse.json({
@@ -56,7 +55,7 @@ export async function GET(
       });
     }
 
-    const { xml, fromCache, generatedAt } = await generateXmlExport(db, config, filters, {
+    const { xml, fromCache, generatedAt } = await generateXmlExport(db, config, limit, {
       forceRefresh,
     });
 

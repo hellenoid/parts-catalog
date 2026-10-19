@@ -4,7 +4,6 @@ import { ObjectId } from 'mongodb';
 import {
   generateXmlExport,
   XmlExportColdCacheError,
-  type XmlExportFilters,
 } from '../../lib/xml-export-generator';
 
 export const maxDuration = 300; // 5 хвилин (максимум для hobby плану Vercel)
@@ -56,6 +55,15 @@ async function resolveFeed(token: string) {
   }
   if (!link.active) {
     return { error: NextResponse.json({ error: 'Link is inactive' }, { status: 403 }) };
+  }
+
+  // Автоматично видаляємо старі фільтри з посилань (міграція)
+  if (link.filters) {
+    await db.collection('xmlExportLinks').updateOne(
+      { _id: link._id },
+      { $unset: { filters: '' } }
+    );
+    delete link.filters;
   }
 
   const config = await db.collection('xmlExportConfigs').findOne({
@@ -150,7 +158,7 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
 
   // Прев'ю (?limit=N) — завжди швидка свіжа вибірка, без cold-блокування
   // Повний фід — кеш / SWR; якщо кешу немає — плануємо генерацію у фоні і повертаємо 503
-  const result = await generateXmlExport(db, config, undefined, {
+  const result = await generateXmlExport(db, config, previewLimit, {
     forceRefresh: isPreview || forceRefresh,
     staleWhileRevalidate: !isPreview && !forceRefresh,
     backgroundIfCold: !isPreview && !forceRefresh, // Для маркетплейсів: плануємо генерацію у фоні при холодному кеші
