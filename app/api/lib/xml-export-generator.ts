@@ -758,7 +758,7 @@ export async function getPartsDataVersion(db: Db): Promise<string> {
   return version;
 }
 
-function buildCacheKey(config: XmlExportConfigLike): string {
+export function buildCacheKey(config: XmlExportConfigLike): string {
   const configId = String(config._id || 'unknown');
   const updated = config.updatedAt ? new Date(config.updatedAt).getTime() : 0;
   const payload = JSON.stringify({
