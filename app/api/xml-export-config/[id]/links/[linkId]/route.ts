@@ -62,7 +62,7 @@ export async function DELETE(
   context: { params: Promise<{ id: string; linkId: string }> }
 ) {
   const params = await context.params;
-  const { linkId } = params;
+  const { id, linkId } = params;
 
   try {
     const db = await connectToDatabase();
@@ -70,7 +70,15 @@ export async function DELETE(
       return NextResponse.json({ error: 'Database connection failed' }, { status: 500 });
     }
 
-    const result = await db.collection('xmlExportLinks').deleteOne({ _id: new ObjectId(linkId) });
+    if (!ObjectId.isValid(linkId)) {
+      return NextResponse.json({ error: 'Invalid link id' }, { status: 400 });
+    }
+
+    if (!ObjectId.isValid(id)) {
+      return NextResponse.json({ error: 'Invalid configuration id' }, { status: 400 });
+    }
+
+    const result = await db.collection('xmlExportLinks').deleteOne({ _id: new ObjectId(linkId), configId: id });
 
     if (result.deletedCount === 0) {
       return NextResponse.json({ error: 'Link not found' }, { status: 404 });
