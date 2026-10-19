@@ -5,14 +5,15 @@
 Ця архітектура вирішує проблеми з генерацією великих XML-фідів (70k+ товарів) на Vercel:
 
 - **Проблема:** Таймаути (5 хв на Pro, 10-60 сек на Hobby), OutOfMemory помилки
-- **Рішення:** Streaming генерація + Vercel Blob Storage + Cron Job (щодня) + Manual trigger
+- **Рішення:** Streaming генерація + Vercel Blob Storage + GitHub Actions (щогодини) + Manual trigger
 
 ## 🏗️ Архітектура
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│              Vercel Cron Job (щодня о 3:00 ночі)              │
-│  GET /api/xml-feed-generator (CRON_SECRET авторизація)        │
+│              GitHub Actions (щогодини)                         │
+│  - HTTP запит до Vercel endpoint                            │
+│  - Без обмежень Vercel Hobby                                 │
 └──────────────────────────┬──────────────────────────────────┘
                            │
                            ▼
@@ -196,7 +197,7 @@ npm install @vercel/blob
 | Free | 10-60 сек   | 1GB    | 500MB        |
 | Pro  | 60-600 сек  | 4GB    | 500GB       |
 
-**Рекомендація:** Pro план для Cron Job (10 хв достатньо для 70k+ товарів).
+**Рекомендація:** GitHub Actions для щогодинної генерації (без обмежень Vercel Hobby).
 
 ## 🚀 Деплой
 
@@ -204,7 +205,7 @@ npm install @vercel/blob
 
 ```bash
 git add .
-git commit -m "Add streaming XML generation with Blob Storage"
+git commit -m "Add streaming XML generation with Blob Storage and GitHub Actions"
 git push
 ```
 
@@ -213,21 +214,18 @@ git push
 1. Deploy на Vercel
 2. Додайте `CRON_SECRET` в Environment Variables
 3. Додайте `BLOB_READ_WRITE_TOKEN` (автоматично при створенні Blob Storage)
-4. Перевірте Cron Job в Settings → Cron Jobs
 
-### 3. Тестування
+### 3. Налаштування GitHub Actions
 
-#### Тест Cron Job:
-```bash
-curl -H "Authorization: Bearer YOUR_CRON_SECRET" \
-  "https://your-domain.vercel.app/api/xml-feed-generator"
-```
+1. Перейдіть в GitHub Repository → Settings → Secrets and variables → Actions
+2. Додайте secrets:
+   - `VERCEL_URL`: URL вашого Vercel додатку (наприклад: `at-ua.vercel.app`)
+   - `CRON_SECRET`: той самий, що в Vercel Environment Variables
+3. Перевірте workflow в Actions → XML Feeds Generation
 
-#### Тест конкретного конфігу через Cron:
-```bash
-curl -H "Authorization: Bearer YOUR_CRON_SECRET" \
-  "https://your-domain.vercel.app/api/xml-feed-generator?configId=507f1f77bcf86cd799439011"
-```
+Дивіться детальну інструкцію в [XML_FEED_GITHUB_ACTIONS.md](./XML_FEED_GITHUB_ACTIONS.md)
+
+### 4. Тестування
 
 #### Тест manual trigger (з адмінки):
 ```bash
@@ -240,12 +238,17 @@ curl -X POST \
 curl "https://your-domain.vercel.app/api/xml-export-public/YOUR_TOKEN"
 ```
 
+#### Тест GitHub Actions вручну:
+1. GitHub Repository → Actions → XML Feeds Generation
+2. Click "Run workflow"
+
 ## 📊 Моніторинг
 
 ### Логи
 
-Перевірте логи в Vercel Dashboard:
-- Functions → xml-feed-generator
+Перевірте логи в:
+- **Vercel Dashboard:** Functions → xml-feed-generator, xml-feed-generator/manual
+- **GitHub Actions:** Repository → Actions → XML Feeds Generation
 - Functions → xml-feed-generator/manual
 - Functions → xml-export-public
 

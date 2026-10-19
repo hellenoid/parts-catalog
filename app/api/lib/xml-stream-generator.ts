@@ -91,10 +91,12 @@ export async function generateXmlStream(
       console.log(`[xml-stream] Starting generation for ${totalItems} items, OE map size: ${oePartsMap.size}`);
 
       // Створюємо курсор для streaming
+      // Сортування по itemNumber/catalogNumber викликає помилку "Sort exceeded memory limit"
+      // Використовуємо тільки сортування по _id (яке має індекс)
       const cursor = db.collection(partsCollection).find(filter, {
         projection,
         batchSize: BATCH_SIZE,
-        sort: { itemNumber: -1, catalogNumber: -1, _id: -1 },
+        sort: { _id: -1 },
       });
 
       let processed = 0;
@@ -544,7 +546,7 @@ async function getDataVersion(db: Db): Promise<string> {
         { updatedAt: { $exists: true, $ne: null } },
         { projection: { updatedAt: 1, itemNumber: 1 } }
       )
-      .sort({ updatedAt: -1 })
+      .sort({ _id: -1 })
       .limit(1)
       .toArray(),
   ]);

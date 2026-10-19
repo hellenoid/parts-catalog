@@ -1,16 +1,35 @@
 import { NextResponse } from 'next/server';
+import { after } from 'next/server';
 import { connectToDatabase } from '../../lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { Readable } from 'stream';
 import { generateXmlStream } from '../../lib/xml-stream-generator';
 import { storeXmlFile, cleanupOldFiles } from '../../lib/blob-storage';
+import { buildCacheKey } from '../../lib/xml-export-generator';
 
 export const maxDuration = 300; // 5 хвилин для Hobby плану
 export const runtime = 'nodejs';
 
+type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled';
+
+// Abort map для manual trigger джобів
+declare global {
+  // eslint-disable-next-line no-var
+  var __xmlManualAborts: Map<string, AbortController> | undefined;
+}
+
+function getManualAbortMap(): Map<string, AbortController> {
+  if (!globalThis.__xmlManualAborts) {
+    globalThis.__xmlManualAborts = new Map();
+  }
+  return globalThis.__xmlManualAborts;
+}
+
 /**
  * Manual trigger endpoint для генерації XML фідів з адмінки
  * Не вимагає CRON_SECRET авторизації - використовує сесію користувача
+ * Використовує after() для фонової генерації (продовжується після закриття сторінки)
+ * Створює джоби в xmlExportJobs для відстеження статусу
  *
  * Usage:
  * POST /api/xml-feed-generator/manual?configId=xxx (для конкретного конфігу)
@@ -33,9 +52,13 @@ export async function POST(req: Request) {
       );
     }
 
-    // Очищаємо старі файли перед генерацією
-    const cleanedUp = await cleanupOldFiles();
-    console.log(`[xml-feed-gen-manual] Cleaned up ${cleanedUp} old files`);
+    // Очищаємо старі файли перед генерацією (якщо Blob Storage налаштований)
+    try {
+      const cleanedUp = await cleanupOldFiles();
+      console.log(`[xml-feed-gen-manual] Cleaned up ${cleanedUp} old files`);
+    } catch (error) {
+      console.log('[xml-feed-gen-manual] Blob Storage cleanup skipped (not configured)');
+    }
 
     let configsToProcess;
 
@@ -69,57 +92,49 @@ export async function POST(req: Request) {
 
     console.log(`[xml-feed-gen-manual] Processing ${configsToProcess.length} configurations`);
 
-    const results = [];
+    // Створюємо джоби для кожної конфігурації для відстеження
+    const jobIds: ObjectId[] = [];
+    const now = new Date();
 
     for (const config of configsToProcess) {
       const configIdStr = String(config._id);
       const configName = config.name || 'unnamed';
 
-      console.log(`[xml-feed-gen-manual] Processing config: ${configIdStr} (${configName})`);
+      // Перевіряємо, чи вже є активний джоб
+      const existing = await db.collection('xmlExportJobs').findOne({
+        configId: configIdStr,
+        status: { $in: ['queued', 'running'] },
+      });
 
-      try {
-        // Генеруємо XML stream
-        const { stream, metadata } = await generateXmlStream(db, {
-          config,
-          onProgress: (processed: number, total: number) => {
-            console.log(`[xml-feed-gen-manual] Progress for ${configName}: ${processed}/${total}`);
-          },
-        });
-
-        // Конвертуємо stream в string для зберігання в Blob
-        const xmlContent = await streamToString(stream);
-
-        // Зберігаємо в Blob Storage
-        const stored = await storeXmlFile(configIdStr, configName, xmlContent, {
-          dataVersion: metadata.dataVersion,
-          totalItems: metadata.totalItems,
-        });
-
-        console.log(`[xml-feed-gen-manual] Generated ${configName}: ${stored.size} bytes, ${metadata.totalItems} items`);
-
-        results.push({
-          configId: configIdStr,
-          configName,
-          status: 'success',
-          size: stored.size,
-          totalItems: metadata.totalItems,
-          url: stored.url,
-        });
-      } catch (error) {
-        console.error(`[xml-feed-gen-manual] Error processing ${configName}:`, error);
-        results.push({
-          configId: configIdStr,
-          configName,
-          status: 'error',
-          error: error instanceof Error ? error.message : 'Unknown error',
-        });
+      if (existing) {
+        console.log(`[xml-feed-gen-manual] Job already running for ${configName}, skipping`);
+        continue;
       }
+
+      // Створюємо новий джоб
+      const insert = await db.collection('xmlExportJobs').insertOne({
+        configId: configIdStr,
+        configName,
+        status: 'queued' as JobStatus,
+        createdAt: now,
+        updatedAt: now,
+        startedAt: null,
+        finishedAt: null,
+        progress: null,
+        error: null,
+      });
+
+      jobIds.push(insert.insertedId);
     }
+
+    // Запускаємо генерацію в фоні з after()
+    const promise = runGenerationInBackground(db, configsToProcess, jobIds, forceRefresh);
+    after(() => promise);
 
     return NextResponse.json({
       success: true,
+      message: 'Генерація запущена в фоні. Можна закрити сторінку.',
       processed: configsToProcess.length,
-      results,
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
@@ -132,6 +147,294 @@ export async function POST(req: Request) {
       { status: 500 }
     );
   }
+}
+
+/**
+ * DELETE endpoint для скасування manual trigger джобів
+ */
+export async function DELETE(req: Request) {
+  const url = new URL(req.url);
+  const configId = url.searchParams.get('configId');
+
+  if (!configId) {
+    return NextResponse.json(
+      { error: 'configId is required' },
+      { status: 400 }
+    );
+  }
+
+  console.log(`[xml-feed-gen-manual] Cancelling manual job for config: ${configId}`);
+
+  try {
+    const db = await connectToDatabase();
+    if (!db) {
+      return NextResponse.json(
+        { error: 'Database connection failed' },
+        { status: 500 }
+      );
+    }
+
+    // Знаходимо активний джоб
+    const job = await db.collection('xmlExportJobs').findOne({
+      configId,
+      status: { $in: ['queued', 'running'] },
+    });
+
+    if (!job) {
+      return NextResponse.json(
+        { error: 'No active job found' },
+        { status: 404 }
+      );
+    }
+
+    // Скасовуємо через AbortController
+    const abortMap = getManualAbortMap();
+    const controller = abortMap.get(String(job._id));
+    if (controller) {
+      controller.abort();
+      abortMap.delete(String(job._id));
+      console.log(`[xml-feed-gen-manual] Aborted job: ${job._id}`);
+    }
+
+    // Оновлюємо статус
+    await db.collection('xmlExportJobs').updateOne(
+      { _id: job._id },
+      {
+        $set: {
+          status: 'cancelled' as JobStatus,
+          finishedAt: new Date(),
+          updatedAt: new Date(),
+          progress: null,
+        },
+      }
+    );
+
+    return NextResponse.json({
+      success: true,
+      message: 'Job cancelled',
+    });
+  } catch (error) {
+    console.error('[xml-feed-gen-manual] Error cancelling job:', error);
+    return NextResponse.json(
+      {
+        error: 'Failed to cancel job',
+        details: error instanceof Error ? error.message : 'Unknown error',
+      },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * GET endpoint для отримання статусу manual trigger джоба
+ */
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const configId = url.searchParams.get('configId');
+
+  if (!configId) {
+    return NextResponse.json(
+      { error: 'configId is required' },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const db = await connectToDatabase();
+    if (!db) {
+      return NextResponse.json(
+        { error: 'Database connection failed' },
+        { status: 500 }
+      );
+    }
+
+    // Знаходимо джоб (найновіший для configId)
+    const job = await db.collection('xmlExportJobs').findOne(
+      { configId },
+      { sort: { createdAt: -1 } }
+    );
+
+    return NextResponse.json({
+      job,
+    });
+  } catch (error) {
+    console.error('[xml-feed-gen-manual] Error getting job status:', error);
+    return NextResponse.json(
+      {
+        error: 'Failed to get job status',
+        details: error instanceof Error ? error.message : 'Unknown error',
+      },
+      { status: 500 }
+    );
+  }
+}
+
+async function runGenerationInBackground(
+  db: any,
+  configsToProcess: any[],
+  jobIds: ObjectId[],
+  forceRefresh: boolean
+) {
+  const results = [];
+
+  for (let i = 0; i < configsToProcess.length; i++) {
+    const config = configsToProcess[i];
+    const jobId = jobIds[i];
+    const configIdStr = String(config._id);
+    const configName = config.name || 'unnamed';
+
+    if (!jobId) {
+      console.log(`[xml-feed-gen-manual-bg] Skipping ${configName} - no job created`);
+      continue;
+    }
+
+    console.log(`[xml-feed-gen-manual-bg] Processing config: ${configIdStr} (${configName})`);
+
+    // Створюємо AbortController для цього джоба
+    const abortController = new AbortController();
+    const abortMap = getManualAbortMap();
+    abortMap.set(String(jobId), abortController);
+
+    try {
+      // Оновлюємо статус на running
+      await db.collection('xmlExportJobs').updateOne(
+        { _id: jobId },
+        {
+          $set: {
+            status: 'running' as JobStatus,
+            startedAt: new Date(),
+            updatedAt: new Date(),
+            progress: 'Генерація XML',
+          },
+        }
+      );
+
+      // Генеруємо XML stream з AbortSignal
+      const { stream, metadata } = await generateXmlStream(db, {
+        config,
+        signal: abortController.signal,
+        onProgress: async (processed: number, total: number) => {
+          console.log(`[xml-feed-gen-manual-bg] Progress for ${configName}: ${processed}/${total}`);
+          // Оновлюємо прогрес в джобі
+          await db.collection('xmlExportJobs').updateOne(
+            { _id: jobId },
+            {
+              $set: {
+                progress: `Виконано ${processed}/${total}`,
+                partsCount: total,
+                updatedAt: new Date(),
+              },
+            }
+          );
+        },
+      });
+
+      // Конвертуємо stream в string для зберігання в Blob
+      const xmlContent = await streamToString(stream);
+
+      let stored;
+      try {
+        // Зберігаємо в Blob Storage
+        stored = await storeXmlFile(configIdStr, configName, xmlContent, {
+          dataVersion: metadata.dataVersion,
+          totalItems: metadata.totalItems,
+        });
+        console.log(`[xml-feed-gen-manual-bg] Generated ${configName}: ${stored.size} bytes, ${metadata.totalItems} items`);
+      } catch (error) {
+        console.log(`[xml-feed-gen-manual-bg] Blob Storage not configured, using MongoDB cache only`);
+        stored = {
+          size: Buffer.byteLength(xmlContent),
+          url: null,
+        };
+      }
+
+      // Оновлюємо кеш в MongoDB (для сумісності з існуючою системою)
+      const cacheKey = buildCacheKey(config);
+      await db.collection('xmlExportCache').updateOne(
+        { key: cacheKey },
+        {
+          $set: {
+            xml: xmlContent,
+            generatedAt: Date.now(),
+            bytes: stored.size,
+            dataVersion: metadata.dataVersion,
+          },
+        },
+        { upsert: true }
+      );
+      console.log(`[xml-feed-gen-manual-bg] Updated MongoDB cache for ${configName}`);
+
+      // Оновлюємо статус на done
+      await db.collection('xmlExportJobs').updateOne(
+        { _id: jobId },
+        {
+          $set: {
+            status: 'done' as JobStatus,
+            finishedAt: new Date(),
+            updatedAt: new Date(),
+            progress: null,
+            bytes: stored.size,
+            dataVersion: metadata.dataVersion,
+            lastDataUpdate: new Date().toISOString(),
+            error: null,
+          },
+        }
+      );
+
+      results.push({
+        configId: configIdStr,
+        configName,
+        status: 'success',
+        size: stored.size,
+        totalItems: metadata.totalItems,
+        url: stored.url,
+      });
+    } catch (error) {
+      console.error(`[xml-feed-gen-manual-bg] Error processing ${configName}:`, error);
+
+      // Перевіряємо, чи помилка через abort
+      if (error instanceof Error && error.name === 'AbortError') {
+        await db.collection('xmlExportJobs').updateOne(
+          { _id: jobId },
+          {
+            $set: {
+              status: 'cancelled' as JobStatus,
+              finishedAt: new Date(),
+              updatedAt: new Date(),
+              progress: null,
+            },
+          }
+        );
+        console.log(`[xml-feed-gen-manual-bg] Job cancelled: ${configName}`);
+      } else {
+        // Оновлюємо статус на error
+        await db.collection('xmlExportJobs').updateOne(
+          { _id: jobId },
+          {
+            $set: {
+              status: 'error' as JobStatus,
+              finishedAt: new Date(),
+              updatedAt: new Date(),
+              progress: null,
+              error: error instanceof Error ? error.message : 'Unknown error',
+            },
+          }
+        );
+
+        results.push({
+          configId: configIdStr,
+          configName,
+          status: 'error',
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    } finally {
+      // Очищаємо AbortController
+      abortMap.delete(String(jobId));
+    }
+  }
+
+  console.log(`[xml-feed-gen-manual-bg] Completed: ${results.length} configurations processed`);
 }
 
 /**

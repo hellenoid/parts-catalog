@@ -1,0 +1,45 @@
+name: XML Feeds Generation
+
+on:
+  schedule:
+    # Виконується щогодини
+    - cron: '0 * * * *'
+  workflow_dispatch: # Можна запустити вручну
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Generate XML feeds
+      run: |
+        # Логуємо URL для діагностики
+        echo "Викликаю URL: $VERCEL_URL/api/xml-feed-generator"
+        
+        # Переконуємося, що URL має протокол
+        if [[ "$VERCEL_URL" != https://* ]]; then
+          FULL_URL="https://$VERCEL_URL/api/xml-feed-generator"
+        else
+          FULL_URL="$VERCEL_URL/api/xml-feed-generator"
+        fi
+        
+        echo "Повний URL: $FULL_URL"
+        
+        # Додаємо -L для слідування за redirect та -f для помилок HTTP
+        response=$(curl -s -L -f -w "\n%{http_code}" -X POST "$FULL_URL" \
+          -H "Authorization: Bearer $CRON_SECRET" \
+          -H "Content-Type: application/json")
+        http_code=$(echo "$response" | tail -n1)
+        body=$(echo "$response" | sed '$d')
+        
+        if [ "$http_code" -eq 200 ] || [ "$http_code" -eq 201 ]; then
+          echo "✅ Генерація XML фідів успішна"
+          echo "$body"
+        else
+          echo "❌ Помилка генерації XML: HTTP $http_code"
+          echo "$body"
+          exit 1
+        fi
+      env:
+        VERCEL_URL: ${{ secrets.VERCEL_URL }}
+        CRON_SECRET: ${{ secrets.CRON_SECRET }}

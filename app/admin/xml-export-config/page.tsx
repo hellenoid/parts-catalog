@@ -60,6 +60,7 @@ import {
   Cancel as CancelIcon,
   Clear as ClearIcon,
   Preview as PreviewIcon,
+  CloudUpload as CloudUploadIcon,
 } from '@mui/icons-material';
 
 const XML_PREVIEW_LIMITS = [50, 100, 500] as const;
@@ -280,6 +281,8 @@ export default function XmlExportConfigPage() {
     id: string;
     name: string;
   } | null>(null);
+  const [generatingAllFeeds, setGeneratingAllFeeds] = useState(false);
+  const [isAllFeedsGenerating, setIsAllFeedsGenerating] = useState(false); // Стан для відстеження генерації всіх фідів
 
   // Діалоги підтвердження
   const [openDeleteConfigDialog, setOpenDeleteConfigDialog] = useState(false);
@@ -327,8 +330,9 @@ export default function XmlExportConfigPage() {
         targets.map(async (config) => {
           if (!config._id) return null;
           try {
+            // Використовуємо manual trigger endpoint для отримання статусу
             const response = await fetch(
-              `/api/xml-export-config/${config._id}/refresh?light=1`
+              `/api/xml-feed-generator/manual?configId=${config._id}`
             );
             if (!response.ok) return { id: config._id, job: null };
             const data = await response.json();
@@ -353,8 +357,13 @@ export default function XmlExportConfigPage() {
       if (activeIds.length > 0) {
         pollOnlyIdsRef.current = activeIds;
         scheduleNext(1000); // Оновлюємо кожну секунду для плавного таймера
+        // Якщо активних джобів більше одного, це ймовірно генерація всіх фідів
+        if (activeIds.length > 1) {
+          setIsAllFeedsGenerating(true);
+        }
       } else {
         pollOnlyIdsRef.current = null;
+        setIsAllFeedsGenerating(false);
         // Немає активного оновлення — зупиняємо полінг повністю
       }
     };
@@ -578,10 +587,9 @@ export default function XmlExportConfigPage() {
 
   const handleRefreshXml = async (id: string) => {
     try {
-      const response = await fetch(`/api/xml-export-config/${id}/refresh`, {
+      // Використовуємо той самий streaming генератор, що і "Генерувати всі фіди"
+      const response = await fetch(`/api/xml-feed-generator/manual?configId=${id}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -589,18 +597,17 @@ export default function XmlExportConfigPage() {
         return;
       }
 
-      if (data.job) {
-        setRefreshJobs((prev) => ({ ...prev, [id]: data.job as XmlRefreshJob }));
-      }
-      pollOnlyIdsRef.current = [id];
-      bumpStatusPollRef.current();
-
       showNotification(
         data.alreadyRunning
           ? 'Оновлення вже виконується на сервері — можна закрити сторінку'
           : 'Повне оновлення XML запущено на сервері. Можна закрити сторінку.',
         'info'
       );
+
+      // Оновлюємо статус конфігурації
+      setTimeout(() => {
+        bumpStatusPollRef.current();
+      }, 1000);
     } catch {
       showNotification('Не вдалося запустити оновлення XML', 'error');
     }
@@ -617,6 +624,76 @@ export default function XmlExportConfigPage() {
       }));
       pollOnlyIdsRef.current = null;
 
+      const response = await fetch(`/api/xml-export-config/${id}/refresh`, { method: 'DELETE' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showNotification(data.details || data.error || 'Не вдалося скасувати оновлення', 'error');
+        pollOnlyIdsRef.current = [id];
+        bumpStatusPollRef.current();
+        return;
+      }
+
+      if (data.job) {
+        setRefreshJobs((prev) => ({ ...prev, [id]: data.job as XmlRefreshJob }));
+      }
+      bumpStatusPollRef.current();
+      showNotification('Оновлення скасовано', 'success');
+    } catch {
+      showNotification('Не вдалося скасувати оновлення', 'error');
+    }
+  };
+
+  const handleGenerateAllFeeds = async () => {
+    setGeneratingAllFeeds(true);
+    setIsAllFeedsGenerating(true);
+    try {
+      const response = await fetch('/api/xml-feed-generator/manual', {
+        method: 'POST',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showNotification(data.details || data.error || 'Не вдалося запустити генерацію', 'error');
+        setIsAllFeedsGenerating(false);
+        return;
+      }
+
+      showNotification(
+        `Генерація запущена для ${data.processed || 0} конфігурацій. Оновіть сторінку для перегляду статусу.`,
+        'success'
+      );
+
+      // Оновлюємо статуси всіх конфігурацій
+      setTimeout(() => {
+        bumpStatusPollRef.current();
+      }, 1000);
+    } catch {
+      showNotification('Не вдалося запустити генерацію фідів', 'error');
+      setIsAllFeedsGenerating(false);
+    } finally {
+      setGeneratingAllFeeds(false);
+    }
+  };
+
+  const handleCancelManualJob = async (id: string) => {
+    try {
+      // Оптимістично ховаємо «Оновлюється…», щоб кнопка одразу реагувала
+      setRefreshJobs((prev) => ({
+        ...prev,
+        [id]: prev[id]
+          ? { ...prev[id]!, status: 'cancelled', finishedAt: new Date().toISOString(), progress: null }
+          : { status: 'cancelled' },
+      }));
+      pollOnlyIdsRef.current = null;
+
+      // Спочатку пробуємо скасувати через manual trigger endpoint
+      const manualResponse = await fetch(`/api/xml-feed-generator/manual?configId=${id}`, { method: 'DELETE' });
+      if (manualResponse.ok) {
+        showNotification('Оновлення скасовано', 'success');
+        bumpStatusPollRef.current();
+        return;
+      }
+
+      // Якщо manual endpoint не спрацював, пробуємо старий refresh endpoint
       const response = await fetch(`/api/xml-export-config/${id}/refresh`, { method: 'DELETE' });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -659,7 +736,7 @@ export default function XmlExportConfigPage() {
 
       const elapsedText = elapsed > 0 ? ` (${formatDuration(elapsed)})` : '';
       return {
-        label: `Оновлюється на сервері${progress}${elapsedText}`,
+        label: progress ? `Генерація${progress}${elapsedText}` : `Оновлюється на сервері${elapsedText}`,
         color: 'warning' as const,
         canCancel: true,
         elapsed,
@@ -691,8 +768,8 @@ export default function XmlExportConfigPage() {
       const durationText = duration > 0 ? ` (${formatDuration(duration)})` : '';
       const bytesText = job.bytes ? ` | ${(job.bytes / 1024 / 1024).toFixed(1)} MB` : '';
       return {
-        label: when ? `Оновлено: ${when}${durationText}${bytesText}` : 'Оновлено',
-        dataUpdate: dataUpdate ? `Дані: ${dataUpdate}` : null,
+        label: when ? `Фід згенеровано: ${when}${durationText}${bytesText}` : 'Фід згенеровано',
+        dataUpdate: dataUpdate ? `Останні дані: ${dataUpdate}` : null,
         color: 'success' as const,
         canCancel: false
       };
@@ -1154,7 +1231,7 @@ export default function XmlExportConfigPage() {
       <Box sx={{ py: 3 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
           <Typography variant="h4">Налаштування експорту XML</Typography>
-          <Box sx={{ display: 'flex', gap: 2 }}>
+          <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
             <Button
               variant="outlined"
               startIcon={<AddIcon />}
@@ -1167,6 +1244,14 @@ export default function XmlExportConfigPage() {
               onClick={() => router.push('/admin/marketplace-templates')}
             >
               Управління шаблонами
+            </Button>
+            <Button
+              variant="contained"
+              startIcon={<CloudUploadIcon />}
+              onClick={handleGenerateAllFeeds}
+              disabled={generatingAllFeeds}
+            >
+              {generatingAllFeeds ? <CircularProgress size={20} /> : 'Генерувати всі фіди'}
             </Button>
             <Button
               variant="contained"
@@ -1193,6 +1278,7 @@ export default function XmlExportConfigPage() {
                             onClick={() => handleRefreshXml(config._id!)}
                             disabled={
                               !!downloadingXml ||
+                              isAllFeedsGenerating ||
                               (refreshJobs[config._id!]?.status === 'queued' ||
                                 refreshJobs[config._id!]?.status === 'running')
                             }
@@ -1204,11 +1290,11 @@ export default function XmlExportConfigPage() {
                       </Tooltip>
                       {(() => {
                         const status = formatJobStatus(refreshJobs[config._id!]);
-                        if (status?.canCancel) {
+                        if (status?.canCancel && !isAllFeedsGenerating) {
                           return (
                             <Tooltip title="Скасувати оновлення">
                               <IconButton
-                                onClick={() => handleCancelRefresh(config._id!)}
+                                onClick={() => handleCancelManualJob(config._id!)}
                                 color="error"
                               >
                                 <CancelIcon />
@@ -1275,17 +1361,14 @@ export default function XmlExportConfigPage() {
                           )}
                         </Box>
                         {status.dataUpdate && (
-                          <Chip
-                            label={status.dataUpdate}
-                            color="info"
-                            size="small"
-                            variant="outlined"
-                          />
+                          <Typography variant="caption" color="text.secondary">
+                            {status.dataUpdate}
+                          </Typography>
                         )}
                       </Box>
                     );
                   })()}
-                  <Typography variant="body2" color="text.secondary">
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                     Створено: {config.createdAt ? new Date(config.createdAt).toLocaleString('uk-UA') : 'Невідомо'}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">

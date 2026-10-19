@@ -4,6 +4,7 @@ import { ObjectId } from 'mongodb';
 import { Readable } from 'stream';
 import { generateXmlStream } from '../lib/xml-stream-generator';
 import { storeXmlFile, hasValidXmlFile, cleanupOldFiles } from '../lib/blob-storage';
+import { buildCacheKey } from '../lib/xml-export-generator';
 
 export const maxDuration = 300; // 5 хвилин для Hobby плану
 export const runtime = 'nodejs';
@@ -57,9 +58,13 @@ export async function GET(req: Request) {
       );
     }
 
-    // Очищаємо старі файли перед генерацією
-    const cleanedUp = await cleanupOldFiles();
-    console.log(`[xml-feed-gen] Cleaned up ${cleanedUp} old files`);
+    // Очищаємо старі файли перед генерацією (якщо Blob Storage налаштований)
+    try {
+      const cleanedUp = await cleanupOldFiles();
+      console.log(`[xml-feed-gen] Cleaned up ${cleanedUp} old files`);
+    } catch (error) {
+      console.log('[xml-feed-gen] Blob Storage cleanup skipped (not configured)');
+    }
 
     let configsToProcess;
 
@@ -120,21 +125,62 @@ export async function GET(req: Request) {
         // Генеруємо XML stream
         const { stream, metadata } = await generateXmlStream(db, {
           config,
-          onProgress: (processed: number, total: number) => {
+          onProgress: async (processed: number, total: number) => {
             console.log(`[xml-feed-gen] Progress for ${configName}: ${processed}/${total}`);
+            // Оновлюємо прогрес в джобі (якщо він існує)
+            const existingJob = await db.collection('xmlExportJobs').findOne({
+              configId: configIdStr,
+              status: { $in: ['queued', 'running'] },
+            });
+            if (existingJob) {
+              await db.collection('xmlExportJobs').updateOne(
+                { _id: existingJob._id },
+                {
+                  $set: {
+                    progress: `Виконано ${processed}/${total}`,
+                    partsCount: total,
+                    updatedAt: new Date(),
+                  },
+                }
+              );
+            }
           },
         });
 
         // Конвертуємо stream в string для зберігання в Blob
         const xmlContent = await streamToString(stream);
 
-        // Зберігаємо в Blob Storage
-        const stored = await storeXmlFile(configIdStr, configName, xmlContent, {
-          dataVersion: metadata.dataVersion,
-          totalItems: metadata.totalItems,
-        });
+        let stored;
+        try {
+          // Зберігаємо в Blob Storage
+          stored = await storeXmlFile(configIdStr, configName, xmlContent, {
+            dataVersion: metadata.dataVersion,
+            totalItems: metadata.totalItems,
+          });
+          console.log(`[xml-feed-gen] Generated ${configName}: ${stored.size} bytes, ${metadata.totalItems} items`);
+        } catch (error) {
+          console.log(`[xml-feed-gen] Blob Storage not configured, using MongoDB cache only`);
+          stored = {
+            size: Buffer.byteLength(xmlContent),
+            url: null,
+          };
+        }
 
-        console.log(`[xml-feed-gen] Generated ${configName}: ${stored.size} bytes, ${metadata.totalItems} items`);
+        // Оновлюємо кеш в MongoDB (для сумісності з існуючою системою)
+        const cacheKey = buildCacheKey(config);
+        await db.collection('xmlExportCache').updateOne(
+          { key: cacheKey },
+          {
+            $set: {
+              xml: xmlContent,
+              generatedAt: Date.now(),
+              bytes: stored.size,
+              dataVersion: metadata.dataVersion,
+            },
+          },
+          { upsert: true }
+        );
+        console.log(`[xml-feed-gen] Updated MongoDB cache for ${configName}`);
 
         results.push({
           configId: configIdStr,

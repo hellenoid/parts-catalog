@@ -78,21 +78,31 @@ export async function storeXmlFile(
 
   console.log(`[blob-store] Storing XML file: ${pathname}, size: ${fullMetadata.size} bytes`);
 
-  const blob = await put(pathname, xmlContent, {
-    access: 'public',
-    addRandomSuffix: false,
-    metadata: fullMetadata as Record<string, any>,
-  });
+  try {
+    const blob = await put(pathname, xmlContent, {
+      access: 'public',
+      addRandomSuffix: false,
+      metadata: fullMetadata as Record<string, any>,
+    });
 
-  console.log(`[blob-store] Stored successfully: ${blob.url}`);
+    console.log(`[blob-store] Stored successfully: ${blob.url}`);
 
-  return {
-    url: blob.url,
-    pathname: blob.pathname,
-    size: blob.size,
-    uploadedAt: blob.uploadedAt,
-    metadata: fullMetadata,
-  };
+    return {
+      url: blob.url,
+      pathname: blob.pathname,
+      size: blob.size,
+      uploadedAt: blob.uploadedAt,
+      metadata: fullMetadata,
+    };
+  } catch (error) {
+    // Якщо Blob Storage не налаштований, повертаємо помилку але без крешу
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    if (errorMessage.includes('No token found') || errorMessage.includes('BLOB_READ_WRITE_TOKEN')) {
+      console.log('[blob-store] Blob Storage not configured, file not stored');
+      throw new Error('Blob Storage not configured');
+    }
+    throw error;
+  }
 }
 
 /**
@@ -199,6 +209,12 @@ export async function cleanupOldFiles(): Promise<number> {
     console.log(`[blob-store] Cleanup completed: ${deleted} files deleted`);
     return deleted;
   } catch (error) {
+    // Якщо Blob Storage не налаштований, ігноруємо помилку
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    if (errorMessage.includes('No token found') || errorMessage.includes('BLOB_READ_WRITE_TOKEN')) {
+      console.log('[blob-store] Blob Storage not configured, skipping cleanup');
+      return 0;
+    }
     console.error('[blob-store] Error during cleanup:', error);
     return 0;
   }
