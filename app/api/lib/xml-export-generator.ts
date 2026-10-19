@@ -771,7 +771,7 @@ export function buildCacheKey(config: XmlExportConfigLike): string {
     skipZeroPrice: config.skipZeroPrice || false,
   });
   const key = createHash('sha1').update(payload).digest('hex');
-  console.log(`[cache-key] config=${configId} updatedAt=${updated} key=${key.slice(0, 8)}…`);
+  console.log(`[cache-key] config=${configId} updatedAt=${updated} key=${key.slice(0, 8)}...`);
   return key;
 }
 
@@ -799,12 +799,12 @@ async function readDiskCache(
 
       const cached = await db.collection('xmlExportCache').findOne({ key });
       if (!cached) {
-        console.log(`[cache-read-mongo] key=${key.slice(0, 8)}... MISS (not found)`);
+        console.log(`[cache-read-mongo] key=${key.slice(0, 8)}... MISS`);
         return null;
       }
 
       const age = Date.now() - cached.generatedAt;
-      console.log(`[cache-read-mongo] key=${key.slice(0, 8)}... age=${Math.floor(age / 1000)}s cachedVersion=${cached.dataVersion?.slice(0, 20)}... currentVersion=${dataVersion.slice(0, 20)}...`);
+      console.log(`[cache-read-mongo] key=${key.slice(0, 8)}... age=${Math.floor(age / 1000)}s`);
 
       if (Date.now() - cached.generatedAt > CACHE_TTL_MS) {
         console.log(`[cache-read-mongo] key=${key.slice(0, 8)}... TTL expired`);
@@ -815,10 +815,10 @@ async function readDiskCache(
         return null;
       }
 
-      console.log(`[cache-read-mongo] key=${key.slice(0, 8)}... HIT (${Buffer.byteLength(cached.xml)} bytes)`);
+      console.log(`[cache-read-mongo] key=${key.slice(0, 8)}... HIT`);
       return { xml: cached.xml, generatedAt: cached.generatedAt, dataVersion: cached.dataVersion };
     } catch (error) {
-      console.log(`[cache-read-mongo] key=${key.slice(0, 8)}... ERROR: ${error instanceof Error ? error.message : 'unknown'}`);
+      console.log(`[cache-read-mongo] key=${key.slice(0, 8)}... ERROR`);
       return null;
     }
   }
@@ -830,7 +830,7 @@ async function readDiskCache(
     const metaRaw = await fs.readFile(metaPath, 'utf8');
     const meta = JSON.parse(metaRaw) as { generatedAt: number; dataVersion?: string };
     const age = Date.now() - meta.generatedAt;
-    console.log(`[cache-read-disk] key=${key.slice(0, 8)}... age=${Math.floor(age / 1000)}s cachedVersion=${meta.dataVersion?.slice(0, 20)}... currentVersion=${dataVersion.slice(0, 20)}...`);
+    console.log(`[cache-read-disk] key=${key.slice(0, 8)}... age=${Math.floor(age / 1000)}s`);
     if (Date.now() - meta.generatedAt > CACHE_TTL_MS) {
       console.log(`[cache-read-disk] key=${key.slice(0, 8)}... TTL expired`);
       return null;
@@ -840,10 +840,10 @@ async function readDiskCache(
       return null;
     }
     const xml = await fs.readFile(filePath, 'utf8');
-    console.log(`[cache-read-disk] key=${key.slice(0, 8)}... HIT (${Buffer.byteLength(xml)} bytes)`);
+    console.log(`[cache-read-disk] key=${key.slice(0, 8)}... HIT`);
     return { xml, generatedAt: meta.generatedAt, dataVersion: meta.dataVersion };
   } catch (error) {
-    console.log(`[cache-read-disk] key=${key.slice(0, 8)}... MISS (error: ${error instanceof Error ? error.message : 'unknown'})`);
+    console.log(`[cache-read-disk] key=${key.slice(0, 8)}... MISS`);
     return null;
   }
 }
@@ -915,7 +915,7 @@ async function writeDiskCache(key: string, xml: string, dataVersion: string) {
         },
         { upsert: true }
       );
-      console.log(`[cache-write-mongo] key=${key.slice(0, 8)}... saved (${Buffer.byteLength(xml)} bytes) version=${dataVersion.slice(0, 20)}...`);
+      console.log(`[cache-write-mongo] key=${key.slice(0, 8)}... saved`);
     } catch (error) {
       console.error('[cache-write-mongo] Failed to write XML export cache:', error);
     }
@@ -937,7 +937,7 @@ async function writeDiskCache(key: string, xml: string, dataVersion: string) {
         'utf8'
       ),
     ]);
-    console.log(`[cache-write-disk] key=${key.slice(0, 8)}... saved (${Buffer.byteLength(xml)} bytes) version=${dataVersion.slice(0, 20)}...`);
+    console.log(`[cache-write-disk] key=${key.slice(0, 8)}... saved`);
   } catch (error) {
     console.error('[cache-write-disk] Failed to write XML export cache:', error);
   }

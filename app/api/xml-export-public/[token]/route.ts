@@ -77,7 +77,13 @@ async function resolveFeed(token: string) {
   const cacheKey = buildCacheKey(config);
   console.log(`[resolve-feed] token=${token.slice(0, 8)}... configId=${config._id} configUpdatedAt=${config.updatedAt} cacheKey=${cacheKey.slice(0, 8)}...`);
 
-  return { db, link, config };
+  // Перевіряємо, чи є активний джоб генерации
+  const activeJob = await db.collection('xmlExportJobs').findOne({
+    configId: link.configId,
+    status: { $in: ['queued', 'running'] }
+  });
+
+  return { db, link, config, activeJob };
 }
 
 function isColdCacheError(error: unknown): boolean {
@@ -151,7 +157,7 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
   const resolved = await resolveFeed(token);
   if ('error' in resolved && resolved.error) return resolved.error;
 
-  const { db, config } = resolved as Exclude<
+  const { db, config, activeJob } = resolved as Exclude<
     Awaited<ReturnType<typeof resolveFeed>>,
     { error: NextResponse }
   >;
@@ -160,13 +166,16 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
   const previewLimit = parsePreviewLimit(req);
   const isPreview = Boolean(previewLimit);
 
-  console.log(`[public-feed] token=${token.slice(0, 8)}... configId=${config._id} isPreview=${isPreview} forceRefresh=${forceRefresh} previewLimit=${previewLimit}`);
+  console.log(`[public-feed] token=${token.slice(0, 8)}... configId=${config._id} isPreview=${isPreview} forceRefresh=${forceRefresh} previewLimit=${previewLimit} activeJob=${activeJob ? 'yes' : 'no'}`);
+
+  // Якщо є активний джоб генерации, не використовуємо stale-while-revalidate
+  const hasActiveJob = activeJob !== null;
 
   // Прев'ю (?limit=N) — завжди швидка свіжа вибірка, без cold-блокування
   // Повний фід — кеш / SWR; якщо кешу немає — плануємо генерацію у фоні і повертаємо 503
   const result = await generateXmlExport(db, config, previewLimit, {
     forceRefresh: isPreview || forceRefresh,
-    staleWhileRevalidate: !isPreview && !forceRefresh,
+    staleWhileRevalidate: !isPreview && !forceRefresh && !hasActiveJob, // Не використовуємо stale, якщо є активний джоб
     backgroundIfCold: !isPreview && !forceRefresh, // Для маркетплейсів: плануємо генерацію у фоні при холодному кеші
   });
 

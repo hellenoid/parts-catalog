@@ -8,6 +8,8 @@ import {
   XmlExportAbortedError,
   abortXmlGenerationsForConfig,
   buildCacheKey,
+  invalidateConfigCache,
+  invalidateXmlExportCache,
 } from '../../../lib/xml-export-generator';
 
 /** Великі каталоги можуть генеруватися довго — дозволяємо фоновій задачі жити довше. */
@@ -163,6 +165,9 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
 
     const cacheKey = buildCacheKey(config);
     console.log(`[xml-refresh] config=${configId} cacheKey=${cacheKey.slice(0, 8)}... configUpdatedAt=${config.updatedAt}`);
+
+    // Очищаємо весь кеш перед генерацією (memory + disk/mongo)
+    await invalidateXmlExportCache();
 
     await assertJobActive(db, jobId, signal);
 

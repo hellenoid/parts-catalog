@@ -636,21 +636,6 @@ export default function XmlExportConfigPage() {
     }
   };
 
-  const handleClearCache = async (id: string) => {
-    try {
-      const response = await fetch(`/api/xml-export-config/${id}/clear-cache`, { method: 'POST' });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        showNotification(data.details || data.error || 'Не вдалося очистити кеш', 'error');
-        return;
-      }
-
-      showNotification('Кеш очищено', 'success');
-    } catch {
-      showNotification('Не вдалося очистити кеш', 'error');
-    }
-  };
-
   const formatJobStatus = (job: XmlRefreshJob | null | undefined) => {
     if (!job) return null;
     if (job.status === 'queued' || job.status === 'running') {
@@ -1030,7 +1015,7 @@ export default function XmlExportConfigPage() {
       showNotification('URL посилання відсутній', 'error');
       return;
     }
-    await handleDownloadXmlByUrl(exportUrl);
+    window.open(exportUrl, '_blank');
   };
 
   const handleDownloadXmlByUrl = async (exportUrl: string, linkName?: string) => {
@@ -1216,14 +1201,6 @@ export default function XmlExportConfigPage() {
                             <RefreshIcon />
                           </IconButton>
                         </span>
-                      </Tooltip>
-                      <Tooltip title="Очистити кеш (примусове оновлення)">
-                        <IconButton
-                          onClick={() => handleClearCache(config._id!)}
-                          color="warning"
-                        >
-                          <ClearIcon />
-                        </IconButton>
                       </Tooltip>
                       {(() => {
                         const status = formatJobStatus(refreshJobs[config._id!]);
@@ -1445,7 +1422,7 @@ export default function XmlExportConfigPage() {
                     size="small"
                   />
                 }
-                label="Додавати у файл тільки товари в наявності"
+                label="Пропустити відсутні товари"
                 sx={{ display: 'flex', alignItems: 'center' }}
               />
 
