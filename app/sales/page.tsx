@@ -6846,19 +6846,6 @@ export default function SalesPage() {
               inputProps={{
                 min: dateFromFilter || undefined,
               }}
-              InputProps={{
-                endAdornment: (
-                  <InputAdornment position="end">
-                    <IconButton
-                      size="small"
-                      onClick={() => openDatePicker(dateToFilterRef.current)}
-                      edge="end"
-                    >
-                      <CalendarTodayIcon fontSize="small" />
-                    </IconButton>
-                  </InputAdornment>
-                ),
-              }}
             />
             <Divider />
             <FormControlLabel
@@ -8970,12 +8957,12 @@ export default function SalesPage() {
                 justifyContent: 'flex-end', 
                 gap: 1, 
                 mb: 2,
-                position: { xs: 'sticky', sm: 'static' },
-                top: { xs: 0, sm: 'auto' },
-                zIndex: { xs: 10, sm: 1 },
-                bgcolor: { xs: 'background.paper', sm: 'transparent' },
-                py: { xs: 1, sm: 0 },
-                borderBottom: { xs: '1px solid', sm: 'none' },
+                position: 'sticky',
+                top: 0,
+                zIndex: 10,
+                bgcolor: 'background.paper',
+                py: 1,
+                borderBottom: '1px solid',
                 borderColor: 'divider'
               }}>
                 <Button
@@ -9027,12 +9014,16 @@ export default function SalesPage() {
                   {!isMobile && (
                   <Box sx={{ 
                     display: 'flex', 
-                    bgcolor: 'action.hover',
+                    bgcolor: 'grey.100',
                     p: 1,
                     borderBottom: '1px solid',
-                    borderColor: 'divider'
+                    borderColor: 'divider',
+                    position: 'sticky',
+                    top: editingSale?.status !== 'completed' ? '56px' : 0,
+                    zIndex: 9
                   }}>
                     <Box sx={{ width: '40px' }}></Box>
+                    <Box sx={{ width: '35px', fontWeight: 600, fontSize: '0.75rem', textAlign: 'center' }}>№</Box>
                     <Box sx={{ width: '120px', fontWeight: 600 }}>Авто</Box>
                     <Box sx={{ width: '120px', fontWeight: 600 }}>Номер</Box>
                     <Box sx={{ flex: 2, fontWeight: 600 }}>Назва</Box>
@@ -9435,6 +9426,9 @@ export default function SalesPage() {
                         )}
                       </Box>
                       )}
+                      <Box sx={{ width: '35px', textAlign: 'center', fontSize: '0.75rem', color: 'text.secondary' }}>
+                        {index + 1}
+                      </Box>
                       <Box sx={{ width: '120px' }}>
                         <EditableText
                           value={item.brandModel || ''}
