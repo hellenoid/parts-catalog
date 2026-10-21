@@ -110,12 +110,39 @@ export async function GET(req: Request) {
 
       console.log(`[xml-feed-gen] Processing config: ${configIdStr} (${configName})`);
 
+      let jobId: any = null;
       try {
+        // Створюємо джоб для відстеження в UI
+        const now = new Date();
+        const jobInsert = await db.collection('xmlExportJobs').insertOne({
+          configId: configIdStr,
+          configName,
+          status: 'running',
+          createdAt: now,
+          updatedAt: now,
+          startedAt: now,
+          finishedAt: null,
+          progress: 'Генерація через Cron',
+          error: null,
+        });
+        jobId = jobInsert.insertedId;
+
         // Перевіряємо, чи існує актуальний файл
         if (!forceRefresh) {
           const hasValid = await hasValidXmlFile(configIdStr, configName);
           if (hasValid) {
             console.log(`[xml-feed-gen] Skipping ${configName} - valid file exists`);
+            await db.collection('xmlExportJobs').updateOne(
+              { _id: jobId },
+              {
+                $set: {
+                  status: 'done',
+                  finishedAt: new Date(),
+                  progress: null,
+                  lastDataUpdate: new Date().toISOString(),
+                },
+              }
+            );
             results.push({
               configId: configIdStr,
               configName,
@@ -131,23 +158,17 @@ export async function GET(req: Request) {
           config,
           onProgress: async (processed: number, total: number) => {
             console.log(`[xml-feed-gen] Progress for ${configName}: ${processed}/${total}`);
-            // Оновлюємо прогрес в джобі (якщо він існує)
-            const existingJob = await db.collection('xmlExportJobs').findOne({
-              configId: configIdStr,
-              status: { $in: ['queued', 'running'] },
-            });
-            if (existingJob) {
-              await db.collection('xmlExportJobs').updateOne(
-                { _id: existingJob._id },
-                {
-                  $set: {
-                    progress: `Виконано ${processed}/${total}`,
-                    partsCount: total,
-                    updatedAt: new Date(),
-                  },
-                }
-              );
-            }
+            // Оновлюємо прогрес в створеному джобі
+            await db.collection('xmlExportJobs').updateOne(
+              { _id: jobId },
+              {
+                $set: {
+                  progress: `Виконано ${processed}/${total}`,
+                  partsCount: total,
+                  updatedAt: new Date(),
+                },
+              }
+            );
           },
         });
 
@@ -203,6 +224,23 @@ export async function GET(req: Request) {
           console.log(`[xml-feed-gen] Blob Storage not configured, skipping MongoDB cache update`);
         }
 
+        // Оновлюємо джоб як успішний
+        await db.collection('xmlExportJobs').updateOne(
+          { _id: jobId },
+          {
+            $set: {
+              status: 'done',
+              finishedAt: new Date(),
+              progress: null,
+              bytes: stored.size,
+              dataVersion: metadata.dataVersion,
+              partsCount: metadata.totalItems,
+              lastDataUpdate: new Date().toISOString(),
+              error: null,
+            },
+          }
+        );
+
         results.push({
           configId: configIdStr,
           configName,
@@ -213,11 +251,23 @@ export async function GET(req: Request) {
         });
       } catch (error) {
         console.error(`[xml-feed-gen] Error processing ${configName}:`, error);
+        const message = error instanceof Error ? error.message : 'Unknown error';
+        await db.collection('xmlExportJobs').updateOne(
+          { _id: jobId },
+          {
+            $set: {
+              status: 'error',
+              finishedAt: new Date(),
+              progress: null,
+              error: message,
+            },
+          }
+        );
         results.push({
           configId: configIdStr,
           configName,
           status: 'error',
-          error: error instanceof Error ? error.message : 'Unknown error',
+          error: message,
         });
       }
     }

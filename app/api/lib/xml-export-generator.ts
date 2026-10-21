@@ -313,6 +313,11 @@ export function buildPartsProjection(sourceFields: string[]): Document {
       projection.engine = 1;
       projection.donorNumber = 1;
       projection.brand = 1;
+    } else if (field === 'make') {
+      projection.make = 1;
+      projection.brand = 1; // fallback: make зазвичай не заповнений, дані в brand
+    } else if (field === 'donorNumber') {
+      projection.donorNumber = 1;
     } else if (field.includes('.')) {
       projection[field] = 1;
     } else {
@@ -382,6 +387,8 @@ function getValue(col: string, partData: any, oeData?: any): unknown {
       return [partData.make, partData.model, partData.year, partData.engine, partData.donorNumber]
         .filter(Boolean)
         .join(' ');
+    case 'donorNumber':
+      return partData.donorNumber || '';
     case 'brand':
       return partData.brand || oeData?.brand || '';
     case 'name':
