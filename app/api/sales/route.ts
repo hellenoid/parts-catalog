@@ -354,7 +354,7 @@ export async function POST(request: NextRequest) {
       saleItems: saleItemsToSave,
       manualItems: manualItemsToSave,
       deliveryMethod: deliveryMethod || undefined,
-      responsibleUserId: responsibleUserId || undefined,
+      responsibleUserId: (responsibleUserId && responsibleUserId !== '') ? responsibleUserId : undefined,
       websiteSalesSplit: Boolean(websiteSalesSplit),
       websiteOrderNumber: websiteOrderNumber && String(websiteOrderNumber).trim()
         ? String(websiteOrderNumber).trim()

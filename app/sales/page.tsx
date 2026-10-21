@@ -1238,6 +1238,7 @@ export default function SalesPage() {
   const [isUsdRateManual, setIsUsdRateManual] = useState(false); // Чи курс USD встановлено вручну
   const [isDeclaredValueManual, setIsDeclaredValueManual] = useState(false); // Чи declaredValue встановлено вручну
   const isSavingRef = useRef(false); // Прапорець, що зараз відбувається збереження (використовуємо ref, щоб не викликати useEffect)
+  const isSyncingAfterSaveRef = useRef(false); // Прапорець для блокування відстеження змін під час синхронізації після збереження
   const [isAutoCalculating, setIsAutoCalculating] = useState(false); // Прапорець автоматичного розрахунку (блокує відстеження змін)
   const [isLoadingOrder, setIsLoadingOrder] = useState(false); // Прапорець завантаження замовлення (блокуєче автоматичний перерахунок)
   const [isOrderJustLoaded, setIsOrderJustLoaded] = useState(false); // Прапорець, що замовлення щойно завантажено (блокує перерахунок Екстра одразу після завантаження)
@@ -4205,7 +4206,8 @@ export default function SalesPage() {
         manualItems: manualItemsFromSale.length > 0 ? manualItemsFromSale : undefined, // Для сумісності
         invoiceIds: invoiceIds || [],
           deliveryMethod: deliveryMethod || undefined,
-          responsibleUserId: responsibleUserId || undefined,
+          // Явно передаємо responsibleUserId: якщо порожній рядок - null, інакше значення
+          responsibleUserId: responsibleUserId === '' ? null : (responsibleUserId || undefined),
           websiteSalesSplit,
           websiteOrderNumber: websiteOrderNumber.trim() || null,
           customerName: formData.customerName || undefined,
@@ -4560,7 +4562,9 @@ export default function SalesPage() {
           // manualItems: manualItemsFromSale.length > 0 ? manualItemsFromSale : undefined,
         invoiceIds: invoiceIds || [],
           deliveryMethod: deliveryMethod || undefined,
-          responsibleUserId: responsibleUserId || undefined,
+          // Явно передаємо responsibleUserId: якщо порожній рядок - null, інакше значення
+          // Це гарантує, що поле буде оновлено в базі даних навіть при зміні на порожнє значення
+          responsibleUserId: responsibleUserId === '' ? null : (responsibleUserId || undefined),
           websiteSalesSplit,
           websiteOrderNumber: websiteOrderNumber.trim() || null,
           customerName: formData.customerName || undefined,
@@ -4632,6 +4636,9 @@ export default function SalesPage() {
         
         // Оновлюємо editingSale з новими даними (включно з saleNumber)
         setEditingSale(savedSale);
+        
+        // Блокуємо відстеження змін під час синхронізації після збереження
+        isSyncingAfterSaveRef.current = true;
         
         // Синхронізуємо saleItems з оновленими даними сервера (зберігаємо стабільні id)
         // Зберігаємо локальні значення quantity та available перед синхронізацією
@@ -4764,9 +4771,10 @@ export default function SalesPage() {
         // НЕ оновлюємо originalSaleData при звичайному збереженні - зберігаємо стан при першому відкритті
         resetOrderBaseline();
         
-        // Знімаємо прапорець збереження з невеликою затримкою, щоб useEffect не спрацював
+        // Знімаємо прапорці збереження та синхронізації з невеликою затримкою
         setTimeout(() => {
           isSavingRef.current = false;
+          isSyncingAfterSaveRef.current = false;
           // Якщо користувач встиг змінити документ під час блокування — показуємо «Зберегти»
           if (userEditedSinceBaselineRef.current) {
             setHasChanges(true);
@@ -5204,7 +5212,8 @@ export default function SalesPage() {
           manualItems: manualItemsFromSale.length > 0 ? manualItemsFromSale : undefined,
           invoiceIds: invoiceIds || [],
           deliveryMethod: deliveryMethod || undefined,
-          responsibleUserId: responsibleUserId || undefined,
+          // Явно передаємо responsibleUserId: якщо порожній рядок - null, інакше значення
+          responsibleUserId: responsibleUserId === '' ? null : (responsibleUserId || undefined),
           websiteSalesSplit,
           websiteOrderNumber: websiteOrderNumber.trim() || null,
           customerName: formData.customerName || undefined,
@@ -5820,6 +5829,11 @@ export default function SalesPage() {
     if (loadingShipments) {
       return;
     }
+
+    // Не перевіряємо зміни під час синхронізації після збереження
+    if (isSyncingAfterSaveRef.current) {
+      return;
+    }
     
     if (!editingSale || !initialFormData) {
       // Для нового замовлення перевіряємо чи є якісь дані
@@ -5953,7 +5967,10 @@ export default function SalesPage() {
 
     const hasOtherChanges =
       (initialFormData.deliveryMethod || '') !== (currentData.deliveryMethod || '') ||
-      normalizeIdForCompare(initialFormData.responsibleUserId) !== normalizeIdForCompare(currentData.responsibleUserId) ||
+      // Спеціальна перевірка для responsibleUserId: зміна з ненульового на порожнє має вважатися зміною
+      (initialFormData.responsibleUserId && !currentData.responsibleUserId) ||
+      (!initialFormData.responsibleUserId && currentData.responsibleUserId) ||
+      (initialFormData.responsibleUserId && currentData.responsibleUserId && normalizeIdForCompare(initialFormData.responsibleUserId) !== normalizeIdForCompare(currentData.responsibleUserId)) ||
       (initialFormData.websiteSalesSplit ?? false) !== currentData.websiteSalesSplit ||
       (initialFormData.websiteOrderNumber || '') !== (currentData.websiteOrderNumber || '') ||
       saleItemsChanged ||

@@ -136,6 +136,16 @@ export async function PUT(
       }
     }
 
+    // Забороняємо видалення відповідального для виданих замовлень
+    if (responsibleUserId !== undefined && (responsibleUserId === null || responsibleUserId === '')) {
+      if (existingSale.status === 'completed') {
+        return NextResponse.json(
+          { error: 'Не можна видалити відповідального для виданого замовлення' },
+          { status: 400 }
+        );
+      }
+    }
+
     // Формуємо об'єкт для оновлення - оновлюємо ТІЛЬКИ ті поля, які реально прийшли
     const updateData: any = {};
 
@@ -162,7 +172,17 @@ export async function PUT(
       updateData.$unset.manualItems = "";
     }
     if (deliveryMethod !== undefined) updateData.deliveryMethod = deliveryMethod || undefined;
-    if (responsibleUserId !== undefined) updateData.responsibleUserId = responsibleUserId || undefined;
+    if (responsibleUserId !== undefined) {
+      if (responsibleUserId === null || responsibleUserId === '') {
+        // Використовуємо $unset для видалення поля, якщо передано null або порожній рядок
+        if (!updateData.$unset) {
+          updateData.$unset = {};
+        }
+        updateData.$unset.responsibleUserId = "";
+      } else {
+        updateData.responsibleUserId = responsibleUserId;
+      }
+    }
     if (websiteSalesSplit !== undefined) updateData.websiteSalesSplit = Boolean(websiteSalesSplit);
     if (websiteOrderNumber !== undefined) {
       const normalizedWebsiteOrderNumber =
