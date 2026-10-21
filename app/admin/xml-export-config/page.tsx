@@ -535,6 +535,8 @@ export default function XmlExportConfigPage() {
           setConfigs(prevConfigs =>
             prevConfigs.map(c => c._id === editingConfig._id ? { ...configData, _id: editingConfig._id } : c)
           );
+          // Скидаємо статус оновлення XML для цієї конфігурації
+          setRefreshJobs(prev => ({ ...prev, [editingConfig._id!]: null }));
           // Кеш автоматично очищається на бекенді при оновленні конфігурації
         } else {
           showNotification('Помилка оновлення конфігурації', 'error');
