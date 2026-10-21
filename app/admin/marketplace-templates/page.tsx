@@ -38,7 +38,9 @@ import {
   Delete as DeleteIcon,
   Edit as EditIcon,
   Close as CloseIcon,
-  Warning as WarningIcon
+  Warning as WarningIcon,
+  ArrowUpward as ArrowUpwardIcon,
+  ArrowDownward as ArrowDownwardIcon,
 } from '@mui/icons-material';
 
 interface FieldMapping {
@@ -337,6 +339,18 @@ export default function MarketplaceTemplatesPage() {
     setFieldMappings(fieldMappings.filter((_, i) => i !== index));
   };
 
+  const handleMoveFieldMapping = (index: number, direction: 'up' | 'down') => {
+    setFieldMappings((prev) => {
+      const newMappings = [...prev];
+      if (direction === 'up' && index > 0) {
+        [newMappings[index - 1], newMappings[index]] = [newMappings[index], newMappings[index - 1]];
+      } else if (direction === 'down' && index < newMappings.length - 1) {
+        [newMappings[index], newMappings[index + 1]] = [newMappings[index + 1], newMappings[index]];
+      }
+      return newMappings;
+    });
+  };
+
   const handleFieldMappingChange = (index: number, field: keyof FieldMapping, value: string | string[] | boolean | 'first' | 'concat' | 'concat-space' | 'priority' | 'text' | 'number' | 'url' | 'image') => {
     const newMappings = [...fieldMappings];
     (newMappings[index] as any)[field] = value;
@@ -502,9 +516,27 @@ export default function MarketplaceTemplatesPage() {
                     onChange={(e) => handleFieldMappingChange(index, 'targetField', e.target.value)}
                     placeholder="Наприклад: brand"
                   />
-                  <IconButton onClick={() => handleRemoveFieldMapping(index)} color="error">
-                    <DeleteIcon />
-                  </IconButton>
+                  <Box sx={{ display: 'flex', gap: 0.5 }}>
+                    <IconButton
+                      onClick={() => handleMoveFieldMapping(index, 'up')}
+                      disabled={index === 0}
+                      size="small"
+                      title="Перемістити вгору"
+                    >
+                      <ArrowUpwardIcon fontSize="small" />
+                    </IconButton>
+                    <IconButton
+                      onClick={() => handleMoveFieldMapping(index, 'down')}
+                      disabled={index === fieldMappings.length - 1}
+                      size="small"
+                      title="Перемістити вниз"
+                    >
+                      <ArrowDownwardIcon fontSize="small" />
+                    </IconButton>
+                    <IconButton onClick={() => handleRemoveFieldMapping(index)} color="error" size="small">
+                      <DeleteIcon fontSize="small" />
+                    </IconButton>
+                  </Box>
                 </Box>
                 <Box sx={{ display: 'flex', gap: 1, mb: 2 }}>
                   <TextField

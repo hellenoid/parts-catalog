@@ -4,6 +4,7 @@ import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { connectToDatabase } from './mongodb';
+import { deleteXmlFile } from './blob-storage';
 
 export interface FieldMapping {
   targetField: string;
@@ -502,28 +503,10 @@ function renderPartXml(
     }
   }
 
-
-
   let xml = `  <${itemElement}>\n`;
 
-  // Розділяємо поля на дві групи: без батьківського тега та з батьківським тегом
-  const topLevelFields: FieldMapping[] = [];
-  const nestedFieldsMap = new Map<string, FieldMapping[]>();
-
+  // Рендеримо всі поля в порядку маппінгу без групування в <details>
   for (const mapping of fieldMappings) {
-    if (mapping.parentField) {
-      if (!nestedFieldsMap.has(mapping.parentField)) {
-        nestedFieldsMap.set(mapping.parentField, []);
-      }
-      nestedFieldsMap.get(mapping.parentField)!.push(mapping);
-    } else {
-      topLevelFields.push(mapping);
-    }
-  }
-
-  // Спочатку виводимо поля верхнього рівня
-  for (const mapping of topLevelFields) {
-    // «Залишити порожнім» = не додавати тег взагалі
     if (mapping.skipField) {
       continue;
     }
@@ -536,18 +519,6 @@ function renderPartXml(
     }
 
     xml += `    ${xmlElement(mapping.targetField, value)}\n`;
-  }
-
-  // Вкладені теги (напр. details → description + image). skipField кожного поля незалежний.
-  for (const [parentTag, fields] of nestedFieldsMap) {
-    xml += `    <${parentTag}>\n`;
-    for (const mapping of fields) {
-      if (mapping.skipField) {
-        continue;
-      }
-      xml += `      ${xmlElement(mapping.targetField, resolveMappingValue(mapping, part, oePart))}\n`;
-    }
-    xml += `    </${parentTag}>\n`;
   }
 
   xml += `  </${itemElement}>\n`;
@@ -1092,6 +1063,18 @@ export async function invalidateConfigCache(configId: string) {
         console.log(`[cache-invalidate-disk] Cache invalidated for config ${configId} key=${cacheKey.slice(0, 8)}...`);
       } catch {
         // ignore
+      }
+    }
+
+    // Видаляємо файл з Blob Storage
+    try {
+      await deleteXmlFile(configId, config.name || 'unnamed');
+      console.log(`[cache-invalidate-blob] Blob file deleted for config ${configId}`);
+    } catch (error) {
+      // Ігноруємо помилку якщо Blob Storage не налаштований
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      if (!errorMessage.includes('not configured')) {
+        console.error('[cache-invalidate-blob] Error deleting blob file:', error);
       }
     }
   } catch (error) {

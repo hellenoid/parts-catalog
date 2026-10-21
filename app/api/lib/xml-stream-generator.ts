@@ -485,21 +485,8 @@ function renderPartXml(
 
   let xml = `  <${itemElement}>\n`;
 
-  const topLevelFields: FieldMapping[] = [];
-  const nestedFieldsMap = new Map<string, FieldMapping[]>();
-
+  // Рендеримо всі поля в порядку маппінгу без групування в <details>
   for (const mapping of fieldMappings) {
-    if (mapping.parentField) {
-      if (!nestedFieldsMap.has(mapping.parentField)) {
-        nestedFieldsMap.set(mapping.parentField, []);
-      }
-      nestedFieldsMap.get(mapping.parentField)!.push(mapping);
-    } else {
-      topLevelFields.push(mapping);
-    }
-  }
-
-  for (const mapping of topLevelFields) {
     if (mapping.skipField) {
       continue;
     }
@@ -512,17 +499,6 @@ function renderPartXml(
     }
 
     xml += `    ${xmlElement(mapping.targetField, value)}\n`;
-  }
-
-  for (const [parentTag, fields] of nestedFieldsMap) {
-    xml += `    <${parentTag}>\n`;
-    for (const mapping of fields) {
-      if (mapping.skipField) {
-        continue;
-      }
-      xml += `      ${xmlElement(mapping.targetField, resolveMappingValue(mapping, part, oePart))}\n`;
-    }
-    xml += `    </${parentTag}>\n`;
   }
 
   xml += `  </${itemElement}>\n`;

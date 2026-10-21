@@ -3817,8 +3817,15 @@ export default function PayrollPage() {
           });
 
           if (prevUser) {
-            showNotification('Неможливо додати додаткову суму залишку, оскільки користувач був присутній у попередньому місяці', 'error');
-            return;
+            // Дозволяємо додавання залишку, якщо нарахування відсутні або дорівнюють нулю
+            const hasAccruals = prevUser.calculatedAmount !== undefined &&
+                              prevUser.calculatedAmount !== null &&
+                              prevUser.calculatedAmount > 0;
+
+            if (hasAccruals) {
+              showNotification('Неможливо додати додаткову суму залишку, оскільки є нарахування за попередній місяць', 'error');
+              return;
+            }
           }
         }
       }
@@ -8070,8 +8077,8 @@ export default function PayrollPage() {
           </DialogTitle>
           <DialogContent>
             <Alert severity="info" sx={{ mb: 2 }}>
-              Додаткову суму залишку можна додати тільки якщо користувач був відсутній у попередньому місяці. 
-              Це дозволяє врахувати невиплачені відсотки за періоди, коли користувач не працював.
+              Додаткову суму залишку можна додати якщо користувач був відсутній у попередньому місяці або нарахування відсутні.
+              Це дозволяє врахувати невиплачені відсотки за періоди, коли користувач не працював або не мав нарахувань.
             </Alert>
             <TextField
               fullWidth

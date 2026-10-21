@@ -59,26 +59,24 @@ export async function POST() {
         {
           targetField: 'description',
           targetLabel: 'Опис товару',
-          targetDescription: 'Опис товару. Пріоритет: OE база (oe_nameUA) → назва з каталогу. Тег всередині <details>, окремо від зображення.',
+          targetDescription: 'Опис товару. Пріоритет: OE база (oe_nameUA) → назва з каталогу.',
           sourceFields: ['oe_nameUA', 'nameUA', 'name'],
           mergeStrategy: 'first' as const,
           required: false,
           optional: false,
           dataType: 'text' as const,
-          allowedSources: ['oe_nameUA', 'oe_name', 'name', 'nameUA', 'nameRU', 'donorNumber', 'make', 'model'],
-          parentField: 'details'
+          allowedSources: ['oe_nameUA', 'oe_name', 'name', 'nameUA', 'nameRU', 'donorNumber', 'make', 'model']
         },
         {
           targetField: 'image',
           targetLabel: 'Зображення',
-          targetDescription: 'URL зображення товару. Не впливає на поле description.',
+          targetDescription: 'URL зображення товару.',
           sourceFields: ['images'],
           mergeStrategy: 'first' as const,
           required: false,
           optional: true,
           dataType: 'image' as const,
-          allowedSources: ['images'],
-          parentField: 'details'
+          allowedSources: ['images']
         }
       ],
       xmlFields: [

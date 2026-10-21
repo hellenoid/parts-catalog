@@ -91,6 +91,8 @@ export async function GET(request: NextRequest) {
         { 'saleItems.itemNumber': searchRegex },
         { 'saleItems.name': searchRegex },
         { 'saleItems.brandModel': searchRegex },
+        // Пошук по заміненим товарам (originalItemId)
+        { 'saleItems.originalItemId': searchRegex },
         // Пошук в manualItems
         { 'manualItems.itemNumber': searchRegex },
         { 'manualItems.name': searchRegex },
@@ -109,12 +111,28 @@ export async function GET(request: NextRequest) {
         const shipments = await Shipment.find({ documentNumber: search })
           .select('_id')
           .lean();
-        
+
         if (shipments && shipments.length > 0) {
           const shipmentIds = shipments.map((s: any) => s._id.toString());
           // Додаємо пошук по invoiceIds
           query.$or.push({ invoiceIds: { $in: shipmentIds } });
         }
+      }
+
+      // Пошук по ПІП та телефону в накладних
+      const Shipment = (await import('@/app/api/models/Shipment')).default;
+      const shipmentSearchRegex = new RegExp(search, 'i');
+      const shipmentsByRecipient = await Shipment.find({
+        $or: [
+          { recipientFullName: shipmentSearchRegex },
+          { recipientPhone: shipmentSearchRegex }
+        ]
+      }).select('_id').lean();
+
+      if (shipmentsByRecipient && shipmentsByRecipient.length > 0) {
+        const shipmentIds = shipmentsByRecipient.map((s: any) => s._id.toString());
+        // Додаємо пошук по invoiceIds
+        query.$or.push({ invoiceIds: { $in: shipmentIds } });
       }
     }
     

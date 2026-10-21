@@ -21,6 +21,10 @@ declare module '@vercel/blob' {
   interface PutCommandOptions {
     metadata?: Record<string, any>;
   }
+
+  interface HeadBlobResult {
+    metadata?: Record<string, any>;
+  }
 }
 
 export interface BlobMetadata {
@@ -114,9 +118,11 @@ export async function getXmlFileUrl(
 ): Promise<{ url: string; metadata: BlobMetadata } | null> {
   const pathname = getBlobPathname(configId, configName);
 
+  console.log(`[blob-store] Looking for file: ${pathname} (configId=${configId}, configName=${configName})`);
+
   try {
-    const blobs = await list({ prefix: pathname });
-    const blob = blobs.blobs.find((b: any) => b.pathname === pathname);
+    // Використовуємо head для точного отримання інформації про файл
+    const blob = await head(pathname);
 
     if (!blob) {
       console.log(`[blob-store] File not found: ${pathname}`);
@@ -132,7 +138,7 @@ export async function getXmlFileUrl(
 
     const metadata = blob.metadata as unknown as BlobMetadata;
 
-    console.log(`[blob-store] Found file: ${pathname}, age: ${Math.floor(age / 1000)}s`);
+    console.log(`[blob-store] Found file: ${pathname}, url: ${blob.url}, age: ${Math.floor(age / 1000)}s`);
 
     return {
       url: blob.url,
@@ -146,7 +152,18 @@ export async function getXmlFileUrl(
       },
     };
   } catch (error) {
-    console.error('[blob-store] Error getting file:', error);
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    console.error(`[blob-store] Error getting file ${pathname}:`, errorMessage);
+    // Якщо файл не знайдено (404), повертаємо null
+    if (errorMessage.includes('not found') || errorMessage.includes('404')) {
+      console.log(`[blob-store] File not found (404): ${pathname}`);
+      return null;
+    }
+    // Якщо Blob Storage не налаштований, ігноруємо помилку
+    if (errorMessage.includes('No token found') || errorMessage.includes('BLOB_READ_WRITE_TOKEN')) {
+      console.log('[blob-store] Blob Storage not configured');
+      return null;
+    }
     return null;
   }
 }

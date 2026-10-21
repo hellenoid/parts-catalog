@@ -6416,10 +6416,12 @@ export default function SalesPage() {
           item.itemNumber?.toLowerCase().includes(searchLower)
         ) ||
         // Товари в замовленні (saleItems) - по номеру товару та назві
-        sale.saleItems?.some(item => 
+        sale.saleItems?.some(item =>
           item.itemNumber?.toLowerCase().includes(searchLower) ||
           item.name?.toLowerCase().includes(searchLower) ||
-          item.brandModel?.toLowerCase().includes(searchLower)
+          item.brandModel?.toLowerCase().includes(searchLower) ||
+          // Пошук по заміненим товарам (originalItemId)
+          (item.originalItemId && item.originalItemId.toLowerCase().includes(searchLower))
         ) ||
         // Товари з каталогу (по номерах товарів)
         sale.partIds?.some(partId => {
@@ -6439,7 +6441,11 @@ export default function SalesPage() {
           // а також введення з пробілами/символами (беремо тільки цифри)
           return (
             docLower.includes(searchLower) ||
-            (!!searchDigits && docDigits.includes(searchDigits))
+            (!!searchDigits && docDigits.includes(searchDigits)) ||
+            // Пошук по ПІП отримувача
+            (invoice.recipientFullName && invoice.recipientFullName.toLowerCase().includes(searchLower)) ||
+            // Пошук по телефону отримувача
+            (invoice.recipientPhone && invoice.recipientPhone.toLowerCase().includes(searchLower))
           );
         })
       );
@@ -7364,46 +7370,97 @@ export default function SalesPage() {
                               <Box sx={{ py: 1, display: 'flex', alignItems: 'center', height: '100%', transition: 'all 0.2s ease-in-out', flexWrap: 'wrap', gap: 0.5, minWidth: 0 }}>
                                 {sale.invoiceData && sale.invoiceData.length > 0 ? (
                                   sale.invoiceData.map((inv: any, idx: number) => (
-                                    <Typography
+                                    <Tooltip
                                       key={idx}
-                                      onClick={async () => {
-                                        if (inv._id) {
-                                          setLoadingShipmentDetails(true);
-                                          setShipmentDetailsOpen(true);
-                                          try {
-                                            // Використовуємо includeAll=true, щоб знаходити також архівні відправки
-                                            const response = await fetch(`/api/shipments/${inv._id}?includeAll=true`, {
-                                              credentials: 'include',
-                                            });
-                                            if (response.ok) {
-                                              const shipmentData = await response.json();
-                                              setSelectedShipment(shipmentData);
-                                            } else {
-                                              showNotification('Не вдалося завантажити деталі відправки', 'error');
-                                              setShipmentDetailsOpen(false);
-                                            }
-                                          } catch (error) {
-                                            console.error('Помилка завантаження деталей відправки:', error);
-                                            showNotification('Помилка завантаження деталей відправки', 'error');
-                                            setShipmentDetailsOpen(false);
-                                          } finally {
-                                            setLoadingShipmentDetails(false);
+                                      title={
+                                        <Box sx={{ p: 0.5 }}>
+                                          <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                                            {formatDocumentNumber(inv.documentNumber)}
+                                          </Typography>
+                                          {inv.recipientFullName && (
+                                            <Typography variant="caption" sx={{ display: 'block', mb: 0.25 }}>
+                                              {inv.recipientFullName}
+                                            </Typography>
+                                          )}
+                                          {inv.recipientPhone && (
+                                            <Typography variant="caption" sx={{ display: 'block', mb: 0.25 }}>
+                                              {formatPhoneNumber(inv.recipientPhone)}
+                                            </Typography>
+                                          )}
+                                          {inv.cityRecipient && (
+                                            <Typography variant="caption" sx={{ display: 'block', mb: 0.25 }}>
+                                              {inv.cityRecipient}
+                                            </Typography>
+                                          )}
+                                          {inv.recipientAddress && (
+                                            <Typography variant="caption" sx={{ display: 'block', mb: 0.25 }}>
+                                              {inv.recipientAddress}
+                                            </Typography>
+                                          )}
+                                          {inv.status && (
+                                            <Typography variant="caption" sx={{ display: 'block', mt: 0.5, color: 'rgba(255,255,255,0.7)' }}>
+                                              Статус: {inv.status}
+                                            </Typography>
+                                          )}
+                                          {inv.senderName && (
+                                            <Typography variant="caption" sx={{ display: 'block', mt: 0.25, color: 'rgba(255,255,255,0.7)' }}>
+                                              Відправник: {inv.senderName}
+                                            </Typography>
+                                          )}
+                                        </Box>
+                                      }
+                                      arrow
+                                      placement="top"
+                                      componentsProps={{
+                                        tooltip: {
+                                          sx: {
+                                            bgcolor: 'rgba(0, 0, 0, 0.9)',
+                                            maxWidth: 300,
+                                            fontSize: '0.875rem'
                                           }
                                         }
                                       }}
-                                      sx={{
-                                        cursor: inv._id ? 'pointer' : 'default',
-                                        color: 'text.primary',
-                                        textDecoration: 'none',
-                                        '&:hover': inv._id ? {
-                                          color: 'text.secondary',
-                                          opacity: 0.8
-                                        } : {},
-                                        fontSize: '0.875rem'
-                                      }}
                                     >
-                                      {formatDocumentNumber(inv.documentNumber)}
-                                    </Typography>
+                                      <Typography
+                                        onClick={async () => {
+                                          if (inv._id) {
+                                            setLoadingShipmentDetails(true);
+                                            setShipmentDetailsOpen(true);
+                                            try {
+                                              // Використовуємо includeAll=true, щоб знаходити також архівні відправки
+                                              const response = await fetch(`/api/shipments/${inv._id}?includeAll=true`, {
+                                                credentials: 'include',
+                                              });
+                                              if (response.ok) {
+                                                const shipmentData = await response.json();
+                                                setSelectedShipment(shipmentData);
+                                              } else {
+                                                showNotification('Не вдалося завантажити деталі відправки', 'error');
+                                                setShipmentDetailsOpen(false);
+                                              }
+                                            } catch (error) {
+                                              console.error('Помилка завантаження деталей відправки:', error);
+                                              showNotification('Помилка завантаження деталей відправки', 'error');
+                                              setShipmentDetailsOpen(false);
+                                            } finally {
+                                              setLoadingShipmentDetails(false);
+                                            }
+                                          }
+                                        }}
+                                        sx={{
+                                          cursor: inv._id ? 'pointer' : 'default',
+                                          color: 'text.primary',
+                                          textDecoration: 'none',
+                                          '&:hover': inv._id ? {
+                                            color: 'text.secondary',
+                                            opacity: 0.8
+                                          } : {},
+                                          fontSize: '0.875rem'
+                                        }}
+                                      >
+                                        {formatDocumentNumber(inv.documentNumber)}
+                                      </Typography>
+                                    </Tooltip>
                                   ))
                                 ) : (
                                   <Typography>-</Typography>

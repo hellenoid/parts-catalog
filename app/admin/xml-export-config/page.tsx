@@ -61,6 +61,8 @@ import {
   Clear as ClearIcon,
   Preview as PreviewIcon,
   CloudUpload as CloudUploadIcon,
+  ArrowUpward as ArrowUpwardIcon,
+  ArrowDownward as ArrowDownwardIcon,
 } from '@mui/icons-material';
 
 const XML_PREVIEW_LIMITS = [50, 100, 500] as const;
@@ -878,6 +880,18 @@ export default function XmlExportConfigPage() {
     setFieldMappings(fieldMappings.filter((_, i) => i !== index));
   };
 
+  const handleMoveFieldMapping = (index: number, direction: 'up' | 'down') => {
+    setFieldMappings((prev) => {
+      const newMappings = [...prev];
+      if (direction === 'up' && index > 0) {
+        [newMappings[index - 1], newMappings[index]] = [newMappings[index], newMappings[index - 1]];
+      } else if (direction === 'down' && index < newMappings.length - 1) {
+        [newMappings[index], newMappings[index + 1]] = [newMappings[index + 1], newMappings[index]];
+      }
+      return newMappings;
+    });
+  };
+
   const handleFieldMappingChange = (index: number, field: keyof FieldMapping, value: string | string[] | boolean | 'first' | 'concat' | 'concat-space' | 'priority' | 'text' | 'number' | 'url' | 'image') => {
     setFieldMappings((prev) =>
       prev.map((m, i) => (i === index ? { ...m, [field]: value } : m))
@@ -902,6 +916,11 @@ export default function XmlExportConfigPage() {
     setCurrentConfigId(configId);
     await fetchLinks(configId);
     setOpenLinksDialog(true);
+  };
+
+  const handleCloseLinksDialog = () => {
+    setOpenLinksDialog(false);
+    setCurrentConfigId(null);
   };
 
   const resolveLinkUrl = (link: ExportLink): string => {
@@ -934,11 +953,13 @@ export default function XmlExportConfigPage() {
     }
   };
 
-  const handleOpenCreateLinkDialog = () => {
-    if (!currentConfigId) {
-      showNotification('Спочатку відкрийте посилання через кнопку на карточці конфігурації', 'error');
+  const handleOpenCreateLinkDialog = (configId?: string) => {
+    const targetConfigId = configId || currentConfigId;
+    if (!targetConfigId) {
+      showNotification('Конфігурація не вибрана', 'error');
       return;
     }
+    setCurrentConfigId(targetConfigId);
     setLinkName('');
     setLinkDescription('');
     setLinkCustomBaseUrl('');
@@ -1575,14 +1596,10 @@ export default function XmlExportConfigPage() {
                   &lt;{rootElement}&gt;<br />
                   &nbsp;&nbsp;&lt;{itemElement}&gt;<br />
                   {(() => {
-                    const top = fieldMappings.filter((m) => !m.parentField);
-                    const nestedParents = Array.from(
-                      new Set(fieldMappings.filter((m) => m.parentField).map((m) => m.parentField!))
-                    );
-                    const previewTop = top.slice(0, 3);
+                    const previewFields = fieldMappings.slice(0, 4);
                     return (
                       <>
-                        {previewTop.map((m) => {
+                        {previewFields.map((m) => {
                           const previewValue = (m.sourceFields || [])[0] || 'дані';
                           return (
                             <React.Fragment key={m.targetField}>
@@ -1590,22 +1607,9 @@ export default function XmlExportConfigPage() {
                             </React.Fragment>
                           );
                         })}
-                        {nestedParents.slice(0, 1).map((parent) => (
-                          <React.Fragment key={parent}>
-                            &nbsp;&nbsp;&nbsp;&nbsp;&lt;{parent}&gt;<br />
-                            {fieldMappings
-                              .filter((m) => m.parentField === parent)
-                              .map((m) => (
-                                <React.Fragment key={m.targetField}>
-                                  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;{m.targetField}&gt;…&lt;/{m.targetField}&gt;<br />
-                                </React.Fragment>
-                              ))}
-                            &nbsp;&nbsp;&nbsp;&nbsp;&lt;/{parent}&gt;<br />
-                          </React.Fragment>
-                        ))}
-                        {top.length > 3 && (
+                        {fieldMappings.length > 4 && (
                           <React.Fragment>
-                            &nbsp;&nbsp;&nbsp;&nbsp;... та ще {top.length - 3} полів<br />
+                            &nbsp;&nbsp;&nbsp;&nbsp;... та ще {fieldMappings.length - 4} полів<br />
                           </React.Fragment>
                         )}
                       </>
@@ -1633,19 +1637,8 @@ export default function XmlExportConfigPage() {
                     </Typography>
                     <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
                       <Typography variant="caption" color="text.secondary">
-                        XML тег:{' '}
-                        {mapping.parentField
-                          ? `<${mapping.parentField}><${mapping.targetField}>`
-                          : `<${mapping.targetField}>`}
+                        XML тег: &lt;{mapping.targetField}&gt;
                       </Typography>
-                      {mapping.parentField && (
-                        <Chip
-                          label={`всередині <${mapping.parentField}>`}
-                          size="small"
-                          color="secondary"
-                          variant="outlined"
-                        />
-                      )}
                       {mapping.dataType && (
                         <Chip
                           label={mapping.dataType === 'text' ? 'Текст' :
@@ -1657,11 +1650,29 @@ export default function XmlExportConfigPage() {
                       )}
                     </Box>
                   </Box>
-                  {!fromTemplateId && (
-                    <IconButton onClick={() => handleRemoveFieldMapping(index)} color="error">
-                      <DeleteIcon />
+                  <Box sx={{ display: 'flex', gap: 0.5 }}>
+                    <IconButton
+                      onClick={() => handleMoveFieldMapping(index, 'up')}
+                      disabled={index === 0}
+                      size="small"
+                      title="Перемістити вгору"
+                    >
+                      <ArrowUpwardIcon fontSize="small" />
                     </IconButton>
-                  )}
+                    <IconButton
+                      onClick={() => handleMoveFieldMapping(index, 'down')}
+                      disabled={index === fieldMappings.length - 1}
+                      size="small"
+                      title="Перемістити вниз"
+                    >
+                      <ArrowDownwardIcon fontSize="small" />
+                    </IconButton>
+                    {!fromTemplateId && (
+                      <IconButton onClick={() => handleRemoveFieldMapping(index)} color="error" size="small">
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    )}
+                  </Box>
                 </Box>
 
                 <Divider sx={{ my: 2 }} />
@@ -1816,7 +1827,7 @@ export default function XmlExportConfigPage() {
         </Dialog>
 
         {/* Діалог посилань */}
-        <Dialog open={openLinksDialog} onClose={() => setOpenLinksDialog(false)} maxWidth="lg" fullWidth>
+        <Dialog open={openLinksDialog} onClose={handleCloseLinksDialog} maxWidth="lg" fullWidth>
           <DialogTitle>Посилання для маркетплейсів (автооновлення)</DialogTitle>
           <DialogContent>
             <Paper sx={{ p: 2, mb: 2, bgcolor: 'info.50', border: 1, borderColor: 'info.light' }}>
@@ -1838,7 +1849,7 @@ export default function XmlExportConfigPage() {
             <Button
               variant="contained"
               startIcon={<AddIcon />}
-              onClick={handleOpenCreateLinkDialog}
+              onClick={() => handleOpenCreateLinkDialog(currentConfigId || undefined)}
               sx={{ mb: 2 }}
             >
               Створити посилання

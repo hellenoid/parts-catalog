@@ -65,9 +65,16 @@ export async function PUT(request: NextRequest) {
       });
 
       if (prevUser) {
-        return NextResponse.json({ 
-          error: 'Неможливо додати додаткову суму залишку, оскільки є записи за попередній місяць' 
-        }, { status: 400 });
+        // Дозволяємо додавання залишку, якщо нарахування відсутні або дорівнюють нулю
+        const hasAccruals = prevUser.calculatedAmount !== undefined && 
+                          prevUser.calculatedAmount !== null && 
+                          prevUser.calculatedAmount > 0;
+        
+        if (hasAccruals) {
+          return NextResponse.json({ 
+            error: 'Неможливо додати додаткову суму залишку, оскільки є нарахування за попередній місяць' 
+          }, { status: 400 });
+        }
       }
     }
 
