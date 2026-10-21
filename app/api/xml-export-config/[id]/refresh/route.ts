@@ -3,16 +3,19 @@ import { after } from 'next/server';
 import { connectToDatabase } from '../../../../lib/mongodb';
 import type { Db } from 'mongodb';
 import { ObjectId } from 'mongodb';
+import { Readable } from 'stream';
+import { generateXmlStream } from '../../../lib/xml-stream-generator';
+import { storeXmlFile } from '../../../lib/blob-storage';
 import {
-  generateXmlExport,
   XmlExportAbortedError,
   abortXmlGenerationsForConfig,
-  invalidateXmlExportCache,
 } from '../../../lib/xml-export-generator';
 
 /** Великі каталоги можуть генеруватися довго — дозволяємо фоновій задачі жити довше. */
 export const maxDuration = 300; // 5 хвилин (максимум для hobby плану Vercel)
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled';
 
@@ -117,16 +120,18 @@ function abortConfigJobs(configId: string) {
 
 async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSignal) {
   const jobKey = jobId.toString();
-  console.log(`[xml-refresh] start job=${jobKey} config=${configId}`);
+  const configIdStr = configId;
+  console.log(`[xml-refresh] start job=${jobKey} config=${configIdStr}`);
 
   const controller = getAbortMaps().byJobId.get(jobKey);
   const db = await connectToDatabase();
   if (!db) {
-    if (controller) clearAbortRegistration(jobId, configId, controller);
+    if (controller) clearAbortRegistration(jobId, configIdStr, controller);
     return;
   }
 
   let heartbeat: ReturnType<typeof setInterval> | null = null;
+  const jobStartTime = Date.now();
 
   try {
     const claimed = await db.collection('xmlExportJobs').updateOne(
@@ -156,13 +161,13 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
 
     const jobDoc = await db.collection('xmlExportJobs').findOne({ _id: jobId });
 
-    const config = await db.collection('xmlExportConfigs').findOne({ _id: new ObjectId(configId) });
+    const config = await db.collection('xmlExportConfigs').findOne({ _id: new ObjectId(configIdStr) });
     if (!config) {
       throw new Error('Configuration not found');
     }
 
-    // Очищаємо весь кеш перед генерацією (memory + disk/mongo)
-    await invalidateXmlExportCache();
+    const configName = config.name || 'unnamed';
+    console.log(`[xml-refresh] Generating XML for config: ${configIdStr} (${configName})`);
 
     await assertJobActive(db, jobId, signal);
 
@@ -176,7 +181,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
       }
     );
 
-    console.log(`[xml-refresh] reading catalog job=${jobKey}`);
+    console.log(`[xml-refresh] Reading catalog for job=${jobKey}`);
 
     await db.collection('xmlExportJobs').updateOne(
       { _id: jobId, status: 'running' },
@@ -188,31 +193,58 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
       }
     );
 
-    const main = await generateXmlExport(db, config, undefined, {
-      forceRefresh: true,
+    // Використовуємо streaming генератор для генерації XML з нуля з актуальних даних БД
+    const { stream, metadata } = await generateXmlStream(db, {
+      config,
       signal,
+      onProgress: async (processed: number, total: number) => {
+        console.log(`[xml-refresh] Progress for ${configName}: ${processed}/${total}`);
+        await db.collection('xmlExportJobs').updateOne(
+          { _id: jobId },
+          {
+            $set: {
+              progress: `Виконано ${processed}/${total}`,
+              partsCount: total,
+              updatedAt: new Date(),
+            },
+          }
+        );
+      },
     });
+
+    // Конвертуємо stream в string для зберігання в Blob
+    const xmlContent = await streamToString(stream);
+
+    const jobDuration = Date.now() - jobStartTime;
+    console.log(`[xml-refresh] XML generated for ${configName}: ${Buffer.byteLength(xmlContent)} bytes, ${metadata.totalItems} items, duration: ${jobDuration}ms`);
 
     await db.collection('xmlExportJobs').updateOne(
       { _id: jobId, status: 'running' },
       {
         $set: {
-          progress: `XML готово (${(Buffer.byteLength(main.xml) / 1024 / 1024).toFixed(1)} MB)`,
+          progress: `Збереження у Blob Storage`,
           updatedAt: new Date(),
         },
       }
     );
 
-    console.log(`[xml-refresh] main XML ready job=${jobKey}`);
-
-    // Оновлюємо публічні посилання маркетплейсів - тепер без фільтрів
-    // Всі посилання використовують спільний кеш конфігурації
-    const links = await db
-      .collection('xmlExportLinks')
-      .find({ configId, active: true })
-      .toArray();
-
-    console.log(`[xml-refresh] ${links.length} active links (all use shared cache) job=${jobKey}`);
+    // Зберігаємо в Blob Storage
+    let stored;
+    try {
+      stored = await storeXmlFile(configIdStr, configName, xmlContent, {
+        dataVersion: metadata.dataVersion,
+        totalItems: metadata.totalItems,
+        onlyInStock: config.onlyInStock || false,
+        skipZeroPrice: config.skipZeroPrice || false,
+      });
+      console.log(`[xml-refresh] Stored in Blob: ${stored.url}, size: ${stored.size} bytes`);
+    } catch (error) {
+      console.log(`[xml-refresh] Blob Storage not configured, XML not stored`);
+      stored = {
+        size: Buffer.byteLength(xmlContent),
+        url: null,
+      };
+    }
 
     const done = await db.collection('xmlExportJobs').updateOne(
       { _id: jobId, status: 'running' },
@@ -222,8 +254,10 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
           finishedAt: new Date(),
           updatedAt: new Date(),
           progress: null,
-          bytes: Buffer.byteLength(main.xml),
-          dataVersion: main.dataVersion,
+          bytes: stored.size,
+          dataVersion: metadata.dataVersion,
+          partsCount: metadata.totalItems,
+          lastDataUpdate: new Date().toISOString(),
           error: null,
         },
       }
@@ -231,7 +265,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
 
     if (done.matchedCount > 0) {
       console.log(
-        `[xml-refresh] done job=${jobKey}`
+        `[xml-refresh] done job=${jobKey}, config=${configIdStr}, items=${metadata.totalItems}, size=${stored.size} bytes`
       );
     } else {
       console.log(`[xml-refresh] finished but status was not running (cancelled?) job=${jobKey}`);
@@ -277,11 +311,30 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
   } finally {
     if (heartbeat) clearInterval(heartbeat);
     if (controller) {
-      clearAbortRegistration(jobId, configId, controller);
+      clearAbortRegistration(jobId, configIdStr, controller);
     } else {
       getAbortMaps().byJobId.delete(jobKey);
     }
   }
+}
+
+/**
+ * Helper: конвертує Node.js Readable stream в string
+ */
+async function streamToString(stream: Readable): Promise<string> {
+  const chunks: Buffer[] = [];
+
+  return new Promise((resolve, reject) => {
+    stream.on('data', (chunk) => {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    });
+
+    stream.on('end', () => {
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+
+    stream.on('error', reject);
+  });
 }
 
 function scheduleRefreshJob(jobId: ObjectId, configId: string, signal: AbortSignal) {

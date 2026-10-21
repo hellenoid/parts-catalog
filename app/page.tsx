@@ -57,10 +57,16 @@ export default function LoginPage() {
   useEffect(() => {
     const checkAuthAndRedirect = async () => {
       try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 секунд таймаут
+
         const response = await fetch('/api/users/verify', {
           method: 'GET',
           credentials: 'include',
+          signal: controller.signal,
         });
+
+        clearTimeout(timeoutId);
         
         if (response.ok) {
           const userData = await response.json();
@@ -119,7 +125,12 @@ export default function LoginPage() {
           return;
         }
       } catch (error) {
-        // Якщо помилка перевірки, продовжуємо показувати форму логіну
+        // Якщо помилка перевірки або таймаут, продовжуємо показувати форму логіну
+        if (error instanceof Error && error.name === 'AbortError') {
+          console.log('Auth check timeout - showing login form');
+        } else {
+          console.error('Auth check error:', error);
+        }
       } finally {
         setCheckingAuth(false);
       }

@@ -66,9 +66,13 @@ export async function generateXmlStream(
     filter.price = { $gt: 0 };
   }
 
+  console.log(`[xml-stream] Filter: onlyInStock=${config.onlyInStock}, skipZeroPrice=${config.skipZeroPrice}`);
+
   // Отримуємо загальну кількість для прогресу
   const totalItems = await db.collection(partsCollection).countDocuments(filter);
   throwIfAborted(signal);
+
+  console.log(`[xml-stream] Total items in DB matching filter: ${totalItems}`);
 
   // Створюємо Readable stream
   const stream = new Readable({

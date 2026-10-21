@@ -8,6 +8,8 @@ import { buildCacheKey } from '../lib/xml-export-generator';
 
 export const maxDuration = 300; // 5 хвилин для Hobby плану
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 /**
  * Cron Job endpoint для генерації XML фідів
@@ -99,10 +101,12 @@ export async function GET(req: Request) {
     console.log(`[xml-feed-gen] Processing ${configsToProcess.length} configurations`);
 
     const results = [];
+    const generationStartTime = Date.now();
 
     for (const config of configsToProcess) {
       const configIdStr = String(config._id);
       const configName = config.name || 'unnamed';
+      const configStartTime = Date.now();
 
       console.log(`[xml-feed-gen] Processing config: ${configIdStr} (${configName})`);
 
@@ -156,8 +160,11 @@ export async function GET(req: Request) {
           stored = await storeXmlFile(configIdStr, configName, xmlContent, {
             dataVersion: metadata.dataVersion,
             totalItems: metadata.totalItems,
+            onlyInStock: config.onlyInStock || false,
+            skipZeroPrice: config.skipZeroPrice || false,
           });
-          console.log(`[xml-feed-gen] Generated ${configName}: ${stored.size} bytes, ${metadata.totalItems} items`);
+          const configDuration = Date.now() - configStartTime;
+          console.log(`[xml-feed-gen] Generated ${configName}: ${stored.size} bytes, ${metadata.totalItems} items, duration: ${configDuration}ms, url: ${stored.url}`);
         } catch (error) {
           console.log(`[xml-feed-gen] Blob Storage not configured, using MongoDB cache only`);
           stored = {
@@ -215,11 +222,15 @@ export async function GET(req: Request) {
       }
     }
 
+    const totalDuration = Date.now() - generationStartTime;
+    console.log(`[xml-feed-gen] Total generation completed in ${totalDuration}ms for ${configsToProcess.length} configs`);
+
     return NextResponse.json({
       success: true,
       processed: configsToProcess.length,
       results,
       timestamp: new Date().toISOString(),
+      totalDuration,
     });
   } catch (error) {
     console.error('[xml-feed-gen] Fatal error:', error);

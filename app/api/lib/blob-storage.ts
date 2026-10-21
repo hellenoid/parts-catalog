@@ -34,6 +34,8 @@ export interface BlobMetadata {
   dataVersion: string;
   totalItems: number;
   size: number;
+  onlyInStock?: boolean;
+  skipZeroPrice?: boolean;
 }
 
 export interface StoredXmlFile {
@@ -66,7 +68,7 @@ export async function storeXmlFile(
   configId: string,
   configName: string,
   xmlContent: string | Readable,
-  metadata: Partial<BlobMetadata>
+  metadata: Partial<BlobMetadata> & { onlyInStock?: boolean; skipZeroPrice?: boolean }
 ): Promise<StoredXmlFile> {
   const pathname = getBlobPathname(configId, configName);
 
@@ -77,19 +79,36 @@ export async function storeXmlFile(
     dataVersion: metadata.dataVersion || '',
     totalItems: metadata.totalItems || 0,
     size: typeof xmlContent === 'string' ? Buffer.byteLength(xmlContent) : 0,
+    onlyInStock: metadata.onlyInStock || false,
+    skipZeroPrice: metadata.skipZeroPrice || false,
     ...metadata,
   };
 
-  console.log(`[blob-store] Storing XML file: ${pathname}, size: ${fullMetadata.size} bytes`);
+  console.log(`[blob-store] Storing XML file: ${pathname}, size: ${fullMetadata.size} bytes, items: ${fullMetadata.totalItems}`);
 
   try {
+    // Спочатку видаляємо старий файл, якщо існує, для гарантії перезапису
+    try {
+      await del(pathname);
+      console.log(`[blob-store] Deleted old file: ${pathname}`);
+    } catch (delError) {
+      // Якщо файл не існує, ігноруємо помилку
+      const delErrorMessage = delError instanceof Error ? delError.message : String(delError);
+      if (!delErrorMessage.includes('not found') && !delErrorMessage.includes('404')) {
+        console.log(`[blob-store] Could not delete old file (may not exist): ${delErrorMessage}`);
+      }
+    }
+
+    // Зберігаємо новий файл з налаштуваннями кешування
     const blob = await put(pathname, xmlContent, {
       access: 'public',
       addRandomSuffix: false,
       metadata: fullMetadata as Record<string, any>,
+      // Вимикаємо кешування на рівні Blob Storage
+      cacheControlMaxAge: 0,
     });
 
-    console.log(`[blob-store] Stored successfully: ${blob.url}`);
+    console.log(`[blob-store] Stored successfully: ${blob.url}, size: ${blob.size} bytes`);
 
     return {
       url: blob.url,

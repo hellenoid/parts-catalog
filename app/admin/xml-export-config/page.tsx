@@ -332,9 +332,9 @@ export default function XmlExportConfigPage() {
         targets.map(async (config) => {
           if (!config._id) return null;
           try {
-            // Використовуємо manual trigger endpoint для отримання статусу
+            // Використовуємо refresh endpoint для отримання статусу конкретної конфігурації
             const response = await fetch(
-              `/api/xml-feed-generator/manual?configId=${config._id}`
+              `/api/xml-export-config/${config._id}/refresh?light=1`
             );
             if (!response.ok) return { id: config._id, job: null };
             const data = await response.json();
@@ -535,6 +535,7 @@ export default function XmlExportConfigPage() {
           setConfigs(prevConfigs =>
             prevConfigs.map(c => c._id === editingConfig._id ? { ...configData, _id: editingConfig._id } : c)
           );
+          // Кеш автоматично очищається на бекенді при оновленні конфігурації
         } else {
           showNotification('Помилка оновлення конфігурації', 'error');
         }
@@ -589,8 +590,8 @@ export default function XmlExportConfigPage() {
 
   const handleRefreshXml = async (id: string) => {
     try {
-      // Використовуємо той самий streaming генератор, що і "Генерувати всі фіди"
-      const response = await fetch(`/api/xml-feed-generator/manual?configId=${id}`, {
+      // Використовуємо спеціальний ендпоінт для оновлення конкретної конфігурації
+      const response = await fetch(`/api/xml-export-config/${id}/refresh`, {
         method: 'POST',
       });
       const data = await response.json().catch(() => ({}));

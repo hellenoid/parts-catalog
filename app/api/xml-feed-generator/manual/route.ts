@@ -9,6 +9,8 @@ import { buildCacheKey } from '../../lib/xml-export-generator';
 
 export const maxDuration = 300; // 5 хвилин для Hobby плану
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled';
 
@@ -95,6 +97,7 @@ export async function POST(req: Request) {
     // Створюємо джоби для кожної конфігурації для відстеження
     const jobIds: ObjectId[] = [];
     const now = new Date();
+    const generationStartTime = Date.now();
 
     for (const config of configsToProcess) {
       const configIdStr = String(config._id);
@@ -128,7 +131,7 @@ export async function POST(req: Request) {
     }
 
     // Запускаємо генерацію в фоні з after()
-    const promise = runGenerationInBackground(db, configsToProcess, jobIds, forceRefresh);
+    const promise = runGenerationInBackground(db, configsToProcess, jobIds, forceRefresh, generationStartTime);
     after(() => promise);
 
     return NextResponse.json({
@@ -273,7 +276,8 @@ async function runGenerationInBackground(
   db: any,
   configsToProcess: any[],
   jobIds: ObjectId[],
-  forceRefresh: boolean
+  forceRefresh: boolean,
+  generationStartTime: number
 ) {
   const results = [];
 
@@ -282,6 +286,7 @@ async function runGenerationInBackground(
     const jobId = jobIds[i];
     const configIdStr = String(config._id);
     const configName = config.name || 'unnamed';
+    const configStartTime = Date.now();
 
     if (!jobId) {
       console.log(`[xml-feed-gen-manual-bg] Skipping ${configName} - no job created`);
@@ -338,8 +343,11 @@ async function runGenerationInBackground(
         stored = await storeXmlFile(configIdStr, configName, xmlContent, {
           dataVersion: metadata.dataVersion,
           totalItems: metadata.totalItems,
+          onlyInStock: config.onlyInStock || false,
+          skipZeroPrice: config.skipZeroPrice || false,
         });
-        console.log(`[xml-feed-gen-manual-bg] Generated ${configName}: ${stored.size} bytes, ${metadata.totalItems} items`);
+        const configDuration = Date.now() - configStartTime;
+        console.log(`[xml-feed-gen-manual-bg] Generated ${configName}: ${stored.size} bytes, ${metadata.totalItems} items, duration: ${configDuration}ms, url: ${stored.url}`);
       } catch (error) {
         console.log(`[xml-feed-gen-manual-bg] Blob Storage not configured, using MongoDB cache only`);
         stored = {
@@ -448,7 +456,8 @@ async function runGenerationInBackground(
     }
   }
 
-  console.log(`[xml-feed-gen-manual-bg] Completed: ${results.length} configurations processed`);
+  const totalDuration = Date.now() - generationStartTime;
+  console.log(`[xml-feed-gen-manual-bg] Completed: ${results.length} configurations processed, total duration: ${totalDuration}ms`);
 }
 
 /**

@@ -9,6 +9,8 @@ import { getXmlFileUrl } from '../../lib/blob-storage';
 
 export const maxDuration = 300; // 5 хвилин (максимум для hobby плану Vercel)
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 function buildFeedHeaders(opts: {
   safeName: string;
@@ -22,9 +24,7 @@ function buildFeedHeaders(opts: {
   return {
     'Content-Type': 'application/xml; charset=utf-8',
     'Content-Disposition': `inline; filename="${opts.safeName}.xml"`,
-    'Cache-Control': opts.previewLimit
-      ? 'no-store'
-      : 'public, max-age=60, stale-while-revalidate=300',
+    'Cache-Control': 'no-cache, no-store, must-revalidate, max-age=0',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
     'Last-Modified': new Date(opts.generatedAt).toUTCString(),
@@ -177,13 +177,22 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
       const configUpdatedAt = config.updatedAt ? new Date(config.updatedAt).getTime() : 0;
       const fileGeneratedAt = blobResult.metadata.generatedAt;
 
-      if (configUpdatedAt > fileGeneratedAt) {
-        console.log(`[public-feed] Config updated after file (${configUpdatedAt} > ${fileGeneratedAt}), regenerating`);
+      // Також перевіряємо, чи збігаються налаштування фільтрів (для запобігання використання застарілого кешу)
+      const configOnlyInStock = config.onlyInStock || false;
+      const configSkipZeroPrice = config.skipZeroPrice || false;
+      const metadataOnlyInStock = blobResult.metadata.onlyInStock || false;
+      const metadataSkipZeroPrice = blobResult.metadata.skipZeroPrice || false;
+
+      const filtersChanged = configOnlyInStock !== metadataOnlyInStock || configSkipZeroPrice !== metadataSkipZeroPrice;
+
+      if (configUpdatedAt > fileGeneratedAt || filtersChanged) {
+        const reason = filtersChanged ? 'filters changed' : 'config updated';
+        console.log(`[public-feed] ${reason} (${configUpdatedAt} > ${fileGeneratedAt}), regenerating`);
         // Продовжуємо до генерації нового файлу
       } else {
         console.log(`[public-feed] Serving from Blob Storage: ${blobResult.url}`);
 
-        // Отримуємо вміст файлу
+        // Отримуємо вміст файлу без додаткових заголовків кешування
         const blobResponse = await fetch(blobResult.url);
         if (blobResponse.ok) {
           const xmlContent = await blobResponse.text();
