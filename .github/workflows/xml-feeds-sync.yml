@@ -27,9 +27,8 @@ jobs:
         
         # Додаємо -L для слідування за redirect
         # Не використовуємо -f, щоб отримати HTTP статус та тіло відповіді
-        response=$(curl -s -L -w "\nHTTP_STATUS:%{http_code}" -X POST "$FULL_URL" \
-          -H "Authorization: Bearer $CRON_SECRET" \
-          -H "Content-Type: application/json")
+        response=$(curl -s -L -w "\nHTTP_STATUS:%{http_code}" -X GET "$FULL_URL" \
+          -H "Authorization: Bearer $CRON_SECRET")
         
         http_status=$(echo "$response" | grep "HTTP_STATUS:" | cut -d: -f2)
         body=$(echo "$response" | sed -e 's/HTTP_STATUS:.*//g')
