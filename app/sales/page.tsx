@@ -820,6 +820,11 @@ interface Sale {
     priceExtraPlus?: number;
     pricePercent?: number;
     returnedQuantity?: number;
+    isReplacement?: boolean; // Чи є цей товар заміною для іншого
+    originalSaleId?: string; // ID оригінального замовлення, де був замінений товар
+    originalItemId?: string; // ID або itemNumber заміненого товару
+    originalItemData?: any; // Збережені оригінальні дані товару для відновлення
+    replacementInvoiceId?: string; // ID накладної для товару-заміни
   }>;
   manualItems?: Array<{ // Товари, додані вручну (без partId) - залишається для сумісності
     itemNumber: string;
