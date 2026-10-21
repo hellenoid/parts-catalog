@@ -25,20 +25,24 @@ jobs:
         
         echo "Повний URL: $FULL_URL"
         
-        # Додаємо -L для слідування за redirect та -f для помилок HTTP
-        response=$(curl -s -L -f -w "\n%{http_code}" -X POST "$FULL_URL" \
+        # Додаємо -L для слідування за redirect
+        # Не використовуємо -f, щоб отримати HTTP статус та тіло відповіді
+        response=$(curl -s -L -w "\nHTTP_STATUS:%{http_code}" -X POST "$FULL_URL" \
           -H "Authorization: Bearer $CRON_SECRET" \
           -H "Content-Type: application/json")
-        http_code=$(echo "$response" | tail -n1)
-        body=$(echo "$response" | sed '$d')
         
-        if [ "$http_code" -eq 200 ] || [ "$http_code" -eq 201 ]; then
-          echo "✅ Генерація XML фідів успішна"
-          echo "$body"
-        else
-          echo "❌ Помилка генерації XML: HTTP $http_code"
-          echo "$body"
+        http_status=$(echo "$response" | grep "HTTP_STATUS:" | cut -d: -f2)
+        body=$(echo "$response" | sed -e 's/HTTP_STATUS:.*//g')
+        
+        echo "📡 HTTP Status: $http_status"
+        echo "📄 Response Body:"
+        echo "$body"
+        
+        if [ "$http_status" -ge 400 ]; then
+          echo "❌ Помилка: API повернув статус $http_status"
           exit 1
+        else
+          echo "✅ Генерація XML фідів успішна"
         fi
       env:
         VERCEL_URL: ${{ secrets.VERCEL_URL }}
