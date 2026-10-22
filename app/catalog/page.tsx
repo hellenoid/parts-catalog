@@ -495,13 +495,17 @@ const FilterWithAutocomplete: React.FC<{
       <TextField
         {...params}
         size="small"
-        label={label}
+        placeholder={label}
         fullWidth
         variant="outlined"
         autoFocus
+        InputLabelProps={{ shrink: false }}
         sx={{
           '& .MuiOutlinedInput-root': {
-            backgroundColor: 'background.paper'
+            backgroundColor: 'background.paper',
+            '& fieldset': {
+              border: 'none'
+            }
           }
         }}
       />
@@ -670,14 +674,21 @@ const MobileFilters: React.FC<{
             }
           }
         }}
-        sx={{ 
-          flexGrow: 1, 
+        InputLabelProps={{ shrink: false }}
+        sx={{
+          flexGrow: 1,
           minWidth: 0,
           '& .MuiInputBase-input': {
             color: 'text.secondary !important',
             '&::placeholder': {
               color: 'text.secondary',
               opacity: 1
+            }
+          },
+          '& .MuiOutlinedInput-root': {
+            backgroundColor: 'background.paper',
+            '& fieldset': {
+              border: 'none'
             }
           }
         }}
@@ -687,17 +698,6 @@ const MobileFilters: React.FC<{
               <SearchIcon />
             </InputAdornment>
           ),
-          endAdornment: universalNumberSearch ? (
-            <InputAdornment position="end">
-              <IconButton
-                edge="end"
-                size="small"
-                onClick={() => onUniversalNumberSearchChange('')}
-              >
-                <CloseIcon fontSize="small" />
-              </IconButton>
-            </InputAdornment>
-          ) : null,
         }}
       />
       <IconButton
@@ -726,7 +726,7 @@ const MobileFilters: React.FC<{
     <Box sx={{ display: 'flex', gap: 1 }}>
         <TextField
           size="small"
-          label="Номер товару"
+          placeholder="Номер товару"
           value={filters.itemNumber || ''}
           onChange={(e) => onFilterChange('itemNumber', e.target.value)}
           onBlur={() => {
@@ -745,7 +745,8 @@ const MobileFilters: React.FC<{
             }
           }}
           variant="outlined"
-          sx={{ 
+          InputLabelProps={{ shrink: false }}
+          sx={{
             flexGrow: 1,
             '& .MuiInputBase-input': {
               color: 'text.secondary !important',
@@ -754,27 +755,12 @@ const MobileFilters: React.FC<{
                 opacity: 1
               }
             },
-            '& .MuiInputLabel-root': {
-              color: 'text.secondary'
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: 'background.paper',
+              '& fieldset': {
+                border: 'none'
+              }
             }
-          }}
-          InputProps={{
-            endAdornment: filters.itemNumber ? (
-              <InputAdornment position="end">
-                <IconButton
-                  edge="end"
-                  size="small"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onFilterChange('itemNumber', '');
-                  }}
-                  aria-label="Очистити номер товару"
-                >
-                  <CloseIcon fontSize="small" />
-                </IconButton>
-              </InputAdornment>
-            ) : null,
           }}
         />
         <IconButton
@@ -879,14 +865,14 @@ const Filter: React.FC<FilterProps> = ({ field, label, value, onChange, onClear 
         }
       }
     }}
-    label={label}
     variant="outlined"
     fullWidth
     autoFocus
+    InputLabelProps={{ shrink: false }}
     placeholder={
-      (field === 'manufacturerNumber' || field === 'crossNumbers') 
-        ? 'Можна ввести кілька значень через кому' 
-        : undefined
+      (field === 'manufacturerNumber' || field === 'crossNumbers')
+        ? 'Можна ввести кілька значень через кому'
+        : label
     }
     sx={{
       '& .MuiOutlinedInput-root': {
@@ -962,6 +948,83 @@ const useDebounce = (value: string, delay: number) => {
 
   return debouncedValue;
 };
+
+// Хук для debounce об'єкта фільтрів
+const useDebouncedFilters = (filters: Filters, delay: number) => {
+  const [debouncedFilters, setDebouncedFilters] = useState(filters);
+
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedFilters(filters);
+    }, delay);
+
+    return () => {
+      clearTimeout(handler);
+    };
+  }, [filters, delay]);
+
+  return debouncedFilters;
+};
+
+// Оптимізований компонент для тексту з tooltip (створюється один раз)
+const CellText = memo(({ children, color, fontWeight = 'normal', onClick, title, isEditable }: {
+  children: React.ReactNode;
+  color?: string;
+  fontWeight?: string | number;
+  onClick?: (e: React.MouseEvent) => void;
+  title?: string;
+  isEditable?: boolean;
+}) => {
+  const [showTooltip, setShowTooltip] = useState(false);
+  const textRef = useRef<HTMLElement>(null);
+
+  const handleMouseEnter = useCallback(() => {
+    if (textRef.current) {
+      const isOverflowing = textRef.current.scrollWidth > textRef.current.clientWidth;
+      setShowTooltip(isOverflowing);
+    }
+  }, []);
+
+  const childrenStr = String(children ?? '');
+
+  const typographyElement = (
+    <Typography
+      ref={textRef}
+      variant="body2"
+      onMouseEnter={handleMouseEnter}
+      onClick={onClick}
+      sx={{
+        color: color || 'inherit',
+        fontWeight,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        width: '100%',
+        maxWidth: 'none',
+        cursor: onClick ? 'pointer' : 'default',
+        ...(isEditable ? {
+          borderRadius: '4px',
+          padding: '2px 4px',
+          transition: 'all 0.2s',
+          '&:hover': {
+            border: '1px dashed',
+            borderColor: 'text.primary',
+            backgroundColor: 'action.hover'
+          }
+        } : {})
+      }}
+      title={title}
+    >
+      {childrenStr}
+    </Typography>
+  );
+
+  return showTooltip ? (
+    <Tooltip title={childrenStr} arrow placement="top">
+      {typographyElement}
+    </Tooltip>
+  ) : typographyElement;
+});
 
 // Компонент для прев'ю зображення з hover-ефектом
 const PreviewCell: React.FC<{ part: Part; onRowClick: (part: Part) => void }> = memo(({ part, onRowClick }) => {
@@ -1106,6 +1169,7 @@ const CatalogPageContent = () => {
     return '';
   });
   const debouncedUniversalNumberSearch = useDebounce(universalNumberSearch, 800);
+  const debouncedFilters = useDebouncedFilters(filters, 400);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState(0);
@@ -1727,18 +1791,18 @@ const CatalogPageContent = () => {
     if (!filtersLoadedRef.current) {
       return;
     }
-    
+
     // Позначаємо, що це зміна від користувача
     userInputRef.current = true;
-    
-    fetchParts(0, filters, debouncedUniversalNumberSearch, inStockOnly);
+
+    fetchParts(0, debouncedFilters, debouncedUniversalNumberSearch, inStockOnly);
     setPage(0);
-    
+
     // Скидаємо прапорець через невелику затримку
     setTimeout(() => {
       userInputRef.current = false;
     }, 1000);
-  }, [filters, debouncedUniversalNumberSearch, exactMatch, inStockOnly, isAuthenticated]);
+  }, [debouncedFilters, debouncedUniversalNumberSearch, exactMatch, inStockOnly, isAuthenticated]);
 
   // Ефект для завантаження фільтрів з URL або localStorage при монтуванні (тільки один раз)
   useEffect(() => {
@@ -2122,20 +2186,13 @@ const CatalogPageContent = () => {
           onClick={() => setMobileBrandDialogOpen(true)}
               fullWidth
           size="small"
-          sx={{ 
+          sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: 'background.paper',
+              backgroundColor: filters.brand ? 'primary.light' : 'background.paper',
             }
           }}
-          InputProps={{ 
+          InputProps={{
             readOnly: true,
-            endAdornment: filters.brand ? (
-              <InputAdornment position="end">
-                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('brand', ''); setMobileBrandDialogOpen(false); }}>
-                  <CloseIcon fontSize="small" />
-                </IconButton>
-              </InputAdornment>
-            ) : null
           }}
         />
         <MobileSelectDialog
@@ -2158,20 +2215,13 @@ const CatalogPageContent = () => {
           onClick={() => setMobileModelDialogOpen(true)}
           fullWidth
           size="small"
-          sx={{ 
+          sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: 'background.paper',
+              backgroundColor: filters.model ? 'primary.light' : 'background.paper',
             }
           }}
-          InputProps={{ 
+          InputProps={{
             readOnly: true,
-            endAdornment: filters.model ? (
-              <InputAdornment position="end">
-                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('model', ''); setMobileModelDialogOpen(false); }}>
-                  <CloseIcon fontSize="small" />
-                </IconButton>
-              </InputAdornment>
-            ) : null
           }}
         />
         <MobileSelectDialog
@@ -2193,20 +2243,13 @@ const CatalogPageContent = () => {
           onClick={() => setMobileBodyDialogOpen(true)}
               fullWidth
           size="small"
-          sx={{ 
+          sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: 'background.paper',
+              backgroundColor: filters.body ? 'primary.light' : 'background.paper',
             }
           }}
-          InputProps={{ 
+          InputProps={{
             readOnly: true,
-            endAdornment: filters.body ? (
-              <InputAdornment position="end">
-                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('body', ''); setMobileBodyDialogOpen(false); }}>
-                  <CloseIcon fontSize="small" />
-                </IconButton>
-              </InputAdornment>
-            ) : null
           }}
         />
         <MobileSelectDialog
@@ -2225,20 +2268,13 @@ const CatalogPageContent = () => {
           onClick={() => setMobileColorDialogOpen(true)}
               fullWidth
           size="small"
-          sx={{ 
+          sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: 'background.paper',
+              backgroundColor: filters.color ? 'primary.light' : 'background.paper',
             }
           }}
-          InputProps={{ 
+          InputProps={{
             readOnly: true,
-            endAdornment: filters.color ? (
-              <InputAdornment position="end">
-                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('color', ''); setMobileColorDialogOpen(false); }}>
-                  <CloseIcon fontSize="small" />
-                </IconButton>
-              </InputAdornment>
-            ) : null
           }}
         />
         <MobileSelectDialog
@@ -2258,20 +2294,13 @@ const CatalogPageContent = () => {
           onClick={() => setMobileEngineDialogOpen(true)}
           fullWidth
           size="small"
-          sx={{ 
+          sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: 'background.paper',
+              backgroundColor: filters.engine ? 'primary.light' : 'background.paper',
             }
           }}
-          InputProps={{ 
+          InputProps={{
             readOnly: true,
-            endAdornment: filters.engine ? (
-              <InputAdornment position="end">
-                <IconButton size="small" onClick={e => { e.stopPropagation(); onFilterChange('engine', ''); setMobileEngineDialogOpen(false); }}>
-                  <CloseIcon fontSize="small" />
-                </IconButton>
-              </InputAdornment>
-            ) : null
           }}
         />
         <MobileSelectDialog
@@ -2534,31 +2563,18 @@ const CatalogPageContent = () => {
           key="filter-manufacturerNumber"
           fullWidth
           size="small"
-          label="Номер виробника"
+          placeholder="Номер виробника"
           value={filters.manufacturerNumber || ''}
           onChange={(e) => onFilterChange('manufacturerNumber', e.target.value)}
           variant="outlined"
-          placeholder="Можна ввести кілька значень через кому"
-          sx={{ 
+          InputLabelProps={{ shrink: false }}
+          sx={{
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
+              '& fieldset': {
+                border: 'none'
+              }
             }
-          }}
-          InputProps={{
-            endAdornment: filters.manufacturerNumber ? (
-              <InputAdornment position="end">
-                <IconButton
-                  edge="end"
-                  size="small"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onFilterChange('manufacturerNumber', '');
-                  }}
-                >
-                  <CloseIcon fontSize="small" />
-                </IconButton>
-              </InputAdornment>
-            ) : null,
           }}
         />
         
@@ -2567,31 +2583,18 @@ const CatalogPageContent = () => {
           key="filter-crossNumbers"
           fullWidth
           size="small"
-          label="Крос-номери"
+          placeholder="Крос-номери"
           value={filters.crossNumbers || ''}
           onChange={(e) => onFilterChange('crossNumbers', e.target.value)}
           variant="outlined"
-          placeholder="Можна ввести кілька значень через кому"
-          sx={{ 
+          InputLabelProps={{ shrink: false }}
+          sx={{
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
+              '& fieldset': {
+                border: 'none'
+              }
             }
-          }}
-          InputProps={{
-            endAdornment: filters.crossNumbers ? (
-              <InputAdornment position="end">
-                <IconButton
-                  edge="end"
-                  size="small"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onFilterChange('crossNumbers', '');
-                  }}
-                >
-                  <CloseIcon fontSize="small" />
-                </IconButton>
-              </InputAdornment>
-            ) : null,
           }}
         />
         
@@ -2650,12 +2653,17 @@ const CatalogPageContent = () => {
             <TextField
               {...params}
               size="small"
-              label="Номер донора"
+              placeholder="Номер донора"
               fullWidth
               variant="outlined"
+              InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper'
+                  backgroundColor: filters.donorNumber ? 'primary.light' : 'background.paper',
+                  height: '32px',
+                  '& fieldset': {
+                    border: 'none'
+                  }
                 }
               }}
             />
@@ -2677,36 +2685,39 @@ const CatalogPageContent = () => {
             key={`filter-${column.field}`}
             fullWidth
             size="small"
-            label={column.label}
+            placeholder={column.label}
             value={filters[column.field as FilterField] || ''}
             onChange={(e) => onFilterChange(column.field as FilterField, e.target.value)}
             variant="outlined"
-            sx={{ 
+            InputLabelProps={{ shrink: false }}
+            sx={{
+              ...filterInputStyle,
               '& .MuiOutlinedInput-root': {
-                backgroundColor: 'background.paper'
+                ...filterInputStyle['& .MuiOutlinedInput-root'],
+                ...(filters[column.field as FilterField] ? {
+                  backgroundColor: 'primary.light',
+                  '&:hover': {
+                    backgroundColor: 'primary.light',
+                  }
+                } : {})
               }
-            }}
-            InputProps={{
-              endAdornment: filters[column.field as FilterField] ? (
-                <InputAdornment position="end">
-                  <IconButton
-                    edge="end"
-                    size="small"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onFilterChange(column.field as FilterField, '');
-                    }}
-                  >
-                    <CloseIcon fontSize="small" />
-                  </IconButton>
-                </InputAdornment>
-              ) : null,
             }}
           />
         ))}
       </Box>
     </Box>
   );
+
+  // Спільний стиль для фільтрів у шапці
+  const filterInputStyle = {
+    '& .MuiOutlinedInput-root': {
+      backgroundColor: 'background.paper',
+      height: '32px',
+      '& fieldset': {
+        border: 'none'
+      }
+    }
+  };
 
   // Оновлюємо десктопну версію Autocomplete
   const renderFilterComponent = (column: { field: string; label: string; minWidth: number }) => {
@@ -2720,7 +2731,7 @@ const CatalogPageContent = () => {
           value={filters.brand || ''}
           id={`filter-autocomplete-brand`}
           clearIcon={false}
-      onChange={(_, newValue) => {
+          onChange={(_, newValue) => {
             // Якщо вибрано "-Всі-", очищаємо фільтр
             if (newValue === '-Всі-') {
               onFilterChange('brand', '');
@@ -2767,26 +2778,26 @@ const CatalogPageContent = () => {
           }}
           filterOptions={(options, state) => {
             const inputValue = state.inputValue.toLowerCase();
-            return options.filter(option => 
+            return options.filter(option =>
               option.toLowerCase().includes(inputValue)
             ).sort((a, b) => {
               // "-Всі-" завжди на першому місці
               if (a === '-Всі-') return -1;
               if (b === '-Всі-') return 1;
-              
+
               const aLower = a.toLowerCase();
               const bLower = b.toLowerCase();
-              
+
               // Точні збіги мають найвищий пріоритет
               if (aLower === inputValue) return -1;
               if (bLower === inputValue) return 1;
-              
+
               // Потім йдуть збіги на початку слова
               const aStartsWith = aLower.startsWith(inputValue);
               const bStartsWith = bLower.startsWith(inputValue);
               if (aStartsWith && !bStartsWith) return -1;
               if (!aStartsWith && bStartsWith) return 1;
-              
+
               // Потім за алфавітом
               return aLower.localeCompare(bLower);
             });
@@ -2795,13 +2806,23 @@ const CatalogPageContent = () => {
             <TextField
               {...params}
               size="small"
-              label="Марка"
+              placeholder="Марка"
               fullWidth
               variant="outlined"
               autoFocus
+              InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper'
+                  backgroundColor: filters.brand ? 'primary.light' : 'background.paper',
+                  height: '32px',
+                  '& fieldset': {
+                    border: 'none'
+                  },
+                  ...(filters.brand ? {
+                    '&:hover': {
+                      backgroundColor: 'primary.light',
+                    }
+                  } : {})
                 }
               }}
             />
@@ -2913,19 +2934,24 @@ const CatalogPageContent = () => {
               return aLower.localeCompare(bLower);
             });
           }}
+          sx={{
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: filters.model ? 'primary.light' : 'background.paper',
+              height: '32px',
+              '& fieldset': {
+                border: 'none'
+              }
+            }
+          }}
           renderInput={(params) => (
             <TextField
               {...params}
               size="small"
-              label="Модель (короткі назви автоматично точні)"
+              placeholder="Модель"
               fullWidth
               variant="outlined"
               autoFocus
-              sx={{
-                '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper'
-                }
-              }}
+              InputLabelProps={{ shrink: false }}
             />
           )}
           ListboxProps={{
@@ -2948,6 +2974,15 @@ const CatalogPageContent = () => {
           value={filters.name ? (filters.name.startsWith('"') && filters.name.endsWith('"') ? filters.name.slice(1, -1) : filters.name) : ''}
           id={`filter-autocomplete-name`}
           clearIcon={false}
+          sx={{
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: filters.name ? 'primary.light' : 'background.paper',
+              height: '32px'
+            },
+            '& .MuiInputLabel-root': {
+              transform: 'translate(14px, 9px) scale(0.75)'
+            }
+          }}
           onChange={(_, newValue) => {
             // Якщо вибрано "-Всі-", очищаємо фільтр
             if (newValue === '-Всі-') {
@@ -3079,14 +3114,18 @@ const CatalogPageContent = () => {
             <TextField
               {...params}
               size="small"
-              label={filters.name && filters.name.startsWith('"') && filters.name.endsWith('"') ? "Назва (точний збіг)" : "Назва"}
               placeholder="Введіть назву або виберіть зі списку для точного збігу"
               fullWidth
               variant="outlined"
               autoFocus
+              InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper'
+                  backgroundColor: filters.name ? 'primary.light' : 'background.paper',
+                  height: '32px',
+                  '& fieldset': {
+                    border: 'none'
+                  }
                 }
               }}
             />
@@ -3139,6 +3178,15 @@ const CatalogPageContent = () => {
           value={filters.color || ''}
           id={`filter-autocomplete-color`}
           clearIcon={false}
+          sx={{
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: filters.color ? 'primary.light' : 'background.paper',
+              height: '32px'
+            },
+            '& .MuiInputLabel-root': {
+              transform: 'translate(14px, 9px) scale(0.75)'
+            }
+          }}
           onChange={(_, newValue) => {
             // Якщо вибрано "-Всі-", очищаємо фільтр
             if (newValue === '-Всі-') {
@@ -3209,13 +3257,17 @@ const CatalogPageContent = () => {
             <TextField
               {...params}
               size="small"
-              label="Колір"
+              placeholder="Колір"
               fullWidth
               variant="outlined"
               autoFocus
+              InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper'
+                  backgroundColor: 'background.paper',
+                  '& fieldset': {
+                    border: 'none'
+                  }
                 }
               }}
             />
@@ -3240,6 +3292,15 @@ const CatalogPageContent = () => {
           value={filters.body || ''}
           id={`filter-autocomplete-body`}
           clearIcon={false}
+          sx={{
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: filters.body ? 'primary.light' : 'background.paper',
+              height: '32px'
+            },
+            '& .MuiInputLabel-root': {
+              transform: 'translate(14px, 9px) scale(0.75)'
+            }
+          }}
           onChange={(_, newValue) => {
             // Якщо вибрано "-Всі-", очищаємо фільтр
             if (newValue === '-Всі-') {
@@ -3310,13 +3371,17 @@ const CatalogPageContent = () => {
             <TextField
               {...params}
               size="small"
-              label="Кузов"
+              placeholder="Кузов"
               fullWidth
               variant="outlined"
               autoFocus
+              InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper'
+                  backgroundColor: 'background.paper',
+                  '& fieldset': {
+                    border: 'none'
+                  }
                 }
               }}
             />
@@ -3341,6 +3406,15 @@ const CatalogPageContent = () => {
           value={filters.engine || ''}
           id={`filter-autocomplete-engine`}
           clearIcon={false}
+          sx={{
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: filters.engine ? 'primary.light' : 'background.paper',
+              height: '32px'
+            },
+            '& .MuiInputLabel-root': {
+              transform: 'translate(14px, 9px) scale(0.75)'
+            }
+          }}
           onChange={(_, newValue) => {
             // Якщо вибрано "-Всі-", очищаємо фільтр
             if (newValue === '-Всі-') {
@@ -3411,13 +3485,17 @@ const CatalogPageContent = () => {
             <TextField
               {...params}
               size="small"
-              label="Двигун"
+              placeholder="Двигун"
               fullWidth
               variant="outlined"
               autoFocus
+              InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper'
+                  backgroundColor: 'background.paper',
+                  '& fieldset': {
+                    border: 'none'
+                  }
                 }
               }}
             />
@@ -3442,6 +3520,15 @@ const CatalogPageContent = () => {
           value={filters.year || ''}
           id={`filter-autocomplete-year`}
           clearIcon={false}
+          sx={{
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: filters.year ? 'primary.light' : 'background.paper',
+              height: '32px'
+            },
+            '& .MuiInputLabel-root': {
+              transform: 'translate(14px, 9px) scale(0.75)'
+            }
+          }}
           onChange={(_, newValue) => {
             // Якщо вибрано "-Всі-", очищаємо фільтр
             if (newValue === '-Всі-') {
@@ -3512,13 +3599,17 @@ const CatalogPageContent = () => {
             <TextField
               {...params}
               size="small"
-              label="Рік"
+              placeholder="Рік"
               fullWidth
               variant="outlined"
               autoFocus
+              InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper'
+                  backgroundColor: 'background.paper',
+                  '& fieldset': {
+                    border: 'none'
+                  }
                 }
               }}
             />
@@ -3543,6 +3634,15 @@ const CatalogPageContent = () => {
           value={filters.position || ''}
           id={`filter-autocomplete-position`}
           clearIcon={false}
+          sx={{
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: filters.position ? 'primary.light' : 'background.paper',
+              height: '32px'
+            },
+            '& .MuiInputLabel-root': {
+              transform: 'translate(14px, 9px) scale(0.75)'
+            }
+          }}
           onChange={(_, newValue) => {
             // Якщо вибрано "-Всі-", очищаємо фільтр
             if (newValue === '-Всі-') {
@@ -3613,13 +3713,17 @@ const CatalogPageContent = () => {
             <TextField
               {...params}
               size="small"
-              label="Передн./Задн."
+              placeholder="Передн./Задн."
               fullWidth
               variant="outlined"
               autoFocus
+              InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper'
+                  backgroundColor: 'background.paper',
+                  '& fieldset': {
+                    border: 'none'
+                  }
                 }
               }}
             />
@@ -3644,6 +3748,15 @@ const CatalogPageContent = () => {
           value={filters.side || ''}
           id={`filter-autocomplete-side`}
           clearIcon={false}
+          sx={{
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: filters.side ? 'primary.light' : 'background.paper',
+              height: '32px'
+            },
+            '& .MuiInputLabel-root': {
+              transform: 'translate(14px, 9px) scale(0.75)'
+            }
+          }}
           onChange={(_, newValue) => {
             // Якщо вибрано "-Всі-", очищаємо фільтр
             if (newValue === '-Всі-') {
@@ -3714,13 +3827,17 @@ const CatalogPageContent = () => {
             <TextField
               {...params}
               size="small"
-              label="Лів./Прав."
+              placeholder="Лів./Прав."
               fullWidth
               variant="outlined"
               autoFocus
+              InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper'
+                  backgroundColor: 'background.paper',
+                  '& fieldset': {
+                    border: 'none'
+                  }
                 }
               }}
             />
@@ -3745,6 +3862,15 @@ const CatalogPageContent = () => {
           value={filters.supply || ''}
           id={`filter-autocomplete-supply`}
           clearIcon={false}
+          sx={{
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: filters.supply ? 'primary.light' : 'background.paper',
+              height: '32px'
+            },
+            '& .MuiInputLabel-root': {
+              transform: 'translate(14px, 9px) scale(0.75)'
+            }
+          }}
           onChange={(_, newValue) => {
             // Якщо вибрано "-Всі-", очищаємо фільтр
             if (newValue === '-Всі-') {
@@ -3815,13 +3941,17 @@ const CatalogPageContent = () => {
             <TextField
               {...params}
               size="small"
-              label="Поставка"
+              placeholder="Поставка"
               fullWidth
               variant="outlined"
               autoFocus
+              InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper'
+                  backgroundColor: 'background.paper',
+                  '& fieldset': {
+                    border: 'none'
+                  }
                 }
               }}
             />
@@ -3846,6 +3976,15 @@ const CatalogPageContent = () => {
           value={filters.manufacturer || ''}
           id={`filter-autocomplete-manufacturer`}
           clearIcon={false}
+          sx={{
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: filters.manufacturer ? 'primary.light' : 'background.paper',
+              height: '32px'
+            },
+            '& .MuiInputLabel-root': {
+              transform: 'translate(14px, 9px) scale(0.75)'
+            }
+          }}
           onChange={(_, newValue) => {
             // Якщо вибрано "-Всі-", очищаємо фільтр
             if (newValue === '-Всі-') {
@@ -3916,13 +4055,17 @@ const CatalogPageContent = () => {
             <TextField
               {...params}
               size="small"
-              label="Виробник"
+              placeholder="Виробник"
               fullWidth
               variant="outlined"
               autoFocus
+              InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper'
+                  backgroundColor: 'background.paper',
+                  '& fieldset': {
+                    border: 'none'
+                  }
                 }
               }}
             />
@@ -3947,6 +4090,15 @@ const CatalogPageContent = () => {
           value={filters.condition || ''}
           id={`filter-autocomplete-condition`}
           clearIcon={false}
+          sx={{
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: filters.condition ? 'primary.light' : 'background.paper',
+              height: '32px'
+            },
+            '& .MuiInputLabel-root': {
+              transform: 'translate(14px, 9px) scale(0.75)'
+            }
+          }}
           onChange={(_, newValue) => {
             // Якщо вибрано "-Всі-", очищаємо фільтр
             if (newValue === '-Всі-') {
@@ -4017,13 +4169,17 @@ const CatalogPageContent = () => {
             <TextField
               {...params}
               size="small"
-              label="Стан"
+              placeholder="Стан"
               fullWidth
               variant="outlined"
               autoFocus
+              InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper'
+                  backgroundColor: 'background.paper',
+                  '& fieldset': {
+                    border: 'none'
+                  }
                 }
               }}
             />
@@ -4055,6 +4211,15 @@ const CatalogPageContent = () => {
           value={filters.conditionAssessment || ''}
           id={`filter-autocomplete-conditionAssessment`}
           clearIcon={false}
+          sx={{
+            '& .MuiOutlinedInput-root': {
+              backgroundColor: filters.conditionAssessment ? 'primary.light' : 'background.paper',
+              height: '32px'
+            },
+            '& .MuiInputLabel-root': {
+              transform: 'translate(14px, 9px) scale(0.75)'
+            }
+          }}
           onChange={(_, newValue) => {
             // Якщо вибрано "-Всі-", очищаємо фільтр
             if (newValue === '-Всі-') {
@@ -4125,13 +4290,17 @@ const CatalogPageContent = () => {
             <TextField
               {...params}
               size="small"
-              label="Оцінка стану"
+              placeholder="Оцінка стану"
               fullWidth
               variant="outlined"
               autoFocus
+              InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper'
+                  backgroundColor: 'background.paper',
+                  '& fieldset': {
+                    border: 'none'
+                  }
                 }
               }}
             />
@@ -4276,7 +4445,7 @@ const CatalogPageContent = () => {
         >
           <TextField
             size="small"
-            label={column.label}
+            placeholder="Можна ввести кілька значень через кому"
             value={filters[column.field as FilterField] || ''}
             autoFocus
             onChange={(e) => {
@@ -4330,10 +4499,13 @@ const CatalogPageContent = () => {
             }}
             variant="outlined"
             fullWidth
-            placeholder="Можна ввести кілька значень через кому"
+            InputLabelProps={{ shrink: false }}
             sx={{
               '& .MuiOutlinedInput-root': {
-                backgroundColor: 'background.paper'
+                backgroundColor: 'background.paper',
+                '& fieldset': {
+                  border: 'none'
+                }
               },
             }}
           />
@@ -4413,13 +4585,17 @@ const CatalogPageContent = () => {
             <TextField
               {...params}
               size="small"
-              label="Номер донора"
+              placeholder="Номер донора"
               fullWidth
               variant="outlined"
               autoFocus
+              InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper'
+                  backgroundColor: 'background.paper',
+                  '& fieldset': {
+                    border: 'none'
+                  }
                 }
               }}
             />
@@ -4772,7 +4948,7 @@ const CatalogPageContent = () => {
   const onFilterChange = (field: FilterField, value: string) => {
     // Скидаємо прапорець очищення фільтрів, оскільки користувач вводить нові дані
     localStorage.removeItem('catalogFiltersCleared');
-    
+
     // Якщо поле очищено, видаляємо відповідний параметр з URL
     if (!value || value.trim() === '') {
       const currentUrl = new URL(window.location.href);
@@ -4789,7 +4965,7 @@ const CatalogPageContent = () => {
     }
     // Позначаємо, що це введення користувача
     userInputRef.current = true;
-    
+
     const newFilters = { ...filters };
     if (field === 'itemNumber') {
       newFilters[field] = value.replace(/\D/g, '');
@@ -4797,25 +4973,17 @@ const CatalogPageContent = () => {
       newFilters[field] = value;
     }
     setFilters(newFilters);
-    setPage(0);
-    
-    // Скидаємо прапорець через затримку
-    setTimeout(() => {
-      userInputRef.current = false;
-    }, 1500);
   };
 
   const handleRowClick = (part: Part, event?: React.MouseEvent) => {
-    // Якщо є активна комірка, не відкриваємо діалог
-    if (activeCell) {
-      return;
-    }
-    
+    // Скидаємо активну комірку перед відкриттям діалогу
+    setActiveCell(null);
+
     // Перевіряємо, чи клік був на елементі з номером товару (копіювання)
     if (event) {
       const target = event.target as HTMLElement;
       // Перевіряємо, чи клік був на елементі з номером товару або його батьківському елементі
-      const isItemNumberClick = target.closest('[data-item-number]') !== null || 
+      const isItemNumberClick = target.closest('[data-item-number]') !== null ||
                                 target.closest('[data-copy-item-number]') !== null ||
                                 target.hasAttribute('data-item-number') ||
                                 target.hasAttribute('data-copy-item-number');
@@ -4824,14 +4992,14 @@ const CatalogPageContent = () => {
         return;
       }
     }
-    
+
     if (isEditMode) {
       // В режимі редагування відкриваємо діалог редагування
       setPartToEdit(part);
       // Знаходимо всі запчастини з однаковим номером виробника
-      const related = parts.filter(p => 
-        p && 
-        p.manufacturerNumber && 
+      const related = parts.filter(p =>
+        p &&
+        p.manufacturerNumber &&
         p.manufacturerNumber === part.manufacturerNumber &&
         p._id !== part._id
       ) as Part[];
@@ -4840,12 +5008,13 @@ const CatalogPageContent = () => {
       setEditPartDialogOpen(true);
     } else {
       // В режимі перегляду відкриваємо діалог перегляду
-    setSelectedPart(part);
+      setSelectedPart(part);
     }
   };
 
   const handleCloseDialog = () => {
     setSelectedPart(null);
+    setActiveCell(null);
   };
 
   // Функція для генерації URL з відміченими запчастинами
@@ -7277,97 +7446,51 @@ const CatalogPageContent = () => {
       
       // Якщо комірка не активна - показуємо звичайний текст (але клікабельний для активації)
       if (!isEditable) {
-        const getCurrentValue = () => {
-          if (hasLocalChange) {
-            return localChanges[partKey][column.field];
-          }
-          
+        let displayValue: string | number = hasLocalChange ? localChanges[partKey][column.field] : '';
+
+        if (!hasLocalChange) {
           switch (column.field) {
             case 'position':
-              return `${part.position || ''} ${part.side || ''}`;
+              displayValue = `${part.position || ''} ${part.side || ''}`;
+              break;
             case 'availability':
-              return part.availability?.free ?? 0;
+              displayValue = String(part.availability?.free ?? 0);
+              break;
             case 'brand':
-              return isSimpleView ? `${part.brand} ${part.model} ${part.body}`.trim() : part.brand || '';
+              displayValue = isSimpleView ? `${part.brand} ${part.model} ${part.body}`.trim() : part.brand || '';
+              break;
             case 'crossNumbers':
-              return part.crossNumbers?.join(', ') || '';
+              displayValue = part.crossNumbers?.join(', ') || '';
+              break;
             case 'name':
               const nameValue = part.nameUa || part.name || '';
               if (part.oeNameApplied) {
-                return nameValue.trim();
+                displayValue = nameValue.trim();
+              } else {
+                const position = part.position || '';
+                const side = part.side || '';
+                let additionalInfo = '';
+                if (position) additionalInfo += position;
+                if (side) additionalInfo += (additionalInfo ? ' ' : '') + side;
+                displayValue = (nameValue + (additionalInfo ? ' ' + additionalInfo : '')).trim();
               }
-              const position = part.position || '';
-              const side = part.side || '';
-              let additionalInfo = '';
-              if (position) {
-                additionalInfo += position;
-              }
-              if (side) {
-                additionalInfo += (additionalInfo ? ' ' : '') + side;
-              }
-              return (nameValue + (additionalInfo ? ' ' + additionalInfo : '')).trim();
+              break;
             case 'conditionAssessment':
-              return translateConditionAssessment(part.conditionAssessment, true);
+              displayValue = translateConditionAssessment(part.conditionAssessment, true);
+              break;
             default:
-              return part[column.field as keyof Part] || '';
+              displayValue = String(part[column.field as keyof Part] || '');
           }
-        };
-        
-        const value = getCurrentValue();
-        const displayValueStr = typeof value === 'object' ? JSON.stringify(value) : String(value);
-        
-        const AvailabilityTooltip = ({ children }: { children: React.ReactNode }) => {
-          const [showTooltip, setShowTooltip] = useState(false);
-          const textRef = useRef<HTMLElement>(null);
-
-          const handleMouseEnter = () => {
-            if (textRef.current) {
-              const isOverflowing = textRef.current.scrollWidth > textRef.current.clientWidth;
-              setShowTooltip(isOverflowing);
-            }
-          };
-
-          const typographyElement = (
-            <Typography 
-              ref={textRef}
-              variant="body2" 
-              onMouseEnter={handleMouseEnter}
-              sx={{ 
-                color: 'inherit',
-                fontWeight: 'normal',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-                width: '100%',
-                maxWidth: 'none'
-              }}
-            >
-              {children}
-            </Typography>
-          );
-
-          return showTooltip ? (
-            <Tooltip title={displayValueStr} arrow placement="top">
-              {typographyElement}
-            </Tooltip>
-          ) : typographyElement;
-        };
-
-        return (
-          <AvailabilityTooltip>{displayValueStr}</AvailabilityTooltip>
-        );
+        }
+        const displayValueStr = String(displayValue);
+        return <CellText isEditable={true}>{displayValueStr}</CellText>;
       }
-      
-      // Якщо комірка редагована, але не активна - показуємо звичайний текст з можливістю кліку
-      // Цей код виконується тільки для редагованих комірок в режимі редагування
-      // Продовжуємо до блоку нижче для відображення тексту
     }
-    
+
     // Звичайний режим перегляду або неактивна комірка в режимі редагування
-    let displayValue;
-    if (hasLocalChange) {
-      displayValue = localChanges[partKey][column.field];
-    } else {
+    let displayValue: string | number = hasLocalChange ? localChanges[partKey][column.field] : '';
+
+    if (!hasLocalChange) {
       switch (column.field) {
         case 'position':
           displayValue = part.position || '';
@@ -7376,10 +7499,10 @@ const CatalogPageContent = () => {
           displayValue = part.side || '';
           break;
         case 'availability':
-          displayValue = part.availability?.free ?? 0;
+          displayValue = String(part.availability?.free ?? 0);
           break;
         case 'price':
-          displayValue = part.price ?? '';
+          displayValue = String(part.price ?? '');
           break;
         case 'brand':
           displayValue = isSimpleView ? `${part.brand} ${part.model} ${part.body}`.trim() : part.brand || '';
@@ -7388,24 +7511,18 @@ const CatalogPageContent = () => {
           displayValue = part.crossNumbers?.join(', ') || '';
           break;
         case 'name':
-          if (hasLocalChange) {
-            displayValue = localChanges[partKey][column.field];
-          } else {
-            const name = part.nameUa || part.name || '';
-            displayValue = name && name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : '';
-          }
+          const name = part.nameUa || part.name || '';
+          displayValue = name && name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : '';
           break;
         case 'conditionAssessment':
           displayValue = translateConditionAssessment(part.conditionAssessment, true);
           break;
         default:
-          displayValue = part[column.field as keyof Part] || '';
+          displayValue = String(part[column.field as keyof Part] || '');
       }
     }
     
-    const displayValueStr = typeof displayValue === 'object' 
-      ? JSON.stringify(displayValue) 
-      : String(displayValue ?? '');
+    const displayValueStr = String(displayValue ?? '');
     
     if (column.field === 'donorNumber' && part.donorNumber) {
       return (
@@ -7440,46 +7557,7 @@ const CatalogPageContent = () => {
     }
     
     if (column.field === 'availability') {
-      const AvailabilityTooltipView = ({ children }: { children: React.ReactNode }) => {
-        const [showTooltip, setShowTooltip] = useState(false);
-        const textRef = useRef<HTMLElement>(null);
-
-        const handleMouseEnter = () => {
-          if (textRef.current) {
-            const isOverflowing = textRef.current.scrollWidth > textRef.current.clientWidth;
-            setShowTooltip(isOverflowing);
-          }
-        };
-
-        const typographyElement = (
-          <Typography 
-            ref={textRef}
-            variant="body2" 
-            onMouseEnter={handleMouseEnter}
-            sx={{ 
-              color: hasLocalChange ? 'warning.main' : 'inherit', 
-              fontWeight: 'normal',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              width: '100%',
-              maxWidth: 'none'
-            }}
-          >
-            {children}
-          </Typography>
-        );
-
-        return showTooltip ? (
-          <Tooltip title={displayValueStr} arrow placement="top">
-            {typographyElement}
-          </Tooltip>
-        ) : typographyElement;
-      };
-
-      return (
-        <AvailabilityTooltipView>{displayValueStr}</AvailabilityTooltipView>
-      );
+      return <CellText color={hasLocalChange ? 'warning.main' : 'inherit'}>{displayValueStr}</CellText>;
     }
     
     const TypographyWithTooltip = ({ children }: { children: React.ReactNode }) => {
@@ -7513,7 +7591,7 @@ const CatalogPageContent = () => {
                 return;
               }
             }
-            // Прибрано кліки на manufacturerNumber та crossNumbers в режимі перегляду (десктопна версія)
+            // В режимі перегляду не зупиняємо подію, щоб клік на рядок відкривав діалог
           }}
           sx={{ 
             color: hasLocalChange ? 'warning.main' : 'inherit',
@@ -7551,7 +7629,30 @@ const CatalogPageContent = () => {
       ) : typographyElement;
     };
 
-    return <TypographyWithTooltip>{displayValueStr}</TypographyWithTooltip>;
+    const handleClick = (e: React.MouseEvent) => {
+      if (isEditMode) {
+        const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview'];
+        const isEditable = !nonEditableFields.includes(column.field);
+        if (isEditable) {
+          e.stopPropagation();
+          setActiveCell({
+            partId: part._id!,
+            field: column.field
+          });
+          setActiveCellValue(displayValueStr);
+        }
+      }
+    };
+
+    const isEditable = isEditMode && !['itemNumber', 'availability', '_id', 'preview'].includes(column.field);
+
+    return <CellText
+      color={hasLocalChange ? 'warning.main' : 'inherit'}
+      onClick={isEditable ? handleClick : undefined}
+      isEditable={isEditable}
+    >
+      {displayValueStr}
+    </CellText>;
   }, [isEditMode, localChanges, activeCell, activeCellValue, isSimpleView, handleRowClick, handleNumberClick, savePartField, setActiveCell, setActiveCellValue, setLocalChanges]);
 
   let dateStr = '';
@@ -7898,21 +7999,22 @@ const CatalogPageContent = () => {
         </>
       ) : (
         <>
-        <Paper sx={{ width: '100%', overflow: 'hidden' }}>
-          <TableContainer 
+        <Paper sx={{ width: '100%', overflow: 'visible' }}>
+          <TableContainer
             ref={desktopContainerRef}
-          sx={{ 
+          sx={{
             height: 'calc(100vh - 200px)',
             position: 'relative',
             cursor: isDragging ? 'grabbing' : 'grab',
             userSelect: 'none',
+            overflow: 'auto',
             '& .MuiTable-root': {
               thead: {
                 '& tr': {
                   th: {
                     position: 'sticky',
                     top: 0,
-                    zIndex: 1,
+                    zIndex: 10,
                     backgroundColor: 'background.paper',
                     borderBottom: '2px solid',
                     borderColor: 'divider'
@@ -7954,6 +8056,7 @@ const CatalogPageContent = () => {
               target.closest('[role="listbox"]');
             if (!isFilterClick) {
               setActiveFilter(null);
+              setActiveCell(null);
             }
           }}
           onMouseDown={handleMouseDown}
@@ -7991,26 +8094,27 @@ const CatalogPageContent = () => {
               }}
               sx={{
                 tableLayout: 'fixed',
-                width: '100%'
+                width: '100%',
+                overflow: 'visible'
               }}
             >
-              <TableHead>
-                <TableRow sx={{ backgroundColor: theme.palette.grey[200] }}>
+              <TableHead sx={{ overflow: 'visible' }}>
+                <TableRow sx={{ backgroundColor: theme.palette.grey[200], overflow: 'visible' }}>
                   {(isSimpleView ? simpleColumns : columns).map(column => {
                     const savedWidth = column.field in columnWidths ? columnWidths[column.field] : undefined;
                     // Перевіряємо, чи ширина не занадто мала (менше 20px), якщо так - використовуємо minWidth
                     const width = savedWidth && savedWidth >= 20 ? savedWidth : (column.minWidth ?? 100);
                     return (
-                    <TableCell 
-                      key={`header-${column.field}`} 
+                    <TableCell
+                      key={`header-${column.field}`}
                       data-filter-cell={activeFilter === column.field ? 'true' : 'false'}
-                      sx={{ 
-                        width: `${width}px !important`, 
+                      sx={{
+                        width: `${width}px !important`,
                         minWidth: `${width}px !important`,
                         maxWidth: 'none',
-                        p: 1,
-                        minHeight: '56px',
-                        height: '56px',
+                        p: 0.5,
+                        minHeight: '40px',
+                        height: '40px',
                         position: 'relative',
                         backgroundColor: activeFilter === column.field ? 'background.paper !important' : 'transparent',
                         fontWeight: 'normal',
@@ -8215,7 +8319,7 @@ const CatalogPageContent = () => {
                     columnWidths={columnWidths}
                     renderCell={renderCell}
                     onLoadRange={(startIndex: number, stopIndex: number) => {
-                      const itemsPerPage = 20;
+                      const itemsPerPage = 50;
                       const startPage = Math.floor(startIndex / itemsPerPage);
                       const stopPage = Math.floor(stopIndex / itemsPerPage);
 
@@ -8237,10 +8341,10 @@ const CatalogPageContent = () => {
                         }
                       }
                     }}
-                    itemsPerPage={20}
+                    itemsPerPage={50}
                   />
               ) : (
-                <TableBody>
+                <TableBody sx={{ overflow: 'visible' }}>
                   {isLoading && page === 0 ? (
                     Array(25).fill({}).map((_, index) => (
                     <TableRow 
@@ -8271,14 +8375,14 @@ const CatalogPageContent = () => {
                       </TableRow>
                     ))
                   ) : (
-                    // Обмежуємо кількість рядків у звичайній таблиці, щоб уникнути зависання
-                    parts.filter(part => part !== null).slice(0, 100).map((part, index) => (
-                    <TableRow 
+                    parts.filter(part => part !== null).map((part, index) => (
+                    <TableRow
                       key={`row-${part!._id || `loading-${index}`}-${index}`}
                       hover={true}
                       onClick={() => part!._id && handleRowClick(part!)}
                       sx={{
                         backgroundColor: 'background.paper',
+                        overflow: 'visible',
                         '&:hover': {
                           backgroundColor: `${theme.palette.action.hover} !important`,
                         cursor: part!._id ? 'pointer' : 'default'
@@ -8299,15 +8403,18 @@ const CatalogPageContent = () => {
                             width: `${width}px !important`,
                             minWidth: `${width}px !important`,
                             maxWidth: 'none',
+                            overflow: column.field === 'preview' ? 'visible' : 'hidden',
+                            position: column.field === 'preview' ? 'relative' : 'static',
+                            zIndex: column.field === 'preview' ? 10 : 'auto',
                             '&:hover': {
-                              backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'action.disabledBackground'
+                              backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'rgba(0, 0, 0, 0.04)'
                             }
                           }}
                           onMouseDown={(e) => {
                             // Якщо в режимі редагування або це клік на комірку з номером для фільтрації, зупиняємо подію
                             // itemNumber не включаємо - він не має бути клікабельним
                             // Для preview не зупиняємо події, щоб hover працював
-                            if (isEditMode || column.field === 'manufacturerNumber' || column.field === 'crossNumbers') {
+                            if (isEditMode) {
                               e.stopPropagation();
                             }
                           }}
@@ -8315,7 +8422,7 @@ const CatalogPageContent = () => {
                             // Якщо в режимі редагування або це клік на комірку з номером для фільтрації, зупиняємо подію
                             // itemNumber не включаємо - він не має бути клікабельним
                             // Для preview не зупиняємо події, щоб hover працював
-                            if (isEditMode || column.field === 'manufacturerNumber' || column.field === 'crossNumbers') {
+                            if (isEditMode) {
                               e.stopPropagation();
                             }
                           }}

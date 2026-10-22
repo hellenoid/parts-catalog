@@ -67,7 +67,7 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
   // Ініціалізуємо з мінімальним діапазоном, щоб уникнути проблем при великих totalCount
   const [visibleRange, setVisibleRange] = useState(() => {
     if (totalCount === 0) return { start: 0, end: 0 };
-    const initialEnd = Math.min(totalCount - 1, 50); // Збільшено до 50 рядків на початку
+    const initialEnd = Math.min(totalCount - 1, 100); // Збільшено до 100 рядків на початку
     return { start: 0, end: initialEnd };
   });
   const loadedPagesRef = useRef<Set<number>>(new Set());
@@ -178,6 +178,7 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
           }}
           sx={{
             backgroundColor: rowStyle?.backgroundColor || 'background.paper',
+            overflow: 'visible',
             borderLeft: rowStyle?.borderLeft || 'none',
             '&:hover': {
               backgroundColor: rowStyle?.backgroundColor
@@ -224,7 +225,9 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
                   width: `${width}px !important`,
                   minWidth: `${width}px !important`,
                   maxWidth: `${width}px !important`,
-                  overflow: 'hidden',
+                  overflow: (isEditMode || column.field === 'preview') ? 'visible' : 'hidden',
+                  position: column.field === 'preview' ? 'relative' : 'static',
+                  zIndex: column.field === 'preview' ? 10 : 'auto',
                   '&:hover': {
                     backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'transparent',
                   },
@@ -290,7 +293,7 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
       lastScrollTopRef.current = scrollTop;
 
       // Зменшуємо буфер для меншого "смикання"
-      const buffer = 10;
+      const buffer = 20;
 
       // Обчислюємо видимий діапазон на основі scrollTop (приблизно, з фіксованою висотою)
       const start = Math.max(0, Math.floor(scrollTop / itemHeight) - buffer);

@@ -416,6 +416,7 @@ function getValue(col: string, partData: any, oeData?: any): unknown {
       }
       return partData.name || '';
     case 'make':
+      // FIXED: fallback to brand if make is empty (v2.15.101)
       return partData.make || partData.brand || oeData?.make || '';
     case 'images': {
       const images = partData.images;

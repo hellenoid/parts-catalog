@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import connectDB from '../lib/mongodb';
-import { MongoClient } from 'mongodb';
+import { connectToDatabase } from '../lib/mongodb';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -10,11 +9,10 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const ru = searchParams.get('ru');
     const all = searchParams.get('all');
-    
-    await connectDB();
-    const client = (global as any).mongoClient as MongoClient;
-    const translations = client.db('parts-catalog').collection('translations');
-    
+
+    const db = await connectToDatabase();
+    const translations = db.collection('translations');
+
     // Якщо запитують всі переклади
     if (all === 'true') {
       const allTranslations = await translations.find({}).toArray();
@@ -29,7 +27,7 @@ export async function GET(request: Request) {
         headers: { 'Content-Type': 'application/json' }
       });
     }
-    
+
     // Якщо не вказано ru, повертаємо помилку
     if (!ru) {
       return new NextResponse(JSON.stringify({ error: 'Потрібен параметр ru або all=true' }), {
@@ -37,7 +35,7 @@ export async function GET(request: Request) {
         headers: { 'Content-Type': 'application/json' }
       });
     }
-    
+
     // Пошук нечутливий до регістру та пробілів
     // Видаляємо зайві пробіли та порівнюємо у нижньому регістрі
     const ruNormalized = ru.trim().replace(/\s+/g, ' ').toLowerCase();

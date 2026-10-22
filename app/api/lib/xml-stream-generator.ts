@@ -293,6 +293,9 @@ function buildPartsProjection(sourceFields: string[]): Document {
     } else if (field === 'make') {
       projection.make = 1;
       projection.brand = 1; // fallback: make зазвичай не заповнений, дані в brand
+    } else if (field === 'brand') {
+      projection.brand = 1;
+      projection.make = 1; // fallback: make може бути в brand
     } else if (field === 'donorNumber') {
       projection.donorNumber = 1;
     } else if (field.includes('.')) {
@@ -406,9 +409,8 @@ function getValue(col: string, partData: any, oeData?: any): unknown {
       }
       return partData.name || '';
     case 'make':
-      const makeValue = partData.make || partData.brand || oeData?.make || '';
-      console.log(`[debug] make: partData.make=${partData.make}, partData.brand=${partData.brand}, oeData?.make=${oeData?.make}, result=${makeValue}`);
-      return makeValue;
+      // FIXED: fallback to brand if make is empty (v2.15.101)
+      return partData.make || partData.brand || oeData?.make || '';
     case 'images': {
       const images = partData.images;
       return Array.isArray(images) && images.length > 0 ? images.join('; ') : '';
