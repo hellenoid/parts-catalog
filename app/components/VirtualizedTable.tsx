@@ -224,10 +224,10 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
                   backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'transparent',
                   width: `${width}px !important`,
                   minWidth: `${width}px !important`,
-                  maxWidth: `${width}px !important`,
-                  overflow: 'hidden',
+                  maxWidth: `${width}px !important`,                  
+                  overflow: (isEditMode || column.field === 'preview') ? 'visible' : 'hidden',
                   position: 'static',
-                  zIndex: 'auto',
+                  zIndex: column.field === 'preview' ? 10 : 'auto',
                   '&:hover': {
                     backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'transparent',
                   },

@@ -80,6 +80,8 @@ import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder';
 import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
 import InfoIcon from '@mui/icons-material/Info';
+import SyncIcon from '@mui/icons-material/Sync';
+import SettingsIcon from '@mui/icons-material/Settings';
 
 // === Універсальний мобільний селектор для фільтрів ===
 // (імпорти useState, TextField, Dialog, DialogContent, DialogTitle, IconButton, CloseIcon видалені, бо вже є у груповому імпорті)
@@ -1404,7 +1406,17 @@ const CatalogPageContent = () => {
     }
     return new Set(['list_1']);
   });
-  
+
+  // Стейти для синхронізації
+  const [syncSettingsOpen, setSyncSettingsOpen] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncSettings, setSyncSettings] = useState({
+    autoSyncEnabled: false,
+    syncInterval: 180, // 3 години (180 хвилин)
+    sheetUrl: '',
+    lastSyncAt: null as Date | null
+  });
+
   // Підтвердження видалення
   const [deleteAllConfirmOpen, setDeleteAllConfirmOpen] = useState(false);
   const [deleteGroupConfirmOpen, setDeleteGroupConfirmOpen] = useState(false);
@@ -6771,6 +6783,94 @@ const CatalogPageContent = () => {
     fetchParts(0, initialFilters, '', false);
   };
 
+  // Функція для запуску ручної синхронізації
+  const handleManualSync = async () => {
+    setIsSyncing(true);
+    try {
+      const response = await fetch('/api/sync/manual', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        showNotification(data.message || 'Синхронізацію успішно завершено', 'success');
+        
+        // Оновлюємо lastSyncAt в стані
+        setSyncSettings(prev => ({
+          ...prev,
+          lastSyncAt: new Date()
+        }));
+
+        // Перезавантажуємо дані каталогу
+        fetchParts(0, filters, universalNumberSearch, inStockOnly);
+      } else {
+        const error = await response.json();
+        showNotification(error.error || 'Помилка синхронізації', 'error');
+      }
+    } catch (error) {
+      showNotification('Помилка під час синхронізації', 'error');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  // Функція для завантаження налаштувань синхронізації
+  const loadSyncSettings = async () => {
+    try {
+      const response = await fetch('/api/sync/settings');
+
+      if (response.ok) {
+        const data = await response.json();
+        setSyncSettings({
+          autoSyncEnabled: data.autoSyncEnabled,
+          syncInterval: data.syncInterval,
+          sheetUrl: data.sheetUrl || '',
+          lastSyncAt: data.lastSyncAt ? new Date(data.lastSyncAt) : null,
+        });
+      }
+    } catch (error) {
+      console.error('Помилка завантаження налаштувань синхронізації:', error);
+    }
+  };
+
+  // Функція для збереження налаштувань синхронізації
+  const handleSaveSyncSettings = async (newSettings: { autoSyncEnabled: boolean; syncInterval: number; sheetUrl: string }) => {
+    try {
+      const response = await fetch('/api/sync/settings', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(newSettings),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        setSyncSettings(prev => ({
+          ...prev,
+          ...newSettings,
+        }));
+        showNotification('Налаштування успішно оновлено', 'success');
+        setSyncSettingsOpen(false);
+      } else {
+        const error = await response.json();
+        showNotification(error.error || 'Помилка оновлення налаштувань', 'error');
+      }
+    } catch (error) {
+      showNotification('Помилка оновлення налаштувань', 'error');
+    }
+  };
+
+  // Завантажуємо налаштування синхронізації при монтуванні (для авторизованих користувачів)
+  useEffect(() => {
+    if (isAuthenticated && userCanEditCatalog) {
+      loadSyncSettings();
+    }
+  }, [isAuthenticated, userCanEditCatalog]);
+
   // Функція для збереження змін поля запчастини
   // Функція для збереження змін з можливістю групового редагування
   const savePartFields = async (partIds: string[], fields: Record<string, any>) => {
@@ -7822,20 +7922,62 @@ const CatalogPageContent = () => {
                 >
                   Редагувати
                   {!userCanEditCatalog && (
-                    <Box 
-                      component="span" 
-                      sx={{ 
-                        position: 'absolute', 
-                        top: -2, 
-                        right: -2, 
-                        width: 8, 
-                        height: 8, 
-                        bgcolor: 'warning.main', 
-                        borderRadius: '50%' 
-                      }} 
+                    <Box
+                      component="span"
+                      sx={{
+                        position: 'absolute',
+                        top: -2,
+                        right: -2,
+                        width: 8,
+                        height: 8,
+                        bgcolor: 'warning.main',
+                        borderRadius: '50%'
+                      }}
                     />
                   )}
                 </Button>
+
+                {/* Кнопки синхронізації - тільки в режимі редагування */}
+                {isEditMode && userCanEditCatalog && (
+                  <>
+                    <Tooltip title="Синхронізувати зараз">
+                      <IconButton
+                        onClick={handleManualSync}
+                        disabled={isSyncing}
+                        size="small"
+                        sx={{
+                          ml: 1,
+                          bgcolor: isSyncing ? 'action.disabledBackground' : 'info.light',
+                          '&:hover': {
+                            bgcolor: isSyncing ? 'action.disabledBackground' : 'info.main',
+                          },
+                        }}
+                      >
+                        {isSyncing ? (
+                          <CircularProgress size={20} />
+                        ) : (
+                          <SyncIcon />
+                        )}
+                      </IconButton>
+                    </Tooltip>
+
+                    <Tooltip title="Налаштування синхронізації">
+                      <IconButton
+                        onClick={() => setSyncSettingsOpen(true)}
+                        size="small"
+                        sx={{
+                          ml: 0.5,
+                          bgcolor: 'secondary.light',
+                          '&:hover': {
+                            bgcolor: 'secondary.main',
+                          },
+                        }}
+                      >
+                        <SettingsIcon />
+                      </IconButton>
+                    </Tooltip>
+                  </>
+                )}
               </Box>
             )}
             
@@ -8469,6 +8611,96 @@ const CatalogPageContent = () => {
       {renderPartDialog()}
       {renderEditPartDialog()}
       {renderCompatibilityDialog()}
+
+      {/* Модальне вікно налаштувань синхронізації */}
+      <Dialog
+        open={syncSettingsOpen}
+        onClose={() => setSyncSettingsOpen(false)}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Typography variant="h6">Налаштування синхронізації</Typography>
+            <IconButton onClick={() => setSyncSettingsOpen(false)} size="small">
+              <CloseIcon />
+            </IconButton>
+          </Box>
+        </DialogTitle>
+        <DialogContent>
+          <Box sx={{ mt: 2 }}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={syncSettings.autoSyncEnabled}
+                  onChange={(e) => setSyncSettings(prev => ({ ...prev, autoSyncEnabled: e.target.checked }))}
+                />
+              }
+              label="Автоматична синхронізація"
+            />
+
+            <Box sx={{ mt: 3 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                URL Google Sheets (CSV)
+              </Typography>
+              <TextField
+                fullWidth
+                value={syncSettings.sheetUrl}
+                onChange={(e) => {
+                  setSyncSettings(prev => ({ ...prev, sheetUrl: e.target.value }));
+                }}
+                placeholder="https://docs.google.com/spreadsheets/d/.../pub?output=csv"
+                helperText="Публічне посилання на Google Sheets з output=csv"
+              />
+            </Box>
+
+            <Box sx={{ mt: 3 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                Інтервал синхронізації (хвилин)
+              </Typography>
+              <TextField
+                type="number"
+                fullWidth
+                value={syncSettings.syncInterval}
+                onChange={(e) => {
+                  const value = parseInt(e.target.value) || 180;
+                  setSyncSettings(prev => ({ ...prev, syncInterval: Math.min(Math.max(value, 1), 1440) }));
+                }}
+                inputProps={{ min: 1, max: 1440 }}
+                helperText="Від 1 до 1440 хвилин (24 години)"
+                disabled={!syncSettings.autoSyncEnabled}
+              />
+            </Box>
+
+            {syncSettings.lastSyncAt && (
+              <Box sx={{ mt: 2 }}>
+                <Typography variant="body2" color="text.secondary">
+                  Остання синхронізація: {formatDateTime(syncSettings.lastSyncAt.getTime(), {
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  })}
+                </Typography>
+              </Box>
+            )}
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setSyncSettingsOpen(false)}>Скасувати</Button>
+          <Button
+            onClick={() => handleSaveSyncSettings({
+              autoSyncEnabled: syncSettings.autoSyncEnabled,
+              syncInterval: syncSettings.syncInterval,
+              sheetUrl: syncSettings.sheetUrl
+            })}
+            variant="contained"
+          >
+            Зберегти
+          </Button>
+        </DialogActions>
+      </Dialog>
       <CarDetailsModal
         donorNumber={selectedDonorNumber}
         open={donorDialogOpen}
