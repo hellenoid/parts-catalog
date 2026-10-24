@@ -8319,7 +8319,7 @@ const CatalogPageContent = () => {
                     columnWidths={columnWidths}
                     renderCell={renderCell}
                     onLoadRange={(startIndex: number, stopIndex: number) => {
-                      const itemsPerPage = 50;
+                      const itemsPerPage = 20;
                       const startPage = Math.floor(startIndex / itemsPerPage);
                       const stopPage = Math.floor(stopIndex / itemsPerPage);
 
@@ -8341,7 +8341,7 @@ const CatalogPageContent = () => {
                         }
                       }
                     }}
-                    itemsPerPage={50}
+                    itemsPerPage={20}
                   />
               ) : (
                 <TableBody sx={{ overflow: 'visible' }}>
