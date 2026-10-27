@@ -36,10 +36,10 @@ jobs:
 
           # Додаємо -L для слідування за redirect
           # Не використовуємо -f, щоб отримати HTTP статус та тіло відповіді
-          # max-time: 320 секунд (5 хвилин + запас) для відповіді maxDuration=300
+          # max-time: 65 секунд (60 секунд maxDuration + запас) для Pro плану Vercel
           response=$(curl -s -L -w "\nHTTP_STATUS:%{http_code}" -X GET "$FULL_URL" \
             -H "Authorization: Bearer $CRON_SECRET" \
-            --max-time 320)
+            --max-time 65)
 
           http_status=$(echo "$response" | grep "HTTP_STATUS:" | cut -d: -f2)
           body=$(echo "$response" | sed -e 's/HTTP_STATUS:.*//g')

@@ -6,7 +6,7 @@ import { generateXmlStream } from '../lib/xml-stream-generator';
 import { storeXmlFile, hasValidXmlFile, cleanupOldFiles } from '../lib/blob-storage';
 import { buildCacheKey } from '../lib/xml-export-generator';
 
-export const maxDuration = 900; // 15 хвилин для Pro плану (краще для великих обсягів даних)
+export const maxDuration = 60; // 60 секунд для Pro плану (максимум дозволений Vercel)
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
