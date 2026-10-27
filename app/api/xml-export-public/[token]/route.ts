@@ -300,9 +300,8 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
   const configName = config.name || 'unnamed';
 
   // Пробуємо отримати з Blob Storage
-  const currentDataVersion = await getDataVersion(db);
-  console.log(`[public-feed] Attempting to fetch from Blob Storage for configId=${configIdStr}, configName=${configName}, dataVersion=${currentDataVersion.slice(0, 30)}...`);
-  const blobResult = await getXmlFileUrl(configIdStr, configName, currentDataVersion);
+  console.log(`[public-feed] Attempting to fetch from Blob Storage for configId=${configIdStr}, configName=${configName}`);
+  const blobResult = await getXmlFileUrl(configIdStr, configName);
   if (blobResult) {
     // Перевіряємо, чи конфігурація новіша за файл
     const configUpdatedAt = config.updatedAt ? new Date(config.updatedAt).getTime() : 0;
@@ -321,6 +320,7 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
     console.log(`[public-feed] File age: ${Math.floor(fileAge / 1000)}s (${Math.floor(fileAge / 60000)}min)`);
 
     // Перевіряємо версію даних - якщо змінилася, файл застарів
+    const currentDataVersion = await getDataVersion(db);
     const dataVersionChanged = blobResult.metadata.dataVersion !== currentDataVersion;
 
     console.log(`[public-feed] Data version check: blob=${blobResult.metadata.dataVersion.slice(0, 30)}..., current=${currentDataVersion.slice(0, 30)}..., changed=${dataVersionChanged}`);

@@ -51,19 +51,16 @@ const CACHE_TTL_MS = 60 * 60 * 1000; // 1 година (оскільки оно�
 
 /**
  * Генерує унікальний ім'я файлу для XML фіду
- * Якщо передано dataVersion, додає його до імені для уникнення кешування CDN
+ * Не використовує версіонування в імені файлів для сумісності
  */
-export function getBlobPathname(configId: string, configName: string, dataVersion?: string): string {
+export function getBlobPathname(configId: string, configName: string): string {
   const safeName = configName
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
 
-  // Якщо є dataVersion, додаємо перші 8 символів для унікальності
-  const versionSuffix = dataVersion ? `-${dataVersion.slice(0, 8)}` : '';
-
-  return `${BLOB_PREFIX}${configId}-${safeName}${versionSuffix}.xml`;
+  return `${BLOB_PREFIX}${configId}-${safeName}.xml`;
 }
 
 /**
@@ -75,7 +72,7 @@ export async function storeXmlFile(
   xmlContent: string | Readable,
   metadata: Partial<BlobMetadata> & { onlyInStock?: boolean; skipZeroPrice?: boolean }
 ): Promise<StoredXmlFile> {
-  const pathname = getBlobPathname(configId, configName, metadata.dataVersion);
+  const pathname = getBlobPathname(configId, configName);
 
   const fullMetadata: BlobMetadata = {
     configId,
@@ -138,13 +135,11 @@ export async function storeXmlFile(
  */
 export async function getXmlFileUrl(
   configId: string,
-  configName: string,
-  expectedDataVersion?: string
+  configName: string
 ): Promise<{ url: string; metadata: BlobMetadata } | null> {
-  // Спочатку пробуємо знайти файл з конкретною версією даних
-  const pathname = getBlobPathname(configId, configName, expectedDataVersion);
+  const pathname = getBlobPathname(configId, configName);
 
-  console.log(`[blob-store] Looking for file: ${pathname} (configId=${configId}, configName=${configName}, dataVersion=${expectedDataVersion?.slice(0, 8)}...)`);
+  console.log(`[blob-store] Looking for file: ${pathname} (configId=${configId}, configName=${configName})`);
 
   try {
     // Використовуємо head для точного отримання інформації про файл
@@ -152,11 +147,6 @@ export async function getXmlFileUrl(
 
     if (!blob) {
       console.log(`[blob-store] File not found: ${pathname}`);
-      // Якщо файл не знайдено з конкретною версією, пробуємо знайти найновіший
-      if (expectedDataVersion) {
-        console.log(`[blob-store] Trying to find latest file for configId=${configId}`);
-        return await getLatestFileForConfig(configId, configName);
-      }
       return null;
     }
 
@@ -188,11 +178,6 @@ export async function getXmlFileUrl(
     // Якщо файл не знайдено (404), повертаємо null
     if (errorMessage.includes('not found') || errorMessage.includes('404')) {
       console.log(`[blob-store] File not found (404): ${pathname}`);
-      // Якщо файл не знайдено з конкретною версією, пробуємо знайти найновіший
-      if (expectedDataVersion) {
-        console.log(`[blob-store] Trying to find latest file for configId=${configId}`);
-        return await getLatestFileForConfig(configId, configName);
-      }
       return null;
     }
     // Якщо Blob Storage не налаштований, ігноруємо помилку
@@ -205,50 +190,6 @@ export async function getXmlFileUrl(
 }
 
 /**
- * Знаходить найновіший файл для конфігурації
- */
-async function getLatestFileForConfig(
-  configId: string,
-  configName: string
-): Promise<{ url: string; metadata: BlobMetadata } | null> {
-  try {
-    const blobs = await list({ prefix: BLOB_PREFIX });
-    const configBlobs = blobs.blobs.filter(blob =>
-      blob.pathname.includes(`${configId}-`)
-    );
-
-    if (configBlobs.length === 0) {
-      console.log(`[blob-store] No files found for configId=${configId}`);
-      return null;
-    }
-
-    // Сортуємо за uploadedAt і беремо найновіший
-    configBlobs.sort((a, b) => b.uploadedAt.getTime() - a.uploadedAt.getTime());
-    const latestBlob = configBlobs[0];
-
-    console.log(`[blob-store] Found latest file: ${latestBlob.pathname}, uploadedAt: ${latestBlob.uploadedAt.toISOString()}`);
-
-    const metadata = latestBlob.metadata as unknown as BlobMetadata;
-
-    return {
-      url: latestBlob.url,
-      metadata: metadata || {
-        configId,
-        configName,
-        generatedAt: latestBlob.uploadedAt.getTime(),
-        dataVersion: '',
-        totalItems: 0,
-        size: latestBlob.size,
-      },
-    };
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error(`[blob-store] Error finding latest file for configId=${configId}:`, errorMessage);
-    return null;
-  }
-}
-
-/**
  * Перевіряє, чи існує актуальний файл
  */
 export async function hasValidXmlFile(
@@ -256,7 +197,7 @@ export async function hasValidXmlFile(
   configName: string,
   expectedDataVersion?: string
 ): Promise<boolean> {
-  const result = await getXmlFileUrl(configId, configName, expectedDataVersion);
+  const result = await getXmlFileUrl(configId, configName);
 
   if (!result) {
     return false;
@@ -313,6 +254,26 @@ export async function cleanupOldFiles(): Promise<number> {
       return 0;
     }
     console.error('[blob-store] Error during cleanup:', error);
+    return 0;
+  }
+}
+
+/**
+ * Очищає всі файли для конкретної конфігурації
+ */
+export async function clearConfigFiles(configId: string, configName: string): Promise<number> {
+  try {
+    const pathname = getBlobPathname(configId, configName);
+    await del(pathname);
+    console.log(`[blob-store] Cleared file for config: ${pathname}`);
+    return 1;
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    if (errorMessage.includes('not found') || errorMessage.includes('404')) {
+      console.log(`[blob-store] File not found for config: ${pathname}`);
+      return 0;
+    }
+    console.error('[blob-store] Error clearing config file:', error);
     return 0;
   }
 }
