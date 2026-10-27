@@ -392,14 +392,6 @@ export default function XmlExportConfigPage() {
       }
     };
 
-    // Примусове оновлення кожні 60 секунд для отримання джобів від GitHub Actions
-    const forceRefreshTimer = window.setInterval(() => {
-      if (!cancelled && !document.hidden) {
-        console.log('[xml-status] Force refresh (60s)');
-        void loadStatuses({ onlyActive: false });
-      }
-    }, 60000);
-
     bumpStatusPollRef.current = () => {
       if (timer) window.clearTimeout(timer);
       if (visibilityTimer) window.clearTimeout(visibilityTimer);
@@ -428,6 +420,14 @@ export default function XmlExportConfigPage() {
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('focus', handleFocus);
+
+    // Примусове оновлення кожні 60 секунд для отримання джобів від GitHub Actions
+    forceRefreshTimer = window.setInterval(() => {
+      if (!cancelled && !document.hidden) {
+        console.log('[xml-status] Force refresh (60s)');
+        void loadStatuses({ onlyActive: false });
+      }
+    }, 60000);
 
     console.log('[xml-status] Initial load of statuses');
     void loadStatuses({ onlyActive: false });
