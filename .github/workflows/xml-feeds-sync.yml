@@ -11,22 +11,22 @@ jobs:
     runs-on: ubuntu-latest
     
     steps:
-    - name: Start async XML generation
-      id: start
+    - name: Generate XML feeds
       run: |
         # Логуємо URL для діагностики
-        echo "Викликаю URL: $VERCEL_URL/api/xml-feed-generator/async"
+        echo "Викликаю URL: $VERCEL_URL/api/xml-feed-generator"
         
         # Переконуємося, що URL має протокол
         if [[ "$VERCEL_URL" != https://* ]]; then
-          FULL_URL="https://$VERCEL_URL/api/xml-feed-generator/async"
+          FULL_URL="https://$VERCEL_URL/api/xml-feed-generator"
         else
-          FULL_URL="$VERCEL_URL/api/xml-feed-generator/async"
+          FULL_URL="$VERCEL_URL/api/xml-feed-generator"
         fi
         
         echo "Повний URL: $FULL_URL"
         
-        # Запускаємо асинхронну генерацію
+        # Додаємо -L для слідування за redirect
+        # Не використовуємо -f, щоб отримати HTTP статус та тіло відповіді
         response=$(curl -s -L -w "\nHTTP_STATUS:%{http_code}" -X GET "$FULL_URL" \
           -H "Authorization: Bearer $CRON_SECRET")
         
@@ -40,72 +40,9 @@ jobs:
         if [ "$http_status" -ge 400 ]; then
           echo "❌ Помилка: API повернув статус $http_status"
           exit 1
+        else
+          echo "✅ Генерація XML фідів успішна"
         fi
-        
-        # Отримуємо taskId з відповіді
-        TASK_ID=$(echo "$body" | grep -o '"taskId":"[^"]*"' | cut -d'"' -f4)
-        
-        if [ -z "$TASK_ID" ]; then
-          echo "❌ Помилка: Не вдалося отримати taskId"
-          exit 1
-        fi
-        
-        echo "✅ Генерація запущена з taskId: $TASK_ID"
-        echo "taskId=$TASK_ID" >> $GITHUB_OUTPUT
-      env:
-        VERCEL_URL: ${{ secrets.VERCEL_URL }}
-        CRON_SECRET: ${{ secrets.CRON_SECRET }}
-    
-    - name: Wait for generation to complete
-      run: |
-        TASK_ID="${{ steps.start.outputs.taskId }}"
-        MAX_RETRIES=60
-        RETRY_COUNT=0
-        POLL_INTERVAL=10
-        
-        echo "🔄 Чекаємо завершення генерації (taskId: $TASK_ID)..."
-        
-        while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
-          if [[ "$VERCEL_URL" != https://* ]]; then
-            FULL_URL="https://$VERCEL_URL/api/xml-feed-generator/status/$TASK_ID"
-          else
-            FULL_URL="$VERCEL_URL/api/xml-feed-generator/status/$TASK_ID"
-          fi
-          
-          response=$(curl -s -L -w "\nHTTP_STATUS:%{http_code}" -X GET "$FULL_URL" \
-            -H "Authorization: Bearer $CRON_SECRET")
-          
-          http_status=$(echo "$response" | grep "HTTP_STATUS:" | cut -d: -f2)
-          body=$(echo "$response" | sed -e 's/HTTP_STATUS:.*//g')
-          
-          if [ "$http_status" -ge 400 ]; then
-            echo "❌ Помилка при перевірці статусу: $http_status"
-            exit 1
-          fi
-          
-          # Отримуємо статус
-          STATUS=$(echo "$body" | grep -o '"status":"[^"]*"' | cut -d'"' -f4)
-          PROGRESS=$(echo "$body" | grep -o '"progress":"[^"]*"' | cut -d'"' -f4)
-          
-          echo "[$RETRY_COUNT/$MAX_RETRIES] Статус: $STATUS, Прогрес: $PROGRESS"
-          
-          if [ "$STATUS" = "done" ]; then
-            echo "✅ Генерація успішно завершена"
-            echo "📄 Результати:"
-            echo "$body"
-            exit 0
-          elif [ "$STATUS" = "error" ]; then
-            echo "❌ Генерація завершилася з помилкою"
-            echo "$body"
-            exit 1
-          fi
-          
-          RETRY_COUNT=$((RETRY_COUNT + 1))
-          sleep $POLL_INTERVAL
-        done
-        
-        echo "❌ Тайм-аут: генерація не завершилася за $MAX_RETRIES спроб"
-        exit 1
       env:
         VERCEL_URL: ${{ secrets.VERCEL_URL }}
         CRON_SECRET: ${{ secrets.CRON_SECRET }}

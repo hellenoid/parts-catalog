@@ -12,25 +12,8 @@
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │              GitHub Actions (щогодини)                         │
-│  - HTTP запит до async endpoint                             │
-│  - Отримує taskId миттєво                                   │
-│  - Поллінг статусу endpoint                                 │
+│  - HTTP запит до Vercel endpoint                            │
 │  - Без обмежень Vercel Hobby                                 │
-└──────────────────────────┬──────────────────────────────────┘
-                           │
-                           ▼
-┌─────────────────────────────────────────────────────────────┐
-│              Async Endpoint (/api/xml-feed-generator/async)   │
-│  - Відповідає миттєво з taskId                              │
-│  - Створює task в xmlExportTasks                             │
-│  - Запускає генерацію в фоні з after()                      │
-└──────────────────────────┬──────────────────────────────────┘
-                           │
-                           ▼
-┌─────────────────────────────────────────────────────────────┐
-│              Status Endpoint (/api/xml-feed-generator/status/[taskId]) │
-│  - Повертає статус task (queued/running/done/error)         │
-│  - GitHub Actions чекає завершення                          │
 └──────────────────────────┬──────────────────────────────────┘
                            │
                            ▼
@@ -102,112 +85,8 @@ Service для роботи з Vercel Blob Storage.
 
 **TTL:** 6 годин (налаштовується в константі)
 
-### 2.1. MongoDB Collections
-
-**`xmlExportTasks`** - Асинхронні завдання для GitHub Actions
-```typescript
-{
-  _id: ObjectId,
-  status: 'queued' | 'running' | 'done' | 'error' | 'cancelled',
-  createdAt: Date,
-  updatedAt: Date,
-  startedAt: Date | null,
-  finishedAt: Date | null,
-  progress: string | null,
-  error: string | null,
-  configsToProcess: number,
-  configIds: string[],
-  results: any[],
-  totalDuration: number | null
-}
-```
-
-**`xmlExportJobs`** - Джоби для відстеження в UI (manual trigger та async)
-```typescript
-{
-  _id: ObjectId,
-  configId: string,
-  configName: string,
-  status: 'queued' | 'running' | 'done' | 'error' | 'cancelled',
-  createdAt: Date,
-  updatedAt: Date,
-  startedAt: Date | null,
-  finishedAt: Date | null,
-  progress: string | null,
-  error: string | null,
-  bytes: number | null,
-  dataVersion: string | null,
-  partsCount: number | null,
-  lastDataUpdate: string | null
-}
-```
-
-### 3. `app/api/xml-feed-generator/async/route.ts`
-Async endpoint для GitHub Actions.
-
-**Endpoint:** `GET /api/xml-feed-generator/async`
-
-**Параметри:**
-- `configId` (опційно) - ID конкретного конфігу
-- `force=1` (опційно) - примусове оновлення
-
-**Авторизація:**
-```bash
-Authorization: Bearer {CRON_SECRET}
-```
-
-**Відповідь:**
-```json
-{
-  "success": true,
-  "taskId": "507f1f77bcf86cd799439011",
-  "message": "Generation started in background",
-  "configsToProcess": 3,
-  "timestamp": "2026-10-27T12:00:00.000Z"
-}
-```
-
-**Як працює:**
-- Відповідає миттєво (без тайм-ауту)
-- Створює task в колекції `xmlExportTasks`
-- Запускає генерацію в фоні з `after()`
-- GitHub Actions поллінгом перевіряє статус через `/api/xml-feed-generator/status/[taskId]`
-
-### 4. `app/api/xml-feed-generator/status/[taskId]/route.ts`
-Endpoint для перевірки статусу асинхронного завдання.
-
-**Endpoint:** `GET /api/xml-feed-generator/status/[taskId]`
-
-**Авторизація:**
-```bash
-Authorization: Bearer {CRON_SECRET}
-```
-
-**Відповідь:**
-```json
-{
-  "taskId": "507f1f77bcf86cd799439011",
-  "status": "running",
-  "progress": "Processing 2/3: PromUA Feed (5000/72345)",
-  "createdAt": "2026-10-27T12:00:00.000Z",
-  "startedAt": "2026-10-27T12:00:01.000Z",
-  "finishedAt": null,
-  "configsToProcess": 3,
-  "results": [],
-  "error": null,
-  "totalDuration": null
-}
-```
-
-**Статуси:**
-- `queued` - завдання в черзі
-- `running` - генерується
-- `done` - успішно завершено
-- `error` - завершено з помилкою
-- `cancelled` - скасовано
-
-### 5. `app/api/xml-feed-generator/route.ts`
-Legacy Cron Job endpoint для фонової генерації (використовуйте async endpoint для GitHub Actions).
+### 3. `app/api/xml-feed-generator/route.ts`
+Cron Job endpoint для фонової генерації.
 
 **Endpoint:** `GET /api/xml-feed-generator`
 
@@ -223,7 +102,7 @@ Authorization: Bearer {CRON_SECRET}
 **Розклад:** Щодня о 3:00 ночі (налаштовано в `vercel.json`)
 **Примітка:** Hobby план обмежує cron jobs до одного на день.
 
-### 6. `app/api/xml-feed-generator/manual/route.ts`
+### 4. `app/api/xml-feed-generator/manual/route.ts`
 Manual trigger endpoint для ручного запуску з адмінки.
 
 **Endpoint:** `POST /api/xml-feed-generator/manual`
@@ -445,32 +324,22 @@ Cron Job та manual trigger повертають JSON з результатам
 - Blob Storage створений в Dashboard
 - Достатньо місця (ліміт 500MB на Free)
 
-### 3. Таймаут генерації (GitHub Actions 504)
+### 3. Таймаут генерації
 
 **Рішення:**
-- Використовуйте async endpoint `/api/xml-feed-generator/async` замість прямого виклику
-- GitHub Actions автоматично використовує поллінг для чекання завершення
-- Якщо тайм-аут все ще відбувається, збільшіть `MAX_RETRIES` в workflow (зараз 60)
 - Зменшіть BATCH_SIZE в `xml-stream-generator.ts` (зараз 1000)
 - Зменшіть OE_BATCH_SIZE (зараз 5000)
+- Перейдіть на Pro план для 10 хв maxDuration
+- Використовуйте manual trigger для частіших оновлень
 
 ### 4. Hobby Plan обмеження
 
 **Рішення:**
 - Cron Job обмежений до одного на день (налаштовано на 3:00 ночі)
-- Використовуйте GitHub Actions для щогодинної генерації (async endpoint)
 - Використовуйте manual trigger з адмінки для додаткових оновлень
 - Або розгляньте Pro план для частіших cron jobs (кожні 6 годин)
 
-### 5. Async endpoint не запускає генерацію
-
-**Перевірте:**
-- Логи Vercel для endpoint `/api/xml-feed-generator/async`
-- `after()` працює коректно
-- Task створюється в `xmlExportTasks` колекції
-- Маєте достатньо ресурсів для генерації
-
-### 6. Memory overflow
+### 4. Memory overflow
 
 **Рішення:**
 - Streaming вже мінімізує споживання пам'яті
@@ -544,61 +413,17 @@ const lock = await redis.set('xml-gen-lock', '1', { EX: 3600, NX });
 if (!lock) return { error: 'Already running' };
 ```
 
-## � GitHub Actions Integration
-
-### Workflow Flow
-
-1. **Start Generation:**
-   ```bash
-   GET /api/xml-feed-generator/async
-   Authorization: Bearer {CRON_SECRET}
-   ```
-   - Endpoint відповідає миттєво з `taskId`
-   - Створює task в `xmlExportTasks` колекції
-   - Запускає генерацію в фоні з `after()`
-
-2. **Poll Status:**
-   ```bash
-   GET /api/xml-feed-generator/status/[taskId]
-   Authorization: Bearer {CRON_SECRET}
-   ```
-   - GitHub Actions чекає 10 секунд між спробами
-   - Максимум 60 спроб (10 хвилин)
-   - Перевіряє статус: `queued` → `running` → `done`/`error`
-
-3. **Result:**
-   - Якщо `done`: workflow успішно завершується
-   - Якщо `error`: workflow завершується з помилкою
-   - Якщо тайм-аут: workflow завершується з помилкою
-
-### Статуси Task
-
-| Статус | Опис |
-|--------|------|
-| `queued` | Завдання створено, очікує запуску |
-| `running` | Генерація в процесі |
-| `done` | Успішно завершено |
-| `error` | Завершено з помилкою |
-| `cancelled` | Скасовано користувачем |
-
-### Моніторинг
-
-Перегляньте логи в:
-- **GitHub Actions:** Repository → Actions → XML Feeds Generation
-- **Vercel Dashboard:** Functions → xml-feed-generator-async
-- **MongoDB:** `db.xmlExportTasks.find().sort({ createdAt: -1 })`
-
-## �📝 Резюме
+## 📝 Резюме
 
 Нова архітектура:
-- ✅ Вирішує проблеми з таймаутами (async endpoint + polling)
+- ✅ Вирішує проблеми з таймаутами
 - ✅ Мінімізує споживання пам'яті
 - ✅ Забезпечує швидку відповідь для роботів
 - ✅ Підтримує скасування генерації
-- ✅ Автоматичне оновлення щогодини через GitHub Actions
+- ✅ Автоматичне оновлення кожні 6 годин
 - ✅ Моніторинг та логування
 
 **Вимоги:**
-- Vercel Hobby план достатньо (async endpoint вирішує тайм-аути)
+- Vercel Pro план (для 10 хв maxDuration)
 - Vercel Blob Storage (автоматично)
-- CRON_SECRET в Environment Variables та GitHub Secrets
+- CRON_SECRET в Environment Variables
