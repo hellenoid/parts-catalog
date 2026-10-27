@@ -412,14 +412,6 @@ export async function POST(request: NextRequest) {
             });
           }
 
-          // Записуємо час синхронізації для OE cache scheduler
-          await db.collection('syncsettings').updateOne(
-            {},
-            { $set: { lastCatalogSyncAt: now } },
-            { upsert: true }
-          );
-          console.log('[SYNC] Оновлено lastCatalogSyncAt для OE cache scheduler');
-
           sendEvent({ 
             type: 'completed', 
             message: 'Синхронізацію успішно завершено',
