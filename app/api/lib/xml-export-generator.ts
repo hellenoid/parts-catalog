@@ -45,7 +45,7 @@ const USE_DISK_CACHE = process.env.NODE_ENV === 'development';
 const CACHE_DIR = path.join(process.cwd(), 'data', 'xml-exports');
 
 // Кеш для OE даних в MongoDB
-const OE_CACHE_TTL_MS = 60 * 60 * 1000; // 1 год
+const OE_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 години (синхронізовано з lookup-cache)
 const OE_CACHE_COLLECTION = 'oePartsCache';
 
 // Флаг для перевірки ініціалізації індексів
@@ -647,34 +647,67 @@ async function loadOePartsMapCached(
   throwIfAborted(signal);
 
   const now = Date.now();
-  const cacheKey = 'oe-parts-full';
 
-  // Спробуємо знайти дійсний кеш в MongoDB
-  const cached = await db.collection(OE_CACHE_COLLECTION).findOne({ key: cacheKey });
-  if (cached && cached.data && now - cached.generatedAt < OE_CACHE_TTL_MS) {
-    console.log(`[oe-data] Using cached OE data from MongoDB (${cached.data.length} entries, ${(now - cached.generatedAt) / 1000}s old)`);
-    return new Map(cached.data);
+  // Отримуємо dataVersion для partreferences
+  const newest = await db.collection('partreferences')
+    .find({}, { projection: { _id: 1, updatedAt: 1 } })
+    .sort({ _id: -1 })
+    .limit(1)
+    .toArray();
+
+  let dataVersion = 'empty';
+  if (newest.length > 0) {
+    const doc = newest[0];
+    dataVersion = `${doc._id}|${doc.updatedAt || 'no-updated'}`;
+  }
+
+  console.log(`[oe-data] OE data version: ${dataVersion.slice(0, 30)}...`);
+
+  // Спробуємо знайти кеш в новому форматі (з dataVersion)
+  const cached = await db.collection(OE_CACHE_COLLECTION).findOne({ dataVersion });
+  if (cached && cached.data && now - cached.cachedAt < OE_CACHE_TTL_MS) {
+    console.log(`[oe-data] Using cached OE data (new format, ${cached.data.length} entries, ${(now - cached.cachedAt) / 1000}s old)`);
+    const oePartsMap = new Map<string, any>();
+    if (Array.isArray(cached.data)) {
+      for (const entry of cached.data) {
+        if (entry.key && entry.value) {
+          oePartsMap.set(entry.key, entry.value);
+        }
+      }
+    }
+    return oePartsMap;
+  }
+
+  // Fallback: спробуємо старий формат (з key)
+  const oldCached = await db.collection(OE_CACHE_COLLECTION).findOne({ key: 'oe-parts-full' });
+  if (oldCached && oldCached.data && now - oldCached.generatedAt < OE_CACHE_TTL_MS) {
+    console.log(`[oe-data] Using cached OE data (old format, ${oldCached.data.length} entries, ${(now - oldCached.generatedAt) / 1000}s old)`);
+    return new Map(oldCached.data);
   }
 
   // Кеш застарів або не існує - завантажуємо заново
-  console.log(`[oe-data] Loading fresh OE data (cache ${cached ? 'stale' : 'empty'})`);
+  console.log(`[oe-data] Loading fresh OE data (cache ${cached || oldCached ? 'stale' : 'empty'})`);
   const freshMap = await loadOePartsMap(db, sourceFields, signal);
-  const dataArray = Array.from(freshMap.entries());
+  const dataArray = Array.from(freshMap.entries()).map(([key, value]) => ({ key, value }));
 
-  // Зберігаємо в MongoDB
+  // Зберігаємо в новому форматі (з dataVersion)
   await db.collection(OE_CACHE_COLLECTION).updateOne(
-    { key: cacheKey },
+    { dataVersion },
     {
       $set: {
         data: dataArray,
-        generatedAt: now,
-        updatedAt: now,
-      }
+        dataVersion,
+        cachedAt: now,
+        size: dataArray.length,
+      },
     },
     { upsert: true }
   );
 
-  console.log(`[oe-data] Saved OE data to MongoDB cache (${dataArray.length} entries)`);
+  // Видаляємо старий формат кешу
+  await db.collection(OE_CACHE_COLLECTION).deleteOne({ key: 'oe-parts-full' });
+
+  console.log(`[oe-data] Cached ${dataArray.length} OE entries in MongoDB (new format)`);
   return freshMap;
 }
 
