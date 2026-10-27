@@ -262,8 +262,8 @@ export async function cleanupOldFiles(): Promise<number> {
  * Очищає всі файли для конкретної конфігурації
  */
 export async function clearConfigFiles(configId: string, configName: string): Promise<number> {
+  const pathname = getBlobPathname(configId, configName);
   try {
-    const pathname = getBlobPathname(configId, configName);
     await del(pathname);
     console.log(`[blob-store] Cleared file for config: ${pathname}`);
     return 1;
