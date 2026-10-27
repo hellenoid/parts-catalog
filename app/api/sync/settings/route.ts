@@ -8,6 +8,8 @@ interface SyncSettings {
   syncInterval: number;
   sheetUrl: string;
   lastSyncAt: Date | null;
+  syncInProgress?: boolean;
+  syncStartedAt?: Date | null;
   createdAt?: Date;
   updatedAt: Date;
 }
@@ -53,6 +55,8 @@ export async function GET(request: NextRequest) {
       syncInterval: settings.syncInterval,
       sheetUrl: settings.sheetUrl || '',
       lastSyncAt: settings.lastSyncAt,
+      syncInProgress: settings.syncInProgress || false,
+      syncStartedAt: settings.syncStartedAt || null,
       updatedAt: settings.updatedAt,
     });
   } catch (error: any) {
@@ -81,7 +85,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     
     // Валідація вхідних даних
-    const { autoSyncEnabled, syncInterval, sheetUrl } = body;
+    const { autoSyncEnabled, syncInterval, sheetUrl, syncInProgress, syncStartedAt } = body;
     
     if (typeof autoSyncEnabled !== 'boolean') {
       return NextResponse.json({ error: 'autoSyncEnabled має бути булевим значенням' }, { status: 400 });
@@ -101,6 +105,14 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Валідація додаткових полів (для скидання прапора)
+    if (syncInProgress !== undefined && typeof syncInProgress !== 'boolean') {
+      return NextResponse.json({ error: 'syncInProgress має бути булевим значенням' }, { status: 400 });
+    }
+    if (syncStartedAt !== undefined && syncStartedAt !== null && !(syncStartedAt instanceof Date) && typeof syncStartedAt !== 'string') {
+      return NextResponse.json({ error: 'syncStartedAt має бути датою або null' }, { status: 400 });
+    }
+
     const db = await connectToDatabase();
     if (!db) {
       return NextResponse.json({ error: 'Помилка підключення до бази даних' }, { status: 500 });
@@ -111,16 +123,24 @@ export async function POST(request: NextRequest) {
     let settings: SyncSettings;
     if (existingSettings) {
       // Оновлюємо існуючі налаштування
+      const updateData: any = {
+        autoSyncEnabled,
+        syncInterval,
+        sheetUrl: sheetUrl || '',
+        updatedAt: new Date()
+      };
+
+      // Додаємо прапори якщо явно передані
+      if (syncInProgress !== undefined) {
+        updateData.syncInProgress = syncInProgress;
+      }
+      if (syncStartedAt !== undefined) {
+        updateData.syncStartedAt = syncStartedAt;
+      }
+
       await db.collection('syncsettings').updateOne(
         { _id: existingSettings._id },
-        { 
-          $set: {
-            autoSyncEnabled,
-            syncInterval,
-            sheetUrl: sheetUrl || '',
-            updatedAt: new Date()
-          }
-        }
+        { $set: updateData }
       );
       settings = { 
         ...existingSettings, 
@@ -128,7 +148,9 @@ export async function POST(request: NextRequest) {
         syncInterval, 
         sheetUrl: sheetUrl || '',
         updatedAt: new Date(),
-        lastSyncAt: existingSettings.lastSyncAt || null
+        lastSyncAt: existingSettings.lastSyncAt || null,
+        syncInProgress: syncInProgress !== undefined ? syncInProgress : existingSettings.syncInProgress,
+        syncStartedAt: syncStartedAt !== undefined ? syncStartedAt : existingSettings.syncStartedAt
       };
     } else {
       // Створюємо нові налаштування
@@ -137,6 +159,8 @@ export async function POST(request: NextRequest) {
         syncInterval,
         sheetUrl: sheetUrl || '',
         lastSyncAt: null,
+        syncInProgress: syncInProgress !== undefined ? syncInProgress : false,
+        syncStartedAt: syncStartedAt !== undefined ? syncStartedAt : null,
         createdAt: new Date(),
         updatedAt: new Date()
       };

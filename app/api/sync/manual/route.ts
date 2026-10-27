@@ -115,79 +115,133 @@ async function fetchTranslationsFromDb(db: any): Promise<Record<string, string>>
   return dict;
 }
 
-// Функція для синхронізації колекції
-async function syncCollection(db: any, collectionName: string, newData: any[], identifierKey: string) {
+// Функція для синхронізації колекції з callback для прогресу (як у sync-from-sheets.ts)
+async function syncCollection(db: any, collectionName: string, newData: any[], identifierKey: string, onProgress?: (processed: number, total: number) => void) {
+  console.log('[SYNC] syncCollection почалася, колекція:', collectionName, 'записів:', newData.length);
+  
   const collection = db.collection(collectionName);
   const currentData = await collection.find({}).toArray();
+  console.log('[SYNC] Завантажено з бази:', currentData.length, 'записів');
 
-  const currentMap = new Map<any, Record<string, any>>(
+  // Лікуємо дублікати в newData по identifierKey
+  const uniqueNewData = Array.from(
+    new Map(newData.map((item: any) => [item[identifierKey], item])).values()
+  );
+  console.log('[SYNC] Лікування дублікатів:', newData.length, '->', uniqueNewData.length);
+
+  const currentMap = new Map<string, any>(
     currentData.map((item: any) => [item[identifierKey], item])
   );
-  const newMap = new Map<any, Record<string, any>>(
-    newData.map((item: any) => [item[identifierKey], item])
+  const newMap = new Map<string, any>(
+    uniqueNewData.map((item: any) => [item[identifierKey], item])
   );
 
   const toInsert: any[] = [];
   const toUpdate: { _id: any; data: any }[] = [];
   const toDelete: any[] = [];
 
+  let processed = 0;
+  const total = uniqueNewData.length;
+
   for (const [id, newItem] of newMap.entries()) {
     if (!currentMap.has(id)) {
       toInsert.push(newItem);
     } else {
-      const currentItem = currentMap.get(id)!;
+      const currentItem = currentMap.get(id) as any;
       const { _id, ...currentDataWithoutId } = currentItem;
       if (JSON.stringify(currentDataWithoutId) !== JSON.stringify(newItem)) {
         toUpdate.push({ _id: currentItem._id, data: newItem });
       }
     }
+    processed++;
+    if (processed % 1000 === 0 && onProgress) {
+      onProgress(processed, total);
+    }
   }
 
   for (const [id, currentItem] of currentMap.entries()) {
     if (!newMap.has(id)) {
-      toDelete.push(currentItem._id);
+      toDelete.push((currentItem as any)._id);
     }
   }
 
+  console.log('[SYNC] План: вставити', toInsert.length, 'оновити', toUpdate.length, 'видалити', toDelete.length);
+
   if (toInsert.length > 0) {
-    await collection.insertMany(toInsert);
-  }
-  if (toUpdate.length > 0) {
-    for (const item of toUpdate) {
-      await collection.updateOne({ _id: item._id }, { $set: item.data });
+    // Використовуємо bulkWrite з replaceOne для вставки (лікує дублікати)
+    const batchSize = 500;
+    console.log('[SYNC] Вставка', toInsert.length, 'записів пакетами по', batchSize);
+    for (let i = 0; i < toInsert.length; i += batchSize) {
+      const batch = toInsert.slice(i, i + batchSize);
+      const operations = batch.map(item => ({
+        replaceOne: {
+          filter: { [identifierKey]: item[identifierKey] },
+          replacement: item,
+          upsert: true
+        }
+      }));
+      await collection.bulkWrite(operations, { ordered: false });
     }
+    console.log('[SYNC] Вставлено', toInsert.length, 'записів');
   }
+  
+  if (toUpdate.length > 0) {
+    const batchSize = 500;
+    console.log('[SYNC] Оновлення', toUpdate.length, 'записів пакетами по', batchSize);
+    for (let i = 0; i < toUpdate.length; i += batchSize) {
+      const batch = toUpdate.slice(i, i + batchSize);
+      const operations = batch.map(item => ({
+        updateOne: {
+          filter: { _id: item._id },
+          update: { $set: item.data }
+        }
+      }));
+      await collection.bulkWrite(operations, { ordered: false });
+    }
+    console.log('[SYNC] Оновлено', toUpdate.length, 'записів');
+  }
+  
   if (toDelete.length > 0) {
     await collection.deleteMany({ _id: { $in: toDelete } });
+    console.log('[SYNC] Видалено', toDelete.length, 'записів');
   }
 
   // Видаляємо всі зайві записи
-  const newIds = newData.map(item => item[identifierKey]);
+  const newIds = uniqueNewData.map((item: any) => item[identifierKey]);
   await collection.deleteMany({ [identifierKey]: { $nin: newIds } });
+  
+  if (onProgress) onProgress(total, total);
+  
+  console.log('[SYNC] syncCollection завершено');
 }
 
 export async function POST(request: NextRequest) {
   try {
-    // Перевірка авторизації через кукі
+    console.log('[SYNC] Початок синхронізації');
     const token = request.cookies.get('token')?.value;
     if (!token) {
+      console.error('[SYNC] Токен відсутній');
       return NextResponse.json({ error: 'Не авторизовано' }, { status: 401 });
     }
-
     const decoded = await verifyToken(token);
     if (!decoded) {
+      console.error('[SYNC] Невалідний токен');
       return NextResponse.json({ error: 'Не авторизовано' }, { status: 401 });
     }
-
+    
+    // Перевіряємо параметр force для примусового запуску
+    const url = new URL(request.url);
+    const force = url.searchParams.get('force') === 'true';
+    
     const db = await connectToDatabase();
     if (!db) {
+      console.error('[SYNC] Помилка підключення до бази даних');
       return NextResponse.json({ error: 'Помилка підключення до бази даних' }, { status: 500 });
     }
-
-    // Отримуємо URL з налаштувань
     const settings = await db.collection('syncsettings').findOne({});
     const sheetUrl = settings?.sheetUrl;
-
+    console.log('[SYNC] URL:', sheetUrl ? sheetUrl.substring(0, 50) + '...' : 'відсутній');
+    
     if (!sheetUrl) {
       return NextResponse.json({
         error: 'URL для синхронізації не налаштовано',
@@ -195,97 +249,212 @@ export async function POST(request: NextRequest) {
       }, { status: 400 });
     }
 
-    try {
-      // Валідація та завантаження CSV
-      const response = await axios.get(sheetUrl);
-      const records = parse(response.data, { columns: true, skip_empty_lines: true, trim: true }) as Record<string, any>[];
-
-      // Перевірка наявності обов'язкових колонок
-      const requiredColumns = ['Номер товара', 'Запчасть', 'Марка', 'Модель', 'Цена'];
-      const firstRecord = records[0] as Record<string, any>;
-      const missingColumns = requiredColumns.filter(col => !firstRecord[col]);
+    // Перевірка на активну синхронізацію (тільки якщо не force)
+    if (!force) {
+      const syncInProgress = settings?.syncInProgress;
+      const syncStartedAt = settings?.syncStartedAt;
       
-      if (missingColumns.length > 0) {
-        return NextResponse.json({
-          error: 'Некоректна структура CSV',
-          details: `Відсутні обов'язкові колонки: ${missingColumns.join(', ')}`
-        }, { status: 400 });
-      }
-
-      // Отримання перекладів з бази
-      const dict = await fetchTranslationsFromDb(db);
-      
-      // Синхронізація запчастин
-      const partsData = records.map((record) => {
-        const obj: Record<string, any> = {};
-        for (const [csvKey, objKey] of Object.entries(partsMapping)) {
-          let value = record[csvKey];
-          if (partsArrayFields.includes(objKey)) {
-            obj[objKey] = value ? value.split(',').map((s: string) => s.trim()).filter(Boolean) : [];
-          } else if (objKey === 'conditionAssessment') {
-            obj[objKey] = translateConditionAssessmentFromCSV(value || '');
-          } else if (partsNumericFields.includes(objKey)) {
-            obj[objKey] = parseFloat(value) || 0;
-          } else {
-            obj[objKey] = value ? value.trim() : '';
-          }
+      if (syncInProgress && syncStartedAt) {
+        const syncDuration = Date.now() - new Date(syncStartedAt).getTime();
+        const syncTimeout = 10 * 60 * 1000; // 10 хвилин
+        
+        if (syncDuration < syncTimeout) {
+          console.error('[SYNC] Синхронізація вже активна, почата', syncDuration / 1000, 'секунд тому');
+          return NextResponse.json({
+            error: 'Синхронізація вже активна',
+            details: `Синхронізація почата ${Math.floor(syncDuration / 1000)} секунд тому. Використовуйте параметр force=true для примусового запуску.`,
+            canForce: true,
+            syncDuration: Math.floor(syncDuration / 1000)
+          }, { status: 409 });
+        } else {
+          // Синхронізація зависла більше 10 хвилин - скидання прапора
+          console.warn('[SYNC] Виявлено завислу синхронізацію, скидання прапора');
+          await db.collection('syncsettings').updateOne(
+            { _id: (settings as any)._id },
+            { $set: { syncInProgress: false, syncStartedAt: null } }
+          );
         }
-        return obj;
-      });
+      }
+    } else {
+      console.log('[SYNC] Примусовий запуск, ігноруємо перевірку активної синхронізації');
+    }
 
-      const partsDataWithAvailability = partsData.filter((p: Record<string, any>) => p.itemNumber).map((p: Record<string, any>) => {
-        return {
-          ...p,
-          nameUa: dict[p.name.trim().toLowerCase()] || '',
-          availability: {
-            free: p.availabilityFree || 0,
-            reserved: p.availabilityReserved || 0,
-            expected: p.availabilityExpected || 0
+    // Встановлюємо прапор активної синхронізації
+    await db.collection('syncsettings').updateOne(
+      { _id: (settings as any)._id },
+      { $set: { syncInProgress: true, syncStartedAt: new Date() } }
+    );
+
+    // Створюємо стрімінг відповідь
+    const encoder = new TextEncoder();
+    let aborted = false;
+    
+    const stream = new ReadableStream({
+      async start(controller) {
+        const sendEvent = (data: any) => {
+          if (!aborted) {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
           }
         };
-      });
-      partsDataWithAvailability.forEach((p: any) => {
-        if ('availabilityFree' in p) delete p.availabilityFree;
-        if ('availabilityReserved' in p) delete p.availabilityReserved;
-        if ('availabilityExpected' in p) delete p.availabilityExpected;
-      });
-      await syncCollection(db, 'parts', partsDataWithAvailability, 'itemNumber');
 
-      // Оновлюємо час останньої синхронізації
-      const existingSettings = await db.collection('syncsettings').findOne({});
-      
-      if (existingSettings) {
-        await db.collection('syncsettings').updateOne(
-          { _id: (existingSettings as any)._id },
-          { $set: { lastSyncAt: new Date(), updatedAt: new Date() } }
-        );
-      } else {
-        await db.collection('syncsettings').insertOne({
-          autoSyncEnabled: false,
-          syncInterval: 180,
-          lastSyncAt: new Date(),
-          createdAt: new Date(),
-          updatedAt: new Date()
-        });
+        try {
+          sendEvent({ type: 'started', message: 'Початок синхронізації' });
+          
+          console.log('[SYNC] Завантаження CSV...');
+          sendEvent({ type: 'loading', message: 'Завантаження CSV...' });
+          const response = await axios.get(sheetUrl, { timeout: 30000 });
+          
+          if (aborted) {
+            console.log('[SYNC] Клієнт відключився під час завантаження');
+            sendEvent({ type: 'cancelled', message: 'Синхронізацію скасовано' });
+            controller.close();
+            return;
+          }
+          
+          const records = parse(response.data, { columns: true, skip_empty_lines: true, trim: true }) as Record<string, any>[];
+          console.log('[SYNC] Завантажено записів:', records.length);
+          sendEvent({ type: 'loaded', message: `Завантажено ${records.length} записів`, total: records.length });
+
+          const requiredColumns = ['Номер товара', 'Запчасть', 'Марка', 'Модель', 'Цена'];
+          const firstRecord = records[0] as Record<string, any>;
+          const missingColumns = requiredColumns.filter(col => !firstRecord[col]);
+          if (missingColumns.length > 0) {
+            console.error('[SYNC] Відсутні колонки:', missingColumns);
+            sendEvent({ type: 'error', error: 'Некоректна структура CSV', details: `Відсутні обов'язкові колонки: ${missingColumns.join(', ')}` });
+            controller.close();
+            return;
+          }
+
+          const dict = await fetchTranslationsFromDb(db);
+          console.log('[SYNC] Перекладів:', Object.keys(dict).length);
+          sendEvent({ type: 'processing', message: 'Обробка даних...' });
+
+          const partsData = records.map((record) => {
+            const obj: Record<string, any> = {};
+            for (const [csvKey, objKey] of Object.entries(partsMapping)) {
+              let value = record[csvKey];
+              if (partsArrayFields.includes(objKey)) {
+                obj[objKey] = value ? value.split(',').map((s: string) => s.trim()).filter(Boolean) : [];
+              } else if (objKey === 'conditionAssessment') {
+                obj[objKey] = translateConditionAssessmentFromCSV(value || '');
+              } else if (partsNumericFields.includes(objKey)) {
+                obj[objKey] = parseFloat(value) || 0;
+              } else {
+                obj[objKey] = value ? value.trim() : '';
+              }
+            }
+            return obj;
+          });
+
+          const partsDataWithAvailability = partsData.filter((p: Record<string, any>) => p.itemNumber).map((p: Record<string, any>) => {
+            return {
+              ...p,
+              nameUa: dict[p.name.trim().toLowerCase()] || '',
+              availability: {
+                free: p.availabilityFree || 0,
+                reserved: p.availabilityReserved || 0,
+                expected: p.availabilityExpected || 0
+              }
+            };
+          });
+          partsDataWithAvailability.forEach((p: any) => {
+            if ('availabilityFree' in p) delete p.availabilityFree;
+            if ('availabilityReserved' in p) delete p.availabilityReserved;
+            if ('availabilityExpected' in p) delete p.availabilityExpected;
+          });
+          
+          console.log('[SYNC] Синхронізація', partsDataWithAvailability.length, 'запчастин...');
+          sendEvent({ type: 'syncing', message: 'Синхронізація...', total: partsDataWithAvailability.length, processed: 0 });
+          
+          let lastProgressUpdate = 0;
+          await syncCollection(db, 'parts', partsDataWithAvailability, 'itemNumber', (processed, total) => {
+            if (aborted) {
+              console.log('[SYNC] Клієнт відключився під час синхронізації');
+              throw new Error('Клієнт відключився');
+            }
+            console.log('[SYNC] Прогрес callback:', processed, '/', total);
+            // Відправляємо подію тільки якщо значення змінилося
+            if (processed !== lastProgressUpdate) {
+              lastProgressUpdate = processed;
+              sendEvent({ type: 'syncing', message: 'Синхронізація...', total: total, processed: processed });
+            }
+          });
+          
+          if (aborted) {
+            console.log('[SYNC] Клієнт відключився');
+            sendEvent({ type: 'cancelled', message: 'Синхронізацію скасовано' });
+            controller.close();
+            return;
+          }
+          
+          sendEvent({ type: 'syncing', message: 'Синхронізація...', total: partsDataWithAvailability.length, processed: partsDataWithAvailability.length });
+          console.log('[SYNC] Синхронізація завершена');
+
+          const existingSettings = await db.collection('syncsettings').findOne({});
+          if (existingSettings) {
+            await db.collection('syncsettings').updateOne(
+              { _id: (existingSettings as any)._id },
+              { $set: { lastSyncAt: new Date(), updatedAt: new Date(), syncInProgress: false, syncStartedAt: null } }
+            );
+          } else {
+            await db.collection('syncsettings').insertOne({
+              autoSyncEnabled: false,
+              syncInterval: 180,
+              lastSyncAt: new Date(),
+              createdAt: new Date(),
+              updatedAt: new Date(),
+              syncInProgress: false,
+              syncStartedAt: null
+            });
+          }
+
+          sendEvent({ 
+            type: 'completed', 
+            message: 'Синхронізацію успішно завершено',
+            timestamp: new Date().toISOString(),
+            updatedParts: partsDataWithAvailability.length
+          });
+          controller.close();
+        } catch (error: any) {
+          console.error('[SYNC] Помилка:', error.message);
+          
+          // Скидаємо прапор синхронізації при помилці
+          try {
+            await db.collection('syncsettings').updateOne(
+              {},
+              { $set: { syncInProgress: false, syncStartedAt: null } }
+            );
+          } catch (e) {
+            console.error('[SYNC] Помилка скидання прапора:', e);
+          }
+          
+          if (!aborted) {
+            sendEvent({ type: 'error', error: 'Помилка під час синхронізації', details: error.message });
+          }
+          controller.close();
+        }
+      },
+      cancel() {
+        aborted = true;
+        console.log('[SYNC] Stream cancelled');
+        
+        // Скидаємо прапор при скасуванні
+        db.collection('syncsettings').updateOne(
+          {},
+          { $set: { syncInProgress: false, syncStartedAt: null } }
+        ).catch(e => console.error('[SYNC] Помилка скидання прапора:', e));
       }
+    });
 
-      // Оновлюємо XML фіди в фоні
-      try {
-        const { refreshPublicXmlFeedsInBackground } = await import('../../lib/xml-export-generator');
-        void refreshPublicXmlFeedsInBackground(db);
-      } catch {
-        // кеш XML не критичний для sync
-      }
-
-      return NextResponse.json({
-        message: 'Синхронізацію успішно завершено',
-        timestamp: new Date().toISOString(),
-        updatedParts: partsDataWithAvailability.length
-      });
-    } catch (error: any) {
-      throw error;
-    }
+    return new Response(stream, {
+      headers: {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        'Connection': 'keep-alive',
+      },
+    });
   } catch (error: any) {
+    console.error('[SYNC] Критична помилка:', error);
     return NextResponse.json({
       error: 'Помилка під час синхронізації',
       details: error.message

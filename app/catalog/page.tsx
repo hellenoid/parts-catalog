@@ -48,7 +48,8 @@ import {
   Fab,
   Badge,
   Zoom,
-  Popover
+  Popover,
+  Alert
 } from '@mui/material';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import CloseIcon from '@mui/icons-material/Close';
@@ -1410,12 +1411,29 @@ const CatalogPageContent = () => {
   // Стейти для синхронізації
   const [syncSettingsOpen, setSyncSettingsOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [syncProgress, setSyncProgress] = useState({
+    message: '',
+    total: 0,
+    processed: 0,
+    elapsed: 0 // тривалість в секундах
+  });
+  const [syncConflictDialog, setSyncConflictDialog] = useState({
+    open: false,
+    syncDuration: 0
+  });
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [syncSettings, setSyncSettings] = useState({
     autoSyncEnabled: false,
     syncInterval: 180, // 3 години (180 хвилин)
     sheetUrl: '',
-    lastSyncAt: null as Date | null
+    lastSyncAt: null as Date | null,
+    syncInProgress: false,
+    syncStartedAt: null as Date | null
   });
+
+  // Refs для таймерів синхронізації
+  const syncTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
   // Підтвердження видалення
   const [deleteAllConfirmOpen, setDeleteAllConfirmOpen] = useState(false);
@@ -6784,38 +6802,139 @@ const CatalogPageContent = () => {
   };
 
   // Функція для запуску ручної синхронізації
-  const handleManualSync = async () => {
+  const handleManualSync = async (force: boolean = false) => {
+    // Очищаємо старі таймери перед запуском нової синхронізації
+    if (syncTimerRef.current) {
+      clearInterval(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+    if (pollingIntervalRef.current) {
+      clearInterval(pollingIntervalRef.current);
+      pollingIntervalRef.current = null;
+    }
+
+    const startTime = Date.now();
     setIsSyncing(true);
+    setSyncProgress({ message: 'Підключення...', total: 0, processed: 0, elapsed: 0 });
+    
+    // Таймер для оновлення тривалості
+    syncTimerRef.current = setInterval(() => {
+      const elapsed = Math.floor((Date.now() - startTime) / 1000);
+      setSyncProgress(prev => ({ ...prev, elapsed }));
+    }, 1000);
+    
     try {
-      const response = await fetch('/api/sync/manual', {
+      const url = force ? '/api/sync/manual?force=true' : '/api/sync/manual';
+      const response = await fetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
       });
 
-      if (response.ok) {
-        const data = await response.json();
-        showNotification(data.message || 'Синхронізацію успішно завершено', 'success');
-        
-        // Оновлюємо lastSyncAt в стані
-        setSyncSettings(prev => ({
-          ...prev,
-          lastSyncAt: new Date()
-        }));
-
-        // Перезавантажуємо дані каталогу
-        fetchParts(0, filters, universalNumberSearch, inStockOnly);
-      } else {
+      if (!response.ok) {
+        if (syncTimerRef.current) clearInterval(syncTimerRef.current);
         const error = await response.json();
-        showNotification(error.error || 'Помилка синхронізації', 'error');
+        
+        // Якщо 409 і canForce - показуємо діалог для примусового запуску
+        if (response.status === 409 && error.canForce) {
+          setSyncConflictDialog({
+            open: true,
+            syncDuration: error.syncDuration
+          });
+          setIsSyncing(false);
+          return;
+        }
+        
+        const errorMessage = error.details ? `${error.error}: ${error.details}` : error.error;
+        showNotification(errorMessage, 'error');
+        setIsSyncing(false);
+        return;
       }
-    } catch (error) {
-      showNotification('Помилка під час синхронізації', 'error');
-    } finally {
+
+      // Обробка стрімінгу
+      const reader = response.body?.getReader();
+      const decoder = new TextDecoder();
+
+      if (!reader) {
+        if (syncTimerRef.current) clearInterval(syncTimerRef.current);
+        showNotification('Помилка отримання потоку даних', 'error');
+        setIsSyncing(false);
+        return;
+      }
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        const chunk = decoder.decode(value);
+        const lines = chunk.split('\n');
+
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            try {
+              const data = JSON.parse(line.slice(6));
+              
+              if (data.type === 'error') {
+                if (syncTimerRef.current) clearInterval(syncTimerRef.current);
+                showNotification(`${data.error}: ${data.details}`, 'error');
+                setIsSyncing(false);
+                return;
+              }
+
+              if (data.type === 'cancelled') {
+                if (syncTimerRef.current) clearInterval(syncTimerRef.current);
+                showNotification('Синхронізацію скасовано', 'info');
+                setIsSyncing(false);
+                setSyncProgress({ message: '', total: 0, processed: 0, elapsed: 0 });
+                return;
+              }
+
+              if (data.type === 'completed') {
+                if (syncTimerRef.current) clearInterval(syncTimerRef.current);
+                const message = `${data.message}. Оновлено ${data.updatedParts} запчастин.`;
+                showNotification(message, 'success');
+                
+                setSyncSettings(prev => ({
+                  ...prev,
+                  lastSyncAt: new Date()
+                }));
+
+                fetchParts(0, filters, universalNumberSearch, inStockOnly);
+                setIsSyncing(false);
+                setSyncProgress({ message: '', total: 0, processed: 0, elapsed: 0 });
+              } else {
+                console.log('[SYNC CLIENT] Отримано подію:', data);
+                setSyncProgress(prev => ({
+                  ...prev,
+                  message: data.message,
+                  total: data.total || 0,
+                  processed: data.processed || 0
+                }));
+              }
+            } catch (e) {
+              console.error('Помилка парсингу:', e);
+            }
+          }
+        }
+      }
+    } catch (error: any) {
+      if (syncTimerRef.current) clearInterval(syncTimerRef.current);
+      console.error('Помилка синхронізації:', error);
+      showNotification(`Помилка мережі: ${error.message}`, 'error');
       setIsSyncing(false);
     }
   };
+
+  // Скасування синхронізації при розмонтуванні компонента
+  useEffect(() => {
+    return () => {
+      if (isSyncing) {
+        console.log('Component unmounting during sync');
+        // Синхронізація продовжиться на сервері, але клієнт більше не очікує відповіді
+      }
+    };
+  }, [isSyncing]);
 
   // Функція для завантаження налаштувань синхронізації
   const loadSyncSettings = async () => {
@@ -6829,6 +6948,8 @@ const CatalogPageContent = () => {
           syncInterval: data.syncInterval,
           sheetUrl: data.sheetUrl || '',
           lastSyncAt: data.lastSyncAt ? new Date(data.lastSyncAt) : null,
+          syncInProgress: data.syncInProgress || false,
+          syncStartedAt: data.syncStartedAt ? new Date(data.syncStartedAt) : null,
         });
       }
     } catch (error) {
@@ -6864,12 +6985,117 @@ const CatalogPageContent = () => {
     }
   };
 
+  // Функція для скидання прапора синхронізації
+  const handleResetSyncFlag = async () => {
+    try {
+      const response = await fetch('/api/sync/settings', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          autoSyncEnabled: syncSettings.autoSyncEnabled,
+          syncInterval: syncSettings.syncInterval,
+          sheetUrl: syncSettings.sheetUrl,
+          syncInProgress: false,
+          syncStartedAt: null
+        }),
+      });
+
+      if (response.ok) {
+        setSyncSettings(prev => ({
+          ...prev,
+          syncInProgress: false,
+          syncStartedAt: null
+        }));
+        setIsSyncing(false);
+        setSyncProgress({ message: '', total: 0, processed: 0, elapsed: 0 });
+        showNotification('Прапор синхронізації скинуто', 'success');
+      } else {
+        const error = await response.json();
+        showNotification(error.error || 'Помилка скидання прапора', 'error');
+      }
+    } catch (error) {
+      showNotification('Помилка скидання прапора', 'error');
+    }
+  };
+
+  // Функція для скасування синхронізації
+  const handleCancelSync = async () => {
+    setCancelDialogOpen(true);
+  };
+
   // Завантажуємо налаштування синхронізації при монтуванні (для авторизованих користувачів)
   useEffect(() => {
     if (isAuthenticated && userCanEditCatalog) {
       loadSyncSettings();
     }
   }, [isAuthenticated, userCanEditCatalog]);
+
+  // Перевіряємо статус активної синхронізації і відновлюємо UI
+  useEffect(() => {
+    if (syncSettings.syncInProgress && syncSettings.syncStartedAt) {
+      const syncDuration = Date.now() - new Date(syncSettings.syncStartedAt).getTime();
+      const syncTimeout = 10 * 60 * 1000; // 10 хвилин
+      
+      if (syncDuration < syncTimeout) {
+        const elapsed = Math.floor(syncDuration / 1000);
+        setIsSyncing(true);
+        setSyncProgress({
+          message: 'Синхронізація активна',
+          total: 0,
+          processed: 0,
+          elapsed
+        });
+
+        // Таймер для оновлення тривалості
+        syncTimerRef.current = setInterval(() => {
+          if (syncSettings.syncStartedAt) {
+            const syncStartedAt = syncSettings.syncStartedAt instanceof Date ? syncSettings.syncStartedAt : new Date(syncSettings.syncStartedAt);
+            const currentElapsed = Math.floor((Date.now() - syncStartedAt.getTime()) / 1000);
+            setSyncProgress(prev => ({ ...prev, elapsed: currentElapsed }));
+          }
+        }, 1000);
+
+        // Polling для перевірки завершення синхронізації
+        pollingIntervalRef.current = setInterval(async () => {
+          try {
+            const response = await fetch('/api/sync/settings');
+            if (response.ok) {
+              const data = await response.json();
+              if (!data.syncInProgress) {
+                // Синхронізація завершена
+                if (syncTimerRef.current) clearInterval(syncTimerRef.current);
+                if (pollingIntervalRef.current) clearInterval(pollingIntervalRef.current);
+                syncTimerRef.current = null;
+                pollingIntervalRef.current = null;
+                setIsSyncing(false);
+                setSyncProgress({ message: '', total: 0, processed: 0, elapsed: 0 });
+                setSyncSettings(prev => ({
+                  ...prev,
+                  syncInProgress: false,
+                  syncStartedAt: null,
+                  lastSyncAt: data.lastSyncAt ? new Date(data.lastSyncAt) : null
+                }));
+                showNotification('Синхронізацію завершено', 'success');
+                fetchParts(0, filters, universalNumberSearch, inStockOnly);
+              }
+            }
+          } catch (error) {
+            console.error('Помилка polling:', error);
+          }
+        }, 5000); // Перевіряємо кожні 5 секунд
+
+        return () => {
+          if (syncTimerRef.current) clearInterval(syncTimerRef.current);
+          if (pollingIntervalRef.current) clearInterval(pollingIntervalRef.current);
+        };
+      } else {
+        // Синхронізація зависла - скидаємо прапор
+        handleResetSyncFlag();
+      }
+    }
+  }, [syncSettings.syncInProgress, syncSettings.syncStartedAt]);
 
   // Функція для збереження змін поля запчастини
   // Функція для збереження змін з можливістю групового редагування
@@ -7779,6 +8005,53 @@ const CatalogPageContent = () => {
 
   return (
     <Container maxWidth={false} sx={{ py: 2 }}>
+      {/* Панель прогресу синхронізації */}
+      {isSyncing && syncProgress.message && (
+        <Paper
+          elevation={3}
+          sx={{
+            mb: 2,
+            p: 2,
+            bgcolor: 'info.light',
+            borderRadius: 2,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 2,
+            border: '1px solid',
+            borderColor: 'info.main'
+          }}
+        >
+          <CircularProgress size={24} />
+          <Box sx={{ flex: 1 }}>
+            <Typography variant="body2" sx={{ fontWeight: 500 }}>
+              {syncProgress.message}
+            </Typography>
+            {syncProgress.total > 0 && (
+              <Typography variant="caption" color="text.secondary">
+                {syncProgress.processed} / {syncProgress.total} ({Math.round((syncProgress.processed / syncProgress.total) * 100)}%)
+              </Typography>
+            )}
+            {syncProgress.elapsed > 0 && (
+              <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
+                · {Math.floor(syncProgress.elapsed / 60)}:{(syncProgress.elapsed % 60).toString().padStart(2, '0')}
+              </Typography>
+            )}
+          </Box>
+          <Button
+            size="small"
+            variant="contained"
+            color="error"
+            onClick={handleCancelSync}
+            sx={{
+              minWidth: 100,
+              fontWeight: 600
+            }}
+          >
+            Скасувати
+          </Button>
+        </Paper>
+      )}
+
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 2, flexWrap: 'nowrap', gap: 2 }}>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
           {/* Курс долара та дата */}
@@ -7942,7 +8215,7 @@ const CatalogPageContent = () => {
                   <>
                     <Tooltip title="Синхронізувати зараз">
                       <IconButton
-                        onClick={handleManualSync}
+                        onClick={() => handleManualSync()}
                         disabled={isSyncing}
                         size="small"
                         sx={{
@@ -8685,6 +8958,25 @@ const CatalogPageContent = () => {
                 </Typography>
               </Box>
             )}
+
+            {syncSettings.syncInProgress && (
+              <Box sx={{ mt: 2 }}>
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  <Typography variant="body2">
+                    Синхронізація зараз активна. Почата: {syncSettings.syncStartedAt ? new Date(syncSettings.syncStartedAt).toLocaleString('uk-UA') : 'невідомо'}
+                  </Typography>
+                </Alert>
+                <Button
+                  onClick={handleResetSyncFlag}
+                  variant="outlined"
+                  color="warning"
+                  size="small"
+                  fullWidth
+                >
+                  Скинути прапор синхронізації
+                </Button>
+              </Box>
+            )}
           </Box>
         </DialogContent>
         <DialogActions>
@@ -8701,6 +8993,81 @@ const CatalogPageContent = () => {
           </Button>
         </DialogActions>
       </Dialog>
+
+      {/* Діалог підтвердження зупинки активної синхронізації */}
+      <Dialog
+        open={syncConflictDialog.open}
+        onClose={() => setSyncConflictDialog({ open: false, syncDuration: 0 })}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>
+          Активна синхронізація
+        </DialogTitle>
+        <DialogContent>
+          <Box sx={{ mt: 2 }}>
+            <Typography variant="body1" sx={{ mb: 2 }}>
+              Синхронізація вже триває {syncConflictDialog.syncDuration} секунд.
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              Бажаєте зупинити поточну синхронізацію і запустити нову?
+            </Typography>
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setSyncConflictDialog({ open: false, syncDuration: 0 })}>
+            Скасувати
+          </Button>
+          <Button
+            onClick={() => {
+              setSyncConflictDialog({ open: false, syncDuration: 0 });
+              handleManualSync(true);
+            }}
+            variant="contained"
+            color="warning"
+          >
+            Зупинити і запустити нову
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Діалог підтвердження скасування синхронізації */}
+      <Dialog
+        open={cancelDialogOpen}
+        onClose={() => setCancelDialogOpen(false)}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>
+          Скасування синхронізації
+        </DialogTitle>
+        <DialogContent>
+          <Box sx={{ mt: 2 }}>
+            <Typography variant="body1" sx={{ mb: 2 }}>
+              Ви впевнені, що хочете скасувати синхронізацію?
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              Це призведе до зупинки процесу на сервері.
+            </Typography>
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setCancelDialogOpen(false)}>
+            Ні, продовжити
+          </Button>
+          <Button
+            onClick={async () => {
+              setCancelDialogOpen(false);
+              await handleResetSyncFlag();
+            }}
+            variant="contained"
+            color="error"
+          >
+            Так, скасувати
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       <CarDetailsModal
         donorNumber={selectedDonorNumber}
         open={donorDialogOpen}
@@ -8926,7 +9293,11 @@ export default function CatalogPage() {
   }, []);
   
   return (
-    <Suspense fallback={<Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}><CircularProgress /></Box>}>
+    <Suspense fallback={
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }} suppressHydrationWarning>
+        <CircularProgress />
+      </Box>
+    }>
       <CatalogPageContent />
     </Suspense>
   );

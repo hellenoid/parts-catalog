@@ -1318,7 +1318,7 @@ export default function XmlExportConfigPage() {
                       </Tooltip>
                       {(() => {
                         const status = formatJobStatus(refreshJobs[config._id!]);
-                        if (status?.canCancel && !isAllFeedsGenerating) {
+                        if (status?.canCancel) {
                           return (
                             <Tooltip title="Скасувати оновлення">
                               <IconButton

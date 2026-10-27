@@ -57,7 +57,8 @@ import {
   Radio,
   Menu,
   Divider,
-  Skeleton
+  Skeleton,
+  NoSsr
 } from '@mui/material';
 import {
   AttachMoney as MoneyIcon,
@@ -6547,12 +6548,14 @@ export default function SalesPage() {
 
   if (isLoading) {
     return (
-      <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
-        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 2, py: 4 }}>
-          <CircularProgress size={24} />
-          <Typography>Завантаження...</Typography>
-        </Box>
-      </Container>
+      <NoSsr>
+        <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
+          <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 2, py: 4 }}>
+            <CircularProgress size={24} />
+            <Typography>Завантаження...</Typography>
+          </Box>
+        </Container>
+      </NoSsr>
     );
   }
 
