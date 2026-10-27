@@ -60,12 +60,38 @@ async function generateXmlForConfig(
 
   console.log(`[github-actions] Processing config: ${configId} (${configName})`);
 
+  // Create job in MongoDB
+  const jobId = new ObjectId();
+  const jobStartTime = Date.now();
+
+  await db.collection('xmlExportJobs').insertOne({
+    _id: jobId,
+    configId: new ObjectId(configId),
+    status: 'running',
+    progress: 'Генерація XML',
+    startedAt: new Date(),
+    updatedAt: new Date(),
+  });
+
+  console.log(`[github-actions] Created job: ${jobId}`);
+
   try {
     // Check if valid file exists (unless force refresh)
     if (!forceRefresh) {
       const hasValid = await hasValidXmlFile(configId, configName);
       if (hasValid) {
         console.log(`[github-actions] Skipping ${configName} - valid file exists`);
+        await db.collection('xmlExportJobs').updateOne(
+          { _id: jobId },
+          {
+            $set: {
+              status: 'done',
+              progress: 'Пропущено (файл актуальний)',
+              completedAt: new Date(),
+              updatedAt: new Date(),
+            },
+          }
+        );
         return {
           status: 'skipped',
           configId,
@@ -74,13 +100,35 @@ async function generateXmlForConfig(
       }
     }
 
+    // Update job progress
+    await db.collection('xmlExportJobs').updateOne(
+      { _id: jobId },
+      {
+        $set: {
+          progress: 'Читання каталогу',
+          updatedAt: new Date(),
+        },
+      }
+    );
+
     // Generate XML stream
     console.log(`[github-actions] Starting XML generation for ${configName}`);
     console.log(`[github-actions] Memory before generation: ${Math.round(process.memoryUsage().heapUsed / 1024 / 1024)}MB`);
     const { stream, metadata } = await generateXmlStream(db, {
       config,
-      onProgress: (processed: number, total: number) => {
+      onProgress: async (processed: number, total: number) => {
         console.log(`[github-actions] Progress for ${configName}: ${processed}/${total} (${Math.round((processed / total) * 100)}%)`);
+        // Update job progress in MongoDB
+        await db.collection('xmlExportJobs').updateOne(
+          { _id: jobId },
+          {
+            $set: {
+              progress: `${processed}/${total}`,
+              partsCount: total,
+              updatedAt: new Date(),
+            },
+          }
+        );
         // Логуємо пам'ять кожні 10000 товарів
         if (processed % 10000 === 0) {
           console.log(`[github-actions] Memory at ${processed}: ${Math.round(process.memoryUsage().heapUsed / 1024 / 1024)}MB`);
@@ -101,6 +149,17 @@ async function generateXmlForConfig(
     const xmlContent = await fs.readFile(tempFilePath, 'utf-8');
     console.log(`[github-actions] File read completed, size: ${xmlContent.length} bytes`);
     console.log(`[github-actions] Memory after file read: ${Math.round(process.memoryUsage().heapUsed / 1024 / 1024)}MB`);
+
+    // Update job progress
+    await db.collection('xmlExportJobs').updateOne(
+      { _id: jobId },
+      {
+        $set: {
+          progress: 'Збереження у Blob Storage',
+          updatedAt: new Date(),
+        },
+      }
+    );
 
     // Store in Blob Storage with timeout
     console.log(`[github-actions] Storing XML in Blob Storage for ${configName}`);
@@ -129,6 +188,25 @@ async function generateXmlForConfig(
       console.warn(`[github-actions] Failed to delete temporary file: ${tempFilePath}`);
     }
 
+    // Update job to done
+    const jobDuration = Date.now() - jobStartTime;
+    await db.collection('xmlExportJobs').updateOne(
+      { _id: jobId },
+      {
+        $set: {
+          status: 'done',
+          progress: 'Завершено',
+          completedAt: new Date(),
+          updatedAt: new Date(),
+          duration: jobDuration,
+          size: stored.size,
+          url: stored.url,
+        },
+      }
+    );
+
+    console.log(`[github-actions] Job ${jobId} completed in ${jobDuration}ms`);
+
     return {
       status: 'success',
       configId,
@@ -139,6 +217,21 @@ async function generateXmlForConfig(
     };
   } catch (error) {
     console.error(`[github-actions] Error processing ${configName}:`, error);
+
+    // Update job to error
+    await db.collection('xmlExportJobs').updateOne(
+      { _id: jobId },
+      {
+        $set: {
+          status: 'error',
+          progress: 'Помилка',
+          error: error instanceof Error ? error.message : 'Unknown error',
+          completedAt: new Date(),
+          updatedAt: new Date(),
+        },
+      }
+    );
+
     return {
       status: 'error',
       configId,

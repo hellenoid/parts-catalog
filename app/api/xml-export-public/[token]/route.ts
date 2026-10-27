@@ -169,16 +169,18 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
     const fileGeneratedAt = blobResult.metadata.generatedAt;
 
     // Також перевіряємо, чи збігаються налаштування фільтрів
-    const configOnlyInStock = config.onlyInStock || false;
-    const configSkipZeroPrice = config.skipZeroPrice || false;
-    const metadataOnlyInStock = blobResult.metadata.onlyInStock || false;
-    const metadataSkipZeroPrice = blobResult.metadata.skipZeroPrice || false;
+    const configOnlyInStock = Boolean(config.onlyInStock);
+    const configSkipZeroPrice = Boolean(config.skipZeroPrice);
+    const metadataOnlyInStock = Boolean(blobResult.metadata.onlyInStock);
+    const metadataSkipZeroPrice = Boolean(blobResult.metadata.skipZeroPrice);
 
     const filtersChanged = configOnlyInStock !== metadataOnlyInStock || configSkipZeroPrice !== metadataSkipZeroPrice;
 
+    console.log(`[public-feed] Filter comparison: configOnlyInStock=${configOnlyInStock}, metadataOnlyInStock=${metadataOnlyInStock}, configSkipZeroPrice=${configSkipZeroPrice}, metadataSkipZeroPrice=${metadataSkipZeroPrice}, filtersChanged=${filtersChanged}`);
+
     if (configUpdatedAt > fileGeneratedAt || filtersChanged) {
       const reason = filtersChanged ? 'filters changed' : 'config updated';
-      console.log(`[public-feed] ${reason} (${configUpdatedAt} > ${fileGeneratedAt}), file outdated`);
+      console.log(`[public-feed] ${reason} (configUpdatedAt=${configUpdatedAt}, fileGeneratedAt=${fileGeneratedAt}), file outdated`);
       // Продовжуємо до повернення 503
     } else {
       console.log(`[public-feed] Serving from Blob Storage: ${blobResult.url}`);

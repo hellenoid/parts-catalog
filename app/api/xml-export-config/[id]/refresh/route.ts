@@ -218,8 +218,9 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
     const tempFilePath = `/tmp/xml-refresh-${jobKey}.xml`;
     console.log(`[xml-refresh] Writing stream to temp file: ${tempFilePath}`);
     await streamToFile(stream, tempFilePath);
-    console.log(`[xml-refresh] Reading temp file: ${tempFilePath}`);
+    console.log(`[xml-refresh] Stream written successfully, reading temp file: ${tempFilePath}`);
     const xmlContent = await fs.readFile(tempFilePath, 'utf-8');
+    console.log(`[xml-refresh] File read successfully, size: ${Buffer.byteLength(xmlContent)} bytes`);
 
     // Очищаємо тимчасовий файл
     try {
@@ -262,9 +263,11 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
         url: null,
       };
     }
+    console.log(`[xml-refresh] Blob storage operation completed, has URL: ${!!stored.url}`);
 
     // Якщо не вдалося зберегти в Blob Storage - помечаємо джоб як error
     if (!stored.url) {
+      console.error(`[xml-refresh] Job marked as error due to Blob Storage failure: ${blobError}`);
       await db.collection('xmlExportJobs').updateOne(
         { _id: jobId, status: 'running' },
         {
@@ -277,7 +280,6 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
           },
         }
       );
-      console.error(`[xml-refresh] Job marked as error due to Blob Storage failure`);
       return;
     }
 
