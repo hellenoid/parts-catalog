@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { connectToDatabase } from '../../../lib/mongodb';
+import { connectToDatabase } from '../../lib/mongodb';
 import { ObjectId } from 'mongodb';
-import { cleanupOldFiles, clearConfigFiles } from '../../../lib/blob-storage';
+import { cleanupOldFiles, clearConfigFiles } from '../../lib/blob-storage';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
