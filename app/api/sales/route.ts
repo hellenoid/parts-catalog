@@ -194,7 +194,7 @@ export async function GET(request: NextRequest) {
       .skip(validSkip)
       .limit(validLimit);
     if (selectFields) {
-      salesQuery = salesQuery.select(selectFields);
+      salesQuery = salesQuery.select(selectFields) as any;
     }
     const sales = await salesQuery.lean();
     
