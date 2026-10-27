@@ -139,7 +139,15 @@
     "ajv": "^8.18.0",
     "minimatch": ">=10.2.1",
     "serialize-javascript": ">=7.0.3",
-    "effect": ">=3.20.0",
+    "effect": "^3.21.0",
+    "@emnapi/core": "^1.11.3",
+    "@emnapi/runtime": "^1.11.3",
+    "@emnapi/wasi-threads": "^1.2.3",
+    "@unrs/resolver-binding-wasm32-wasi": {
+      "@emnapi/core": "^1.11.3",
+      "@emnapi/runtime": "^1.11.3",
+      "@emnapi/wasi-threads": "^1.2.3"
+    },
     "@babel/core": "^7.29.7",
     "ws": "^8.21.0",
     "js-yaml": "^4.3.2",
