@@ -67,7 +67,7 @@ async function generateXmlForConfig(
 
   await db.collection('xmlExportJobs').insertOne({
     _id: jobId,
-    configId: new ObjectId(configId),
+    configId: configId,
     status: 'running',
     progress: 'Генерація XML',
     startedAt: new Date(),
@@ -88,7 +88,7 @@ async function generateXmlForConfig(
             $set: {
               status: 'done',
               progress: 'Пропущено (файл актуальний)',
-              completedAt: new Date(),
+              finishedAt: new Date(),
               updatedAt: new Date(),
             },
           }
@@ -199,11 +199,15 @@ async function generateXmlForConfig(
         $set: {
           status: 'done',
           progress: 'Завершено',
-          completedAt: new Date(),
+          finishedAt: new Date(),
           updatedAt: new Date(),
           duration: jobDuration,
           size: actualSize,
           url: stored.url,
+          bytes: actualSize,
+          dataVersion: metadata.dataVersion,
+          partsCount: metadata.totalItems,
+          lastDataUpdate: new Date().toISOString(),
         },
       }
     );
@@ -229,7 +233,7 @@ async function generateXmlForConfig(
           status: 'error',
           progress: 'Помилка',
           error: error instanceof Error ? error.message : 'Unknown error',
-          completedAt: new Date(),
+          finishedAt: new Date(),
           updatedAt: new Date(),
         },
       }
