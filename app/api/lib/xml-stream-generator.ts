@@ -102,7 +102,7 @@ export async function generateXmlStream(
         projection,
         batchSize: BATCH_SIZE,
         sort: { _id: -1 },
-        noCursorTimeout: true, // Курсор не закривається по таймауту
+        maxTimeMS: 600000, // 10 хвилин максимальний час виконання курсора
       });
 
       let processed = 0;
