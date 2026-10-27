@@ -4,6 +4,8 @@ import { connectToDatabase } from '../../../../lib/mongodb';
 import type { Db } from 'mongodb';
 import { ObjectId } from 'mongodb';
 import { Readable } from 'stream';
+import { createWriteStream, promises as fs } from 'fs';
+import { pipeline } from 'stream/promises';
 import { generateXmlStream } from '../../../lib/xml-stream-generator';
 import { storeXmlFile } from '../../../lib/blob-storage';
 import {
@@ -212,8 +214,17 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
       },
     });
 
-    // Конвертуємо stream в string для зберігання в Blob
-    const xmlContent = await streamToString(stream);
+    // Використовуємо тимчасовий файл для уникнення вичерпання пам'яті
+    const tempFilePath = `/tmp/xml-refresh-${jobKey}.xml`;
+    await streamToFile(stream, tempFilePath);
+    const xmlContent = await fs.readFile(tempFilePath, 'utf-8');
+
+    // Очищаємо тимчасовий файл
+    try {
+      await fs.unlink(tempFilePath);
+    } catch (error) {
+      console.warn(`[xml-refresh] Failed to delete temp file: ${tempFilePath}`);
+    }
 
     const jobDuration = Date.now() - jobStartTime;
     console.log(`[xml-refresh] XML generated for ${configName}: ${Buffer.byteLength(xmlContent)} bytes, ${metadata.totalItems} items, duration: ${jobDuration}ms`);
@@ -319,22 +330,11 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
 }
 
 /**
- * Helper: конвертує Node.js Readable stream в string
+ * Helper: конвертує Node.js Readable stream в файл (для уникнення вичерпання пам'яті)
  */
-async function streamToString(stream: Readable): Promise<string> {
-  const chunks: Buffer[] = [];
-
-  return new Promise((resolve, reject) => {
-    stream.on('data', (chunk) => {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    });
-
-    stream.on('end', () => {
-      resolve(Buffer.concat(chunks).toString('utf8'));
-    });
-
-    stream.on('error', reject);
-  });
+async function streamToFile(stream: Readable, filePath: string): Promise<void> {
+  const writeStream = createWriteStream(filePath);
+  await pipeline(stream, writeStream);
 }
 
 function scheduleRefreshJob(jobId: ObjectId, configId: string, signal: AbortSignal) {

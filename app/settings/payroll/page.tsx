@@ -4463,7 +4463,11 @@ export default function PayrollPage() {
             isMobile ? (
               // Мобільна версія - картки
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                {percentagePayroll.map((pUser) => {
+                {[...percentagePayroll].sort((a, b) => {
+                  const nameA = (a.userName || '').toLowerCase();
+                  const nameB = (b.userName || '').toLowerCase();
+                  return nameA.localeCompare(nameB, 'uk');
+                }).map((pUser) => {
                   // Перевіряємо, чи є цей працівник у зарплатній відомості (комбінований випадок)
                   const payrollUser = payroll?.users?.find((u: UserPayroll) => {
                     let uId: string;

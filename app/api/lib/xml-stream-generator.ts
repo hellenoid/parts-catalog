@@ -102,10 +102,12 @@ export async function generateXmlStream(
         projection,
         batchSize: BATCH_SIZE,
         sort: { _id: -1 },
+        noCursorTimeout: true, // Курсор не закривається по таймауту
       });
 
       let processed = 0;
       let buffer = '';
+      let lastLogTime = Date.now();
 
       for await (const part of cursor) {
         throwIfAborted(signal);
@@ -123,6 +125,14 @@ export async function generateXmlStream(
         processed++;
         if (onProgress && processed % 100 === 0) {
           onProgress(processed, totalItems);
+        }
+
+        // Логуємо кожні 5000 товарів для діагностики
+        if (processed % 5000 === 0) {
+          const now = Date.now();
+          const elapsed = now - lastLogTime;
+          console.log(`[xml-stream] Processed ${processed}/${totalItems} items, last 5000 took ${elapsed}ms`);
+          lastLogTime = now;
         }
       }
 

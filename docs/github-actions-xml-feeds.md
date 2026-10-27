@@ -10,6 +10,8 @@
 - **Прямий доступ до MongoDB:** Генерація відбувається безпосередньо з базою даних
 - **Автоматичне оновлення:** Запускається кожні 30 хвилин через cron
 - **Ручний запуск:** Можна запустити вручну з параметрами через `workflow_dispatch`
+- **Оптимізація пам'яті:** Використовує тимчасові файли та streaming для обробки великих файлів
+- **Управління таймаутами:** Розширені таймаути для MongoDB (2 хв) та Blob Storage (10 хв)
 
 ## GitHub Secrets
 
@@ -107,6 +109,23 @@ npm run generate-xml-feeds
 - Перевірте, що конфігурація існує в базі даних
 - Перевірте, що параметр `CONFIG_ID` коректний (якщо вказано)
 
+### Генерація зупиняється на частині товарів (наприклад, 47000/51322)
+Це може бути спричинено:
+1. **Вичерпання пам'яті** - скрипт використовує 4GB heap size (налаштовано в workflow)
+2. **Timeout MongoDB курсора** - налаштовано `noCursorTimeout: true` для запобігання закриттю курсора
+3. **Timeout завантаження в Blob Storage** - налаштовано 10 хвилин timeout
+
+Для діагностики перевірте логи в GitHub Actions:
+- `[github-actions] Memory at X: YMB` - покаже споживання пам'яті
+- `[xml-stream] Processed X/Y items, last 5000 took Zms` - покаже швидкість обробки
+
+Якщо пам'ять вичерпується, можна збільшити `--max-old-space-size` в workflow (зараз 4096MB).
+
+### Помилка "Blob Storage upload timeout (10 minutes)"
+- Файл може бути надто великим для завантаження за 10 хвилин
+- Збільште timeout в скрипті (зараз 600000ms = 10 хвилин)
+- Перевірте швидкість інтернет-з'єднання GitHub Actions runner
+
 ## Порівняння з API endpoint
 
 | Характеристика | API Endpoint (Vercel) | GitHub Actions |
@@ -123,3 +142,32 @@ npm run generate-xml-feeds
 - [ ] Додати метрики генерации (час, розмір файлів)
 - [ ] Додати можливість генерації тільки для конкретних маркетплейсів
 - [ ] Додати автоматичне видалення застарілих файлів старших за 7 днів
+
+## Налаштування продуктивності
+
+### Node.js Heap Size
+Зараз встановлено `--max-old-space-size=4096` (4GB). Якщо виникають помилки пам'яті, можна збільшити:
+
+```yaml
+- name: Generate XML feeds
+  run: NODE_OPTIONS=--max-old-space-size=8192 npm run generate-xml-feeds
+```
+
+### MongoDB Timeouts
+Зараз налаштовано:
+- `serverSelectionTimeoutMS: 30000` (30 секунд)
+- `socketTimeoutMS: 120000` (2 хвилини)
+- `connectTimeoutMS: 30000` (30 секунд)
+- `noCursorTimeout: true` (курсор не закривається)
+
+Якщо виникають помилки з'єднання, можна збільшити таймаути в `scripts/generate-xml-feeds.ts`.
+
+### Blob Storage Timeout
+Зараз налаштовано 10 хвилин (600000ms). Якщо завантаження великих файлів не встигає, можна збільшити в `scripts/generate-xml-feeds.ts`:
+
+```typescript
+setTimeout(() => reject(new Error('Blob Storage upload timeout (15 minutes)')), 900000)
+```
+
+### Batch Size
+Зараз встановлено `BATCH_SIZE = 1000` в `xml-stream-generator.ts`. Для більшої продуктивності можна збільшити, але це зменшить реактивність логування.

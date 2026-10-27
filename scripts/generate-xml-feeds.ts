@@ -6,6 +6,8 @@
 
 import { MongoClient, Db, ObjectId } from 'mongodb';
 import { Readable } from 'stream';
+import { createWriteStream, promises as fs } from 'fs';
+import { pipeline } from 'stream/promises';
 import { generateXmlStream } from '../app/api/lib/xml-stream-generator';
 import { storeXmlFile, hasValidXmlFile, cleanupOldFiles } from '../app/api/lib/blob-storage';
 
@@ -25,7 +27,11 @@ async function connectToDatabase(): Promise<Db> {
     throw new Error('MONGODB_URI environment variable is not set');
   }
 
-  const client = new MongoClient(MONGODB_URI);
+  const client = new MongoClient(MONGODB_URI, {
+    serverSelectionTimeoutMS: 30000, // 30 секунд для вибору сервера
+    socketTimeoutMS: 120000, // 2 хвилини для socket operations
+    connectTimeoutMS: 30000, // 30 секунд для підключення
+  });
   await client.connect();
   console.log('[github-actions] Connected to MongoDB');
 
@@ -34,22 +40,11 @@ async function connectToDatabase(): Promise<Db> {
 }
 
 /**
- * Stream to string converter
+ * Stream to file converter (для уникнення вичерпання пам'яті)
  */
-async function streamToString(stream: Readable): Promise<string> {
-  const chunks: Buffer[] = [];
-
-  return new Promise((resolve, reject) => {
-    stream.on('data', (chunk) => {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    });
-
-    stream.on('end', () => {
-      resolve(Buffer.concat(chunks).toString('utf8'));
-    });
-
-    stream.on('error', reject);
-  });
+async function streamToFile(stream: Readable, filePath: string): Promise<void> {
+  const writeStream = createWriteStream(filePath);
+  await pipeline(stream, writeStream);
 }
 
 /**
@@ -81,28 +76,58 @@ async function generateXmlForConfig(
 
     // Generate XML stream
     console.log(`[github-actions] Starting XML generation for ${configName}`);
+    console.log(`[github-actions] Memory before generation: ${Math.round(process.memoryUsage().heapUsed / 1024 / 1024)}MB`);
     const { stream, metadata } = await generateXmlStream(db, {
       config,
       onProgress: (processed: number, total: number) => {
-        console.log(`[github-actions] Progress for ${configName}: ${processed}/${total}`);
+        console.log(`[github-actions] Progress for ${configName}: ${processed}/${total} (${Math.round((processed / total) * 100)}%)`);
+        // Логуємо пам'ять кожні 10000 товарів
+        if (processed % 10000 === 0) {
+          console.log(`[github-actions] Memory at ${processed}: ${Math.round(process.memoryUsage().heapUsed / 1024 / 1024)}MB`);
+        }
       },
     });
 
-    // Convert stream to string
-    console.log(`[github-actions] Converting stream to string for ${configName}`);
-    const xmlContent = await streamToString(stream);
-    console.log(`[github-actions] Stream conversion completed for ${configName}, size: ${xmlContent.length} bytes`);
+    // Use temporary file to avoid memory issues
+    const tempFilePath = `/tmp/${configId}-${configName}.xml`;
+    console.log(`[github-actions] Writing stream to temporary file: ${tempFilePath}`);
+    console.log(`[github-actions] Memory before file write: ${Math.round(process.memoryUsage().heapUsed / 1024 / 1024)}MB`);
+    await streamToFile(stream, tempFilePath);
+    console.log(`[github-actions] Stream written to file successfully`);
+    console.log(`[github-actions] Memory after file write: ${Math.round(process.memoryUsage().heapUsed / 1024 / 1024)}MB`);
 
-    // Store in Blob Storage
+    // Read file and store in Blob Storage
+    console.log(`[github-actions] Reading file for Blob Storage upload`);
+    const xmlContent = await fs.readFile(tempFilePath, 'utf-8');
+    console.log(`[github-actions] File read completed, size: ${xmlContent.length} bytes`);
+    console.log(`[github-actions] Memory after file read: ${Math.round(process.memoryUsage().heapUsed / 1024 / 1024)}MB`);
+
+    // Store in Blob Storage with timeout
     console.log(`[github-actions] Storing XML in Blob Storage for ${configName}`);
-    const stored = await storeXmlFile(configId, configName, xmlContent, {
+    const storePromise = storeXmlFile(configId, configName, xmlContent, {
       dataVersion: metadata.dataVersion,
       totalItems: metadata.totalItems,
       onlyInStock: config.onlyInStock || false,
       skipZeroPrice: config.skipZeroPrice || false,
     });
 
+    // 10 хвилин timeout для завантаження великих файлів
+    const stored = await Promise.race([
+      storePromise,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Blob Storage upload timeout (10 minutes)')), 600000)
+      ),
+    ]) as Awaited<typeof storePromise>;
+
     console.log(`[github-actions] Generated ${configName}: ${stored.size} bytes, ${metadata.totalItems} items, url: ${stored.url}`);
+
+    // Clean up temporary file
+    try {
+      await fs.unlink(tempFilePath);
+      console.log(`[github-actions] Temporary file deleted: ${tempFilePath}`);
+    } catch (error) {
+      console.warn(`[github-actions] Failed to delete temporary file: ${tempFilePath}`);
+    }
 
     return {
       status: 'success',
@@ -131,6 +156,9 @@ async function main() {
   console.log(`[github-actions] Timestamp: ${new Date().toISOString()}`);
   console.log(`[github-actions] Force refresh: ${FORCE_REFRESH}`);
   console.log(`[github-actions] Config ID: ${CONFIG_ID || 'all'}`);
+  console.log(`[github-actions] Node version: ${process.version}`);
+  console.log(`[github-actions] Platform: ${process.platform}`);
+  console.log(`[github-actions] Memory: ${Math.round(process.memoryUsage().heapUsed / 1024 / 1024)}MB / ${Math.round(process.memoryUsage().heapTotal / 1024 / 1024)}MB`);
 
   let db: Db | null = null;
 

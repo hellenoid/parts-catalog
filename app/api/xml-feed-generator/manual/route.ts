@@ -3,6 +3,8 @@ import { after } from 'next/server';
 import { connectToDatabase } from '../../lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { Readable } from 'stream';
+import { createWriteStream, promises as fs } from 'fs';
+import { pipeline } from 'stream/promises';
 import { generateXmlStream } from '../../lib/xml-stream-generator';
 import { storeXmlFile, cleanupOldFiles } from '../../lib/blob-storage';
 import { buildCacheKey } from '../../lib/xml-export-generator';
@@ -334,8 +336,17 @@ async function runGenerationInBackground(
         },
       });
 
-      // Конвертуємо stream в string для зберігання в Blob
-      const xmlContent = await streamToString(stream);
+      // Використовуємо тимчасовий файл для уникнення вичерпання пам'яті
+      const tempFilePath = `/tmp/xml-manual-${String(jobId)}.xml`;
+      await streamToFile(stream, tempFilePath);
+      const xmlContent = await fs.readFile(tempFilePath, 'utf-8');
+
+      // Очищаємо тимчасовий файл
+      try {
+        await fs.unlink(tempFilePath);
+      } catch (error) {
+        console.warn(`[xml-feed-gen-manual-bg] Failed to delete temp file: ${tempFilePath}`);
+      }
 
       let stored;
       try {
@@ -461,20 +472,9 @@ async function runGenerationInBackground(
 }
 
 /**
- * Helper: конвертує Node.js Readable stream в string
+ * Helper: конвертує Node.js Readable stream в файл (для уникнення вичерпання пам'яті)
  */
-async function streamToString(stream: Readable): Promise<string> {
-  const chunks: Buffer[] = [];
-
-  return new Promise((resolve, reject) => {
-    stream.on('data', (chunk) => {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    });
-
-    stream.on('end', () => {
-      resolve(Buffer.concat(chunks).toString('utf8'));
-    });
-
-    stream.on('error', reject);
-  });
+async function streamToFile(stream: Readable, filePath: string): Promise<void> {
+  const writeStream = createWriteStream(filePath);
+  await pipeline(stream, writeStream);
 }

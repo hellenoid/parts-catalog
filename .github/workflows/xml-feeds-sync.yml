@@ -37,7 +37,7 @@ jobs:
       run: npm ci
 
     - name: Generate XML feeds
-      run: npm run generate-xml-feeds
+      run: NODE_OPTIONS=--max-old-space-size=4096 npm run generate-xml-feeds
       env:
         MONGODB_URI: ${{ secrets.MONGODB_URI }}
         BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
