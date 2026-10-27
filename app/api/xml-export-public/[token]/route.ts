@@ -1,11 +1,149 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { connectToDatabase } from '../../../lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { Readable } from 'stream';
 import { createWriteStream, promises as fs } from 'fs';
 import { pipeline } from 'stream/promises';
 import { generateXmlStream } from '../../lib/xml-stream-generator';
-import { getXmlFileUrl } from '../../lib/blob-storage';
+import { getXmlFileUrl, storeXmlFile } from '../../lib/blob-storage';
+
+/**
+ * Отримує dataVersion для бази даних (залежить від останнього оновлення товарів)
+ */
+async function getDataVersion(db: any): Promise<string> {
+  const partsCol = db.collection('parts');
+  const sample = await partsCol.findOne({}, { projection: { _id: 1 } });
+  const target = sample ? partsCol : db.collection('partreferences');
+
+  const [count, newestInserted, newestUpdated] = await Promise.all([
+    target.estimatedDocumentCount(),
+    target
+      .find({}, { projection: { _id: 1, itemNumber: 1, createdAt: 1 } })
+      .sort({ _id: -1 })
+      .limit(1)
+      .toArray(),
+    target
+      .find(
+        { updatedAt: { $exists: true, $ne: null } },
+        { projection: { updatedAt: 1, itemNumber: 1 } }
+      )
+      .sort({ _id: -1 })
+      .limit(1)
+      .toArray(),
+  ]);
+
+  const inserted = newestInserted[0];
+  const updated = newestUpdated[0];
+  const version = [
+    count,
+    String(inserted?._id || ''),
+    inserted?.itemNumber || '',
+    inserted?.createdAt || '',
+    updated?.updatedAt || '',
+  ].join('|');
+  return version;
+}
+
+/**
+ * Генерує XML на вимогу і зберігає в Blob Storage
+ * Запускається в фоні через after()
+ */
+async function generateXmlOnDemand(db: any, configId: string, configName: string, config: any): Promise<void> {
+  const jobId = new ObjectId();
+  const jobStartTime = Date.now();
+
+  console.log(`[public-feed-gen] Starting on-demand generation for ${configName}`);
+
+  try {
+    // Створюємо джоб для відстеження
+    await db.collection('xmlExportJobs').insertOne({
+      _id: jobId,
+      configId,
+      status: 'running',
+      progress: 'Генерація XML',
+      startedAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    // Генеруємо XML stream
+    const { stream, metadata } = await generateXmlStream(db, {
+      config,
+      onProgress: async (processed: number, total: number) => {
+        console.log(`[public-feed-gen] Progress for ${configName}: ${processed}/${total}`);
+        await db.collection('xmlExportJobs').updateOne(
+          { _id: jobId },
+          {
+            $set: {
+              progress: `${processed}/${total}`,
+              partsCount: total,
+              updatedAt: new Date(),
+            },
+          }
+        );
+      },
+    });
+
+    // Зберігаємо в тимчасовий файл
+    const tempFilePath = `/tmp/xml-on-demand-${String(jobId)}.xml`;
+    await streamToFile(stream, tempFilePath);
+    const xmlContent = await fs.readFile(tempFilePath, 'utf-8');
+
+    // Очищаємо тимчасовий файл
+    try {
+      await fs.unlink(tempFilePath);
+    } catch (error) {
+      console.warn(`[public-feed-gen] Failed to delete temp file: ${tempFilePath}`);
+    }
+
+    // Зберігаємо в Blob Storage
+    const stored = await storeXmlFile(configId, configName, xmlContent, {
+      dataVersion: metadata.dataVersion,
+      totalItems: metadata.totalItems,
+      onlyInStock: config.onlyInStock || false,
+      skipZeroPrice: config.skipZeroPrice || false,
+    });
+
+    const jobDuration = Date.now() - jobStartTime;
+    console.log(`[public-feed-gen] Generated ${configName}: ${stored.size} bytes, ${metadata.totalItems} items, duration: ${jobDuration}ms`);
+
+    // Оновлюємо джоб
+    await db.collection('xmlExportJobs').updateOne(
+      { _id: jobId },
+      {
+        $set: {
+          status: 'done',
+          progress: 'Завершено',
+          finishedAt: new Date(),
+          updatedAt: new Date(),
+          duration: jobDuration,
+          size: stored.size,
+          url: stored.url,
+          bytes: stored.size,
+          dataVersion: metadata.dataVersion,
+          partsCount: metadata.totalItems,
+          lastDataUpdate: new Date().toISOString(),
+        },
+      }
+    );
+
+    console.log(`[public-feed-gen] Generation completed for ${configName}`);
+  } catch (error) {
+    console.error(`[public-feed-gen] Error generating ${configName}:`, error);
+
+    await db.collection('xmlExportJobs').updateOne(
+      { _id: jobId },
+      {
+        $set: {
+          status: 'error',
+          progress: 'Помилка',
+          error: error instanceof Error ? error.message : 'Unknown error',
+          finishedAt: new Date(),
+          updatedAt: new Date(),
+        },
+      }
+    );
+  }
+}
 
 export const maxDuration = 300; // 5 хвилин (максимум для hobby плану Vercel)
 export const runtime = 'nodejs';
@@ -178,10 +316,30 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
 
     console.log(`[public-feed] Filter comparison: configOnlyInStock=${configOnlyInStock}, metadataOnlyInStock=${metadataOnlyInStock}, configSkipZeroPrice=${configSkipZeroPrice}, metadataSkipZeroPrice=${metadataSkipZeroPrice}, filtersChanged=${filtersChanged}`);
 
-    if (configUpdatedAt > fileGeneratedAt || filtersChanged) {
-      const reason = filtersChanged ? 'filters changed' : 'config updated';
-      console.log(`[public-feed] ${reason} (configUpdatedAt=${configUpdatedAt}, fileGeneratedAt=${fileGeneratedAt}), file outdated`);
-      // Продовжуємо до повернення 503
+    // Перевіряємо версію даних - якщо змінилася, файл застарів
+    const currentDataVersion = await getDataVersion(db);
+    const dataVersionChanged = blobResult.metadata.dataVersion !== currentDataVersion;
+
+    console.log(`[public-feed] Data version check: blob=${blobResult.metadata.dataVersion.slice(0, 30)}..., current=${currentDataVersion.slice(0, 30)}..., changed=${dataVersionChanged}`);
+
+    if (configUpdatedAt > fileGeneratedAt || filtersChanged || dataVersionChanged) {
+      const reasons = [];
+      if (filtersChanged) reasons.push('filters changed');
+      else if (configUpdatedAt > fileGeneratedAt) reasons.push('config updated');
+      if (dataVersionChanged) reasons.push('data version changed');
+      console.log(`[public-feed] File outdated: ${reasons.join(', ')}, triggering regeneration`);
+
+      // Якщо немає активного джоба, запускаємо генерацію в фоні
+      if (!activeJob) {
+        console.log(`[public-feed] No active job, starting generation in background`);
+        const generationPromise = generateXmlOnDemand(db, configIdStr, configName, config);
+        after(() => generationPromise);
+      } else {
+        console.log(`[public-feed] Active job exists, will wait for completion`);
+      }
+
+      // Повертаємо 503 з повідомленням про генерацію
+      return coldCacheResponse(req);
     } else {
       console.log(`[public-feed] Serving from Blob Storage: ${blobResult.url}`);
 

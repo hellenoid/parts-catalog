@@ -11,6 +11,43 @@ import { pipeline } from 'stream/promises';
 import { generateXmlStream } from '../app/api/lib/xml-stream-generator';
 import { storeXmlFile, hasValidXmlFile, cleanupOldFiles } from '../app/api/lib/blob-storage';
 
+/**
+ * Отримує dataVersion для бази даних (залежить від останнього оновлення товарів)
+ */
+async function getDataVersion(db: Db): Promise<string> {
+  const partsCol = db.collection('parts');
+  const sample = await partsCol.findOne({}, { projection: { _id: 1 } });
+  const target = sample ? partsCol : db.collection('partreferences');
+
+  const [count, newestInserted, newestUpdated] = await Promise.all([
+    target.estimatedDocumentCount(),
+    target
+      .find({}, { projection: { _id: 1, itemNumber: 1, createdAt: 1 } })
+      .sort({ _id: -1 })
+      .limit(1)
+      .toArray(),
+    target
+      .find(
+        { updatedAt: { $exists: true, $ne: null } },
+        { projection: { updatedAt: 1, itemNumber: 1 } }
+      )
+      .sort({ _id: -1 })
+      .limit(1)
+      .toArray(),
+  ]);
+
+  const inserted = newestInserted[0];
+  const updated = newestUpdated[0];
+  const version = [
+    count,
+    String(inserted?._id || ''),
+    inserted?.itemNumber || '',
+    inserted?.createdAt || '',
+    updated?.updatedAt || '',
+  ].join('|');
+  return version;
+}
+
 // Environment variables
 const MONGODB_URI = process.env.MONGODB_URI;
 const BLOB_READ_WRITE_TOKEN = process.env.BLOB_READ_WRITE_TOKEN;
@@ -77,11 +114,15 @@ async function generateXmlForConfig(
   console.log(`[github-actions] Created job: ${jobId}`);
 
   try {
+    // Get current data version from database
+    const currentDataVersion = await getDataVersion(db);
+    console.log(`[github-actions] Current data version: ${currentDataVersion.slice(0, 50)}...`);
+
     // Check if valid file exists (unless force refresh)
     if (!forceRefresh) {
-      const hasValid = await hasValidXmlFile(configId, configName);
+      const hasValid = await hasValidXmlFile(configId, configName, currentDataVersion);
       if (hasValid) {
-        console.log(`[github-actions] Skipping ${configName} - valid file exists`);
+        console.log(`[github-actions] Skipping ${configName} - valid file exists with matching data version`);
         await db.collection('xmlExportJobs').updateOne(
           { _id: jobId },
           {
@@ -90,6 +131,8 @@ async function generateXmlForConfig(
               progress: 'Пропущено (файл актуальний)',
               finishedAt: new Date(),
               updatedAt: new Date(),
+              dataVersion: currentDataVersion,
+              lastDataUpdate: new Date().toISOString(),
             },
           }
         );
@@ -98,6 +141,8 @@ async function generateXmlForConfig(
           configId,
           configName,
         };
+      } else {
+        console.log(`[github-actions] Data version changed or file expired, regenerating ${configName}`);
       }
     }
 
