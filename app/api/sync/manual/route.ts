@@ -120,15 +120,18 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
   console.log('[SYNC] syncCollection почалася, колекція:', collectionName, 'записів:', newData.length);
   
   const collection = db.collection(collectionName);
+  console.log('[SYNC] Завантаження даних з бази...');
   const currentData = await collection.find({}).toArray();
   console.log('[SYNC] Завантажено з бази:', currentData.length, 'записів');
 
   // Лікуємо дублікати в newData по identifierKey
+  console.log('[SYNC] Лікування дублікатів у нових даних...');
   const uniqueNewData = Array.from(
     new Map(newData.map((item: any) => [item[identifierKey], item])).values()
   );
   console.log('[SYNC] Лікування дублікатів:', newData.length, '->', uniqueNewData.length);
 
+  console.log('[SYNC] Порівняння даних...');
   const currentMap = new Map<string, any>(
     currentData.map((item: any) => [item[identifierKey], item])
   );

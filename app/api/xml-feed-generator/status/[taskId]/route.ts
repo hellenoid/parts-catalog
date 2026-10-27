@@ -18,7 +18,7 @@ export const revalidate = 0;
  */
 export async function GET(
   req: Request,
-  { params }: { params: { taskId: string } }
+  { params }: { params: Promise<{ taskId: string }> }
 ) {
   const authHeader = req.headers.get('authorization');
   const cronSecret = process.env.CRON_SECRET;
@@ -38,7 +38,7 @@ export async function GET(
     );
   }
 
-  const { taskId } = params;
+  const { taskId } = await params;
 
   try {
     const db = await connectToDatabase();
