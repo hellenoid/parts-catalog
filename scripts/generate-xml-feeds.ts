@@ -59,6 +59,7 @@ async function generateXmlForConfig(
   const configName = config.name || 'unnamed';
 
   console.log(`[github-actions] Processing config: ${configId} (${configName})`);
+  console.log(`[github-actions] Config filters: onlyInStock=${config.onlyInStock}, skipZeroPrice=${config.skipZeroPrice}`);
 
   // Create job in MongoDB
   const jobId = new ObjectId();
@@ -163,6 +164,7 @@ async function generateXmlForConfig(
 
     // Store in Blob Storage with timeout
     console.log(`[github-actions] Storing XML in Blob Storage for ${configName}`);
+    console.log(`[github-actions] Config filters: onlyInStock=${config.onlyInStock}, skipZeroPrice=${config.skipZeroPrice}`);
     const storePromise = storeXmlFile(configId, configName, xmlContent, {
       dataVersion: metadata.dataVersion,
       totalItems: metadata.totalItems,
