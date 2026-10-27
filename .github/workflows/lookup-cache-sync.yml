@@ -30,6 +30,11 @@ jobs:
         retry_count=0
         success=false
 
+        # Діагностика: перевіряємо секрети
+        echo "VERCEL_URL: $VERCEL_URL"
+        echo "CRON_SECRET is set: $([ -n "$CRON_SECRET" ] && echo "yes" || echo "no")"
+        echo "CRON_SECRET length: ${#CRON_SECRET}"
+
         while [ $retry_count -lt $max_retries ] && [ "$success" = false ]; do
           retry_count=$((retry_count + 1))
           echo "🔄 Спроба $retry_count з $max_retries"
