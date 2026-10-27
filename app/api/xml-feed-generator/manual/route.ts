@@ -127,6 +127,7 @@ export async function POST(req: Request) {
         finishedAt: null,
         progress: null,
         error: null,
+        source: 'admin-manual',
       });
 
       jobIds.push(insert.insertedId);

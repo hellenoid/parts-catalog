@@ -234,6 +234,7 @@ interface XmlRefreshJob {
   linksRefreshed?: number;
   lastDataUpdate?: string | null;
   partsCount?: number;
+  source?: 'github-actions' | 'admin-refresh' | 'admin-manual' | 'on-demand';
 }
 
 export default function XmlExportConfigPage() {
@@ -303,13 +304,13 @@ export default function XmlExportConfigPage() {
 
   const configIdsKey = configs.map((c) => c._id).filter(Boolean).join(',');
 
-  // Статуси refresh: один раз при відкритті; далі полінг ТІЛЬКИ якщо є активний джоб.
-  // У простої запитів у термінал немає — це не генерація XML.
+  // Статуси refresh: при відкритті, при фокусі вікна, і полінг якщо є активний джоб.
   useEffect(() => {
     if (!configIdsKey) return;
 
     let cancelled = false;
     let timer: number | null = null;
+    let visibilityTimer: number | null = null;
 
     const isActive = (job: XmlRefreshJob | null | undefined) =>
       job?.status === 'queued' || job?.status === 'running';
@@ -366,20 +367,39 @@ export default function XmlExportConfigPage() {
       } else {
         pollOnlyIdsRef.current = null;
         setIsAllFeedsGenerating(false);
-        // Немає активного оновлення — зупиняємо полінг повністю
+        // Немає активного оновлення — оновлюємо кожні 30 секунд при видимості вікна
+        if (!document.hidden) {
+          visibilityTimer = window.setTimeout(() => {
+            void loadStatuses({ onlyActive: false });
+          }, 30000);
+        }
       }
     };
 
     bumpStatusPollRef.current = () => {
       if (timer) window.clearTimeout(timer);
+      if (visibilityTimer) window.clearTimeout(visibilityTimer);
       void loadStatuses({ onlyActive: false });
     };
+
+    // Оновлюємо при фокусі вікна
+    const handleVisibilityChange = () => {
+      if (!document.hidden && !cancelled) {
+        if (timer) window.clearTimeout(timer);
+        if (visibilityTimer) window.clearTimeout(visibilityTimer);
+        void loadStatuses({ onlyActive: false });
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     void loadStatuses({ onlyActive: false });
 
     return () => {
       cancelled = true;
       if (timer) window.clearTimeout(timer);
+      if (visibilityTimer) window.clearTimeout(visibilityTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
     // configs у closure оновлюється разом із configIdsKey
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -778,8 +798,9 @@ export default function XmlExportConfigPage() {
 
       const durationText = duration > 0 ? ` (${formatDuration(duration)})` : '';
       const bytesText = job.bytes ? ` | ${(job.bytes / 1024 / 1024).toFixed(1)} MB` : '';
+      const sourceText = job.source ? ` (${job.source === 'github-actions' ? 'GitHub Actions' : job.source === 'admin-manual' ? 'Адмінка (всі)' : job.source === 'admin-refresh' ? 'Адмінка (оновити)' : 'Авто'})` : '';
       return {
-        label: when ? `Фід згенеровано: ${when}${durationText}${bytesText}` : 'Фід згенеровано',
+        label: when ? `Фід згенеровано: ${when}${durationText}${bytesText}${sourceText}` : 'Фід згенеровано',
         color: 'success' as const,
         canCancel: false
       };

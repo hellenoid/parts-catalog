@@ -109,6 +109,7 @@ async function generateXmlForConfig(
     progress: 'Генерація XML',
     startedAt: new Date(),
     updatedAt: new Date(),
+    source: 'github-actions',
   });
 
   console.log(`[github-actions] Created job: ${jobId}`);

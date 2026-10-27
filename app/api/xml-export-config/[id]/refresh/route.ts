@@ -394,7 +394,7 @@ export async function GET(
     const job = await db
       .collection('xmlExportJobs')
       .find({ configId: id })
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, updatedAt: -1 })
       .limit(1)
       .next();
 
@@ -509,6 +509,7 @@ export async function POST(
       finishedAt: null,
       progress: null,
       error: null,
+      source: 'admin-refresh',
     });
 
     const jobId = insert.insertedId;
