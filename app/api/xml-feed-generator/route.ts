@@ -6,7 +6,7 @@ import { generateXmlStream } from '../lib/xml-stream-generator';
 import { storeXmlFile, hasValidXmlFile, cleanupOldFiles } from '../lib/blob-storage';
 import { buildCacheKey } from '../lib/xml-export-generator';
 
-export const maxDuration = 300; // 5 хвилин для Hobby плану
+export const maxDuration = 900; // 15 хвилин для Pro плану (краще для великих обсягів даних)
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -49,7 +49,8 @@ export async function GET(req: Request) {
   const configId = url.searchParams.get('configId');
   const forceRefresh = url.searchParams.get('force') === '1';
 
-  console.log(`[xml-feed-gen] Starting generation task (cron=${isCronJob})`);
+  console.log(`[xml-feed-gen] Starting generation task (cron=${isCronJob}, forceRefresh=${forceRefresh})`);
+  console.log(`[xml-feed-gen] Timestamp: ${new Date().toISOString()}`);
 
   try {
     const db = await connectToDatabase();
@@ -108,7 +109,7 @@ export async function GET(req: Request) {
       const configName = config.name || 'unnamed';
       const configStartTime = Date.now();
 
-      console.log(`[xml-feed-gen] Processing config: ${configIdStr} (${configName})`);
+      console.log(`[xml-feed-gen] Processing config: ${configIdStr} (${configName}) at ${new Date().toISOString()}`);
 
       let jobId: any = null;
       try {
@@ -154,10 +155,11 @@ export async function GET(req: Request) {
         }
 
         // Генеруємо XML stream
+        console.log(`[xml-feed-gen] Starting XML generation for ${configName} at ${new Date().toISOString()}`);
         const { stream, metadata } = await generateXmlStream(db, {
           config,
           onProgress: async (processed: number, total: number) => {
-            console.log(`[xml-feed-gen] Progress for ${configName}: ${processed}/${total}`);
+            console.log(`[xml-feed-gen] Progress for ${configName}: ${processed}/${total} at ${new Date().toISOString()}`);
             // Оновлюємо прогрес в створеному джобі
             await db.collection('xmlExportJobs').updateOne(
               { _id: jobId },
@@ -171,13 +173,17 @@ export async function GET(req: Request) {
             );
           },
         });
+        console.log(`[xml-feed-gen] XML generation completed for ${configName} at ${new Date().toISOString()}`);
 
         // Конвертуємо stream в string для зберігання в Blob
+        console.log(`[xml-feed-gen] Converting stream to string for ${configName} at ${new Date().toISOString()}`);
         const xmlContent = await streamToString(stream);
+        console.log(`[xml-feed-gen] Stream conversion completed for ${configName} at ${new Date().toISOString()}, size: ${xmlContent.length} bytes`);
 
         let stored;
         try {
           // Зберігаємо в Blob Storage
+          console.log(`[xml-feed-gen] Storing XML in Blob Storage for ${configName} at ${new Date().toISOString()}`);
           stored = await storeXmlFile(configIdStr, configName, xmlContent, {
             dataVersion: metadata.dataVersion,
             totalItems: metadata.totalItems,

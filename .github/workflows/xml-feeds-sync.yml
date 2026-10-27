@@ -15,33 +15,54 @@ jobs:
       run: |
         # Логуємо URL для діагностики
         echo "Викликаю URL: $VERCEL_URL/api/xml-feed-generator"
-        
+
         # Переконуємося, що URL має протокол
         if [[ "$VERCEL_URL" != https://* ]]; then
           FULL_URL="https://$VERCEL_URL/api/xml-feed-generator"
         else
           FULL_URL="$VERCEL_URL/api/xml-feed-generator"
         fi
-        
+
         echo "Повний URL: $FULL_URL"
-        
-        # Додаємо -L для слідування за redirect
-        # Не використовуємо -f, щоб отримати HTTP статус та тіло відповіді
-        response=$(curl -s -L -w "\nHTTP_STATUS:%{http_code}" -X GET "$FULL_URL" \
-          -H "Authorization: Bearer $CRON_SECRET")
-        
-        http_status=$(echo "$response" | grep "HTTP_STATUS:" | cut -d: -f2)
-        body=$(echo "$response" | sed -e 's/HTTP_STATUS:.*//g')
-        
-        echo "📡 HTTP Status: $http_status"
-        echo "📄 Response Body:"
-        echo "$body"
-        
-        if [ "$http_status" -ge 400 ]; then
-          echo "❌ Помилка: API повернув статус $http_status"
+
+        # Retry логіка: до 3 спроб при помилках
+        max_retries=3
+        retry_count=0
+        success=false
+
+        while [ $retry_count -lt $max_retries ] && [ "$success" = false ]; do
+          retry_count=$((retry_count + 1))
+          echo "🔄 Спроба $retry_count з $max_retries"
+
+          # Додаємо -L для слідування за redirect
+          # Не використовуємо -f, щоб отримати HTTP статус та тіло відповіді
+          # max-time: 320 секунд (5 хвилин + запас) для відповіді maxDuration=300
+          response=$(curl -s -L -w "\nHTTP_STATUS:%{http_code}" -X GET "$FULL_URL" \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            --max-time 320)
+
+          http_status=$(echo "$response" | grep "HTTP_STATUS:" | cut -d: -f2)
+          body=$(echo "$response" | sed -e 's/HTTP_STATUS:.*//g')
+
+          echo "📡 HTTP Status: $http_status"
+          echo "📄 Response Body:"
+          echo "$body"
+
+          if [ "$http_status" -lt 400 ]; then
+            success=true
+            echo "✅ Генерація XML фідів успішна"
+          else
+            echo "❌ Помилка: API повернув статус $http_status"
+            if [ $retry_count -lt $max_retries ]; then
+              echo "⏳ Чекаємо 10 секунд перед повторною спробою..."
+              sleep 10
+            fi
+          fi
+        done
+
+        if [ "$success" = false ]; then
+          echo "❌ Не вдалося виконати завдання після $max_retries спроб"
           exit 1
-        else
-          echo "✅ Генерація XML фідів успішна"
         fi
       env:
         VERCEL_URL: ${{ secrets.VERCEL_URL }}
