@@ -178,7 +178,8 @@ async function generateXmlForConfig(
       ),
     ]) as Awaited<typeof storePromise>;
 
-    console.log(`[github-actions] Generated ${configName}: ${stored.size} bytes, ${metadata.totalItems} items, url: ${stored.url}`);
+    const actualSize = stored.size || Buffer.byteLength(xmlContent);
+    console.log(`[github-actions] Generated ${configName}: ${actualSize} bytes, ${metadata.totalItems} items, url: ${stored.url}`);
 
     // Clean up temporary file
     try {
@@ -199,7 +200,7 @@ async function generateXmlForConfig(
           completedAt: new Date(),
           updatedAt: new Date(),
           duration: jobDuration,
-          size: stored.size,
+          size: actualSize,
           url: stored.url,
         },
       }
@@ -212,7 +213,7 @@ async function generateXmlForConfig(
       configId,
       configName,
       url: stored.url,
-      size: stored.size,
+      size: actualSize,
       totalItems: metadata.totalItems,
     };
   } catch (error) {
