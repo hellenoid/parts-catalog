@@ -759,7 +759,6 @@ export default function XmlExportConfigPage() {
     }
     if (job.status === 'done') {
       const when = job.finishedAt ? new Date(job.finishedAt).toLocaleString('uk-UA') : '';
-      const dataUpdate = job.lastDataUpdate ? new Date(job.lastDataUpdate).toLocaleString('uk-UA') : '';
       const duration = job.startedAt && job.finishedAt
         ? Math.floor((new Date(job.finishedAt).getTime() - new Date(job.startedAt).getTime()) / 1000)
         : 0;
@@ -781,7 +780,6 @@ export default function XmlExportConfigPage() {
       const bytesText = job.bytes ? ` | ${(job.bytes / 1024 / 1024).toFixed(1)} MB` : '';
       return {
         label: when ? `Фід згенеровано: ${when}${durationText}${bytesText}` : 'Фід згенеровано',
-        dataUpdate: dataUpdate ? `Останні дані: ${dataUpdate}` : null,
         color: 'success' as const,
         canCancel: false
       };
@@ -1395,11 +1393,6 @@ export default function XmlExportConfigPage() {
                             <CircularProgress size={16} thickness={2} />
                           )}
                         </Box>
-                        {status.dataUpdate && (
-                          <Typography variant="caption" color="text.secondary">
-                            {status.dataUpdate}
-                          </Typography>
-                        )}
                       </Box>
                     );
                   })()}

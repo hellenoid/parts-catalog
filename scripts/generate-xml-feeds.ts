@@ -68,29 +68,13 @@ async function generateXmlForConfig(
   await db.collection('xmlExportJobs').insertOne({
     _id: jobId,
     configId: new ObjectId(configId),
-    status: 'queued',
-    progress: null,
-    createdAt: new Date(),
+    status: 'running',
+    progress: 'Генерація XML',
+    startedAt: new Date(),
     updatedAt: new Date(),
-    startedAt: null,
-    finishedAt: null,
-    error: null,
   });
 
   console.log(`[github-actions] Created job: ${jobId}`);
-
-  // Update job to running
-  await db.collection('xmlExportJobs').updateOne(
-    { _id: jobId },
-    {
-      $set: {
-        status: 'running',
-        progress: 'Генерація XML',
-        startedAt: new Date(),
-        updatedAt: new Date(),
-      },
-    }
-  );
 
   try {
     // Check if valid file exists (unless force refresh)
@@ -103,10 +87,9 @@ async function generateXmlForConfig(
           {
             $set: {
               status: 'done',
-              progress: null,
-              finishedAt: new Date(),
+              progress: 'Пропущено (файл актуальний)',
+              completedAt: new Date(),
               updatedAt: new Date(),
-              lastDataUpdate: new Date().toISOString(),
             },
           }
         );
@@ -124,16 +107,6 @@ async function generateXmlForConfig(
       {
         $set: {
           progress: 'Читання каталогу',
-          updatedAt: new Date(),
-        },
-      }
-    );
-
-    await db.collection('xmlExportJobs').updateOne(
-      { _id: jobId },
-      {
-        $set: {
-          progress: 'Генерація XML',
           updatedAt: new Date(),
         },
       }
@@ -225,14 +198,12 @@ async function generateXmlForConfig(
       {
         $set: {
           status: 'done',
-          progress: null,
-          finishedAt: new Date(),
+          progress: 'Завершено',
+          completedAt: new Date(),
           updatedAt: new Date(),
-          bytes: actualSize,
-          dataVersion: metadata.dataVersion,
-          partsCount: metadata.totalItems,
-          lastDataUpdate: new Date().toISOString(),
-          error: null,
+          duration: jobDuration,
+          size: actualSize,
+          url: stored.url,
         },
       }
     );
@@ -256,10 +227,10 @@ async function generateXmlForConfig(
       {
         $set: {
           status: 'error',
-          progress: null,
-          finishedAt: new Date(),
-          updatedAt: new Date(),
+          progress: 'Помилка',
           error: error instanceof Error ? error.message : 'Unknown error',
+          completedAt: new Date(),
+          updatedAt: new Date(),
         },
       }
     );
