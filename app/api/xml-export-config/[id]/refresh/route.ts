@@ -189,7 +189,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
       { _id: jobId, status: 'running' },
       {
         $set: {
-          progress: 'Генерація XML',
+          progress: 'Виконується: Генерація XML',
           updatedAt: new Date(),
         },
       }
@@ -241,6 +241,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
 
     // Зберігаємо в Blob Storage
     let stored;
+    let blobError = null;
     try {
       stored = await storeXmlFile(configIdStr, configName, xmlContent, {
         dataVersion: metadata.dataVersion,
@@ -250,11 +251,30 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
       });
       console.log(`[xml-refresh] Stored in Blob: ${stored.url}, size: ${stored.size} bytes`);
     } catch (error) {
-      console.log(`[xml-refresh] Blob Storage not configured, XML not stored`);
+      blobError = error instanceof Error ? error.message : String(error);
+      console.error(`[xml-refresh] Blob Storage error: ${blobError}`);
       stored = {
         size: Buffer.byteLength(xmlContent),
         url: null,
       };
+    }
+
+    // Якщо не вдалося зберегти в Blob Storage - помечаємо джоб як error
+    if (!stored.url) {
+      await db.collection('xmlExportJobs').updateOne(
+        { _id: jobId, status: 'running' },
+        {
+          $set: {
+            status: 'error' as JobStatus,
+            finishedAt: new Date(),
+            updatedAt: new Date(),
+            progress: null,
+            error: blobError || 'Failed to store in Blob Storage',
+          },
+        }
+      );
+      console.error(`[xml-refresh] Job marked as error due to Blob Storage failure`);
+      return;
     }
 
     const done = await db.collection('xmlExportJobs').updateOne(
