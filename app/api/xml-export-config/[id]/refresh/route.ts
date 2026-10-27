@@ -189,7 +189,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
       { _id: jobId, status: 'running' },
       {
         $set: {
-          progress: 'Виконується: Генерація XML',
+          progress: 'Генерація XML',
           updatedAt: new Date(),
         },
       }
@@ -205,7 +205,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
           { _id: jobId },
           {
             $set: {
-              progress: `Виконано ${processed}/${total}`,
+              progress: `${processed}/${total}`,
               partsCount: total,
               updatedAt: new Date(),
             },
@@ -216,12 +216,15 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
 
     // Використовуємо тимчасовий файл для уникнення вичерпання пам'яті
     const tempFilePath = `/tmp/xml-refresh-${jobKey}.xml`;
+    console.log(`[xml-refresh] Writing stream to temp file: ${tempFilePath}`);
     await streamToFile(stream, tempFilePath);
+    console.log(`[xml-refresh] Reading temp file: ${tempFilePath}`);
     const xmlContent = await fs.readFile(tempFilePath, 'utf-8');
 
     // Очищаємо тимчасовий файл
     try {
       await fs.unlink(tempFilePath);
+      console.log(`[xml-refresh] Deleted temp file: ${tempFilePath}`);
     } catch (error) {
       console.warn(`[xml-refresh] Failed to delete temp file: ${tempFilePath}`);
     }
@@ -242,6 +245,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
     // Зберігаємо в Blob Storage
     let stored;
     let blobError = null;
+    console.log(`[xml-refresh] Attempting to store XML in Blob: configId=${configIdStr}, size=${Buffer.byteLength(xmlContent)} bytes`);
     try {
       stored = await storeXmlFile(configIdStr, configName, xmlContent, {
         dataVersion: metadata.dataVersion,
