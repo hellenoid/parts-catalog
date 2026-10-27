@@ -394,22 +394,31 @@ export async function POST(request: NextRequest) {
           console.log('[SYNC] Синхронізація завершена');
 
           const existingSettings = await db.collection('syncsettings').findOne({});
+          const now = new Date();
           if (existingSettings) {
             await db.collection('syncsettings').updateOne(
               { _id: (existingSettings as any)._id },
-              { $set: { lastSyncAt: new Date(), updatedAt: new Date(), syncInProgress: false, syncStartedAt: null } }
+              { $set: { lastSyncAt: now, updatedAt: now, syncInProgress: false, syncStartedAt: null } }
             );
           } else {
             await db.collection('syncsettings').insertOne({
               autoSyncEnabled: false,
               syncInterval: 180,
-              lastSyncAt: new Date(),
-              createdAt: new Date(),
-              updatedAt: new Date(),
+              lastSyncAt: now,
+              createdAt: now,
+              updatedAt: now,
               syncInProgress: false,
               syncStartedAt: null
             });
           }
+
+          // Записуємо час синхронізації для OE cache scheduler
+          await db.collection('syncsettings').updateOne(
+            {},
+            { $set: { lastCatalogSyncAt: now } },
+            { upsert: true }
+          );
+          console.log('[SYNC] Оновлено lastCatalogSyncAt для OE cache scheduler');
 
           sendEvent({ 
             type: 'completed', 

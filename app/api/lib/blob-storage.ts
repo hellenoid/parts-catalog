@@ -47,7 +47,7 @@ export interface StoredXmlFile {
 }
 
 const BLOB_PREFIX = 'xml-feeds/';
-const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 годин
+const CACHE_TTL_MS = 60 * 60 * 1000; // 1 година (оскільки оновлюється кожні 30 хв)
 
 /**
  * Генерує унікальний ім'я файлу для XML фіду

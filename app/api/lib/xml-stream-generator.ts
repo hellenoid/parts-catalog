@@ -12,6 +12,7 @@ import type { FieldMapping, XmlExportConfigLike } from './xml-export-generator';
 
 const BATCH_SIZE = 1000; // Кількість товарів за один цикл
 const OE_BATCH_SIZE = 5000; // Кількість OE записів для завантаження
+const OE_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 години для кешу OE даних
 
 interface StreamGeneratorOptions {
   config: XmlExportConfigLike;
@@ -160,8 +161,113 @@ export async function generateXmlStream(
 }
 
 /**
- * Завантажує OE дані з streaming підтримкою
+ * Отримує dataVersion для OE даних (залежить від останнього оновлення partreferences)
+ */
+async function getOeDataVersion(db: Db): Promise<string> {
+  try {
+    // Створюємо індекс для кешу OE даних при першому зверненні
+    try {
+      await db.collection('oePartsCache').createIndex({ dataVersion: 1 }, { name: 'oePartsCache_dataVersion_idx', unique: true });
+      await db.collection('oePartsCache').createIndex({ cachedAt: 1 }, { name: 'oePartsCache_cachedAt_idx' });
+    } catch {
+      // Індекси вже існують
+    }
+
+    const newest = await db.collection('partreferences')
+      .find({}, { projection: { _id: 1, updatedAt: 1 } })
+      .sort({ _id: -1 })
+      .limit(1)
+      .toArray();
+
+    if (newest.length === 0) return 'empty';
+    const doc = newest[0];
+    return `${doc._id}|${doc.updatedAt || 'no-updated'}`;
+  } catch (error) {
+    console.error('[oe-stream] Error getting OE data version:', error);
+    return 'error';
+  }
+}
+
+/**
+ * Завантажує OE дані з кешу MongoDB
+ */
+async function loadOePartsFromCache(db: Db, dataVersion: string): Promise<Map<string, any> | null> {
+  try {
+    const cached = await db.collection('oePartsCache').findOne({ dataVersion });
+    if (!cached) {
+      console.log('[oe-cache] Cache miss for data version');
+      return null;
+    }
+
+    const age = Date.now() - cached.cachedAt;
+    if (age > OE_CACHE_TTL_MS) {
+      console.log(`[oe-cache] Cache expired (age: ${Math.floor(age / 1000)}s)`);
+      await db.collection('oePartsCache').deleteOne({ dataVersion });
+      return null;
+    }
+
+    // Відновлюємо Map з кешованих даних
+    const oePartsMap = new Map<string, any>();
+    if (cached.data && Array.isArray(cached.data)) {
+      for (const entry of cached.data) {
+        if (entry.key && entry.value) {
+          oePartsMap.set(entry.key, entry.value);
+        }
+      }
+    }
+
+    console.log(`[oe-cache] Cache hit: ${oePartsMap.size} entries, age: ${Math.floor(age / 1000)}s`);
+    return oePartsMap;
+  } catch (error) {
+    console.error('[oe-cache] Error loading from cache:', error);
+    return null;
+  }
+}
+
+/**
+ * Зберігає OE дані в кеш MongoDB
+ */
+async function saveOePartsToCache(db: Db, oePartsMap: Map<string, any>, dataVersion: string): Promise<void> {
+  try {
+    // Конвертуємо Map в масив для зберігання
+    const data = Array.from(oePartsMap.entries()).map(([key, value]) => ({ key, value }));
+
+    // Обмежуємо розмір кешу (MongoDB документ 16MB)
+    const maxEntries = 500000; // Максимальна кількість записів
+    const dataToStore = data.length > maxEntries ? data.slice(0, maxEntries) : data;
+
+    await db.collection('oePartsCache').updateOne(
+      { dataVersion },
+      {
+        $set: {
+          data: dataToStore,
+          dataVersion,
+          cachedAt: Date.now(),
+          size: dataToStore.length,
+        },
+      },
+      { upsert: true }
+    );
+
+    console.log(`[oe-cache] Saved ${dataToStore.length} entries to cache (version: ${dataVersion.slice(0, 20)}...)`);
+
+    // Очищаємо старі кеші
+    await db.collection('oePartsCache').deleteMany({
+      cachedAt: { $lt: Date.now() - OE_CACHE_TTL_MS },
+    });
+  } catch (error) {
+    console.error('[oe-cache] Error saving to cache:', error);
+    // Якщо документ завеликий, ігноруємо помилку
+    if (error instanceof Error && error.message.includes('document exceeds maximum size')) {
+      console.log('[oe-cache] Document too large for cache, skipping');
+    }
+  }
+}
+
+/**
+ * Завантажує OE дані з streaming підтримкою та кешуванням
  * Батчами по 5000 записів для зменшення споживання пам'яті
+ * Спочатку перевіряє кеш, якщо немає - завантажує з БД і кешує
  */
 async function loadOePartsMapStreaming(
   db: Db,
@@ -175,6 +281,19 @@ async function loadOePartsMapStreaming(
   }
 
   throwIfAborted(signal);
+
+  // Спробуємо завантажити з кешу
+  const dataVersion = await getOeDataVersion(db);
+  console.log(`[oe-stream] OE data version: ${dataVersion.slice(0, 30)}...`);
+
+  const cached = await loadOePartsFromCache(db, dataVersion);
+  if (cached && cached.size > 0) {
+    console.log(`[oe-stream] Using cached OE data: ${cached.size} entries`);
+    return cached;
+  }
+
+  // Якщо кеш не знайдено або застарів, завантажуємо з БД
+  console.log('[oe-stream] Cache miss, loading OE parts from database...');
 
   const projection = buildOeProjection(sourceFields);
   const cursor = db.collection('partreferences').find({}, {
@@ -213,6 +332,13 @@ async function loadOePartsMapStreaming(
     }
 
     console.log(`[oe-stream] Completed loading ${loaded} OE parts, map size: ${oePartsMap.size}`);
+
+    // Зберігаємо в кеш для наступного разу (fallback якщо cron job не працює)
+    try {
+      await saveOePartsToCache(db, oePartsMap, dataVersion);
+    } catch (cacheError) {
+      console.warn('[oe-stream] Failed to save to cache (non-critical):', cacheError);
+    }
   } finally {
     await cursor.close();
   }
