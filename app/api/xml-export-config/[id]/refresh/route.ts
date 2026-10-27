@@ -470,6 +470,20 @@ export async function POST(
       return NextResponse.json({ error: 'Configuration not found' }, { status: 404 });
     }
 
+    // Перевіряємо наявність активних посилань перед генерацією
+    const activeLinks = await db.collection('xmlExportLinks').find({
+      configId: id,
+      active: true,
+    }).toArray();
+
+    if (activeLinks.length === 0) {
+      return NextResponse.json({
+        success: false,
+        error: 'NO_ACTIVE_LINKS',
+        message: 'Немає активних посилань для маркетплейсів. Створіть посилання в меню "Посилання для маркетплейсів" перед генерацією XML.',
+      }, { status: 400 });
+    }
+
     const existing = await db.collection('xmlExportJobs').findOne({
       configId: id,
       status: { $in: ['queued', 'running'] },

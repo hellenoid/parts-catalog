@@ -54,7 +54,7 @@ async function generateXmlForConfig(
   db: Db,
   config: any,
   forceRefresh: boolean
-): Promise<{ status: string; configId: string; configName: string; error?: string; url?: string; size?: number; totalItems?: number }> {
+): Promise<{ status: string; configId: string; configName: string; error?: string; url?: string; size?: number; totalItems?: number; reason?: string }> {
   const configId = String(config._id);
   const configName = config.name || 'unnamed';
 
@@ -280,6 +280,21 @@ async function main() {
       if (!config) {
         throw new Error(`Configuration not found: ${CONFIG_ID}`);
       }
+
+      // Перевіряємо наявність активних посилань для конкретного конфігу
+      const activeLinks = await db.collection('xmlExportLinks').find({
+        configId: CONFIG_ID,
+        active: true,
+      }).toArray();
+
+      if (activeLinks.length === 0) {
+        console.log(`[github-actions] Skipping config ${CONFIG_ID} - no active links found`);
+        console.log('\n=== Summary ===');
+        console.log(`${config.name || 'unnamed'}: skipped (no active links)`);
+        console.log('\nTotal: 0 success, 0 errors, 1 skipped');
+        return;
+      }
+
       configsToProcess = [config];
     } else {
       // Generate all configs with active links
@@ -287,6 +302,14 @@ async function main() {
         .collection('xmlExportLinks')
         .find({ active: true })
         .toArray();
+
+      if (links.length === 0) {
+        console.log('[github-actions] No active links found, skipping all configs');
+        console.log('\n=== Summary ===');
+        console.log('No configurations to process (no active links)');
+        console.log('\nTotal: 0 success, 0 errors, 0 skipped');
+        return;
+      }
 
       const uniqueConfigIds = new Set(links.map((link) => link.configId));
       configsToProcess = await db
@@ -320,6 +343,8 @@ async function main() {
         console.log(`  Items: ${result.totalItems}`);
       } else if (result.status === 'error') {
         console.log(`  Error: ${result.error}`);
+      } else if (result.status === 'skipped' && result.reason === 'no_active_links') {
+        console.log(`  Reason: No active links found`);
       }
     }
 

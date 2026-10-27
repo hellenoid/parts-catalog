@@ -598,6 +598,13 @@ export default function XmlExportConfigPage() {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
+        // Спеціальна обробка для помилки відсутності посилань
+        if (data.error === 'NO_ACTIVE_LINKS') {
+          showNotification(data.message || 'Створіть посилання для маркетплейсів перед генерацією XML', 'warning', 8000);
+          // Автоматично відкриваємо діалог посилань
+          handleOpenLinksDialog(id);
+          return;
+        }
         showNotification(data.details || data.error || 'Не вдалося запустити оновлення', 'error');
         return;
       }

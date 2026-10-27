@@ -34,7 +34,7 @@ jobs:
         cache: 'npm'
 
     - name: Install dependencies
-      run: npm install
+      run: npm ci
 
     - name: Generate XML feeds
       run: NODE_OPTIONS=--max-old-space-size=4096 npm run generate-xml-feeds
