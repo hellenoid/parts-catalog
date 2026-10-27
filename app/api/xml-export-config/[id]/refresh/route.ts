@@ -394,7 +394,7 @@ export async function GET(
     const job = await db
       .collection('xmlExportJobs')
       .find({ configId: id })
-      .sort({ createdAt: -1, updatedAt: -1 })
+      .sort({ finishedAt: -1, createdAt: -1, updatedAt: -1 })
       .limit(1)
       .next();
 

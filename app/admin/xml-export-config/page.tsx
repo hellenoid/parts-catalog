@@ -311,6 +311,7 @@ export default function XmlExportConfigPage() {
     let cancelled = false;
     let timer: number | null = null;
     let visibilityTimer: number | null = null;
+    let forceRefreshTimer: number | null = null;
 
     const isActive = (job: XmlRefreshJob | null | undefined) =>
       job?.status === 'queued' || job?.status === 'running';
@@ -348,10 +349,24 @@ export default function XmlExportConfigPage() {
 
       if (cancelled) return;
 
+      // Перевіряємо, чи змінилися джоби
+      let hasChanges = false;
       setRefreshJobs((prev) => {
         const next = { ...prev };
         entries.forEach((entry) => {
-          if (entry) next[entry.id] = entry.job;
+          if (entry) {
+            const prevJob = prev[entry.id];
+            const newJob = entry.job;
+            // Порівнюємо по _id або finishedAt
+            if (!prevJob && newJob) {
+              hasChanges = true;
+            } else if (prevJob && newJob && prevJob._id !== newJob._id) {
+              hasChanges = true;
+            } else if (prevJob && newJob && prevJob.finishedAt !== newJob.finishedAt) {
+              hasChanges = true;
+            }
+            next[entry.id] = entry.job;
+          }
         });
         return next;
       });
@@ -370,11 +385,20 @@ export default function XmlExportConfigPage() {
         // Немає активного оновлення — оновлюємо кожні 30 секунд при видимості вікна
         if (!document.hidden) {
           visibilityTimer = window.setTimeout(() => {
+            console.log('[xml-status] Periodic refresh (30s)');
             void loadStatuses({ onlyActive: false });
           }, 30000);
         }
       }
     };
+
+    // Примусове оновлення кожні 60 секунд для отримання джобів від GitHub Actions
+    const forceRefreshTimer = window.setInterval(() => {
+      if (!cancelled && !document.hidden) {
+        console.log('[xml-status] Force refresh (60s)');
+        void loadStatuses({ onlyActive: false });
+      }
+    }, 60000);
 
     bumpStatusPollRef.current = () => {
       if (timer) window.clearTimeout(timer);
@@ -387,19 +411,34 @@ export default function XmlExportConfigPage() {
       if (!document.hidden && !cancelled) {
         if (timer) window.clearTimeout(timer);
         if (visibilityTimer) window.clearTimeout(visibilityTimer);
+        console.log('[xml-status] Window focused, refreshing statuses');
+        void loadStatuses({ onlyActive: false });
+      }
+    };
+
+    // Оновлюємо при поверненні фокусу на вікно
+    const handleFocus = () => {
+      if (!cancelled) {
+        if (timer) window.clearTimeout(timer);
+        if (visibilityTimer) window.clearTimeout(visibilityTimer);
+        console.log('[xml-status] Window focused, refreshing statuses');
         void loadStatuses({ onlyActive: false });
       }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleFocus);
 
+    console.log('[xml-status] Initial load of statuses');
     void loadStatuses({ onlyActive: false });
 
     return () => {
       cancelled = true;
       if (timer) window.clearTimeout(timer);
       if (visibilityTimer) window.clearTimeout(visibilityTimer);
+      if (forceRefreshTimer) window.clearInterval(forceRefreshTimer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleFocus);
     };
     // configs у closure оновлюється разом із configIdsKey
     // eslint-disable-next-line react-hooks/exhaustive-deps
