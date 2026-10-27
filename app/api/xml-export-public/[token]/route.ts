@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '../../../lib/mongodb';
 import { ObjectId } from 'mongodb';
-import {
-  generateXmlExport,
-  XmlExportColdCacheError,
-} from '../../lib/xml-export-generator';
+import { Readable } from 'stream';
+import { createWriteStream, promises as fs } from 'fs';
+import { pipeline } from 'stream/promises';
+import { generateXmlStream } from '../../lib/xml-stream-generator';
 import { getXmlFileUrl } from '../../lib/blob-storage';
 
 export const maxDuration = 300; // 5 хвилин (максимум для hobby плану Vercel)
@@ -19,7 +19,6 @@ function buildFeedHeaders(opts: {
   generatedAt: number;
   dataVersion: string;
   etag: string;
-  previewLimit?: number;
 }) {
   return {
     'Content-Type': 'application/xml; charset=utf-8',
@@ -32,17 +31,10 @@ function buildFeedHeaders(opts: {
     'X-XML-Cache': opts.fromCache ? (opts.stale ? 'STALE' : 'HIT') : 'MISS',
     'X-XML-Generated-At': new Date(opts.generatedAt).toISOString(),
     'X-XML-Data-Version': opts.dataVersion,
-    ...(opts.previewLimit ? { 'X-XML-Preview-Limit': String(opts.previewLimit) } : {}),
   };
 }
 
-function parsePreviewLimit(req: Request): number | undefined {
-  const raw = new URL(req.url).searchParams.get('limit');
-  if (!raw) return undefined;
-  const n = parseInt(raw, 10);
-  if (!Number.isFinite(n) || n < 1) return undefined;
-  return Math.min(n, 2000);
-}
+
 
 async function resolveFeed(token: string) {
   const db = await connectToDatabase();
@@ -83,11 +75,12 @@ async function resolveFeed(token: string) {
   return { db, link, config, activeJob };
 }
 
-function isColdCacheError(error: unknown): boolean {
-  return (
-    error instanceof XmlExportColdCacheError ||
-    (error instanceof Error && error.name === 'XmlExportColdCacheError')
-  );
+/**
+ * Helper: конвертує Node.js Readable stream в файл (для уникнення вичерпання пам'яті)
+ */
+async function streamToFile(stream: Readable, filePath: string): Promise<void> {
+  const writeStream = createWriteStream(filePath);
+  await pipeline(stream, writeStream);
 }
 
 function coldCacheResponse(req: Request) {
@@ -106,17 +99,21 @@ function coldCacheResponse(req: Request) {
   </style>
 </head>
 <body>
-  <h1>Повний XML ще не в кеші</h1>
-  <p>Для швидкого перегляду додайте до URL параметр, наприклад:</p>
-  <p><code>?limit=100</code></p>
-  <p>Або в адмінці натисніть «Відкрити прев'ю» / зробіть «Оновити → Увесь каталог» для повного фіду маркетплейсу.</p>
+  <h1>XML ще не готовий</h1>
+  <p>Повний фід потрібно згенерувати через:</p>
+  <ul>
+    <li>GitHub Actions (автоматично кожні 30 хвилин)</li>
+    <li>Кнопку "Оновити XML (увесь каталог)" в адмінці</li>
+    <li>Кнопку "Генерувати всі фіди" в адмінці</li>
+  </ul>
+  <p>Або додайте <code>?refresh=1</code> до URL для примусового оновлення.</p>
 </body>
 </html>`;
     return new NextResponse(html, {
       status: 503,
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
-        'Retry-After': '20',
+        'Retry-After': '60',
         'Cache-Control': 'no-store',
       },
     });
@@ -124,7 +121,7 @@ function coldCacheResponse(req: Request) {
 
   const body = `<?xml version="1.0" encoding="UTF-8"?>
 <error>
-  <message>Full XML cache is cold. Use ?limit=100 for quick preview, or run full catalog refresh in admin.</message>
+  <message>XML needs to be generated first. Use GitHub Actions or "Update XML" button in admin, or add ?refresh=1 to force generation.</message>
   <code>CACHE_BUILDING</code>
 </error>
 `;
@@ -160,16 +157,14 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
   >;
 
   const forceRefresh = new URL(req.url).searchParams.get('refresh') === '1';
-  const previewLimit = parsePreviewLimit(req);
-  const isPreview = Boolean(previewLimit);
 
-  console.log(`[public-feed] token=${token.slice(0, 8)}... configId=${config._id} isPreview=${isPreview} forceRefresh=${forceRefresh} previewLimit=${previewLimit} activeJob=${activeJob ? 'yes' : 'no'}`);
+  console.log(`[public-feed] START token=${token.slice(0, 8)}... configId=${config._id} configName=${config.name} forceRefresh=${forceRefresh} activeJob=${activeJob ? 'yes' : 'no'}`);
 
   const configIdStr = String(config._id);
   const configName = config.name || 'unnamed';
 
-  // Для повного фіду (не прев'ю) спочатку пробуємо отримати з Blob Storage
-  if (!isPreview && !forceRefresh) {
+  // Спочатку пробуємо отримати з Blob Storage
+  if (!forceRefresh) {
     console.log(`[public-feed] Attempting to fetch from Blob Storage for configId=${configIdStr}, configName=${configName}`);
     const blobResult = await getXmlFileUrl(configIdStr, configName);
     if (blobResult) {
@@ -177,7 +172,7 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
       const configUpdatedAt = config.updatedAt ? new Date(config.updatedAt).getTime() : 0;
       const fileGeneratedAt = blobResult.metadata.generatedAt;
 
-      // Також перевіряємо, чи збігаються налаштування фільтрів (для запобігання використання застарілого кешу)
+      // Також перевіряємо, чи збігаються налаштування фільтрів
       const configOnlyInStock = config.onlyInStock || false;
       const configSkipZeroPrice = config.skipZeroPrice || false;
       const metadataOnlyInStock = blobResult.metadata.onlyInStock || false;
@@ -192,7 +187,7 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
       } else {
         console.log(`[public-feed] Serving from Blob Storage: ${blobResult.url}`);
 
-        // Отримуємо вміст файлу без додаткових заголовків кешування
+        // Отримуємо вміст файлу
         const blobResponse = await fetch(blobResult.url);
         if (blobResponse.ok) {
           const xmlContent = await blobResponse.text();
@@ -248,24 +243,38 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
         }
       }
     } else {
-      console.log(`[public-feed] No valid file found in Blob Storage, falling back to MongoDB cache/generation`);
+      console.log(`[public-feed] No valid file found in Blob Storage`);
     }
   }
 
-  // Fallback до старої логіки для прев'ю або якщо файл не знайдено
-  // Якщо є активний джоб генерации, не використовуємо stale-while-revalidate
-  const hasActiveJob = activeJob !== null;
+  // Якщо файлу немає в Blob Storage - повертаємо 503
+  // Генерація має відбуватися через GitHub Actions або кнопку "Оновити XML"
+  if (!forceRefresh) {
+    console.log(`[public-feed] No Blob file found, returning 503 - XML needs to be generated first`);
+    return coldCacheResponse(req);
+  }
 
-  // Прев'ю (?limit=N) — завжди швидка свіжа вибірка, без cold-блокування
-  // Повний фід — кеш / SWR; якщо кешу немає — генеруємо на місці (без backgroundIfCold для локального розроблення)
-  const result = await generateXmlExport(db, config, previewLimit, {
-    forceRefresh: isPreview || forceRefresh,
-    staleWhileRevalidate: !isPreview && !forceRefresh && !hasActiveJob, // Не використовуємо stale, якщо є активний джоб
-    backgroundIfCold: false, // Генеруємо на місці замість 503
-    cacheOnly: false, // Завжди генеруємо, не тільки читати кеш
+  // forceRefresh - генеруємо на місці з тимчасовим файлом
+  const { stream, metadata } = await generateXmlStream(db, {
+    config,
+    onProgress: (processed: number, total: number) => {
+      console.log(`[public-feed] Progress: ${processed}/${total}`);
+    },
   });
 
-  console.log(`[public-feed-result] token=${token.slice(0, 8)}... fromCache=${result.fromCache} stale=${result.stale} bytes=${Buffer.byteLength(result.xml)}`);
+  // Записуємо stream в тимчасовий файл
+  const tempFilePath = `/tmp/xml-public-${token.slice(0, 8)}.xml`;
+  await streamToFile(stream, tempFilePath);
+  const xmlContent = await fs.readFile(tempFilePath, 'utf-8');
+
+  // Очищаємо тимчасовий файл
+  try {
+    await fs.unlink(tempFilePath);
+  } catch (error) {
+    console.warn(`[public-feed] Failed to delete temp file: ${tempFilePath}`);
+  }
+
+  console.log(`[public-feed-result] token=${token.slice(0, 8)}... bytes=${Buffer.byteLength(xmlContent)} items=${metadata.totalItems}`);
 
   // Транслітерація українських літер для імені файлу
   const transliterate = (text: string): string => {
@@ -292,17 +301,15 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
     .replace(/[^a-zA-Z0-9_\-\s]/g, '_')
     .replace(/\s+/g, '_')
     .trim();
-  const fileBase = isPreview ? `${safeName}_preview_${previewLimit}` : safeName;
-  const etag = `"${result.dataVersion}-${result.generatedAt}-${previewLimit || 'full'}"`;
+  const etag = `"${metadata.dataVersion}-${metadata.generatedAt}-full"`;
 
   const headers = buildFeedHeaders({
-    safeName: fileBase,
-    fromCache: result.fromCache,
-    stale: result.stale,
-    generatedAt: result.generatedAt,
-    dataVersion: result.dataVersion,
+    safeName,
+    fromCache: false,
+    stale: false,
+    generatedAt: metadata.generatedAt,
+    dataVersion: metadata.dataVersion,
     etag,
-    previewLimit,
   });
 
   if (!withBody) {
@@ -326,7 +333,6 @@ export async function HEAD(
   try {
     return await handleFeed(req, token, false);
   } catch (error) {
-    if (isColdCacheError(error)) return coldCacheResponse(req);
     console.error('Error in public XML HEAD:', error);
     return NextResponse.json({ error: 'Error generating XML' }, { status: 500 });
   }
@@ -340,7 +346,6 @@ export async function GET(
   try {
     return await handleFeed(req, token, true);
   } catch (error) {
-    if (isColdCacheError(error)) return coldCacheResponse(req);
     console.error('Error generating public XML export:', error);
     const details = error instanceof Error ? error.message : 'Unknown error';
     return NextResponse.json({ error: 'Error generating XML', details }, { status: 500 });
