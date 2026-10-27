@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.15.109",
+  "version": "2.15.110",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
@@ -36,7 +36,6 @@
     "@aws-sdk/client-s3": "^3.982.0",
     "@aws-sdk/s3-request-presigner": "^3.982.0",
     "@dnd-kit/core": "^6.3.1",
-    "@vercel/blob": "^1.1.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@emotion/react": "^11.14.0",
@@ -55,6 +54,7 @@
     "@types/react-window": "^1.8.8",
     "@types/winston": "^2.4.4",
     "@uiw/react-md-editor": "^4.0.11",
+    "@vercel/blob": "^1.1.1",
     "@zxing/library": "^0.21.3",
     "axios": "^1.18.0",
     "bcryptjs": "^3.0.3",
@@ -82,7 +82,7 @@
     "mongodb": "7.1.0",
     "mongoose": "^9.2.4",
     "next": "^16.4.0",
-    "next-cloudinary": "^6.17.5",
+    "next-cloudinary": "^7.0.0",
     "node-cron": "^4.2.1",
     "node-fetch": "^2.7.0",
     "papaparse": "^5.5.3",
