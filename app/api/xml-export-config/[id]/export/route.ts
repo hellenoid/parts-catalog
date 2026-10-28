@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '../../../../lib/mongodb';
 import { ObjectId } from 'mongodb';
-import { generateXmlExport } from '../../../lib/xml-export-generator';
+import { getXmlFileUrl } from '../../../lib/blob-storage';
 
-export const maxDuration = 300; // 5 хвилин (максимум для hobby плану Vercel)
+export const maxDuration = 60; // 1 хвилина для завантаження з Blob Storage
 export const runtime = 'nodejs';
 
 export async function GET(
@@ -28,36 +28,29 @@ export async function GET(
       return NextResponse.json({ error: 'Configuration not found' }, { status: 404 });
     }
 
-    const { searchParams } = new URL(req.url);
-    const forceRefresh = searchParams.get('refresh') === '1';
-    const warmOnly = searchParams.get('warm') === '1';
-    const limitRaw = searchParams.get('limit');
-    let limit: number | undefined;
-    if (limitRaw) {
-      const n = parseInt(limitRaw, 10);
-      if (!Number.isFinite(n) || n < 1) {
-        return NextResponse.json({ error: 'Invalid limit' }, { status: 400 });
-      }
-      limit = Math.min(n, 2000);
+    const configIdStr = String(config._id);
+    const configName = config.name || 'unnamed';
+
+    // Пробуємо отримати готовий фід з Blob Storage
+    const blobResult = await getXmlFileUrl(configIdStr, configName);
+
+    if (!blobResult) {
+      return NextResponse.json(
+        { error: 'Фід ще не згенеровано. Натисніть "Оновити XML" для генерації.' },
+        { status: 404 }
+      );
     }
 
-    // warm=1 — лише кеш, без генерації
-    if (warmOnly) {
-      const result = await generateXmlExport(db, config, limit, {
-        cacheOnly: true,
-      });
-      return NextResponse.json({
-        ok: true,
-        fromCache: result.fromCache,
-        skipped: Boolean(result.skipped),
-        bytes: result.xml ? Buffer.byteLength(result.xml) : 0,
-        generatedAt: new Date(result.generatedAt).toISOString(),
-      });
+    // Завантажуємо вміст файлу з Blob Storage
+    const blobResponse = await fetch(blobResult.url);
+    if (!blobResponse.ok) {
+      return NextResponse.json(
+        { error: 'Не вдалося завантажити фід з Blob Storage' },
+        { status: 500 }
+      );
     }
 
-    const { xml, fromCache, generatedAt } = await generateXmlExport(db, config, limit, {
-      forceRefresh: forceRefresh || limit !== undefined, // Прев'ю завжди свіже
-    });
+    const xmlContent = await blobResponse.text();
 
     // Транслітерація українських літер для імені файлу
     const transliterate = (text: string): string => {
@@ -80,27 +73,27 @@ export async function GET(
       return text.split('').map(char => ukToEn[char] || char).join('');
     };
 
-    const safeName = transliterate(String(config.name || 'export'))
+    const safeName = transliterate(configName)
       .replace(/[^a-zA-Z0-9_\-\s]/g, '_')
       .replace(/\s+/g, '_')
       .trim();
-    const fileName = limit ? `${safeName}_preview_${limit}.xml` : `${safeName}.xml`;
+    const fileName = `${safeName}.xml`;
 
-    return new NextResponse(xml, {
+    return new NextResponse(xmlContent, {
       headers: {
         'Content-Type': 'application/xml; charset=utf-8',
         'Content-Disposition': `attachment; filename="${fileName}"`,
         'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
         Pragma: 'no-cache',
         Expires: '0',
-        'X-XML-Cache': fromCache ? 'HIT' : 'MISS',
-        'X-XML-Generated-At': new Date(generatedAt).toISOString(),
-        ...(limit ? { 'X-XML-Preview-Limit': String(limit) } : {}),
+        'X-XML-Generated-At': new Date(blobResult.metadata.generatedAt).toISOString(),
+        'X-XML-Data-Version': blobResult.metadata.dataVersion,
+        'X-XML-Items': String(blobResult.metadata.totalItems),
       },
     });
   } catch (error) {
-    console.error('Error generating XML export:', error);
+    console.error('Error downloading XML from Blob Storage:', error);
     const details = error instanceof Error ? error.message : 'Unknown error';
-    return NextResponse.json({ error: 'Error generating XML', details }, { status: 500 });
+    return NextResponse.json({ error: 'Error downloading XML', details }, { status: 500 });
   }
 }

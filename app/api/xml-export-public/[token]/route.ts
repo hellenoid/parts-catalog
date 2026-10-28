@@ -303,12 +303,7 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
   console.log(`[public-feed] Attempting to fetch from Blob Storage for configId=${configIdStr}, configName=${configName}`);
   const blobResult = await getXmlFileUrl(configIdStr, configName);
   if (blobResult) {
-    // Перевіряємо, чи конфігурація новіша за файл
-    const configUpdatedAt = config.updatedAt ? new Date(config.updatedAt).getTime() : 0;
-    const fileGeneratedAt = blobResult.metadata.generatedAt;
-    const fileAge = Date.now() - fileGeneratedAt;
-
-    // Також перевіряємо, чи збігаються налаштування фільтрів
+    // Перевіряємо, чи збігаються налаштування фільтрів
     const configOnlyInStock = Boolean(config.onlyInStock);
     const configSkipZeroPrice = Boolean(config.skipZeroPrice);
     const metadataOnlyInStock = Boolean(blobResult.metadata.onlyInStock);
@@ -317,28 +312,10 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
     const filtersChanged = configOnlyInStock !== metadataOnlyInStock || configSkipZeroPrice !== metadataSkipZeroPrice;
 
     console.log(`[public-feed] Filter comparison: configOnlyInStock=${configOnlyInStock}, metadataOnlyInStock=${metadataOnlyInStock}, configSkipZeroPrice=${configSkipZeroPrice}, metadataSkipZeroPrice=${metadataSkipZeroPrice}, filtersChanged=${filtersChanged}`);
-    console.log(`[public-feed] File age: ${Math.floor(fileAge / 1000)}s (${Math.floor(fileAge / 60000)}min)`);
 
-    // Перевіряємо версію даних - якщо змінилася, файл застарів
-    const currentDataVersion = await getDataVersion(db);
-    const dataVersionChanged = blobResult.metadata.dataVersion !== currentDataVersion;
-
-    console.log(`[public-feed] Data version check: blob=${blobResult.metadata.dataVersion.slice(0, 30)}..., current=${currentDataVersion.slice(0, 30)}..., changed=${dataVersionChanged}`);
-
-    // Файл вважається застарілим якщо:
-    // 1. Змінилися фільтри конфігурації
-    // 2. Конфігурація оновлена після генерації файлу
-    // 3. Файл старший за 10 хвилин І dataVersion змінилася
-    const FILE_FRESHNESS_MS = 10 * 60 * 1000; // 10 хвилин
-    const fileIsStale = fileAge > FILE_FRESHNESS_MS;
-    const needsRegeneration = filtersChanged || configUpdatedAt > fileGeneratedAt || (fileIsStale && dataVersionChanged);
-
-    if (needsRegeneration) {
-      const reasons = [];
-      if (filtersChanged) reasons.push('filters changed');
-      else if (configUpdatedAt > fileGeneratedAt) reasons.push('config updated');
-      if (fileIsStale && dataVersionChanged) reasons.push('file stale and data version changed');
-      console.log(`[public-feed] File outdated: ${reasons.join(', ')}, triggering regeneration`);
+    // Якщо фільтри змінилися — тригеримо перегенерацію в фоні, але повертаємо існуючий файл
+    if (filtersChanged) {
+      console.log(`[public-feed] Filters changed, triggering regeneration in background`);
 
       // Якщо немає активного джоба, запускаємо генерацію в фоні
       if (!activeJob) {
@@ -348,17 +325,9 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
       } else {
         console.log(`[public-feed] Active job exists, will wait for completion`);
       }
+    }
 
-      // Якщо файл молодший за 10 хвилин, повертаємо його з попередженням
-      // Якщо старший - повертаємо 503
-      if (!fileIsStale) {
-        console.log(`[public-feed] Serving from Blob Storage (with regeneration scheduled): ${blobResult.url}`);
-      } else {
-        console.log(`[public-feed] File too old, returning 503`);
-        return coldCacheResponse(req);
-      }
-    } else {
-      console.log(`[public-feed] Serving from Blob Storage: ${blobResult.url}`);
+    console.log(`[public-feed] Serving from Blob Storage: ${blobResult.url}`);
 
       // Отримуємо вміст файлу
       const blobResponse = await fetch(blobResult.url);

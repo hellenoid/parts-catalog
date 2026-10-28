@@ -47,11 +47,10 @@ export interface StoredXmlFile {
 }
 
 const BLOB_PREFIX = 'xml-feeds/';
-const CACHE_TTL_MS = 60 * 60 * 1000; // 1 година (оскільки оновлюється кожні 30 хв)
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 хвилин (для частішого оновлення при зміні даних)
 
 /**
  * Генерує унікальний ім'я файлу для XML фіду
- * Не використовує версіонування в імені файлів для сумісності
  */
 export function getBlobPathname(configId: string, configName: string): string {
   const safeName = configName
@@ -108,6 +107,12 @@ export async function storeXmlFile(
       metadata: fullMetadata as Record<string, any>,
       // Вимикаємо кешування на рівні Blob Storage та CDN
       cacheControlMaxAge: 0,
+      // Додаємо заголовки для кешування
+      headers: {
+        'Cache-Control': 'no-cache, no-store, must-revalidate, max-age=0',
+        'Pragma': 'no-cache',
+        'Expires': '0',
+      },
     });
 
     console.log(`[blob-store] Stored successfully: ${blob.url}, size: ${blob.size} bytes`);

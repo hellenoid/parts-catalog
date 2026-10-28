@@ -59,13 +59,10 @@ import {
   OpenInNew as OpenInNewIcon,
   Cancel as CancelIcon,
   Clear as ClearIcon,
-  Preview as PreviewIcon,
   CloudUpload as CloudUploadIcon,
   ArrowUpward as ArrowUpwardIcon,
   ArrowDownward as ArrowDownwardIcon,
 } from '@mui/icons-material';
-
-const XML_PREVIEW_LIMITS = [50, 100, 500] as const;
 
 interface FieldMapping {
   targetField: string;
@@ -272,7 +269,6 @@ export default function XmlExportConfigPage() {
   const [marketplaceTemplates, setMarketplaceTemplates] = useState<MarketplaceTemplate[]>([]);
   const [openTemplateDialog, setOpenTemplateDialog] = useState(false);
   const [downloadingXml, setDownloadingXml] = useState<string | null>(null);
-  const [downloadProgressSec, setDownloadProgressSec] = useState(0);
   const [downloadingConfigName, setDownloadingConfigName] = useState('');
   const [refreshJobs, setRefreshJobs] = useState<Record<string, XmlRefreshJob | null>>({});
   /** null = легка перевірка всіх; інакше полімо лише ці id (активне оновлення) */
@@ -330,6 +326,8 @@ export default function XmlExportConfigPage() {
           ? configs.filter((c) => c._id && onlyIds.includes(c._id))
           : configs;
 
+      console.log(`[xml-status] Loading statuses for ${targets.length} configs, onlyActive=${opts?.onlyActive}`);
+
       const entries = await Promise.all(
         targets.map(async (config) => {
           if (!config._id) return null;
@@ -340,7 +338,9 @@ export default function XmlExportConfigPage() {
             );
             if (!response.ok) return { id: config._id, job: null };
             const data = await response.json();
-            return { id: config._id, job: (data.job as XmlRefreshJob | null) || null };
+            const job = (data.job as XmlRefreshJob | null) || null;
+            console.log(`[xml-status] Config ${config._id}: job=${job ? job.status : 'null'}, finishedAt=${job?.finishedAt}`);
+            return { id: config._id, job };
           } catch {
             return { id: config._id, job: null };
           }
@@ -360,10 +360,13 @@ export default function XmlExportConfigPage() {
             // Порівнюємо по _id або finishedAt
             if (!prevJob && newJob) {
               hasChanges = true;
+              console.log(`[xml-status] Config ${entry.id}: new job added`);
             } else if (prevJob && newJob && prevJob._id !== newJob._id) {
               hasChanges = true;
+              console.log(`[xml-status] Config ${entry.id}: job changed (${prevJob._id} -> ${newJob._id})`);
             } else if (prevJob && newJob && prevJob.finishedAt !== newJob.finishedAt) {
               hasChanges = true;
+              console.log(`[xml-status] Config ${entry.id}: finishedAt changed`);
             }
             next[entry.id] = entry.job;
           }
@@ -837,9 +840,8 @@ export default function XmlExportConfigPage() {
 
       const durationText = duration > 0 ? ` (${formatDuration(duration)})` : '';
       const bytesText = job.bytes ? ` | ${(job.bytes / 1024 / 1024).toFixed(1)} MB` : '';
-      const sourceText = job.source ? ` (${job.source === 'github-actions' ? 'GitHub Actions' : job.source === 'admin-manual' ? 'Адмінка (всі)' : job.source === 'admin-refresh' ? 'Адмінка (оновити)' : 'Авто'})` : '';
       return {
-        label: when ? `Фід згенеровано: ${when}${durationText}${bytesText}${sourceText}` : 'Фід згенеровано',
+        label: when ? `Фід згенеровано: ${when}${durationText}${bytesText}` : 'Фід згенеровано',
         color: 'success' as const,
         canCancel: false
       };
@@ -850,24 +852,15 @@ export default function XmlExportConfigPage() {
     return null;
   };
 
-  const handleDownloadXml = async (id: string, configName?: string, limit?: number) => {
+  const handleDownloadXml = async (id: string, configName?: string) => {
     setDownloadMenu(null);
     setDownloadingXml(id);
-    setDownloadingConfigName(
-      limit ? `${configName || 'export'} (прев'ю ${limit})` : configName || 'export'
-    );
-    setDownloadProgressSec(0);
-
-    const startedAt = Date.now();
-    const timer = window.setInterval(() => {
-      setDownloadProgressSec(Math.floor((Date.now() - startedAt) / 1000));
-    }, 1000);
+    setDownloadingConfigName(configName || 'export');
 
     abortControllerRef.current = new AbortController();
 
     try {
-      const qs = limit ? `?limit=${limit}` : '';
-      const response = await fetch(`/api/xml-export-config/${id}/export${qs}`, {
+      const response = await fetch(`/api/xml-export-config/${id}/export`, {
         signal: abortControllerRef.current.signal
       });
       if (!response.ok) {
@@ -888,9 +881,7 @@ export default function XmlExportConfigPage() {
       const blob = await response.blob();
       const disposition = response.headers.get('Content-Disposition') || '';
       const fileNameMatch = disposition.match(/filename="?([^"]+)"?/i);
-      const fileName =
-        fileNameMatch?.[1] ||
-        (limit ? `${configName || 'export'}_preview_${limit}.xml` : `${configName || 'export'}.xml`);
+      const fileName = fileNameMatch?.[1] || `${configName || 'export'}.xml`;
 
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -901,16 +892,7 @@ export default function XmlExportConfigPage() {
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
 
-      const fromCache = response.headers.get('X-XML-Cache') === 'HIT';
-      const previewLimit = response.headers.get('X-XML-Preview-Limit');
-      showNotification(
-        previewLimit
-          ? `Прев'ю XML завантажено (${previewLimit} товарів)`
-          : fromCache
-            ? 'XML завантажено з кешу'
-            : 'XML файл успішно завантажено',
-        'success'
-      );
+      showNotification('XML файл успішно завантажено', 'success');
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') {
         showNotification('Завантаження скасовано', 'info');
@@ -918,17 +900,18 @@ export default function XmlExportConfigPage() {
         showNotification('Помилка завантаження XML', 'error');
       }
     } finally {
-      window.clearInterval(timer);
       setDownloadingXml(null);
-      setDownloadProgressSec(0);
       setDownloadingConfigName('');
       abortControllerRef.current = null;
     }
   };
 
   const handleCancelDownload = () => {
+    setDownloadingXml(null);
+    setDownloadingConfigName('');
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
+      abortControllerRef.current = null;
     }
   };
 
@@ -2203,7 +2186,7 @@ export default function XmlExportConfigPage() {
           </DialogActions>
         </Dialog>
 
-        {/* Діалог очікування генерації/завантаження XML */}
+        {/* Діалог завантаження XML */}
         <Dialog
           open={!!downloadingXml}
           PaperProps={{ sx: { minWidth: 360, textAlign: 'center', p: 1 } }}
@@ -2214,19 +2197,8 @@ export default function XmlExportConfigPage() {
               <CircularProgress size={48} />
               <Typography variant="body1">
                 {downloadingConfigName
-                  ? `Готуємо файл «${downloadingConfigName}»…`
-                  : 'Готуємо XML файл…'}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                Не закривайте й не залишайте цю сторінку.
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {downloadProgressSec < 60
-                  ? `Минуло ${downloadProgressSec} с`
-                  : `Минуло ${Math.floor(downloadProgressSec / 60)} хв ${downloadProgressSec % 60} с`}
-                {downloadProgressSec >= 15
-                  ? ' — перша генерація може зайняти 1–2 хвилини'
-                  : ''}
+                  ? `Завантажуємо файл «${downloadingConfigName}»…`
+                  : 'Завантажуємо XML файл…'}
               </Typography>
             </Box>
           </DialogContent>
@@ -2299,10 +2271,6 @@ export default function XmlExportConfigPage() {
           open={Boolean(downloadMenu)}
           onClose={() => setDownloadMenu(null)}
         >
-          <MenuItem disabled>
-            <ListItemText primary="Завантажити XML" secondary={downloadMenu?.name} />
-          </MenuItem>
-          <Divider />
           <MenuItem
             onClick={() =>
               downloadMenu && handleDownloadXml(downloadMenu.id, downloadMenu.name)
@@ -2311,24 +2279,8 @@ export default function XmlExportConfigPage() {
             <ListItemIcon>
               <DownloadIcon fontSize="small" />
             </ListItemIcon>
-            <ListItemText primary="Увесь каталог" secondary="Повний файл (може зайняти час)" />
+            <ListItemText primary="Завантажити XML" secondary={downloadMenu?.name} />
           </MenuItem>
-          {XML_PREVIEW_LIMITS.map((limit) => (
-            <MenuItem
-              key={`download-${limit}`}
-              onClick={() =>
-                downloadMenu && handleDownloadXml(downloadMenu.id, downloadMenu.name, limit)
-              }
-            >
-              <ListItemIcon>
-                <PreviewIcon fontSize="small" />
-              </ListItemIcon>
-              <ListItemText
-                primary={`Прев'ю: перші ${limit}`}
-                secondary="Щоб подивитись структуру і поля"
-              />
-            </MenuItem>
-          ))}
         </Menu>
       </Box>
     </Container>
