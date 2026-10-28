@@ -96,13 +96,14 @@ export async function generateXmlStream(
       console.log(`[xml-stream] Starting generation for ${totalItems} items, OE map size: ${oePartsMap.size}`);
 
       // Створюємо курсор для streaming
-      // Сортуємо по createdAt (новіші товари першими) або _id як fallback
-      // Використовуємо updatedAt, якщо є, інакше createdAt, інакше _id
+      // Сортуємо по itemNumber (вищий номер = свіжіший товар)
+      // Додаємо allowDiskUse для обробки великих наборів даних
       const cursor = db.collection(partsCollection).find(filter, {
         projection,
         batchSize: BATCH_SIZE,
-        sort: { updatedAt: -1, createdAt: -1, _id: -1 },
+        sort: { itemNumber: -1 },
         maxTimeMS: 600000, // 10 хвилин максимальний час виконання курсора
+        allowDiskUse: true, // Дозволяє external sorting для великих наборів даних
       });
 
       let processed = 0;
