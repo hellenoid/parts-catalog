@@ -105,14 +105,8 @@ export async function storeXmlFile(
       access: 'public',
       addRandomSuffix: false,
       metadata: fullMetadata as Record<string, any>,
-      // Вимикаємо кешування на рівні Blob Storage та CDN
+      // Вимикаємо кешування на рівні Blob Storage
       cacheControlMaxAge: 0,
-      // Додаємо заголовки для кешування
-      headers: {
-        'Cache-Control': 'no-cache, no-store, must-revalidate, max-age=0',
-        'Pragma': 'no-cache',
-        'Expires': '0',
-      },
     });
 
     console.log(`[blob-store] Stored successfully: ${blob.url}, size: ${blob.size} bytes`);
