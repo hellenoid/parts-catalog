@@ -6803,6 +6803,13 @@ const CatalogPageContent = () => {
 
   // Функція для запуску ручної синхронізації
   const handleManualSync = async (force: boolean = false) => {
+    // Перевіряємо, чи налаштовано URL перед запуском
+    if (!syncSettings.sheetUrl || syncSettings.sheetUrl.trim() === '') {
+      showNotification('URL для синхронізації не налаштовано. Будь ласка, налаштуйте його в налаштуваннях синхронізації.', 'error');
+      setSyncSettingsOpen(true);
+      return;
+    }
+
     // Очищаємо старі таймери перед запуском нової синхронізації
     if (syncTimerRef.current) {
       clearInterval(syncTimerRef.current);
@@ -6816,13 +6823,13 @@ const CatalogPageContent = () => {
     const startTime = Date.now();
     setIsSyncing(true);
     setSyncProgress({ message: 'Підключення...', total: 0, processed: 0, elapsed: 0 });
-    
+
     // Таймер для оновлення тривалості
     syncTimerRef.current = setInterval(() => {
       const elapsed = Math.floor((Date.now() - startTime) / 1000);
       setSyncProgress(prev => ({ ...prev, elapsed }));
     }, 1000);
-    
+
     try {
       const url = force ? '/api/sync/manual?force=true' : '/api/sync/manual';
       const response = await fetch(url, {
@@ -6882,6 +6889,11 @@ const CatalogPageContent = () => {
                 return;
               }
 
+              if (data.type === 'warning') {
+                showNotification(`${data.message}: ${data.details}`, 'warning');
+                // Не зупиняємо синхронізацію, тільки показуємо попередження
+              }
+
               if (data.type === 'cancelled') {
                 if (syncTimerRef.current) clearInterval(syncTimerRef.current);
                 showNotification('Синхронізацію скасовано', 'info');
@@ -6894,12 +6906,16 @@ const CatalogPageContent = () => {
                 if (syncTimerRef.current) clearInterval(syncTimerRef.current);
                 const message = `${data.message}. Оновлено ${data.updatedParts} запчастин.`;
                 showNotification(message, 'success');
-                
+
                 setSyncSettings(prev => ({
                   ...prev,
                   lastSyncAt: new Date()
                 }));
 
+                // Очищаємо кеш після синхронізації
+                partsCacheRef.current.clear();
+
+                // Перезавантажуємо дані
                 fetchParts(0, filters, universalNumberSearch, inStockOnly);
                 setIsSyncing(false);
                 setSyncProgress({ message: '', total: 0, processed: 0, elapsed: 0 });
@@ -6959,6 +6975,18 @@ const CatalogPageContent = () => {
 
   // Функція для збереження налаштувань синхронізації
   const handleSaveSyncSettings = async (newSettings: { autoSyncEnabled: boolean; syncInterval: number; sheetUrl: string }) => {
+    // Перевіряємо URL перед відправкою
+    if (!newSettings.sheetUrl || newSettings.sheetUrl.trim() === '') {
+      showNotification('URL для синхронізації є обов\'язковим полем', 'error');
+      return;
+    }
+
+    // Валідація формату URL
+    if (!newSettings.sheetUrl.includes('docs.google.com') || !newSettings.sheetUrl.includes('output=csv')) {
+      showNotification('URL має бути посиланням на Google Sheets з output=csv', 'error');
+      return;
+    }
+
     try {
       const response = await fetch('/api/sync/settings', {
         method: 'POST',
@@ -8213,16 +8241,16 @@ const CatalogPageContent = () => {
                 {/* Кнопки синхронізації - тільки в режимі редагування */}
                 {isEditMode && userCanEditCatalog && (
                   <>
-                    <Tooltip title="Синхронізувати зараз">
+                    <Tooltip title={syncSettings.sheetUrl ? "Синхронізувати зараз" : "Спочатку налаштуйте URL синхронізації"}>
                       <IconButton
                         onClick={() => handleManualSync()}
                         disabled={isSyncing}
                         size="small"
                         sx={{
                           ml: 1,
-                          bgcolor: isSyncing ? 'action.disabledBackground' : 'info.light',
+                          bgcolor: isSyncing ? 'action.disabledBackground' : (syncSettings.sheetUrl ? 'info.light' : 'action.disabledBackground'),
                           '&:hover': {
-                            bgcolor: isSyncing ? 'action.disabledBackground' : 'info.main',
+                            bgcolor: isSyncing ? 'action.disabledBackground' : (syncSettings.sheetUrl ? 'info.main' : 'action.disabledBackground'),
                           },
                         }}
                       >
@@ -8914,7 +8942,7 @@ const CatalogPageContent = () => {
 
             <Box sx={{ mt: 3 }}>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                URL Google Sheets (CSV)
+                URL Google Sheets (CSV) <span style={{ color: 'red' }}>*</span>
               </Typography>
               <TextField
                 fullWidth
@@ -8923,7 +8951,9 @@ const CatalogPageContent = () => {
                   setSyncSettings(prev => ({ ...prev, sheetUrl: e.target.value }));
                 }}
                 placeholder="https://docs.google.com/spreadsheets/d/.../pub?output=csv"
-                helperText="Публічне посилання на Google Sheets з output=csv"
+                helperText="Публічне посилання на Google Sheets з output=csv (обов'язкове поле)"
+                error={!syncSettings.sheetUrl}
+                required
               />
             </Box>
 
