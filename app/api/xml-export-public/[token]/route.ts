@@ -383,7 +383,6 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
       } else {
         console.error(`[public-feed] Failed to fetch from Blob URL: ${blobResult.url}, status: ${blobResponse.status}`);
       }
-    }
   } else {
     console.log(`[public-feed] No valid file found in Blob Storage`);
   }
