@@ -351,6 +351,7 @@ export default function XmlExportConfigPage() {
 
       // Перевіряємо, чи змінилися джоби
       let hasChanges = false;
+      let jobBecameInactive = false;
       setRefreshJobs((prev) => {
         const next = { ...prev };
         entries.forEach((entry) => {
@@ -367,6 +368,11 @@ export default function XmlExportConfigPage() {
             } else if (prevJob && newJob && prevJob.finishedAt !== newJob.finishedAt) {
               hasChanges = true;
               console.log(`[xml-status] Config ${entry.id}: finishedAt changed`);
+            }
+            // Перевіряємо, чи джоб перейшов з активного в неактивний
+            if (prevJob && newJob && isActive(prevJob) && !isActive(newJob)) {
+              jobBecameInactive = true;
+              console.log(`[xml-status] Config ${entry.id}: job became inactive (${prevJob.status} -> ${newJob.status})`);
             }
             next[entry.id] = entry.job;
           }
@@ -385,12 +391,18 @@ export default function XmlExportConfigPage() {
       } else {
         pollOnlyIdsRef.current = null;
         setIsAllFeedsGenerating(false);
-        // Немає активного оновлення — оновлюємо кожні 30 секунд при видимості вікна
-        if (!document.hidden) {
-          visibilityTimer = window.setTimeout(() => {
-            console.log('[xml-status] Periodic refresh (30s)');
-            void loadStatuses({ onlyActive: false });
-          }, 30000);
+        // Якщо джоб щойно завершився, оновлюємо одразу для показу дати
+        if (jobBecameInactive) {
+          console.log('[xml-status] Job just finished, updating UI immediately');
+          scheduleNext(0); // Оновлюємо одразу
+        } else {
+          // Немає активного оновлення — оновлюємо кожні 30 секунд при видимості вікна
+          if (!document.hidden) {
+            visibilityTimer = window.setTimeout(() => {
+              console.log('[xml-status] Periodic refresh (30s)');
+              void loadStatuses({ onlyActive: false });
+            }, 30000);
+          }
         }
       }
     };
@@ -678,10 +690,8 @@ export default function XmlExportConfigPage() {
         'info'
       );
 
-      // Оновлюємо статус конфігурації
-      setTimeout(() => {
-        bumpStatusPollRef.current();
-      }, 1000);
+      // Негайно оновлюємо статус конфігурації
+      bumpStatusPollRef.current();
     } catch {
       showNotification('Не вдалося запустити оновлення XML', 'error');
     }
@@ -736,10 +746,8 @@ export default function XmlExportConfigPage() {
         'success'
       );
 
-      // Оновлюємо статуси всіх конфігурацій
-      setTimeout(() => {
-        bumpStatusPollRef.current();
-      }, 1000);
+      // Негайно оновлюємо статуси всіх конфігурацій
+      bumpStatusPollRef.current();
     } catch {
       showNotification('Не вдалося запустити генерацію фідів', 'error');
       setIsAllFeedsGenerating(false);

@@ -107,6 +107,7 @@ async function generateXmlForConfig(
     configId: configId,
     status: 'running',
     progress: 'Генерація XML',
+    createdAt: new Date(),
     startedAt: new Date(),
     updatedAt: new Date(),
     source: 'github-actions',
