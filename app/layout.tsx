@@ -6,7 +6,6 @@ import './globals.css';
 export const metadata = {
   title: 'Каталог AT',
   description: 'Каталог запчастин та автомобілів',
-  manifest: '/manifest.json',
   viewport: {
     width: 'device-width',
     initialScale: 1,
