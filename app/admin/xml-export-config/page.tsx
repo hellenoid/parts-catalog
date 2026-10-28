@@ -749,7 +749,7 @@ export default function XmlExportConfigPage() {
       );
 
       // Додаємо всі ID конфігурацій в полінг
-      const allConfigIds = configs.map(c => c._id).filter(Boolean);
+      const allConfigIds = configs.map(c => c._id).filter((id): id is string => Boolean(id));
       pollOnlyIdsRef.current = allConfigIds;
       // Негайно оновлюємо статуси всіх конфігурацій
       bumpStatusPollRef.current();

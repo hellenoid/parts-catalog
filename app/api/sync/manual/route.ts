@@ -429,7 +429,7 @@ export async function POST(request: NextRequest) {
           const partsDataWithAvailability = partsData.filter((p: Record<string, any>) => p.itemNumber).map((p: Record<string, any>) => {
             return {
               ...p,
-              nameUa: dict[p.name.trim().toLowerCase()] || '',
+              nameUa: p.name ? dict[p.name.trim().toLowerCase()] || '' : '',
               availability: {
                 free: p.availabilityFree || 0,
                 reserved: p.availabilityReserved || 0,
