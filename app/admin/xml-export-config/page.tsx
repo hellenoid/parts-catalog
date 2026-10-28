@@ -690,6 +690,8 @@ export default function XmlExportConfigPage() {
         'info'
       );
 
+      // Додаємо ID в полінг для оновлення кожну секунду
+      pollOnlyIdsRef.current = [id];
       // Негайно оновлюємо статус конфігурації
       bumpStatusPollRef.current();
     } catch {
@@ -746,6 +748,9 @@ export default function XmlExportConfigPage() {
         'success'
       );
 
+      // Додаємо всі ID конфігурацій в полінг
+      const allConfigIds = configs.map(c => c._id).filter(Boolean);
+      pollOnlyIdsRef.current = allConfigIds;
       // Негайно оновлюємо статуси всіх конфігурацій
       bumpStatusPollRef.current();
     } catch {
