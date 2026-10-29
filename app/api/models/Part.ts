@@ -105,8 +105,6 @@ partSchema.index({ donorNumber: 1 });
 partSchema.index({ condition: 1 });
 partSchema.index({ supply: 1 });
 partSchema.index({ price: 1 });
-// Індекс для швидкого сортування по номеру товару (важливо для пагінації та узгодження з XML фідами)
-partSchema.index({ itemNumber: -1 });
 // Індекс для швидкого сортування по даті створення (важливо для пагінації)
 partSchema.index({ createdAt: -1 });
 
