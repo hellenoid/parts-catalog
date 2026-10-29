@@ -1,4 +1,4 @@
-import type { Db, Document, FindCursor } from 'mongodb';
+import type { Db, Document, FindCursor, AggregationCursor } from 'mongodb';
 import { ObjectId } from 'mongodb';
 import { Readable } from 'stream';
 import { connectToDatabase } from './mongodb';
@@ -95,13 +95,16 @@ export async function generateXmlStream(
 
       console.log(`[xml-stream] Starting generation for ${totalItems} items, OE map size: ${oePartsMap.size}`);
 
-      // Створюємо курсор для streaming
-      // Сортуємо по itemNumber (вищий номер = свіжіший товар)
+      // Створюємо курсор для streaming з aggregation pipeline для числового сортування
+      // Сортуємо по itemNumber як числу (вищий номер = свіжіший товар)
       // Додаємо allowDiskUse для обробки великих наборів даних
-      const cursor = db.collection(partsCollection).find(filter, {
-        projection,
+      const cursor = db.collection(partsCollection).aggregate([
+        { $match: filter },
+        { $addFields: { itemNumberAsNumber: { $toInt: "$itemNumber" } } },
+        { $sort: { itemNumberAsNumber: -1 } },
+        { $project: projection }
+      ], {
         batchSize: BATCH_SIZE,
-        sort: { itemNumber: -1 },
         maxTimeMS: 600000, // 10 хвилин максимальний час виконання курсора
         allowDiskUse: true, // Дозволяє external sorting для великих наборів даних
       });
@@ -137,7 +140,10 @@ export async function generateXmlStream(
         }
       }
 
-      await cursor.close();
+      // Закриваємо курсор aggregation pipeline
+      if (cursor) {
+        await cursor.close();
+      }
 
       // Відправляємо залишок
       if (buffer) {

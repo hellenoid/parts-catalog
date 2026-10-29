@@ -1216,7 +1216,7 @@ const CatalogPageContent = () => {
   // Очищається автоматично при перезавантаженні сторінки
   const partsCacheRef = useRef<Map<string, { parts: Part[]; total: number; timestamp: number }>>(new Map());
   const MAX_CACHE_SIZE = 50; // Максимальна кількість сторінок в кеші (зменшено для безпеки)
-  const CACHE_TTL = 15 * 60 * 1000; // 15 хвилин (зменшено для швидшого очищення)
+  const CACHE_TTL = 1 * 60 * 1000; // 1 хвилина (зменшено для швидшого застосування змін сортування)
   const MAX_MEMORY_ESTIMATE = 50 * 1024 * 1024; // ~50MB приблизна оцінка (20 частин * 2KB * 50 сторінок)
 
   // Додаю стейт для мобільного діалогу кузова
@@ -4679,13 +4679,19 @@ const CatalogPageContent = () => {
   const cleanCache = () => {
     const now = Date.now();
     const cache = partsCacheRef.current;
-    
+
     // Видаляємо застарілі записи (старіше за TTL)
     for (const [key, value] of cache.entries()) {
       if (now - value.timestamp > CACHE_TTL) {
         cache.delete(key);
       }
     }
+  };
+
+  // Функція для повного очищення кешу (при зміні сортування)
+  const clearAllCache = () => {
+    partsCacheRef.current.clear();
+  };
     
     // Якщо кеш все ще занадто великий, видаляємо найстаріші записи
     if (cache.size > MAX_CACHE_SIZE) {
@@ -4839,9 +4845,9 @@ const CatalogPageContent = () => {
         const previousCacheKey = getCacheKey(currentFilters, currentUniversalSearch, currentInStockOnly, previousPageNum);
         const previousCached = partsCacheRef.current.get(previousCacheKey);
         if (previousCached && previousCached.parts.length > 0) {
-          const lastCreatedAt = previousCached.parts[previousCached.parts.length - 1].createdAt;
-          if (lastCreatedAt) {
-            queryParams.append('lastCreatedAt', lastCreatedAt);
+          const lastItemNumber = previousCached.parts[previousCached.parts.length - 1].itemNumber;
+          if (lastItemNumber) {
+            queryParams.append('lastCreatedAt', lastItemNumber);
           }
         }
       }
