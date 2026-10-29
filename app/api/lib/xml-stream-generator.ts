@@ -95,12 +95,14 @@ export async function generateXmlStream(
 
       console.log(`[xml-stream] Starting generation for ${totalItems} items, OE map size: ${oePartsMap.size}`);
 
-      // Створюємо курсор для streaming без сортування
-      // Дані повертаються в природному порядку (_id), що відповідає порядку додавання
+      // Створюємо курсор для streaming з сортуванням за _id (природний порядок = порядок додавання)
+      // Останні додані = перші в списку
       const cursor = db.collection(partsCollection).find(filter, {
         projection,
         batchSize: BATCH_SIZE,
+        sort: { _id: -1 },
         maxTimeMS: 600000, // 10 хвилин максимальний час виконання курсора
+        allowDiskUse: true, // Дозволяє external sorting для великих наборів даних
       });
 
       let processed = 0;

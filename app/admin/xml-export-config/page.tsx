@@ -744,7 +744,7 @@ export default function XmlExportConfigPage() {
       }
 
       showNotification(
-        `Генерація запущена для ${data.processed || 0} конфігурацій. Оновіть сторінку для перегляду статусу.`,
+        `Генерація запущена для ${data.processed || 0} конфігурацій. Статус оновиться автоматично.`,
         'success'
       );
 
