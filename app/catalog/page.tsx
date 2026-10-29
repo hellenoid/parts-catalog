@@ -1681,11 +1681,18 @@ const CatalogPageContent = () => {
     if (!currentGroup) return [];
     
     const selectedList: Part[] = Array.from(currentGroup.parts.values());
-    
-    // Сортуємо за номером товару
+
+    // Сортуємо за номером товару у порядку спадання
     return selectedList.sort((a, b) => {
       if (a.itemNumber && b.itemNumber) {
-        return a.itemNumber.localeCompare(b.itemNumber);
+        // Числове порівняння для правильного сортування чисел
+        const numA = parseInt(a.itemNumber);
+        const numB = parseInt(b.itemNumber);
+        if (!isNaN(numA) && !isNaN(numB)) {
+          return numB - numA; // Спадання
+        }
+        // Якщо не числа, використовуємо localeCompare
+        return b.itemNumber.localeCompare(a.itemNumber);
       }
       return 0;
     });
@@ -4839,9 +4846,9 @@ const CatalogPageContent = () => {
         const previousCacheKey = getCacheKey(currentFilters, currentUniversalSearch, currentInStockOnly, previousPageNum);
         const previousCached = partsCacheRef.current.get(previousCacheKey);
         if (previousCached && previousCached.parts.length > 0) {
-          const lastId = previousCached.parts[previousCached.parts.length - 1]._id;
-          if (lastId) {
-            queryParams.append('lastCreatedAt', lastId);
+          const lastItemNumber = previousCached.parts[previousCached.parts.length - 1].itemNumber;
+          if (lastItemNumber) {
+            queryParams.append('lastCreatedAt', lastItemNumber);
           }
         }
       }
