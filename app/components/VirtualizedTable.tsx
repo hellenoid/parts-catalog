@@ -199,22 +199,22 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
                 key={`cell-${part._id || `loading-${index}`}-${column.field}-${colIndex}`}
                 onMouseDown={(e) => {
                   // Зупиняємо поширення для активної комірки (яка містить TextField/Select)
-                  // або для редагованих полів, щоб активувати редагування
+                  // або для редагованих полів в режимі редагування, щоб активувати редагування
                   const isActiveCell = activeCell?.partId === part._id && activeCell?.field === column.field;
                   const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview', 'checkbox'];
                   const isEditable = !nonEditableFields.includes(column.field);
-                  if (isActiveCell || isEditable) {
+                  if (isEditMode && (isActiveCell || isEditable)) {
                     e.stopPropagation();
                   }
                   // Для preview не зупиняємо події, щоб hover працював
                 }}
                 onClick={(e) => {
                   // Зупиняємо поширення для активної комірки (яка містить TextField/Select)
-                  // або для редагованих полів, щоб активувати редагування
+                  // або для редагованих полів в режимі редагування, щоб активувати редагування
                   const isActiveCell = activeCell?.partId === part._id && activeCell?.field === column.field;
                   const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview', 'checkbox'];
                   const isEditable = !nonEditableFields.includes(column.field);
-                  if (isActiveCell || isEditable) {
+                  if (isEditMode && (isActiveCell || isEditable)) {
                     e.stopPropagation();
                   }
                   // Для preview не зупиняємо події, щоб hover працював

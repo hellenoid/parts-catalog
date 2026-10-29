@@ -4686,35 +4686,29 @@ const CatalogPageContent = () => {
         cache.delete(key);
       }
     }
-  };
 
-  // Функція для повного очищення кешу (при зміні сортування)
-  const clearAllCache = () => {
-    partsCacheRef.current.clear();
-  };
-    
     // Якщо кеш все ще занадто великий, видаляємо найстаріші записи
     if (cache.size > MAX_CACHE_SIZE) {
       const entries = Array.from(cache.entries())
         .sort((a, b) => a[1].timestamp - b[1].timestamp);
-      
+
       // Видаляємо найстаріші записи, залишаючи тільки MAX_CACHE_SIZE найновіших
       const toDelete = entries.slice(0, cache.size - MAX_CACHE_SIZE);
       toDelete.forEach(([key]) => cache.delete(key));
     }
-    
+
     // Додаткова перевірка: якщо кеш дуже великий, очищаємо половину найстаріших
     if (cache.size > MAX_CACHE_SIZE * 1.5) {
       const entries = Array.from(cache.entries())
         .sort((a, b) => a[1].timestamp - b[1].timestamp);
-      
+
       const toDelete = entries.slice(0, Math.floor(cache.size / 2));
       toDelete.forEach(([key]) => cache.delete(key));
     }
   };
 
-  // Функція для повного очищення кешу (викликається при зміні фільтрів)
-  const clearCache = () => {
+  // Функція для повного очищення кешу (при зміні сортування)
+  const clearAllCache = () => {
     partsCacheRef.current.clear();
   };
 
@@ -7397,6 +7391,20 @@ const CatalogPageContent = () => {
     }
   }, [activeFilter]);
 
+  // Функція для стилізації рядків на основі наявності товару
+  const getRowStyle = useCallback((part: Part | null, index: number) => {
+    if (!part) return undefined;
+    const isOutOfStock = (part.availability?.free ?? 0) === 0;
+    if (isOutOfStock) {
+      return {
+        backgroundColor: 'action.disabledBackground',
+        opacity: 0.7,
+        transition: 'background 0.2s, opacity 0.2s'
+      };
+    }
+    return undefined;
+  }, []);
+
   // Мемоізуємо renderCell з правильними залежностями (після визначення savePartField)
   const renderCell = useCallback((part: Part | null, column: { field: string; label: string; minWidth: number }, colIndex: number, index: number) => {
     if (!part) {
@@ -8767,6 +8775,7 @@ const CatalogPageContent = () => {
                     handleNumberClick={(value: string, field: string) => handleNumberClick(value, field as keyof Filters)}
                     columnWidths={columnWidths}
                     renderCell={renderCell}
+                    getRowStyle={getRowStyle}
                     onLoadRange={(startIndex: number, stopIndex: number) => {
                       const itemsPerPage = 20;
                       const startPage = Math.floor(startIndex / itemsPerPage);
