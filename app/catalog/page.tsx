@@ -6780,10 +6780,10 @@ const CatalogPageContent = () => {
     // Встановлюємо прапорець, що фільтри були очищені користувачем
     localStorage.setItem('catalogFiltersCleared', 'true');
     setMobileFilterOpen(false);
-    
+
     // Очищаємо кеш при зміні фільтрів
-    clearCache();
-    
+    clearAllCache();
+
     // Очищаємо URL від всіх параметрів фільтрів
     const currentUrl = new URL(window.location.href);
     const hasUrlParams = currentUrl.searchParams.toString().length > 0;
