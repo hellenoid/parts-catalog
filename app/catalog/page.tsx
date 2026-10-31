@@ -152,7 +152,16 @@ const MobileSelectDialog = ({ open, onClose, options, value, onChange, label, tr
               onClose();
             }
           }}
-          sx={{ mb: 2 }}
+          sx={{
+            mb: 2,
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            }
+          }}
         />
         <List sx={optionsListStyle}>
           {filteredOptions.map(opt => {
@@ -504,6 +513,13 @@ const FilterWithAutocomplete: React.FC<{
         autoFocus
         InputLabelProps={{ shrink: false }}
         sx={{
+          '& .MuiInputBase-input': {
+            color: 'text.secondary !important',
+            '&::placeholder': {
+              color: 'text.secondary',
+              opacity: 1
+            }
+          },
           '& .MuiOutlinedInput-root': {
             backgroundColor: 'background.paper'
           }
@@ -869,6 +885,13 @@ const Filter: React.FC<FilterProps> = ({ field, label, value, onChange, onClear 
         : label
     }
     sx={{
+      '& .MuiInputBase-input': {
+        color: 'text.secondary !important',
+        '&::placeholder': {
+          color: 'text.secondary',
+          opacity: 1
+        }
+      },
       '& .MuiOutlinedInput-root': {
         backgroundColor: 'background.paper'
       }
@@ -2171,12 +2194,19 @@ const CatalogPageContent = () => {
               fullWidth
           size="small"
           placeholder="Введіть назву або виберіть зі списку для точного збігу"
-          sx={{ 
+          sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
             }
           }}
-          InputProps={{ 
+          InputProps={{
             readOnly: true,
             endAdornment: filters.name ? (
               <InputAdornment position="end">
@@ -2212,6 +2242,13 @@ const CatalogPageContent = () => {
               fullWidth
           size="small"
           sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
             }
@@ -2241,6 +2278,13 @@ const CatalogPageContent = () => {
           fullWidth
           size="small"
           sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
             }
@@ -2269,6 +2313,13 @@ const CatalogPageContent = () => {
               fullWidth
           size="small"
           sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
             }
@@ -2294,6 +2345,13 @@ const CatalogPageContent = () => {
               fullWidth
           size="small"
           sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
             }
@@ -2320,6 +2378,13 @@ const CatalogPageContent = () => {
           fullWidth
           size="small"
           sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
             }
@@ -2345,12 +2410,19 @@ const CatalogPageContent = () => {
           onClick={() => setMobileYearDialogOpen(true)}
           fullWidth
           size="small"
-          sx={{ 
+          sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
             }
           }}
-          InputProps={{ 
+          InputProps={{
             readOnly: true,
             endAdornment: filters.year ? (
               <InputAdornment position="end">
@@ -2378,12 +2450,19 @@ const CatalogPageContent = () => {
           onClick={() => setMobilePositionDialogOpen(true)}
           fullWidth
           size="small"
-          sx={{ 
+          sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
             }
           }}
-          InputProps={{ 
+          InputProps={{
             readOnly: true,
             endAdornment: filters.position ? (
               <InputAdornment position="end">
@@ -2411,12 +2490,19 @@ const CatalogPageContent = () => {
           onClick={() => setMobileSideDialogOpen(true)}
           fullWidth
           size="small"
-          sx={{ 
+          sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
             }
           }}
-          InputProps={{ 
+          InputProps={{
             readOnly: true,
             endAdornment: filters.side ? (
               <InputAdornment position="end">
@@ -2444,12 +2530,19 @@ const CatalogPageContent = () => {
           onClick={() => setMobileSupplyDialogOpen(true)}
           fullWidth
           size="small"
-          sx={{ 
+          sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
             }
           }}
-          InputProps={{ 
+          InputProps={{
             readOnly: true,
             endAdornment: filters.supply ? (
               <InputAdornment position="end">
@@ -2477,12 +2570,19 @@ const CatalogPageContent = () => {
           onClick={() => setMobileManufacturerDialogOpen(true)}
           fullWidth
           size="small"
-          sx={{ 
+          sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
             }
           }}
-          InputProps={{ 
+          InputProps={{
             readOnly: true,
             endAdornment: filters.manufacturer ? (
               <InputAdornment position="end">
@@ -2510,12 +2610,19 @@ const CatalogPageContent = () => {
           onClick={() => setMobileConditionDialogOpen(true)}
           fullWidth
           size="small"
-          sx={{ 
+          sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
             }
           }}
-          InputProps={{ 
+          InputProps={{
             readOnly: true,
             endAdornment: filters.condition ? (
               <InputAdornment position="end">
@@ -2550,12 +2657,19 @@ const CatalogPageContent = () => {
           onClick={() => setMobileConditionAssessmentDialogOpen(true)}
           fullWidth
           size="small"
-          sx={{ 
+          sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
             }
           }}
-          InputProps={{ 
+          InputProps={{
             readOnly: true,
             endAdornment: filters.conditionAssessment ? (
               <InputAdornment position="end">
@@ -2594,6 +2708,13 @@ const CatalogPageContent = () => {
           variant="outlined"
           InputLabelProps={{ shrink: false }}
           sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper'
             }
@@ -2611,6 +2732,13 @@ const CatalogPageContent = () => {
           variant="outlined"
           InputLabelProps={{ shrink: false }}
           sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper'
             }
@@ -2677,6 +2805,13 @@ const CatalogPageContent = () => {
               variant="outlined"
               InputLabelProps={{ shrink: false }}
               sx={{
+                '& .MuiInputBase-input': {
+                  color: 'text.secondary !important',
+                  '&::placeholder': {
+                    color: 'text.secondary',
+                    opacity: 1
+                  }
+                },
                 '& .MuiOutlinedInput-root': {
                   backgroundColor: 'background.paper',
                   height: '32px'
@@ -2720,6 +2855,13 @@ const CatalogPageContent = () => {
 
   // Спільний стиль для фільтрів у шапці
   const filterInputStyle = {
+    '& .MuiInputBase-input': {
+      color: 'text.secondary !important',
+      '&::placeholder': {
+        color: 'text.secondary',
+        opacity: 1
+      }
+    },
     '& .MuiOutlinedInput-root': {
       backgroundColor: 'background.paper',
       height: '32px'
@@ -2819,6 +2961,13 @@ const CatalogPageContent = () => {
               autoFocus
               InputLabelProps={{ shrink: false }}
               sx={{
+                '& .MuiInputBase-input': {
+                  color: 'text.secondary !important',
+                  '&::placeholder': {
+                    color: 'text.secondary',
+                    opacity: 1
+                  }
+                },
                 '& .MuiOutlinedInput-root': {
                   backgroundColor: 'background.paper',
                   height: '32px'
@@ -2934,6 +3083,13 @@ const CatalogPageContent = () => {
             });
           }}
           sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
               backgroundColor: 'background.paper',
               height: '32px'
@@ -2972,7 +3128,7 @@ const CatalogPageContent = () => {
           clearIcon={false}
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: 'background.paper',
+              backgroundColor: filters.name ? 'primary.light' : 'background.paper',
               height: '32px'
             },
             '& .MuiInputLabel-root': {
@@ -3116,6 +3272,13 @@ const CatalogPageContent = () => {
               autoFocus
               InputLabelProps={{ shrink: false }}
               sx={{
+                '& .MuiInputBase-input': {
+                  color: 'text.secondary !important',
+                  '&::placeholder': {
+                    color: 'text.secondary',
+                    opacity: 1
+                  }
+                },
                 '& .MuiOutlinedInput-root': {
                   backgroundColor: 'background.paper',
                   height: '32px'
@@ -3256,6 +3419,13 @@ const CatalogPageContent = () => {
               autoFocus
               InputLabelProps={{ shrink: false }}
               sx={{
+                '& .MuiInputBase-input': {
+                  color: 'text.secondary !important',
+                  '&::placeholder': {
+                    color: 'text.secondary',
+                    opacity: 1
+                  }
+                },
                 '& .MuiOutlinedInput-root': {
                   backgroundColor: 'background.paper'
                 }
@@ -3367,6 +3537,13 @@ const CatalogPageContent = () => {
               autoFocus
               InputLabelProps={{ shrink: false }}
               sx={{
+                '& .MuiInputBase-input': {
+                  color: 'text.secondary !important',
+                  '&::placeholder': {
+                    color: 'text.secondary',
+                    opacity: 1
+                  }
+                },
                 '& .MuiOutlinedInput-root': {
                   backgroundColor: 'background.paper'
                 }
@@ -3478,6 +3655,13 @@ const CatalogPageContent = () => {
               autoFocus
               InputLabelProps={{ shrink: false }}
               sx={{
+                '& .MuiInputBase-input': {
+                  color: 'text.secondary !important',
+                  '&::placeholder': {
+                    color: 'text.secondary',
+                    opacity: 1
+                  }
+                },
                 '& .MuiOutlinedInput-root': {
                   backgroundColor: 'background.paper'
                 }
@@ -3589,6 +3773,13 @@ const CatalogPageContent = () => {
               autoFocus
               InputLabelProps={{ shrink: false }}
               sx={{
+                '& .MuiInputBase-input': {
+                  color: 'text.secondary !important',
+                  '&::placeholder': {
+                    color: 'text.secondary',
+                    opacity: 1
+                  }
+                },
                 '& .MuiOutlinedInput-root': {
                   backgroundColor: 'background.paper'
                 }
@@ -3700,6 +3891,13 @@ const CatalogPageContent = () => {
               autoFocus
               InputLabelProps={{ shrink: false }}
               sx={{
+                '& .MuiInputBase-input': {
+                  color: 'text.secondary !important',
+                  '&::placeholder': {
+                    color: 'text.secondary',
+                    opacity: 1
+                  }
+                },
                 '& .MuiOutlinedInput-root': {
                   backgroundColor: 'background.paper'
                 }
@@ -3811,6 +4009,13 @@ const CatalogPageContent = () => {
               autoFocus
               InputLabelProps={{ shrink: false }}
               sx={{
+                '& .MuiInputBase-input': {
+                  color: 'text.secondary !important',
+                  '&::placeholder': {
+                    color: 'text.secondary',
+                    opacity: 1
+                  }
+                },
                 '& .MuiOutlinedInput-root': {
                   backgroundColor: 'background.paper'
                 }
@@ -3922,6 +4127,13 @@ const CatalogPageContent = () => {
               autoFocus
               InputLabelProps={{ shrink: false }}
               sx={{
+                '& .MuiInputBase-input': {
+                  color: 'text.secondary !important',
+                  '&::placeholder': {
+                    color: 'text.secondary',
+                    opacity: 1
+                  }
+                },
                 '& .MuiOutlinedInput-root': {
                   backgroundColor: 'background.paper'
                 }
@@ -4033,6 +4245,13 @@ const CatalogPageContent = () => {
               autoFocus
               InputLabelProps={{ shrink: false }}
               sx={{
+                '& .MuiInputBase-input': {
+                  color: 'text.secondary !important',
+                  '&::placeholder': {
+                    color: 'text.secondary',
+                    opacity: 1
+                  }
+                },
                 '& .MuiOutlinedInput-root': {
                   backgroundColor: 'background.paper'
                 }
@@ -4144,6 +4363,13 @@ const CatalogPageContent = () => {
               autoFocus
               InputLabelProps={{ shrink: false }}
               sx={{
+                '& .MuiInputBase-input': {
+                  color: 'text.secondary !important',
+                  '&::placeholder': {
+                    color: 'text.secondary',
+                    opacity: 1
+                  }
+                },
                 '& .MuiOutlinedInput-root': {
                   backgroundColor: 'background.paper'
                 }
@@ -4178,8 +4404,15 @@ const CatalogPageContent = () => {
           id={`filter-autocomplete-conditionAssessment`}
           clearIcon={false}
           sx={{
+            '& .MuiInputBase-input': {
+              color: 'text.secondary !important',
+              '&::placeholder': {
+                color: 'text.secondary',
+                opacity: 1
+              }
+            },
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.conditionAssessment ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
               height: '32px'
             },
             '& .MuiInputLabel-root': {
@@ -4262,6 +4495,13 @@ const CatalogPageContent = () => {
               autoFocus
               InputLabelProps={{ shrink: false }}
               sx={{
+                '& .MuiInputBase-input': {
+                  color: 'text.secondary !important',
+                  '&::placeholder': {
+                    color: 'text.secondary',
+                    opacity: 1
+                  }
+                },
                 '& .MuiOutlinedInput-root': {
                   backgroundColor: 'background.paper'
                 }
@@ -4465,7 +4705,10 @@ const CatalogPageContent = () => {
             InputLabelProps={{ shrink: false }}
             sx={{
               '& .MuiOutlinedInput-root': {
-                backgroundColor: 'background.paper'
+                backgroundColor: 'background.paper',
+                '& fieldset': {
+                  border: 'none'
+                }
               },
             }}
           />
