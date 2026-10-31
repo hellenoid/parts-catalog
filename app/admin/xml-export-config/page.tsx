@@ -232,6 +232,7 @@ interface XmlRefreshJob {
   lastDataUpdate?: string | null;
   partsCount?: number;
   source?: 'github-actions' | 'admin-refresh' | 'admin-manual' | 'on-demand';
+  previousFinishedAt?: string | null; // Попередній finishedAt для порівняння
 }
 
 export default function XmlExportConfigPage() {
@@ -360,12 +361,19 @@ export default function XmlExportConfigPage() {
             const newJob = entry.job;
 
             // Якщо поточний джоб - оптимістичний (починається з temp-), не перезаписуємо його старим джобом з БД
-            // Оновлюємо тільки коли отримаємо реальний активний джоб (queued/running)
+            // Оновлюємо тільки коли отримаємо реальний активний джоб (queued/running) або коли новий джоб відрізняється від попереднього
             if (prevJob && prevJob._id?.startsWith('temp-') && prevJob.status === 'queued') {
+              // Якщо новий джоб активний - оновлюємо
               if (newJob && (newJob.status === 'queued' || newJob.status === 'running')) {
                 next[entry.id] = newJob;
                 hasChanges = true;
                 console.log(`[xml-status] Config ${entry.id}: optimistic job synced with real active job`);
+              }
+              // Якщо новий джоб відрізняється від попереднього (інший finishedAt або _id) - оновлюємо
+              else if (newJob && prevJob.previousFinishedAt !== newJob.finishedAt) {
+                next[entry.id] = newJob;
+                hasChanges = true;
+                console.log(`[xml-status] Config ${entry.id}: job finishedAt changed from previous, updating`);
               }
               // Інакше залишаємо оптимістичний стан (ігноруємо старі done/error джоби)
               else {
@@ -390,7 +398,10 @@ export default function XmlExportConfigPage() {
               jobBecameInactive = true;
               console.log(`[xml-status] Config ${entry.id}: job became inactive (${prevJob.status} -> ${newJob.status})`);
             }
-            next[entry.id] = entry.job;
+            // Оновлюємо тільки якщо це не оптимістичний джоб
+            if (!prevJob || !prevJob._id?.startsWith('temp-')) {
+              next[entry.id] = entry.job;
+            }
           }
         });
         return next;
@@ -683,6 +694,7 @@ export default function XmlExportConfigPage() {
   const handleRefreshXml = async (id: string) => {
     // Оптимістично оновлюємо стан одразу для показу чіпа
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+    const prevJob = refreshJobs[id];
     setRefreshJobs((prev) => ({
       ...prev,
       [id]: {
@@ -695,6 +707,7 @@ export default function XmlExportConfigPage() {
         progress: null,
         error: null,
         source: 'admin-refresh',
+        previousFinishedAt: prevJob?.finishedAt || null,
       },
     }));
 
@@ -788,6 +801,7 @@ export default function XmlExportConfigPage() {
     const now = new Date().toISOString();
     const optimisticJobs: Record<string, XmlRefreshJob> = {};
     allConfigIds.forEach((id, index) => {
+      const prevJob = refreshJobs[id];
       optimisticJobs[id] = {
         _id: `temp-${Date.now()}-${index}`,
         configId: id,
@@ -798,6 +812,7 @@ export default function XmlExportConfigPage() {
         progress: null,
         error: null,
         source: 'admin-manual',
+        previousFinishedAt: prevJob?.finishedAt || null,
       };
     });
     setRefreshJobs((prev) => ({ ...prev, ...optimisticJobs }));
