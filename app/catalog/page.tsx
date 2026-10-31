@@ -505,10 +505,7 @@ const FilterWithAutocomplete: React.FC<{
         InputLabelProps={{ shrink: false }}
         sx={{
           '& .MuiOutlinedInput-root': {
-            backgroundColor: 'background.paper',
-            '& fieldset': {
-              border: 'none'
-            }
+            backgroundColor: 'background.paper'
           }
         }}
       />
@@ -689,10 +686,7 @@ const MobileFilters: React.FC<{
             }
           },
           '& .MuiOutlinedInput-root': {
-            backgroundColor: 'background.paper',
-            '& fieldset': {
-              border: 'none'
-            }
+            backgroundColor: 'background.paper'
           }
         }}
         InputProps={{
@@ -759,10 +753,7 @@ const MobileFilters: React.FC<{
               }
             },
             '& .MuiOutlinedInput-root': {
-              backgroundColor: 'background.paper',
-              '& fieldset': {
-                border: 'none'
-              }
+              backgroundColor: 'background.paper'
             }
           }}
         />
@@ -879,10 +870,7 @@ const Filter: React.FC<FilterProps> = ({ field, label, value, onChange, onClear 
     }
     sx={{
       '& .MuiOutlinedInput-root': {
-        backgroundColor: 'background.paper',
-        '& fieldset': {
-          border: 'none'
-        }
+        backgroundColor: 'background.paper'
       }
     }}
   />
@@ -2225,7 +2213,7 @@ const CatalogPageContent = () => {
           size="small"
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.brand ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
             }
           }}
           InputProps={{
@@ -2254,7 +2242,7 @@ const CatalogPageContent = () => {
           size="small"
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.model ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
             }
           }}
           InputProps={{
@@ -2282,7 +2270,7 @@ const CatalogPageContent = () => {
           size="small"
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.body ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
             }
           }}
           InputProps={{
@@ -2307,7 +2295,7 @@ const CatalogPageContent = () => {
           size="small"
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.color ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
             }
           }}
           InputProps={{
@@ -2333,7 +2321,7 @@ const CatalogPageContent = () => {
           size="small"
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.engine ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
             }
           }}
           InputProps={{
@@ -2607,10 +2595,7 @@ const CatalogPageContent = () => {
           InputLabelProps={{ shrink: false }}
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: 'background.paper',
-              '& fieldset': {
-                border: 'none'
-              }
+              backgroundColor: 'background.paper'
             }
           }}
         />
@@ -2627,10 +2612,7 @@ const CatalogPageContent = () => {
           InputLabelProps={{ shrink: false }}
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: 'background.paper',
-              '& fieldset': {
-                border: 'none'
-              }
+              backgroundColor: 'background.paper'
             }
           }}
         />
@@ -2696,11 +2678,8 @@ const CatalogPageContent = () => {
               InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: filters.donorNumber ? 'primary.light' : 'background.paper',
-                  height: '32px',
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper',
+                  height: '32px'
                 }
               }}
             />
@@ -2730,13 +2709,7 @@ const CatalogPageContent = () => {
             sx={{
               ...filterInputStyle,
               '& .MuiOutlinedInput-root': {
-                ...filterInputStyle['& .MuiOutlinedInput-root'],
-                ...(filters[column.field as FilterField] ? {
-                  backgroundColor: 'primary.light',
-                  '&:hover': {
-                    backgroundColor: 'primary.light',
-                  }
-                } : {})
+                ...filterInputStyle['& .MuiOutlinedInput-root']
               }
             }}
           />
@@ -2749,10 +2722,7 @@ const CatalogPageContent = () => {
   const filterInputStyle = {
     '& .MuiOutlinedInput-root': {
       backgroundColor: 'background.paper',
-      height: '32px',
-      '& fieldset': {
-        border: 'none'
-      }
+      height: '32px'
     }
   };
 
@@ -2850,16 +2820,8 @@ const CatalogPageContent = () => {
               InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: filters.brand ? 'primary.light' : 'background.paper',
-                  height: '32px',
-                  '& fieldset': {
-                    border: 'none'
-                  },
-                  ...(filters.brand ? {
-                    '&:hover': {
-                      backgroundColor: 'primary.light',
-                    }
-                  } : {})
+                  backgroundColor: 'background.paper',
+                  height: '32px'
                 }
               }}
             />
@@ -2973,11 +2935,8 @@ const CatalogPageContent = () => {
           }}
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.model ? 'primary.light' : 'background.paper',
-              height: '32px',
-              '& fieldset': {
-                border: 'none'
-              }
+              backgroundColor: 'background.paper',
+              height: '32px'
             }
           }}
           renderInput={(params) => (
@@ -3013,7 +2972,7 @@ const CatalogPageContent = () => {
           clearIcon={false}
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.name ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
               height: '32px'
             },
             '& .MuiInputLabel-root': {
@@ -3158,11 +3117,8 @@ const CatalogPageContent = () => {
               InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: filters.name ? 'primary.light' : 'background.paper',
-                  height: '32px',
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper',
+                  height: '32px'
                 }
               }}
             />
@@ -3301,10 +3257,7 @@ const CatalogPageContent = () => {
               InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper',
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -3415,10 +3368,7 @@ const CatalogPageContent = () => {
               InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper',
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -3529,10 +3479,7 @@ const CatalogPageContent = () => {
               InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper',
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -3643,10 +3590,7 @@ const CatalogPageContent = () => {
               InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper',
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -3757,10 +3701,7 @@ const CatalogPageContent = () => {
               InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper',
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -3871,10 +3812,7 @@ const CatalogPageContent = () => {
               InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper',
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -3985,10 +3923,7 @@ const CatalogPageContent = () => {
               InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper',
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -4099,10 +4034,7 @@ const CatalogPageContent = () => {
               InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper',
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -4213,10 +4145,7 @@ const CatalogPageContent = () => {
               InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper',
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -4334,10 +4263,7 @@ const CatalogPageContent = () => {
               InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper',
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
@@ -4539,10 +4465,7 @@ const CatalogPageContent = () => {
             InputLabelProps={{ shrink: false }}
             sx={{
               '& .MuiOutlinedInput-root': {
-                backgroundColor: 'background.paper',
-                '& fieldset': {
-                  border: 'none'
-                }
+                backgroundColor: 'background.paper'
               },
             }}
           />
@@ -4629,10 +4552,7 @@ const CatalogPageContent = () => {
               InputLabelProps={{ shrink: false }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper',
-                  '& fieldset': {
-                    border: 'none'
-                  }
+                  backgroundColor: 'background.paper'
                 }
               }}
             />
