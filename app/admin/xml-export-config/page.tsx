@@ -369,6 +369,12 @@ export default function XmlExportConfigPage() {
                 hasChanges = true;
                 console.log(`[xml-status] Config ${entry.id}: optimistic job synced with real active job`);
               }
+              // Якщо новий джоб завершено (done/error) - оновлюємо, щоб показати статус і дату
+              else if (newJob && (newJob.status === 'done' || newJob.status === 'error')) {
+                next[entry.id] = newJob;
+                hasChanges = true;
+                console.log(`[xml-status] Config ${entry.id}: optimistic job replaced with real ${newJob.status} job`);
+              }
               // Якщо новий джоб відрізняється від попереднього (інший finishedAt або _id) - оновлюємо
               else if (newJob && prevJob.previousFinishedAt !== newJob.finishedAt) {
                 next[entry.id] = newJob;
