@@ -360,15 +360,14 @@ export default function XmlExportConfigPage() {
             const newJob = entry.job;
 
             // Якщо поточний джоб - оптимістичний (починається з temp-), не перезаписуємо його старим джобом з БД
-            // Це усуває мерехтіння, поки новий джоб не з'явиться в БД
+            // Оновлюємо тільки коли отримаємо реальний активний джоб (queued/running)
             if (prevJob && prevJob._id?.startsWith('temp-') && prevJob.status === 'queued') {
-              // Оновлюємо тільки якщо новий джоб теж queued/running (синхронізація з реальним джобом)
               if (newJob && (newJob.status === 'queued' || newJob.status === 'running')) {
                 next[entry.id] = newJob;
                 hasChanges = true;
-                console.log(`[xml-status] Config ${entry.id}: optimistic job synced with real job`);
+                console.log(`[xml-status] Config ${entry.id}: optimistic job synced with real active job`);
               }
-              // Інакше залишаємо оптимістичний стан, поки не з'явиться реальний активний джоб
+              // Інакше залишаємо оптимістичний стан (ігноруємо старі done/error джоби)
               else {
                 next[entry.id] = prevJob;
               }
