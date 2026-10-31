@@ -96,10 +96,18 @@ export async function generateXmlStream(
       console.log(`[xml-stream] Starting generation for ${totalItems} items, OE map size: ${oePartsMap.size}`);
 
       // Створюємо курсор для streaming з сортуванням за itemNumber (порядок в каталозі)
-      const cursor = db.collection(partsCollection).find(filter, {
-        projection,
+      // Використовуємо aggregation для числового сортування в зворотному порядку (як в каталозі)
+      const cursor = db.collection(partsCollection).aggregate([
+        { $match: filter },
+        {
+          $addFields: {
+            itemNumberNumeric: { $toInt: "$itemNumber" }
+          }
+        },
+        { $sort: { itemNumberNumeric: -1 } },
+        { $project: projection }
+      ], {
         batchSize: BATCH_SIZE,
-        sort: { itemNumber: 1 },
         maxTimeMS: 600000, // 10 хвилин максимальний час виконання курсора
         allowDiskUse: true, // Дозволяє external sorting для великих наборів даних
       });
