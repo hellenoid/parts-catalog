@@ -665,6 +665,22 @@ export default function XmlExportConfigPage() {
   };
 
   const handleRefreshXml = async (id: string) => {
+    // Оптимістично оновлюємо стан одразу для показу чіпа
+    setRefreshJobs((prev) => ({
+      ...prev,
+      [id]: {
+        _id: undefined,
+        configId: id,
+        status: 'queued',
+        createdAt: new Date().toISOString(),
+        startedAt: null,
+        finishedAt: null,
+        progress: null,
+        error: null,
+        source: 'admin-refresh',
+      },
+    }));
+
     try {
       // Використовуємо спеціальний ендпоінт для оновлення конкретної конфігурації
       const response = await fetch(`/api/xml-export-config/${id}/refresh`, {
@@ -672,6 +688,11 @@ export default function XmlExportConfigPage() {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
+        // Скидаємо оптимістичний стан при помилці
+        setRefreshJobs((prev) => ({
+          ...prev,
+          [id]: prev[id] && prev[id]?.status === 'queued' ? null : prev[id],
+        }));
         // Спеціальна обробка для помилки відсутності посилань
         if (data.error === 'NO_ACTIVE_LINKS') {
           showNotification(data.message || 'Створіть посилання для маркетплейсів перед генерацією XML', 'warning', 8000);
@@ -690,11 +711,23 @@ export default function XmlExportConfigPage() {
         'info'
       );
 
+      // Якщо сервер повернув джоб, оновлюємо його
+      if (data.job) {
+        setRefreshJobs((prev) => ({
+          ...prev,
+          [id]: data.job as XmlRefreshJob,
+        }));
+      }
+
       // Додаємо ID в полінг для оновлення кожну секунду
       pollOnlyIdsRef.current = [id];
       // Негайно оновлюємо статус конфігурації
       bumpStatusPollRef.current();
     } catch {
+      setRefreshJobs((prev) => ({
+        ...prev,
+        [id]: prev[id] && prev[id]?.status === 'queued' ? null : prev[id],
+      }));
       showNotification('Не вдалося запустити оновлення XML', 'error');
     }
   };
@@ -732,12 +765,42 @@ export default function XmlExportConfigPage() {
   const handleGenerateAllFeeds = async () => {
     setGeneratingAllFeeds(true);
     setIsAllFeedsGenerating(true);
+
+    // Оптимістично оновлюємо стан для всіх конфігурацій одразу
+    const allConfigIds = configs.map(c => c._id).filter((id): id is string => Boolean(id));
+    const now = new Date().toISOString();
+    const optimisticJobs: Record<string, XmlRefreshJob> = {};
+    allConfigIds.forEach(id => {
+      optimisticJobs[id] = {
+        _id: undefined,
+        configId: id,
+        status: 'queued',
+        createdAt: now,
+        startedAt: null,
+        finishedAt: null,
+        progress: null,
+        error: null,
+        source: 'admin-manual',
+      };
+    });
+    setRefreshJobs((prev) => ({ ...prev, ...optimisticJobs }));
+
     try {
       const response = await fetch('/api/xml-feed-generator/manual', {
         method: 'POST',
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
+        // Скидаємо оптимістичний стан при помилці
+        setRefreshJobs((prev) => {
+          const next = { ...prev };
+          allConfigIds.forEach(id => {
+            if (prev[id]?.status === 'queued') {
+              next[id] = null;
+            }
+          });
+          return next;
+        });
         showNotification(data.details || data.error || 'Не вдалося запустити генерацію', 'error');
         setIsAllFeedsGenerating(false);
         return;
@@ -749,11 +812,20 @@ export default function XmlExportConfigPage() {
       );
 
       // Додаємо всі ID конфігурацій в полінг
-      const allConfigIds = configs.map(c => c._id).filter((id): id is string => Boolean(id));
       pollOnlyIdsRef.current = allConfigIds;
       // Негайно оновлюємо статуси всіх конфігурацій
       bumpStatusPollRef.current();
     } catch {
+      // Скидаємо оптимістичний стан при помилці
+      setRefreshJobs((prev) => {
+        const next = { ...prev };
+        allConfigIds.forEach(id => {
+          if (prev[id]?.status === 'queued') {
+            next[id] = null;
+          }
+        });
+        return next;
+      });
       showNotification('Не вдалося запустити генерацію фідів', 'error');
       setIsAllFeedsGenerating(false);
     } finally {
