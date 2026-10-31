@@ -47,7 +47,7 @@ export interface StoredXmlFile {
 }
 
 const BLOB_PREFIX = 'xml-feeds/';
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 хвилин (для частішого оновлення при зміні даних)
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 хвилин (для видалення застарілих файлів в cleanupOldFiles)
 
 /**
  * Генерує унікальний ім'я файлу для XML фіду
@@ -149,16 +149,9 @@ export async function getXmlFileUrl(
       return null;
     }
 
-    // Перевіряємо TTL
-    const age = Date.now() - blob.uploadedAt.getTime();
-    if (age > CACHE_TTL_MS) {
-      console.log(`[blob-store] File expired: ${pathname}, age: ${Math.floor(age / 1000)}s`);
-      return null;
-    }
-
     const metadata = blob.metadata as unknown as BlobMetadata;
 
-    console.log(`[blob-store] Found file: ${pathname}, url: ${blob.url}, age: ${Math.floor(age / 1000)}s`);
+    console.log(`[blob-store] Found file: ${pathname}, url: ${blob.url}`);
 
     return {
       url: blob.url,
