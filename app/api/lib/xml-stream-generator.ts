@@ -96,7 +96,7 @@ export async function generateXmlStream(
       console.log(`[xml-stream] Starting generation for ${totalItems} items, OE map size: ${oePartsMap.size}`);
 
       // Створюємо курсор для streaming з сортуванням за itemNumber (порядок в каталозі)
-      // Використовуємо aggregation для числового сортування в зворотному порядку (як в каталозі)
+      // Використовуємо aggregation з allowDiskUse в options
       const cursor = db.collection(partsCollection).aggregate([
         { $match: filter },
         {
@@ -109,7 +109,7 @@ export async function generateXmlStream(
       ], {
         batchSize: BATCH_SIZE,
         maxTimeMS: 600000, // 10 хвилин максимальний час виконання курсора
-        allowDiskUse: true, // Дозволяє external sorting для великих наборів даних
+        allowDiskUse: true // Дозволяє external sorting для великих наборів даних
       });
 
       let processed = 0;
