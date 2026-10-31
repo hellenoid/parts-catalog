@@ -358,6 +358,23 @@ export default function XmlExportConfigPage() {
           if (entry) {
             const prevJob = prev[entry.id];
             const newJob = entry.job;
+
+            // Якщо поточний джоб - оптимістичний (починається з temp-), не перезаписуємо його старим джобом з БД
+            // Це усуває мерехтіння, поки новий джоб не з'явиться в БД
+            if (prevJob && prevJob._id?.startsWith('temp-') && prevJob.status === 'queued') {
+              // Оновлюємо тільки якщо новий джоб теж queued/running (синхронізація з реальним джобом)
+              if (newJob && (newJob.status === 'queued' || newJob.status === 'running')) {
+                next[entry.id] = newJob;
+                hasChanges = true;
+                console.log(`[xml-status] Config ${entry.id}: optimistic job synced with real job`);
+              }
+              // Інакше залишаємо оптимістичний стан, поки не з'явиться реальний активний джоб
+              else {
+                next[entry.id] = prevJob;
+              }
+              return;
+            }
+
             // Порівнюємо по _id або finishedAt
             if (!prevJob && newJob) {
               hasChanges = true;
@@ -666,10 +683,11 @@ export default function XmlExportConfigPage() {
 
   const handleRefreshXml = async (id: string) => {
     // Оптимістично оновлюємо стан одразу для показу чіпа
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
     setRefreshJobs((prev) => ({
       ...prev,
       [id]: {
-        _id: undefined,
+        _id: tempId,
         configId: id,
         status: 'queued',
         createdAt: new Date().toISOString(),
@@ -691,7 +709,7 @@ export default function XmlExportConfigPage() {
         // Скидаємо оптимістичний стан при помилці
         setRefreshJobs((prev) => ({
           ...prev,
-          [id]: prev[id] && prev[id]?.status === 'queued' ? null : prev[id],
+          [id]: prev[id] && prev[id]?.status === 'queued' && prev[id]?._id?.startsWith('temp-') ? null : prev[id],
         }));
         // Спеціальна обробка для помилки відсутності посилань
         if (data.error === 'NO_ACTIVE_LINKS') {
@@ -726,7 +744,7 @@ export default function XmlExportConfigPage() {
     } catch {
       setRefreshJobs((prev) => ({
         ...prev,
-        [id]: prev[id] && prev[id]?.status === 'queued' ? null : prev[id],
+        [id]: prev[id] && prev[id]?.status === 'queued' && prev[id]?._id?.startsWith('temp-') ? null : prev[id],
       }));
       showNotification('Не вдалося запустити оновлення XML', 'error');
     }
@@ -770,9 +788,9 @@ export default function XmlExportConfigPage() {
     const allConfigIds = configs.map(c => c._id).filter((id): id is string => Boolean(id));
     const now = new Date().toISOString();
     const optimisticJobs: Record<string, XmlRefreshJob> = {};
-    allConfigIds.forEach(id => {
+    allConfigIds.forEach((id, index) => {
       optimisticJobs[id] = {
-        _id: undefined,
+        _id: `temp-${Date.now()}-${index}`,
         configId: id,
         status: 'queued',
         createdAt: now,
@@ -795,7 +813,7 @@ export default function XmlExportConfigPage() {
         setRefreshJobs((prev) => {
           const next = { ...prev };
           allConfigIds.forEach(id => {
-            if (prev[id]?.status === 'queued') {
+            if (prev[id]?.status === 'queued' && prev[id]?._id?.startsWith('temp-')) {
               next[id] = null;
             }
           });
@@ -820,7 +838,7 @@ export default function XmlExportConfigPage() {
       setRefreshJobs((prev) => {
         const next = { ...prev };
         allConfigIds.forEach(id => {
-          if (prev[id]?.status === 'queued') {
+          if (prev[id]?.status === 'queued' && prev[id]?._id?.startsWith('temp-')) {
             next[id] = null;
           }
         });
