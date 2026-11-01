@@ -33,13 +33,13 @@ function escapeRegExp(string: string) {
 
 async function buildPartsResponse(parts: any[], total: number, skip: number, limit: number) {
   const enrichedParts = await enrichPartsWithOeNames(parts);
-  const lastItemNumber = enrichedParts.length > 0 ? enrichedParts[enrichedParts.length - 1].itemNumber : null;
+  const lastCreatedAt = enrichedParts.length > 0 ? enrichedParts[enrichedParts.length - 1].createdAt : null;
 
   return new NextResponse(JSON.stringify({
     parts: enrichedParts,
     total,
     hasMore: skip + enrichedParts.length < total,
-    lastCreatedAt: lastItemNumber // Зберігаємо назву поля для сумісності з клієнтом (це itemNumber)
+    lastCreatedAt
   }), {
     status: 200,
     headers: {
@@ -392,11 +392,11 @@ export async function GET(request: Request) {
     
     if (useCursorPagination) {
       // Курсор-базована пагінація для великих skip (швидше і масштабується до будь-якої кількості рядків)
-      let cursorItemNumber: string | null = null;
+      let cursorCreatedAt: Date | null = null;
 
       if (lastCreatedAt) {
-        // Якщо є курсор з клієнта, використовуємо його (lastCreatedAt насправді зберігає itemNumber)
-        cursorItemNumber = lastCreatedAt;
+        // Якщо є курсор з клієнта, використовуємо його
+        cursorCreatedAt = new Date(lastCreatedAt);
       } else {
         // Якщо немає курсора, використовуємо оптимізований підхід
         // Для дуже великих skip використовуємо бінарний пошук або отримуємо курсор з меншої позиції
@@ -407,31 +407,21 @@ export async function GET(request: Request) {
           const previousSkip = Math.max(0, skip - limit);
           const previousParts = await Part.aggregate([
             { $match: query },
-            {
-              $addFields: {
-                itemNumberNumeric: { $toInt: "$itemNumber" }
-              }
-            },
-            { $sort: { itemNumberNumeric: -1 } },
+            { $sort: { createdAt: -1 } },
             { $skip: previousSkip },
             { $limit: 1 },
-            { $project: { itemNumber: 1 } }
+            { $project: { createdAt: 1 } }
           ], { allowDiskUse: true });
 
           if (previousParts.length > 0) {
-            cursorItemNumber = previousParts[0].itemNumber;
+            cursorCreatedAt = previousParts[0].createdAt;
           }
         } else {
           // Для дуже великих skip використовуємо звичайний skip з allowDiskUse
           // Це може бути повільніше, але працюватиме для будь-якої кількості рядків
           parts = await Part.aggregate([
             { $match: query },
-            {
-              $addFields: {
-                itemNumberNumeric: { $toInt: "$itemNumber" }
-              }
-            },
-            { $sort: { itemNumberNumeric: -1 } },
+            { $sort: { createdAt: -1 } },
             { $skip: skip },
             { $limit: limit },
             {
@@ -452,15 +442,10 @@ export async function GET(request: Request) {
         }
 
         // Якщо не вдалося отримати курсор, використовуємо звичайний skip
-        if (!cursorItemNumber) {
+        if (!cursorCreatedAt) {
           parts = await Part.aggregate([
             { $match: query },
-            {
-              $addFields: {
-                itemNumberNumeric: { $toInt: "$itemNumber" }
-              }
-            },
-            { $sort: { itemNumberNumeric: -1 } },
+            { $sort: { createdAt: -1 } },
             { $skip: skip },
             { $limit: limit },
             {
@@ -483,17 +468,12 @@ export async function GET(request: Request) {
       // Використовуємо курсор для завантаження даних
       const cursorQuery = {
         ...query,
-        itemNumber: { $lt: cursorItemNumber }
+        createdAt: { $lt: cursorCreatedAt }
       };
 
       parts = await Part.aggregate([
         { $match: cursorQuery },
-        {
-          $addFields: {
-            itemNumberNumeric: { $toInt: "$itemNumber" }
-          }
-        },
-        { $sort: { itemNumberNumeric: -1 } },
+        { $sort: { createdAt: -1 } },
         { $limit: limit },
         {
           $addFields: {
@@ -509,15 +489,10 @@ export async function GET(request: Request) {
       ], { allowDiskUse: true });
     } else {
       // Звичайна пагінація для малих skip
-      // Сортування за itemNumber у порядку спадання (числове сортування)
+      // Сортування за createdAt у порядку спадання (новіші перші)
       parts = await Part.aggregate([
         { $match: query },
-        {
-          $addFields: {
-            itemNumberNumeric: { $toInt: "$itemNumber" }
-          }
-        },
-        { $sort: { itemNumberNumeric: -1 } },
+        { $sort: { createdAt: -1 } },
         { $skip: skip },
         { $limit: limit },
         {

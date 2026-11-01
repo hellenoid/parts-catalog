@@ -77,7 +77,7 @@ function collectNormalizedLookupNumbers(parts: PartNumberLookupSource[]): string
     }
   }
 
-  return [...numbers];
+  return Array.from(numbers);
 }
 
 async function fetchPartReferencesByNormalizedNumbers(normalizedNumbers: string[]) {
@@ -91,7 +91,7 @@ async function fetchPartReferencesByNormalizedNumbers(normalizedNumbers: string[
     ];
   });
 
-  return PartReference.find({ $or: conditions })
+  return PartReference.find().or(conditions)
     .select('partNumber crossNumbers nameUA nameRU')
     .lean();
 }
@@ -123,7 +123,7 @@ export function findOeReferenceForPart(
     });
   }
 
-  for (const key of crossKeys) {
+  for (const key of Array.from(crossKeys)) {
     const ref = oeMap.get(key);
     if (ref) return ref;
   }
@@ -178,12 +178,11 @@ export async function findPartReferenceByNumber(partNumber: string) {
   if (!normalized) return null;
 
   const regex = buildFlexibleNumberRegex(normalized);
-  const candidates = await PartReference.find({
-    $or: [
+  const candidates = await PartReference.find()
+    .or([
       { partNumber: regex },
       { crossNumbers: regex },
-    ],
-  })
+    ])
     .limit(20)
     .lean();
 

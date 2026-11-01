@@ -1,15 +1,11 @@
 import mongoose from 'mongoose';
 
 const partSchema = new mongoose.Schema({
-  itemNumber: {
-    type: String,
+  itemNumber: { 
+    type: String, 
     required: [true, 'Номер товару обов\'язковий'],
     unique: true,
     trim: true
-  },
-  itemNumberNumeric: {
-    type: Number,
-    default: 0
   },
   name: { 
     type: String, 
@@ -111,8 +107,6 @@ partSchema.index({ supply: 1 });
 partSchema.index({ price: 1 });
 // Індекс для швидкого сортування по даті створення (важливо для пагінації)
 partSchema.index({ createdAt: -1 });
-// Індекс для числового сортування itemNumber (для XML генерації та каталогу)
-partSchema.index({ itemNumberNumeric: -1 });
 
 // Функція для нормалізації значення
 function normalizeValue(value: string): string {
@@ -154,12 +148,9 @@ partSchema.pre('save', async function() {
     this.normalizedManufacturerNumber = normalizeValue(this.manufacturerNumber);
   }
   
-  // Нормалізація itemNumber та заповнення itemNumberNumeric
+  // Нормалізація itemNumber
   if (this.isModified('itemNumber') && this.itemNumber) {
     this.itemNumber = this.itemNumber.trim().toUpperCase();
-    // Заповнюємо числове значення для сортування
-    const numericValue = parseInt(this.itemNumber.replace(/\D/g, ''), 10);
-    this.itemNumberNumeric = isNaN(numericValue) ? 0 : numericValue;
   }
 });
 

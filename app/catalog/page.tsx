@@ -5009,9 +5009,9 @@ const CatalogPageContent = () => {
         const previousCacheKey = getCacheKey(currentFilters, currentUniversalSearch, currentInStockOnly, previousPageNum);
         const previousCached = partsCacheRef.current.get(previousCacheKey);
         if (previousCached && previousCached.parts.length > 0) {
-          const lastItemNumber = previousCached.parts[previousCached.parts.length - 1].itemNumber;
-          if (lastItemNumber) {
-            queryParams.append('lastCreatedAt', lastItemNumber);
+          const lastCreatedAt = previousCached.parts[previousCached.parts.length - 1].createdAt;
+          if (lastCreatedAt) {
+            queryParams.append('lastCreatedAt', lastCreatedAt);
           }
         }
       }
