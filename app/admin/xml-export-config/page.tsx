@@ -2460,7 +2460,7 @@ export default function XmlExportConfigPage() {
         {/* Діалог вибору шаблону */}
         <Dialog open={openTemplateDialog} onClose={() => setOpenTemplateDialog(false)} maxWidth={isMobile ? 'sm' : 'lg'} fullWidth>
           <DialogTitle>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'flex-start' : 'center' }}>
+            <Box sx={{ display: 'flex', alignItems: isMobile ? 'flex-start' : 'center', gap: 1, flexDirection: isMobile ? 'column' : 'row' }}>
               <Typography variant={isMobile ? 'h6' : 'body1'}>Оберіть шаблон маркетплейсу</Typography>
               <Chip label="Все заповниться автоматично" size="small" color="success" />
             </Box>
