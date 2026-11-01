@@ -43,6 +43,9 @@ import {
   ListItemText,
   FormControlLabel,
   Checkbox,
+  useMediaQuery,
+  useTheme,
+  Fab,
 } from '@mui/material';
 import {
   Add as AddIcon,
@@ -62,6 +65,9 @@ import {
   CloudUpload as CloudUploadIcon,
   ArrowUpward as ArrowUpwardIcon,
   ArrowDownward as ArrowDownwardIcon,
+  ListAlt as ListAltIcon,
+  Sync as SyncIcon,
+  Description as DescriptionIcon,
 } from '@mui/icons-material';
 
 interface FieldMapping {
@@ -238,6 +244,9 @@ interface XmlRefreshJob {
 export default function XmlExportConfigPage() {
   const { showNotification } = useNotificationContext();
   const router = useRouter();
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+  const isTablet = useMediaQuery(theme.breakpoints.down('md'));
   
   const [configs, setConfigs] = useState<XmlExportConfig[]>([]);
   const [loading, setLoading] = useState(false);
@@ -1428,41 +1437,68 @@ export default function XmlExportConfigPage() {
   return (
     <Container maxWidth="xl">
       <Box sx={{ py: 3 }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-          <Typography variant="h4">Налаштування експорту XML</Typography>
-          <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-            <Button
-              variant="outlined"
-              startIcon={<AddIcon />}
-              onClick={() => setOpenTemplateDialog(true)}
-            >
-              Створити за шаблоном
-            </Button>
-            <Button
-              variant="outlined"
-              onClick={() => router.push('/admin/marketplace-templates')}
-            >
-              Управління шаблонами
-            </Button>
-            <Button
-              variant="contained"
-              startIcon={<CloudUploadIcon />}
-              onClick={handleGenerateAllFeeds}
-              disabled={generatingAllFeeds}
-            >
-              {generatingAllFeeds ? <CircularProgress size={20} /> : 'Генерувати всі фіди'}
-            </Button>
-            <Button
-              variant="contained"
-              startIcon={<AddIcon />}
-              onClick={() => handleOpenDialog()}
-            >
-              Створити конфігурацію
-            </Button>
+        <Box sx={{ 
+          display: 'flex', 
+          justifyContent: 'space-between', 
+          alignItems: isMobile ? 'flex-start' : 'center',
+          flexDirection: isMobile ? 'column' : 'row',
+          gap: isMobile ? 2 : 0,
+          mb: 3 
+        }}>
+          <Typography variant={isMobile ? 'h5' : 'h4'}>Налаштування експорту XML</Typography>
+          <Box sx={{ 
+            display: 'flex', 
+            gap: isMobile ? 1 : 2, 
+            flexWrap: 'wrap',
+            flexDirection: isMobile ? 'row' : 'row',
+            width: isMobile ? '100%' : 'auto',
+            justifyContent: isMobile ? 'space-between' : 'flex-start'
+          }}>
+            <Tooltip title="Конфігурація за шаблоном">
+              <Fab
+                size="small"
+                color="primary"
+                onClick={() => setOpenTemplateDialog(true)}
+                sx={{ width: 40, height: 40 }}
+              >
+                <DescriptionIcon />
+              </Fab>
+            </Tooltip>
+            <Tooltip title="Управління шаблонами">
+              <Fab
+                size="small"
+                color="secondary"
+                onClick={() => router.push('/admin/marketplace-templates')}
+                sx={{ width: 40, height: 40 }}
+              >
+                <ListAltIcon />
+              </Fab>
+            </Tooltip>
+            <Tooltip title="Генерувати всі фіди">
+              <Fab
+                size="small"
+                color="primary"
+                onClick={handleGenerateAllFeeds}
+                disabled={generatingAllFeeds}
+                sx={{ width: 40, height: 40 }}
+              >
+                {generatingAllFeeds ? <CircularProgress size={20} /> : <SyncIcon />}
+              </Fab>
+            </Tooltip>
+            <Tooltip title="Створити конфігурацію">
+              <Fab
+                size="small"
+                color="primary"
+                onClick={() => handleOpenDialog()}
+                sx={{ width: 40, height: 40 }}
+              >
+                <AddIcon />
+              </Fab>
+            </Tooltip>
           </Box>
         </Box>
 
-        <Grid container spacing={3}>
+        <Grid container spacing={isMobile ? 2 : 3}>
           {configs.map((config, index) => (
             <Grid item xs={12} md={6} key={config._id || index}>
               <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -1470,74 +1506,163 @@ export default function XmlExportConfigPage() {
                   title={config.name}
                   subheader={config.description}
                   action={
-                    <Box sx={{ display: 'flex', gap: 1 }}>
-                      <Tooltip title="Оновити XML (увесь каталог)">
-                        <span>
-                          <IconButton
-                            onClick={() => handleRefreshXml(config._id!)}
-                            disabled={
-                              !!downloadingXml ||
-                              isAllFeedsGenerating ||
-                              (refreshJobs[config._id!]?.status === 'queued' ||
-                                refreshJobs[config._id!]?.status === 'running')
+                    <Box sx={{ display: 'flex', gap: isMobile ? 0.5 : 1, flexWrap: 'wrap' }}>
+                      {isMobile ? (
+                        <Grid container spacing={0.5} justifyContent="flex-end">
+                          <Grid item>
+                            <Tooltip title="Оновити XML (увесь каталог)">
+                              <span>
+                                <IconButton
+                                  onClick={() => handleRefreshXml(config._id!)}
+                                  disabled={
+                                    !!downloadingXml ||
+                                    isAllFeedsGenerating ||
+                                    (refreshJobs[config._id!]?.status === 'queued' ||
+                                      refreshJobs[config._id!]?.status === 'running')
+                                  }
+                                  color="primary"
+                                  size="small"
+                                >
+                                  <RefreshIcon fontSize="small" />
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+                          </Grid>
+                          {(() => {
+                            const status = formatJobStatus(refreshJobs[config._id!]);
+                            if (status?.canCancel) {
+                              return (
+                                <Grid item>
+                                  <Tooltip title="Скасувати оновлення">
+                                    <IconButton
+                                      onClick={() => handleCancelManualJob(config._id!)}
+                                      color="error"
+                                      size="small"
+                                    >
+                                      <CancelIcon fontSize="small" />
+                                    </IconButton>
+                                  </Tooltip>
+                                </Grid>
+                              );
                             }
-                            color="primary"
-                          >
-                            <RefreshIcon />
-                          </IconButton>
-                        </span>
-                      </Tooltip>
-                      {(() => {
-                        const status = formatJobStatus(refreshJobs[config._id!]);
-                        if (status?.canCancel) {
-                          return (
-                            <Tooltip title="Скасувати оновлення">
-                              <IconButton
-                                onClick={() => handleCancelManualJob(config._id!)}
-                                color="error"
-                              >
-                                <CancelIcon />
+                            return null;
+                          })()}
+                          <Grid item>
+                            <Tooltip title="Завантажити XML (повністю або прев'ю)">
+                              <span>
+                                <IconButton
+                                  onClick={(e) =>
+                                    setDownloadMenu({
+                                      anchor: e.currentTarget,
+                                      id: config._id!,
+                                      name: config.name,
+                                    })
+                                  }
+                                  disabled={!!downloadingXml}
+                                  size="small"
+                                >
+                                  {downloadingXml === config._id ? (
+                                    <CircularProgress size={20} />
+                                  ) : (
+                                    <DownloadIcon fontSize="small" />
+                                  )}
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+                          </Grid>
+                          <Grid item>
+                            <Tooltip title="Посилання для маркетплейсів">
+                              <IconButton onClick={() => handleOpenLinksDialog(config._id!)} size="small">
+                                <LinkIcon fontSize="small" />
                               </IconButton>
                             </Tooltip>
-                          );
-                        }
-                        return null;
-                      })()}
-                      <Tooltip title="Завантажити XML (повністю або прев'ю)">
-                        <span>
-                          <IconButton
-                            onClick={(e) =>
-                              setDownloadMenu({
-                                anchor: e.currentTarget,
-                                id: config._id!,
-                                name: config.name,
-                              })
+                          </Grid>
+                          <Grid item>
+                            <Tooltip title="Редагувати">
+                              <IconButton onClick={() => handleOpenDialog(config)} size="small">
+                                <EditIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          </Grid>
+                          <Grid item>
+                            <Tooltip title="Видалити">
+                              <IconButton onClick={() => handleDeleteConfig(config._id!)} color="error" size="small">
+                                <DeleteIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          </Grid>
+                        </Grid>
+                      ) : (
+                        <>
+                          <Tooltip title="Оновити XML (увесь каталог)">
+                            <span>
+                              <IconButton
+                                onClick={() => handleRefreshXml(config._id!)}
+                                disabled={
+                                  !!downloadingXml ||
+                                  isAllFeedsGenerating ||
+                                  (refreshJobs[config._id!]?.status === 'queued' ||
+                                    refreshJobs[config._id!]?.status === 'running')
+                                }
+                                color="primary"
+                              >
+                                <RefreshIcon />
+                              </IconButton>
+                            </span>
+                          </Tooltip>
+                          {(() => {
+                            const status = formatJobStatus(refreshJobs[config._id!]);
+                            if (status?.canCancel) {
+                              return (
+                                <Tooltip title="Скасувати оновлення">
+                                  <IconButton
+                                    onClick={() => handleCancelManualJob(config._id!)}
+                                    color="error"
+                                  >
+                                    <CancelIcon />
+                                  </IconButton>
+                                </Tooltip>
+                              );
                             }
-                            disabled={!!downloadingXml}
-                          >
-                            {downloadingXml === config._id ? (
-                              <CircularProgress size={24} />
-                            ) : (
-                              <DownloadIcon />
-                            )}
-                          </IconButton>
-                        </span>
-                      </Tooltip>
-                      <Tooltip title="Посилання для маркетплейсів">
-                        <IconButton onClick={() => handleOpenLinksDialog(config._id!)}>
-                          <LinkIcon />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title="Редагувати">
-                        <IconButton onClick={() => handleOpenDialog(config)}>
-                          <EditIcon />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title="Видалити">
-                        <IconButton onClick={() => handleDeleteConfig(config._id!)} color="error">
-                          <DeleteIcon />
-                        </IconButton>
-                      </Tooltip>
+                            return null;
+                          })()}
+                          <Tooltip title="Завантажити XML (повністю або прев'ю)">
+                            <span>
+                              <IconButton
+                                onClick={(e) =>
+                                  setDownloadMenu({
+                                    anchor: e.currentTarget,
+                                    id: config._id!,
+                                    name: config.name,
+                                  })
+                                }
+                                disabled={!!downloadingXml}
+                              >
+                                {downloadingXml === config._id ? (
+                                  <CircularProgress size={24} />
+                                ) : (
+                                  <DownloadIcon />
+                                )}
+                              </IconButton>
+                            </span>
+                          </Tooltip>
+                          <Tooltip title="Посилання для маркетплейсів">
+                            <IconButton onClick={() => handleOpenLinksDialog(config._id!)}>
+                              <LinkIcon />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Редагувати">
+                            <IconButton onClick={() => handleOpenDialog(config)}>
+                              <EditIcon />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Видалити">
+                            <IconButton onClick={() => handleDeleteConfig(config._id!)} color="error">
+                              <DeleteIcon />
+                            </IconButton>
+                          </Tooltip>
+                        </>
+                      )}
                     </Box>
                   }
                 />
@@ -1599,11 +1724,11 @@ export default function XmlExportConfigPage() {
         </Grid>
 
         {/* Діалог створення/редагування конфігурації */}
-        <Dialog open={openDialog} onClose={handleCloseDialog} maxWidth="md" fullWidth>
+        <Dialog open={openDialog} onClose={handleCloseDialog} maxWidth={isMobile ? 'sm' : 'md'} fullWidth>
           <DialogTitle>
             {editingConfig ? 'Редагувати конфігурацію' : 'Створити конфігурацію'}
           </DialogTitle>
-          <DialogContent>
+          <DialogContent sx={{ p: isMobile ? 1 : 2 }}>
             <Box component="form" onSubmit={(e) => { e.preventDefault(); handleSaveConfig(); }}>
             <TextField
               autoFocus
@@ -1619,7 +1744,8 @@ export default function XmlExportConfigPage() {
                   handleSaveConfig();
                 }
               }}
-              sx={{ mb: 2 }}
+              sx={{ mb: isMobile ? 1.5 : 2 }}
+              size={isMobile ? 'small' : 'medium'}
             />
             <TextField
               margin="dense"
@@ -1635,7 +1761,8 @@ export default function XmlExportConfigPage() {
                   e.preventDefault();
                 }
               }}
-              sx={{ mb: 2 }}
+              sx={{ mb: isMobile ? 1.5 : 2 }}
+              size={isMobile ? 'small' : 'medium'}
             />
             <TextField
               margin="dense"
@@ -1650,14 +1777,15 @@ export default function XmlExportConfigPage() {
                   handleSaveConfig();
                 }
               }}
-              sx={{ mb: 2 }}
+              sx={{ mb: isMobile ? 1.5 : 2 }}
               placeholder="наприклад: products, catalog, yml_catalog"
               helperText="Назва кореневого тегу (зазвичай products, catalog)"
+              size={isMobile ? 'small' : 'medium'}
               InputProps={{
                 endAdornment: (
                   <InputAdornment position="end">
                     <Tooltip title="Назва зовнішнього тегу, що обгортає всі товари">
-                      <InfoIcon color="action" fontSize="small" sx={{ cursor: 'help' }} />
+                      <InfoIcon color="action" fontSize={isMobile ? 'small' : 'small'} sx={{ cursor: 'help' }} />
                     </Tooltip>
                   </InputAdornment>
                 )
@@ -1676,14 +1804,15 @@ export default function XmlExportConfigPage() {
                   handleSaveConfig();
                 }
               }}
-              sx={{ mb: 2 }}
+              sx={{ mb: isMobile ? 1.5 : 2 }}
               placeholder="наприклад: product, offer, item"
               helperText="Назва тегу для кожного товару"
+              size={isMobile ? 'small' : 'medium'}
               InputProps={{
                 endAdornment: (
                   <InputAdornment position="end">
                     <Tooltip title="Назва тегу, що обгортає дані кожного окремого товару">
-                      <InfoIcon color="action" fontSize="small" sx={{ cursor: 'help' }} />
+                      <InfoIcon color="action" fontSize={isMobile ? 'small' : 'small'} sx={{ cursor: 'help' }} />
                     </Tooltip>
                   </InputAdornment>
                 )
@@ -1996,20 +2125,20 @@ export default function XmlExportConfigPage() {
         </Dialog>
 
         {/* Діалог посилань */}
-        <Dialog open={openLinksDialog} onClose={handleCloseLinksDialog} maxWidth="lg" fullWidth>
+        <Dialog open={openLinksDialog} onClose={handleCloseLinksDialog} maxWidth={isMobile ? 'sm' : 'lg'} fullWidth>
           <DialogTitle>Посилання для маркетплейсів (автооновлення)</DialogTitle>
           <DialogContent>
-            <Paper sx={{ p: 2, mb: 2, bgcolor: 'info.50', border: 1, borderColor: 'info.light' }}>
-              <Typography variant="subtitle2" gutterBottom>
+            <Paper sx={{ p: isMobile ? 1.5 : 2, mb: 2, bgcolor: 'info.50', border: 1, borderColor: 'info.light' }}>
+              <Typography variant={isMobile ? 'body2' : 'subtitle2'} gutterBottom>
                 Як підключити до маркетплейсу
               </Typography>
-              <Typography variant="body2" color="text.secondary" component="div">
+              <Typography variant={isMobile ? 'caption' : 'body2'} color="text.secondary" component="div">
                 1. Створіть посилання нижче і скопіюйте повний URL.<br />
                 2. <strong>Важливо:</strong> спочатку натисніть «Оновити XML (увесь каталог)» на плитці конфігурації для генерації повного фіду.<br />
                 3. Вставте URL в налаштуваннях маркетплейсу як «посилання на прайс / XML / автооновлення».<br />
                 4. Маркетплейс сам періодично звертатиметься до цього URL і отримуватиме актуальний каталог.<br />
                 5. Після синхронізації товарів фід оновлюється автоматично у фоні.<br />
-                <Typography variant="body2" color="warning.main" sx={{ mt: 1 }}>
+                <Typography variant={isMobile ? 'caption' : 'body2'} color="warning.main" sx={{ mt: 1 }}>
                   ⚠️ <strong>Увага:</strong> Без генерації посилання повертає помилку 503 і не працюватиме на маркетплейсах.
                 </Typography>
               </Typography>
@@ -2017,59 +2146,54 @@ export default function XmlExportConfigPage() {
 
             <Button
               variant="contained"
-              startIcon={<AddIcon />}
+              startIcon={!isMobile && <AddIcon />}
               onClick={() => handleOpenCreateLinkDialog(currentConfigId || undefined)}
               sx={{ mb: 2 }}
+              size={isMobile ? 'small' : 'medium'}
+              fullWidth={isMobile}
             >
               Створити посилання
             </Button>
             
-            <TableContainer>
-              <Table>
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Назва</TableCell>
-                    <TableCell>Опис</TableCell>
-                    <TableCell sx={{ minWidth: 320 }}>URL для маркетплейсу</TableCell>
-                    <TableCell>Статус</TableCell>
-                    <TableCell>Дії</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {links.map((link, index) => {
-                    const url = resolveLinkUrl(link);
-                    return (
-                    <TableRow key={link._id || index}>
-                      <TableCell>
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                          {link.name}
-                          <Tooltip title="Редагувати назву">
+            {isMobile ? (
+              <Grid container spacing={2}>
+                {links.map((link, index) => {
+                  const url = resolveLinkUrl(link);
+                  return (
+                    <Grid item xs={12} key={link._id || index}>
+                      <Card sx={{ border: 1, borderColor: 'divider' }}>
+                        <CardContent sx={{ p: 2 }}>
+                          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
+                            <Box sx={{ flex: 1 }}>
+                              <Typography variant="subtitle2" gutterBottom>
+                                {link.name}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary" display="block" gutterBottom>
+                                {link.description}
+                              </Typography>
+                            </Box>
                             <IconButton
                               size="small"
                               onClick={() => handleOpenEditLinkDialog(link)}
                             >
                               <EditIcon fontSize="small" />
                             </IconButton>
-                          </Tooltip>
-                        </Box>
-                      </TableCell>
-                      <TableCell>{link.description}</TableCell>
-                      <TableCell>
-                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                          </Box>
                           <Typography
-                            variant="body2"
+                            variant="caption"
                             sx={{
                               fontFamily: 'monospace',
-                              fontSize: '0.75rem',
                               wordBreak: 'break-all',
                               bgcolor: 'grey.50',
                               p: 1,
                               borderRadius: 1,
+                              display: 'block',
+                              mb: 1,
                             }}
                           >
                             {url || '—'}
                           </Typography>
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }}>
                             <Tooltip title="Копіювати URL">
                               <IconButton
                                 size="small"
@@ -2098,36 +2222,134 @@ export default function XmlExportConfigPage() {
                               </IconButton>
                             </Tooltip>
                             <Chip label="Автооновлення" size="small" color="success" variant="outlined" />
+                            <Chip
+                              label={link.active ? 'Активне' : 'Неактивне'}
+                              color={link.active ? 'success' : 'default'}
+                              size="small"
+                            />
+                            <IconButton onClick={() => handleDeleteLink(link._id!)} color="error" size="small">
+                              <DeleteIcon fontSize="small" />
+                            </IconButton>
                           </Box>
-                        </Box>
-                      </TableCell>
-                      <TableCell>
-                        <Chip
-                          label={link.active ? 'Активне' : 'Неактивне'}
-                          color={link.active ? 'success' : 'default'}
-                          size="small"
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <IconButton onClick={() => handleDeleteLink(link._id!)} color="error">
-                          <DeleteIcon />
-                        </IconButton>
-                      </TableCell>
-                    </TableRow>
-                    );
-                  })}
-                  {links.length === 0 && (
+                        </CardContent>
+                      </Card>
+                    </Grid>
+                  );
+                })}
+                {links.length === 0 && (
+                  <Grid item xs={12}>
+                    <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
+                      Посилань ще немає. Створіть постійний URL для маркетплейсу.
+                    </Typography>
+                  </Grid>
+                )}
+              </Grid>
+            ) : (
+              <TableContainer>
+                <Table>
+                  <TableHead>
                     <TableRow>
-                      <TableCell colSpan={5}>
-                        <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
-                          Посилань ще немає. Створіть постійний URL для маркетплейсу.
-                        </Typography>
-                      </TableCell>
+                      <TableCell>Назва</TableCell>
+                      <TableCell>Опис</TableCell>
+                      <TableCell sx={{ minWidth: 320 }}>URL для маркетплейсу</TableCell>
+                      <TableCell>Статус</TableCell>
+                      <TableCell>Дії</TableCell>
                     </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </TableContainer>
+                  </TableHead>
+                  <TableBody>
+                    {links.map((link, index) => {
+                      const url = resolveLinkUrl(link);
+                      return (
+                      <TableRow key={link._id || index}>
+                        <TableCell>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                            {link.name}
+                            <Tooltip title="Редагувати назву">
+                              <IconButton
+                                size="small"
+                                onClick={() => handleOpenEditLinkDialog(link)}
+                              >
+                                <EditIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          </Box>
+                        </TableCell>
+                        <TableCell>{link.description}</TableCell>
+                        <TableCell>
+                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                            <Typography
+                              variant="body2"
+                              sx={{
+                                fontFamily: 'monospace',
+                                fontSize: '0.75rem',
+                                wordBreak: 'break-all',
+                                bgcolor: 'grey.50',
+                                p: 1,
+                                borderRadius: 1,
+                              }}
+                            >
+                              {url || '—'}
+                            </Typography>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                              <Tooltip title="Копіювати URL">
+                                <IconButton
+                                  size="small"
+                                  onClick={() => handleCopyLink(url)}
+                                  disabled={!url}
+                                >
+                                  <ContentCopyIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                              <Tooltip title="Відкрити XML фід">
+                                <IconButton
+                                  size="small"
+                                  onClick={() => handleOpenLinkXml(url)}
+                                  disabled={!url}
+                                >
+                                  <OpenInNewIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                              <Tooltip title="Завантажити XML файл">
+                                <IconButton
+                                  size="small"
+                                  onClick={() => handleDownloadXmlByUrl(url, link.name)}
+                                  disabled={!url}
+                                >
+                                  <DownloadIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                              <Chip label="Автооновлення" size="small" color="success" variant="outlined" />
+                            </Box>
+                          </Box>
+                        </TableCell>
+                        <TableCell>
+                          <Chip
+                            label={link.active ? 'Активне' : 'Неактивне'}
+                            color={link.active ? 'success' : 'default'}
+                            size="small"
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <IconButton onClick={() => handleDeleteLink(link._id!)} color="error">
+                            <DeleteIcon />
+                          </IconButton>
+                        </TableCell>
+                      </TableRow>
+                      );
+                    })}
+                    {links.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={5}>
+                          <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
+                            Посилань ще немає. Створіть постійний URL для маркетплейсу.
+                          </Typography>
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setOpenLinksDialog(false)}>Закрити</Button>
@@ -2135,10 +2357,10 @@ export default function XmlExportConfigPage() {
         </Dialog>
 
         {/* Діалог створення посилання */}
-        <Dialog open={openCreateLinkDialog} onClose={handleCloseCreateLinkDialog} maxWidth="md" fullWidth>
+        <Dialog open={openCreateLinkDialog} onClose={handleCloseCreateLinkDialog} maxWidth={isMobile ? 'sm' : 'md'} fullWidth>
           <DialogTitle>Створити посилання для маркетплейсу</DialogTitle>
-          <DialogContent>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          <DialogContent sx={{ p: isMobile ? 1 : 2 }}>
+            <Typography variant={isMobile ? 'caption' : 'body2'} color="text.secondary" sx={{ mb: 2 }}>
               Буде створено постійний URL. Його можна вказати в кабінеті маркетплейсу для автоматичного оновлення товарів.
             </Typography>
             <TextField
@@ -2150,7 +2372,8 @@ export default function XmlExportConfigPage() {
               value={linkName}
               onChange={(e) => setLinkName(e.target.value)}
               placeholder="Наприклад: Avtopro.ua — повний каталог"
-              sx={{ mb: 2 }}
+              sx={{ mb: isMobile ? 1.5 : 2 }}
+              size={isMobile ? 'small' : 'medium'}
             />
             <TextField
               margin="dense"
@@ -2161,7 +2384,8 @@ export default function XmlExportConfigPage() {
               rows={2}
               value={linkDescription}
               onChange={(e) => setLinkDescription(e.target.value)}
-              sx={{ mb: 2 }}
+              sx={{ mb: isMobile ? 1.5 : 2 }}
+              size={isMobile ? 'small' : 'medium'}
             />
             <TextField
               margin="dense"
@@ -2172,7 +2396,8 @@ export default function XmlExportConfigPage() {
               onChange={(e) => setLinkCustomBaseUrl(e.target.value)}
               placeholder="https://at-ua.vercel.app"
               helperText="Якщо не заповнено, використовується поточний домен. Якщо посилання недоступні зовні - вкажіть ваш публічний домен."
-              sx={{ mb: 2 }}
+              sx={{ mb: isMobile ? 1.5 : 2 }}
+              size={isMobile ? 'small' : 'medium'}
             />
           </DialogContent>
           <DialogActions>
@@ -2184,9 +2409,9 @@ export default function XmlExportConfigPage() {
         </Dialog>
 
         {/* Діалог редагування посилання */}
-        <Dialog open={openEditLinkDialog} onClose={handleCloseEditLinkDialog} maxWidth="md" fullWidth>
+        <Dialog open={openEditLinkDialog} onClose={handleCloseEditLinkDialog} maxWidth={isMobile ? 'sm' : 'md'} fullWidth>
           <DialogTitle>Редагувати посилання для маркетплейсу</DialogTitle>
-          <DialogContent>
+          <DialogContent sx={{ p: isMobile ? 1 : 2 }}>
             <TextField
               autoFocus
               margin="dense"
@@ -2196,7 +2421,8 @@ export default function XmlExportConfigPage() {
               value={linkName}
               onChange={(e) => setLinkName(e.target.value)}
               placeholder="Наприклад: Avtopro.ua — повний каталог"
-              sx={{ mb: 2 }}
+              sx={{ mb: isMobile ? 1.5 : 2 }}
+              size={isMobile ? 'small' : 'medium'}
             />
             <TextField
               margin="dense"
@@ -2207,7 +2433,8 @@ export default function XmlExportConfigPage() {
               rows={2}
               value={linkDescription}
               onChange={(e) => setLinkDescription(e.target.value)}
-              sx={{ mb: 2 }}
+              sx={{ mb: isMobile ? 1.5 : 2 }}
+              size={isMobile ? 'small' : 'medium'}
             />
             <TextField
               margin="dense"
@@ -2218,7 +2445,8 @@ export default function XmlExportConfigPage() {
               onChange={(e) => setLinkCustomBaseUrl(e.target.value)}
               placeholder="https://at-ua.vercel.app"
               helperText="Якщо не заповнено, використовується поточний домен. Якщо посилання недоступні зовні - вкажіть ваш публічний домен."
-              sx={{ mb: 2 }}
+              sx={{ mb: isMobile ? 1.5 : 2 }}
+              size={isMobile ? 'small' : 'medium'}
             />
           </DialogContent>
           <DialogActions>
@@ -2230,22 +2458,22 @@ export default function XmlExportConfigPage() {
         </Dialog>
 
         {/* Діалог вибору шаблону */}
-        <Dialog open={openTemplateDialog} onClose={() => setOpenTemplateDialog(false)} maxWidth="lg" fullWidth>
+        <Dialog open={openTemplateDialog} onClose={() => setOpenTemplateDialog(false)} maxWidth={isMobile ? 'sm' : 'lg'} fullWidth>
           <DialogTitle>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Typography>Оберіть шаблон маркетплейсу</Typography>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'flex-start' : 'center' }}>
+              <Typography variant={isMobile ? 'h6' : 'body1'}>Оберіть шаблон маркетплейсу</Typography>
               <Chip label="Все заповниться автоматично" size="small" color="success" />
             </Box>
           </DialogTitle>
-          <DialogContent>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          <DialogContent sx={{ p: isMobile ? 1 : 2 }}>
+            <Typography variant={isMobile ? 'caption' : 'body2'} color="text.secondary" sx={{ mb: 2 }}>
               Оберіть шаблон - всі налаштування заповняться автоматично. Вам залишиться тільки зберегти конфігурацію.
             </Typography>
-            <Grid container spacing={2}>
+            <Grid container spacing={isMobile ? 1 : 2}>
               {marketplaceTemplates.map((template, index) => (
                 <Grid item xs={12} md={6} key={template._id || index}>
-                  <Card 
-                    sx={{ 
+                  <Card
+                    sx={{
                       cursor: 'pointer',
                       '&:hover': {
                         borderColor: 'primary.main',
@@ -2259,18 +2487,18 @@ export default function XmlExportConfigPage() {
                     }}
                     onClick={() => handleApplyTemplate(template)}
                   >
-                    <CardContent>
-                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                        <Typography variant="h6" gutterBottom>
+                    <CardContent sx={{ p: isMobile ? 1.5 : 2 }}>
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexDirection: isMobile ? 'column' : 'row', gap: isMobile ? 0.5 : 0 }}>
+                        <Typography variant={isMobile ? 'subtitle1' : 'h6'} gutterBottom>
                           {template.name}
                         </Typography>
                         <Chip label={`${template.fieldMappings.length} полів`} size="small" color="primary" />
                       </Box>
-                      <Typography variant="body2" color="text.secondary" gutterBottom>
+                      <Typography variant={isMobile ? 'caption' : 'body2'} color="text.secondary" gutterBottom>
                         {template.description}
                       </Typography>
                       <Divider sx={{ my: 1 }} />
-                      <Box sx={{ bgcolor: 'grey.50', p: 1, borderRadius: 1 }}>
+                      <Box sx={{ bgcolor: 'grey.50', p: isMobile ? 0.75 : 1, borderRadius: 1 }}>
                         <Typography variant="caption" color="text.secondary" display="block">
                           <strong>Структура XML:</strong>
                         </Typography>
