@@ -95,14 +95,12 @@ export async function generateXmlStream(
 
       console.log(`[xml-stream] Starting generation for ${totalItems} items, OE map size: ${oePartsMap.size}`);
 
-      // Створюємо курсор для streaming з сортуванням за _id (порядок додавання в БД)
-      // Це відповідає порядку в каталозі і не потребує додаткової пам'яті
+      // Створюємо курсор для streaming без сортування (природний порядок MongoDB)
+      // Це запобігає помилкам пам'яті для великих каталогів
       const cursor = db.collection(partsCollection).find(filter, {
         projection,
         batchSize: BATCH_SIZE,
-        sort: { _id: -1 }, // Сортування за порядком додавання (як в каталозі)
         maxTimeMS: 600000, // 10 хвилин максимальний час виконання курсора
-        allowDiskUse: true, // Дозволяє external sorting для великих наборів даних
       });
 
       let processed = 0;
