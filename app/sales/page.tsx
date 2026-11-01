@@ -1550,16 +1550,55 @@ export default function SalesPage() {
     // Завантажуємо всі накладні одним запитом
     let allShipmentsData: any[] = [];
     try {
-      const response = await fetch(`/api/shipments?ids=${Array.from(allInvoiceIds).join(',')}&includeAll=true`, {
-        credentials: 'include',
-      });
+      const idsArray = Array.from(allInvoiceIds);
+      const idsParam = idsArray.join(',');
+      
+      // Перевіряємо довжину URL (ліміт ~2000 символів для надійності)
+      const estimatedUrlLength = `/api/shipments?ids=${idsParam}&includeAll=true`.length;
+      const MAX_URL_LENGTH = 2000;
+      
+      if (estimatedUrlLength > MAX_URL_LENGTH) {
+        // Якщо URL занадто довгий, розбиваємо на партії по 50 ID
+        const batchSize = 50;
+        const batches: string[][] = [];
+        
+        for (let i = 0; i < idsArray.length; i += batchSize) {
+          batches.push(idsArray.slice(i, i + batchSize));
+        }
+        
+        // Завантажуємо партіями паралельно
+        const batchPromises = batches.map(batch => {
+          const batchIds = batch.join(',');
+          return fetch(`/api/shipments?ids=${batchIds}&includeAll=true`, {
+            credentials: 'include',
+          }).then(response => {
+            if (response.ok) {
+              return response.json();
+            }
+            return { shipments: [] };
+          }).catch(() => ({ shipments: [] }));
+        });
+        
+        const batchResults = await Promise.all(batchPromises);
+        allShipmentsData = batchResults.flatMap(result => result.shipments || []);
+      } else {
+        // Звичайний запит для невеликих наборів даних
+        const response = await fetch(`/api/shipments?ids=${idsParam}&includeAll=true`, {
+          credentials: 'include',
+        });
 
-      if (response.ok) {
-        const shipmentsData = await response.json();
-        allShipmentsData = shipmentsData.shipments || [];
+        if (response.ok) {
+          const shipmentsData = await response.json();
+          allShipmentsData = shipmentsData.shipments || [];
+        } else {
+          const errorText = await response.text();
+          console.error('API shipments помилка:', response.status, errorText);
+          // Не викидаємо помилку - повертаємо продажі без накладних
+        }
       }
     } catch (error) {
       console.error('Помилка при завантаженні накладних:', error);
+      // Не викидаємо помилку - повертаємо продажі без накладних
     }
 
     // Створюємо мапу ID накладної -> даних накладної для швидкого пошуку
@@ -1629,7 +1668,7 @@ export default function SalesPage() {
       if (!salesResponse.ok) {
         const errorText = await salesResponse.text();
         console.error('API sales помилка:', salesResponse.status, errorText);
-        throw new Error(`HTTP error! status: ${salesResponse.status}`);
+        throw new Error(`HTTP error! status: ${salesResponse.status}: ${errorText}`);
       }
 
       const data = await salesResponse.json();
@@ -1661,7 +1700,8 @@ export default function SalesPage() {
     } catch (error) {
       console.error('Error loading sales:', error);
       if (isMountedRef.current) {
-        showNotification('Помилка при завантаженні продажів', 'error');
+        const errorMessage = error instanceof Error ? error.message : 'Невідома помилка';
+        showNotification(`Помилка при завантаженні продажів: ${errorMessage}`, 'error');
       }
     } finally {
       if (isMountedRef.current) {
@@ -3023,8 +3063,11 @@ export default function SalesPage() {
           const salesWithInvoiceData = await loadInvoiceDataForSales(salesData);
           
           return { pageNum, sales: salesWithInvoiceData };
+        } else {
+          const errorText = await response.text();
+          console.error(`API sales помилка для сторінки ${pageNum}:`, response.status, errorText);
+          return { pageNum, sales: [] };
         }
-        return { pageNum, sales: [] };
       });
 
       const results = await Promise.all(loadPromises);
@@ -3079,6 +3122,8 @@ export default function SalesPage() {
       });
     } catch (error) {
       console.error('Помилка при завантаженні діапазону продажів:', error);
+      const errorMessage = error instanceof Error ? error.message : 'Невідома помилка';
+      showNotification(`Помилка при завантаженні продажів: ${errorMessage}`, 'error');
     } finally {
       // Прибираємо зі списку завантажуваних
       setLoadingPages(prev => {
@@ -3087,7 +3132,7 @@ export default function SalesPage() {
         return newSet;
       });
     }
-  }, [statusFilter, paymentMethodFilter, deliveryMethodFilter, responsibleFilter, dateFromFilter, dateToFilter, debouncedSearchTerm, loadedPages, loadingPages, loadInvoiceDataForSales]);
+  }, [statusFilter, paymentMethodFilter, deliveryMethodFilter, responsibleFilter, dateFromFilter, dateToFilter, debouncedSearchTerm, loadedPages, loadingPages, loadInvoiceDataForSales, showNotification]);
 
   // Helper functions for optimistic updates
   const addSaleOptimistically = (newSale: Sale) => {
