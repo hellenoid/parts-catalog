@@ -317,6 +317,7 @@ export default function PayrollPage() {
   const isHandlingPayrollEventRef = useRef(false);
   const userAbsenceCache = useRef<Map<string, boolean>>(new Map()); // Кеш для зберігання результатів перевірки відсутності користувачів у попередніх місяцях
   const [userAbsenceStates, setUserAbsenceStates] = useState<Map<string, boolean | null>>(new Map()); // Стан відсутності користувачів для UI
+  const [tempPaymentDates, setTempPaymentDates] = useState<{ [index: number]: string }>({}); // Тимчасові значення дат для відкритих календарів
 
   // Допоміжні функції - визначені на початку для уникнення помилок TypeScript
   const normalizePayrollUserId = (userId: any): string => {
@@ -7215,12 +7216,17 @@ export default function PayrollPage() {
         </Dialog>
 
         {/* Діалог додавання запису про отримання коштів */}
-        <Dialog 
-          open={paymentDialogOpen} 
-          onClose={() => {}} 
-          maxWidth="sm" 
-                  fullWidth
-          disableEscapeKeyDown
+        <Dialog
+          open={paymentDialogOpen}
+          onClose={() => {
+            setPaymentDialogOpen(false);
+            setPaymentUser(null);
+            setEditingPayment(null);
+            setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'UAH', comment: ''}]);
+            setTempPaymentDates({});
+          }}
+          maxWidth="sm"
+          fullWidth
         >
           <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', pr: 1 }}>
             <span>{editingPayment?.paymentId ? 'Редагування виплати' : 'Запис про отримання коштів'} - {paymentUser?.userName || ''}</span>
@@ -7230,6 +7236,7 @@ export default function PayrollPage() {
                 setPaymentUser(null);
                 setEditingPayment(null);
                 setMultiplePayments([{amount: '', date: new Date().toISOString().split('T')[0], currency: 'UAH', comment: ''}]);
+                setTempPaymentDates({});
               }}
               size="small"
               sx={{ ml: 2 }}
@@ -7251,11 +7258,10 @@ export default function PayrollPage() {
                       <TextField
                         label="Дата отримання"
                         type="date"
-                        value={payment.date}
+                        value={tempPaymentDates[index] !== undefined ? tempPaymentDates[index] : payment.date}
                         onChange={async (e) => {
-                          const newPayments = [...multiplePayments];
-                          newPayments[index].date = e.target.value;
-                          setMultiplePayments(newPayments);
+                          const newValue = e.target.value;
+                          setTempPaymentDates(prev => ({ ...prev, [index]: newValue }));
                           
                           // Визначаємо, чи це працівник з відсотком
                           const isPercentageUser = paymentUser && !('salaryType' in paymentUser);
@@ -7264,13 +7270,41 @@ export default function PayrollPage() {
                           // Для працівників на ставці: курс потрібен для USD (конвертація USD → UAH)
                           const shouldLoadRate = isPercentageUser ? payment.currency === 'UAH' : payment.currency === 'USD';
                           
-                          if (shouldLoadRate && e.target.value) {
+                          if (shouldLoadRate && newValue) {
                             const rateType = isPercentageUser ? 'buy' : 'sell';
-                            const rate = await getExchangeRateForDate(e.target.value, rateType);
+                            const rate = await getExchangeRateForDate(newValue, rateType);
                             if (rate && rate > 0) {
                               setExchangeRate(rate.toFixed(2));
                             }
                           }
+                        }}
+                        onBlur={async () => {
+                          const newValue = tempPaymentDates[index] ?? payment.date;
+                          if (newValue !== payment.date) {
+                            const newPayments = [...multiplePayments];
+                            newPayments[index].date = newValue;
+                            setMultiplePayments(newPayments);
+                            
+                            // Визначаємо, чи це працівник з відсотком
+                            const isPercentageUser = paymentUser && !('salaryType' in paymentUser);
+                            
+                            // Для працівників з відсотком: курс потрібен для UAH (конвертація UAH → USD)
+                            // Для працівників на ставці: курс потрібен для USD (конвертація USD → UAH)
+                            const shouldLoadRate = isPercentageUser ? payment.currency === 'UAH' : payment.currency === 'USD';
+                            
+                            if (shouldLoadRate && newValue) {
+                              const rateType = isPercentageUser ? 'buy' : 'sell';
+                              const rate = await getExchangeRateForDate(newValue, rateType);
+                              if (rate && rate > 0) {
+                                setExchangeRate(rate.toFixed(2));
+                              }
+                            }
+                          }
+                          setTempPaymentDates(prev => {
+                            const updated = { ...prev };
+                            delete updated[index];
+                            return updated;
+                          });
                         }}
                         onPaste={async (e) => {
                           e.preventDefault();
@@ -7325,6 +7359,11 @@ export default function PayrollPage() {
                             const newPayments = [...multiplePayments];
                             newPayments[index].date = parsedDate;
                             setMultiplePayments(newPayments);
+                            setTempPaymentDates(prev => {
+                              const updated = { ...prev };
+                              delete updated[index];
+                              return updated;
+                            });
                             
                             // Визначаємо, чи це працівник з відсотком
                             const isPercentageUser = paymentUser && !('salaryType' in paymentUser);
