@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.15.149",
+  "version": "2.15.150",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
@@ -138,7 +138,7 @@
     "lodash": ">=4.18.1",
     "fast-xml-parser": "^5.3.6",
     "ajv": "^8.18.0",
-    "minimatch": ">=10.2.1",
+    "minimatch": ">=11.0.1",
     "serialize-javascript": ">=7.0.3",
     "effect": "^3.21.0",
     "@emnapi/core": "^1.11.3",
@@ -162,6 +162,7 @@
     "braces": ">=3.0.3",
     "source-map-js": ">=1.2.2",
     "micromatch": "^4.0.8",
-    "fast-glob": "^3.3.3"
+    "fast-glob": "^3.3.3",
+    "glob": ">=14.0.2"
   }
 }
