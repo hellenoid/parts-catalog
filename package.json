@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.15.148",
+  "version": "2.15.149",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
@@ -97,6 +97,7 @@
     "react-window": "^2.2.7",
     "react-window-infinite-loader": "^2.0.1",
     "react-zoom-pan-pinch": "^3.7.0",
+    "serwist": "^9.5.13",
     "swiper": "^12.1.2",
     "swr": "^2.4.0",
     "ts-node": "^10.9.2",

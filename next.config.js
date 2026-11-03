@@ -21,6 +21,15 @@ const nextConfig = {
           },
         ],
       },
+      {
+        source: '/sw.js',
+        headers: [
+          {
+            key: 'Service-Worker-Allowed',
+            value: '/',
+          },
+        ],
+      },
     ];
   },
   experimental: {
@@ -56,6 +65,6 @@ const nextConfig = {
 
     return config;
   },
-}
+})
 
 module.exports = nextConfig
