@@ -250,8 +250,6 @@ export default function DonorsPage() {
         cloudinaryImages: carForm.cloudinaryImages || [],
       };
 
-      console.log('Saving car with cloudinaryImages:', carData.cloudinaryImages);
-
       const url = editingCar ? `/api/cars?id=${editingCar._id}` : '/api/cars';
       const method = editingCar ? 'PUT' : 'POST';
 
