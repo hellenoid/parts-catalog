@@ -9,6 +9,20 @@ const nextConfig = {
   trailingSlash: false,
   // Skip trailing slash redirect для API routes
   skipTrailingSlashRedirect: true,
+  // Налаштування заголовків для webmanifest
+  async headers() {
+    return [
+      {
+        source: '/manifest.webmanifest',
+        headers: [
+          {
+            key: 'Content-Type',
+            value: 'application/manifest+json',
+          },
+        ],
+      },
+    ];
+  },
   experimental: {
     optimizePackageImports: ['@mui/material', '@mui/icons-material'],
   },
