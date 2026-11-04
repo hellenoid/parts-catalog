@@ -1,5 +1,5 @@
 const CACHE_NAME = 'catalog-at-v1';
-const urlsToCache = ['/', '/manifest.webmanifest'];
+const urlsToCache = ['/', '/manifest.webmanifest', '/icon-192x192.png', '/icon-512x512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -7,6 +7,22 @@ self.addEventListener('install', (event) => {
       return cache.addAll(urlsToCache);
     })
   );
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((cacheNames) => {
+      return Promise.all(
+        cacheNames.map((cacheName) => {
+          if (cacheName !== CACHE_NAME) {
+            return caches.delete(cacheName);
+          }
+        })
+      );
+    })
+  );
+  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
@@ -15,7 +31,14 @@ self.addEventListener('fetch', (event) => {
       if (response) {
         return response;
       }
-      return fetch(event.request);
+      return fetch(event.request).then((response) => {
+        // Clone the response before caching
+        const responseToCache = response.clone();
+        caches.open(CACHE_NAME).then((cache) => {
+          cache.put(event.request, responseToCache);
+        });
+        return response;
+      });
     })
   );
 });

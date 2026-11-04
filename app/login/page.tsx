@@ -19,6 +19,7 @@ import VisibilityIcon from "@mui/icons-material/Visibility";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import IconButton from "@mui/material/IconButton";
 import { LoginButton } from "../components/buttons";
+import { useTheme } from "../contexts/ThemeContext";
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +34,7 @@ function LoginForm() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { mode } = useTheme();
   
   // Функція для знаходження першої доступної сторінки на основі дозволів
   const getFirstAvailableRoute = (permissions: any): string => {
@@ -368,7 +370,9 @@ function LoginForm() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "linear-gradient(135deg, #e3f2fd 0%, #f5f5f5 100%)",
+          background: mode === 'dark'
+            ? "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)"
+            : "linear-gradient(135deg, #e3f2fd 0%, #f5f5f5 100%)",
         }}
         suppressHydrationWarning
       >
@@ -377,7 +381,7 @@ function LoginForm() {
             padding: "32px",
             minWidth: "340px",
             borderRadius: "12px",
-            backgroundColor: 'background.paper',
+            backgroundColor: mode === 'dark' ? '#1e293b' : '#ffffff',
             boxShadow: "0px 4px 12px rgba(0,0,0,0.15)",
             textAlign: "center",
           }}
@@ -398,7 +402,9 @@ function LoginForm() {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        background: "linear-gradient(135deg, #e3f2fd 0%, #f5f5f5 100%)",
+        background: mode === 'dark'
+          ? "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)"
+          : "linear-gradient(135deg, #e3f2fd 0%, #f5f5f5 100%)",
       }}
       suppressHydrationWarning
     >
