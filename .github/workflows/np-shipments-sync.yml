@@ -21,7 +21,7 @@ jobs:
         cache: 'npm'
 
     - name: Install dependencies
-      run: npm install
+      run: npm install --no-audit
 
     - name: Run NP Shipments Auto Sync
       run: node scripts/np-shipments-auto-sync.js
