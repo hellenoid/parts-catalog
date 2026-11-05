@@ -18,15 +18,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import { useCarImageUpload } from '@/hooks/useCarImageUpload';
 import ImageWithWatermark from './ImageWithWatermark';
-
-interface CloudinaryImage {
-  url: string;
-  publicId: string;
-  width?: number;
-  height?: number;
-  size?: number;
-  format?: string;
-}
+import { CloudinaryImage } from '@/app/types/car';
 
 interface CarImageUploadProps {
   carNumber: string;

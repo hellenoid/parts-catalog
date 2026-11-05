@@ -1,13 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
-
-export interface CloudinaryImage {
-  url: string;
-  publicId: string;
-  width?: number;
-  height?: number;
-  size?: number;
-  format?: string;
-}
+import { CloudinaryImage } from '../types/car';
 
 export interface ICar extends Document {
   donorNumber?: string;

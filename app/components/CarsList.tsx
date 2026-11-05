@@ -18,6 +18,7 @@ import {
 } from '@mui/material';
 import Link from 'next/link';
 import DonorPartsLink from './DonorPartsLink';
+import { Car } from '@/app/types/car';
 
 // Єдині налаштування для відступів плиток
 const TILE_CONFIG = {
@@ -39,25 +40,6 @@ const TILE_CONFIG = {
     borderRadius: { xs: 1, sm: 1 }, // 8px скруглення
   }
 } as const;
-
-interface Car {
-  _id: string;
-  images: string[];
-  brand: string;
-  modelName: string;
-  vin?: string;
-  year?: string;
-  price?: number;
-  donorNumber: string;
-  engine?: string;
-  body?: string;
-  color?: string;
-  mileage?: number;
-  note?: string;
-  supply?: string;
-  driveTrain?: string;
-  partsCount?: number; // Додано поле partsCount
-}
 
 interface CarsListProps {
   cars: Car[];

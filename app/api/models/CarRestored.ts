@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { CloudinaryImage } from '../types/car';
 
 export interface IExpense {
   id?: string;
@@ -31,15 +32,6 @@ export interface ICarRestored extends Document {
   rewardAmount?: number;
   createdAt: Date;
   updatedAt: Date;
-}
-
-export interface CloudinaryImage {
-  url: string;
-  publicId: string;
-  width?: number;
-  height?: number;
-  size?: number;
-  format?: string;
 }
 
 const carRestoredSchema: Schema = new Schema({

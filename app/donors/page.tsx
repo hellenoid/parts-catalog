@@ -1,6 +1,5 @@
 'use client';
 
-// @ts-ignore - xlsx installed from CDN
 import * as XLSX from 'xlsx';
 
 import { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
@@ -17,6 +16,7 @@ import {
   FormControl,
   InputLabel,
   Select,
+  SelectChangeEvent,
   MenuItem,
   Autocomplete,
   Dialog,
@@ -26,6 +26,7 @@ import {
   Grid,
   Button,
   Paper,
+  PaperProps,
   Divider,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
@@ -40,9 +41,39 @@ import CarImageUpload from '@/app/components/CarImageUpload';
 import { useAuth } from '@/app/hooks/useAuth';
 import { Buttons } from '@/app/components/buttons';
 import { useNotificationContext } from '@/app/contexts/NotificationContext';
+import { Car, CloudinaryImage } from '@/app/types/car';
+
+interface CarForm {
+  donorNumber: string;
+  brand: string;
+  modelName: string;
+  body: string;
+  equipment: string;
+  engine: string;
+  year: string;
+  color: string;
+  description: string;
+  steeringWheel: string;
+  driveTrain: string;
+  transmissionType: string;
+  transmissionModel: string;
+  vin: string;
+  mileage: string;
+  mileageUnit: string;
+  note: string;
+  price: string;
+  supply: string;
+  images: string[];
+  cloudinaryImages: CloudinaryImage[];
+}
+
+interface Supply {
+  _id: string;
+  name: string;
+}
 
 const debounce = (func: (...args: any[]) => void, delay: number) => {
-  let timeoutId: NodeJS.Timeout;
+  let timeoutId: ReturnType<typeof setTimeout>;
   return function(this: any, ...args: any[]) {
     clearTimeout(timeoutId);
     timeoutId = setTimeout(() => func.apply(this, args), delay);
@@ -60,8 +91,8 @@ export default function DonorsPage() {
   const [searchInput, setSearchInput] = useState('');
   const [universalSearch, setUniversalSearch] = useState('');
   const [selectedSupply, setSelectedSupply] = useState('all');
-  const [supplies, setSupplies] = useState<any[]>([]);
-  const [cars, setCars] = useState<any[]>([]);
+  const [supplies, setSupplies] = useState<Supply[]>([]);
+  const [cars, setCars] = useState<Car[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(true);
@@ -69,10 +100,10 @@ export default function DonorsPage() {
   const [totalCars, setTotalCars] = useState(0);
   const [skipSearchEffect, setSkipSearchEffect] = useState(true);
   const [addCarDialog, setAddCarDialog] = useState(false);
-  const [editingCar, setEditingCar] = useState<any>(null);
+  const [editingCar, setEditingCar] = useState<Car | null>(null);
 
 
-  const [carForm, setCarForm] = useState({
+  const [carForm, setCarForm] = useState<CarForm>({
     donorNumber: '',
     brand: '',
     modelName: '',
@@ -92,8 +123,8 @@ export default function DonorsPage() {
     note: '',
     price: '',
     supply: '',
-    images: [] as string[],
-    cloudinaryImages: [] as Array<{ url: string; publicId: string; width?: number; height?: number; size?: number; format?: string }>,
+    images: [],
+    cloudinaryImages: [],
   });
 
   const scrollTargetId = useRef<string | null>(null);
@@ -106,7 +137,7 @@ export default function DonorsPage() {
   useEffect(() => {
     if (!editingCar && carForm.vin && carForm.vin.length >= 4) {
       const last4 = carForm.vin.slice(-4);
-      const existingWithLast4 = cars.some((car: any) => car.donorNumber === last4);
+      const existingWithLast4 = cars.some((car: Car) => car.donorNumber === last4);
 
       if (existingWithLast4 && carForm.vin.length >= 5) {
         setCarForm(prev => ({ ...prev, donorNumber: carForm.vin.slice(-5) }));
@@ -167,7 +198,7 @@ export default function DonorsPage() {
     setAddCarDialog(true);
   };
 
-  const handleEditCar = (car: any) => {
+  const handleEditCar = (car: Car) => {
     setCarForm({
       donorNumber: car.donorNumber || '',
       brand: car.brand || '',
@@ -200,6 +231,22 @@ export default function DonorsPage() {
     setEditingCar(null);
   };
 
+  const checkDuplicate = async (field: 'vin' | 'donorNumber', value: string): Promise<boolean> => {
+    if (!value) return false;
+
+    const checkResponse = await fetch('/api/cars', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        checkDuplicate: true,
+        [field]: value,
+        excludeId: editingCar?._id
+      }),
+    });
+    const checkData = await checkResponse.json();
+    return checkData.exists;
+  };
+
   const handleSaveCar = async () => {
     try {
       if (!carForm.brand || !carForm.modelName) {
@@ -208,39 +255,15 @@ export default function DonorsPage() {
       }
 
       // Check for duplicate VIN in database
-      if (carForm.vin) {
-        const checkResponse = await fetch('/api/cars', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            checkDuplicate: true,
-            vin: carForm.vin,
-            excludeId: editingCar?._id
-          }),
-        });
-        const checkData = await checkResponse.json();
-        if (checkData.exists) {
-          showNotification('Донор з таким VIN вже існує в базі даних', 'error');
-          return;
-        }
+      if (await checkDuplicate('vin', carForm.vin)) {
+        showNotification('Донор з таким VIN вже існує в базі даних', 'error');
+        return;
       }
 
       // Check for duplicate donor number in database
-      if (carForm.donorNumber) {
-        const checkResponse = await fetch('/api/cars', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            checkDuplicate: true,
-            donorNumber: carForm.donorNumber,
-            excludeId: editingCar?._id
-          }),
-        });
-        const checkData = await checkResponse.json();
-        if (checkData.exists) {
-          showNotification('Донор з таким номером вже існує в базі даних', 'error');
-          return;
-        }
+      if (await checkDuplicate('donorNumber', carForm.donorNumber)) {
+        showNotification('Донор з таким номером вже існує в базі даних', 'error');
+        return;
       }
 
       const carData = {
@@ -307,7 +330,7 @@ export default function DonorsPage() {
 
     setCars(prev => {
       const existingIds = new Set((prev || []).map(c => c._id));
-      const newCars = (data.cars || []).filter((c: any) => !existingIds.has(c._id));
+      const newCars = (data.cars || []).filter((c: Car) => !existingIds.has(c._id));
       return pageNum === 0 ? (data.cars || []) : [...(prev || []), ...newCars];
     });
     setHasMore(data.hasMore);
@@ -331,35 +354,40 @@ export default function DonorsPage() {
     }
   };
 
+  const fetchAllCarsForExport = async (): Promise<Car[]> => {
+    let allCars: Car[] = [];
+    let currentSkip = 0;
+    let hasMoreCars = true;
+
+    while (hasMoreCars) {
+      try {
+        const response = await fetch(`/api/cars?skip=${currentSkip}&limit=100&carType=donor`, {
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json'
+          }
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          allCars = allCars.concat(data.cars || []);
+          hasMoreCars = data.hasMore || false;
+          currentSkip += 100;
+        } else {
+          hasMoreCars = false;
+        }
+      } catch (error) {
+        hasMoreCars = false;
+      }
+    }
+
+    return allCars;
+  };
+
   // Export to CSV
   const exportToCSV = useCallback(async () => {
     try {
-
-      let allCars: any[] = [];
-      let currentSkip = 0;
-      let hasMoreCars = true;
-
-      while (hasMoreCars) {
-        try {
-          const response = await fetch(`/api/cars?skip=${currentSkip}&limit=100&carType=donor`, {
-            credentials: 'include',
-            headers: {
-              'Content-Type': 'application/json'
-            }
-          });
-
-          if (response.ok) {
-            const data = await response.json();
-            allCars = allCars.concat(data.cars || []);
-            hasMoreCars = data.hasMore || false;
-            currentSkip += 100;
-          } else {
-            hasMoreCars = false;
-          }
-        } catch (error) {
-          hasMoreCars = false;
-        }
-      }
+      const allCars = await fetchAllCarsForExport();
 
       if (allCars.length === 0) {
         showNotification('Немає донорів для експорту.', 'warning');
@@ -410,32 +438,7 @@ export default function DonorsPage() {
   // Export to XLSX
   const exportToXLSX = useCallback(async () => {
     try {
-
-      let allCars: any[] = [];
-      let currentSkip = 0;
-      let hasMoreCars = true;
-
-      while (hasMoreCars) {
-        try {
-          const response = await fetch(`/api/cars?skip=${currentSkip}&limit=100&carType=donor`, {
-            credentials: 'include',
-            headers: {
-              'Content-Type': 'application/json'
-            }
-          });
-
-          if (response.ok) {
-            const data = await response.json();
-            allCars = allCars.concat(data.cars || []);
-            hasMoreCars = data.hasMore || false;
-            currentSkip += 100;
-          } else {
-            hasMoreCars = false;
-          }
-        } catch (error) {
-          hasMoreCars = false;
-        }
-      }
+      const allCars = await fetchAllCarsForExport();
 
       if (allCars.length === 0) {
         showNotification('Немає донорів для експорту.', 'warning');
@@ -583,8 +586,6 @@ export default function DonorsPage() {
             ? `Імпорт завершено! Успішно: ${successCount}, Дублікатів пропущено: ${duplicateCount}, Помилок: ${errorCount}`
             : `Імпорт завершено! Успішно: ${successCount}, Помилок: ${errorCount}`;
           showNotification(message, 'success');
-
-          showNotification(`Імпорт завершено! Успішно: ${successCount}, Помилок: ${errorCount}`, 'success');
           setPage(0);
           setCars([]);
           setHasMore(true);
@@ -601,16 +602,6 @@ export default function DonorsPage() {
 
     e.target.value = '';
   }, [showNotification, setPage, setCars, setHasMore, fetchCars, universalSearch, selectedSupply]);
-
-  // Register global functions for Navigation component
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      (window as any).exportToCSV = exportToCSV;
-      (window as any).exportToXLSX = exportToXLSX;
-      (window as any).handleImportClick = handleImport;
-      (window as any).handleAddCar = handleAddCar;
-    }
-  }, [exportToCSV, exportToXLSX, handleImport, handleAddCar]);
 
   const loadMore = useCallback(() => {
     if (!isLoadingMore && hasMore) {
@@ -687,15 +678,18 @@ export default function DonorsPage() {
       setSelectedSupply(savedSupply);
     }
 
-    setLoading(true);
-    setCars([]);
-    setPage(0);
-    setHasMore(true);
+    const loadInitialData = async () => {
+      setLoading(true);
+      setCars([]);
+      setPage(0);
+      setHasMore(true);
 
-    fetchCars(0, initialSearch, initialSupply).then(() => {
+      await fetchCars(0, initialSearch, initialSupply);
       setLoading(false);
       setSkipSearchEffect(false);
-    });
+    };
+
+    loadInitialData();
   }, [fetchCars]);
 
   // Ефект для скидання при пошуку
@@ -754,7 +748,7 @@ export default function DonorsPage() {
                label="Пошук (Марка, модель, двигун...)"
                size="small"
                value={searchInput || ''}
-               onChange={(e) => setSearchInput(e.target.value)}
+               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearchInput(e.target.value)}
                InputProps={{
                  startAdornment: (
                    <InputAdornment position="start">
@@ -782,21 +776,21 @@ export default function DonorsPage() {
            <Autocomplete
              size="small"
              options={supplies || []}
-             getOptionLabel={(option) => option?.name || ''}
+             getOptionLabel={(option: Supply | string) => typeof option === 'string' ? option : option?.name || ''}
              value={selectedSupply === 'all' ? null : (supplies || []).find(supply => supply.name === selectedSupply) || null}
              inputValue={selectedSupply === 'all' ? '' : selectedSupply}
-             onInputChange={(event, newInputValue) => {
+             onInputChange={(event: React.SyntheticEvent, newInputValue: string) => {
                if (newInputValue === '') {
                  setSelectedSupply('all');
                } else {
                  setSelectedSupply(newInputValue);
                }
              }}
-             renderInput={(params) => (
+             renderInput={(params: any) => (
                <TextField
                  {...params}
                  label="Поставка"
-                 onChange={(e) => {
+                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                    if (e.target.value === '') {
                      setSelectedSupply('all');
                    } else {
@@ -848,7 +842,7 @@ export default function DonorsPage() {
       {/* Діалог додавання/редагування автомобіля-донора */}
       <Dialog
         open={addCarDialog}
-        onClose={(event, reason) => {
+        onClose={(event: React.SyntheticEvent, reason: string) => {
           if (reason === 'backdropClick') {
             return;
           }
@@ -909,7 +903,7 @@ export default function DonorsPage() {
                   fullWidth
                   label="Марка"
                   value={carForm.brand}
-                  onChange={(e) => setCarForm({ ...carForm, brand: e.target.value })}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCarForm({ ...carForm, brand: e.target.value })}
                   autoComplete="off"
                   size="small"
                   required
@@ -920,7 +914,7 @@ export default function DonorsPage() {
                   fullWidth
                   label="Модель"
                   value={carForm.modelName}
-                  onChange={(e) => setCarForm({ ...carForm, modelName: e.target.value })}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCarForm({ ...carForm, modelName: e.target.value })}
                   autoComplete="off"
                   size="small"
                   required
@@ -931,7 +925,7 @@ export default function DonorsPage() {
                   fullWidth
                   label="Рік випуску"
                   value={carForm.year}
-                  onChange={(e) => setCarForm({ ...carForm, year: e.target.value })}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCarForm({ ...carForm, year: e.target.value })}
                   autoComplete="off"
                   size="small"
                 />
@@ -941,7 +935,7 @@ export default function DonorsPage() {
                   fullWidth
                   label="VIN"
                   value={carForm.vin}
-                  onChange={(e) => setCarForm({ ...carForm, vin: e.target.value })}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCarForm({ ...carForm, vin: e.target.value })}
                   autoComplete="off"
                   size="small"
                 />
@@ -951,7 +945,7 @@ export default function DonorsPage() {
                   fullWidth
                   label="Номер донора"
                   value={carForm.donorNumber}
-                  onChange={(e) => setCarForm({ ...carForm, donorNumber: e.target.value })}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCarForm({ ...carForm, donorNumber: e.target.value })}
                   autoComplete="off"
                   size="small"
                 />
@@ -959,11 +953,11 @@ export default function DonorsPage() {
               <Grid item xs={12} sm={6}>
                 <Autocomplete
                   freeSolo
-                  options={supplies.map((s: any) => s.name)}
+                  options={supplies?.map((s: Supply) => s.name) || []}
                   value={carForm.supply || null}
-                  onChange={(_, newValue) => setCarForm({ ...carForm, supply: newValue || '' })}
-                  onInputChange={(_, newInputValue) => setCarForm({ ...carForm, supply: newInputValue || '' })}
-                  renderInput={(params) => (
+                  onChange={(_: React.SyntheticEvent, newValue: string | null) => setCarForm({ ...carForm, supply: newValue || '' })}
+                  onInputChange={(_: React.SyntheticEvent, newInputValue: string) => setCarForm({ ...carForm, supply: newInputValue || '' })}
+                  renderInput={(params: any) => (
                     <TextField
                       {...params}
                       fullWidth
@@ -972,9 +966,9 @@ export default function DonorsPage() {
                       size="small"
                     />
                   )}
-                  PaperComponent={({ children, ...other }) => (
-                    <Paper {...other}>
-                      {children}
+                  PaperComponent={(props: PaperProps) => (
+                    <Paper {...props}>
+                      {props.children}
                       <Divider />
                       <MenuItem
                         onClick={() => setCarForm({ ...carForm, supply: '' })}
@@ -1000,7 +994,7 @@ export default function DonorsPage() {
                   fullWidth
                   label="Кузов"
                   value={carForm.body}
-                  onChange={(e) => setCarForm({ ...carForm, body: e.target.value })}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCarForm({ ...carForm, body: e.target.value })}
                   autoComplete="off"
                   size="small"
                 />
@@ -1010,7 +1004,7 @@ export default function DonorsPage() {
                   fullWidth
                   label="Комплектація"
                   value={carForm.equipment}
-                  onChange={(e) => setCarForm({ ...carForm, equipment: e.target.value })}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCarForm({ ...carForm, equipment: e.target.value })}
                   autoComplete="off"
                   size="small"
                 />
@@ -1020,7 +1014,7 @@ export default function DonorsPage() {
                   fullWidth
                   label="Двигун"
                   value={carForm.engine}
-                  onChange={(e) => setCarForm({ ...carForm, engine: e.target.value })}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCarForm({ ...carForm, engine: e.target.value })}
                   autoComplete="off"
                   size="small"
                 />
@@ -1030,7 +1024,7 @@ export default function DonorsPage() {
                   fullWidth
                   label="Колір"
                   value={carForm.color}
-                  onChange={(e) => setCarForm({ ...carForm, color: e.target.value })}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCarForm({ ...carForm, color: e.target.value })}
                   autoComplete="off"
                   size="small"
                 />
@@ -1042,7 +1036,7 @@ export default function DonorsPage() {
                     label="Пробіг"
                     type="number"
                     value={carForm.mileage}
-                    onChange={(e) => setCarForm({ ...carForm, mileage: e.target.value })}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCarForm({ ...carForm, mileage: e.target.value })}
                     autoComplete="off"
                     size="small"
                   />
@@ -1051,7 +1045,7 @@ export default function DonorsPage() {
                     <Select
                       value={carForm.mileageUnit}
                       label="Одиниця"
-                      onChange={(e) => setCarForm({ ...carForm, mileageUnit: e.target.value })}
+                      onChange={(e: SelectChangeEvent<string>) => setCarForm({ ...carForm, mileageUnit: e.target.value })}
                     >
                       <MenuItem value="km">км</MenuItem>
                       <MenuItem value="mi">миль</MenuItem>
@@ -1065,7 +1059,7 @@ export default function DonorsPage() {
                   <Select
                     value={carForm.driveTrain || ''}
                     label="Привід"
-                    onChange={(e) => setCarForm({ ...carForm, driveTrain: e.target.value })}
+                    onChange={(e: SelectChangeEvent<string>) => setCarForm({ ...carForm, driveTrain: e.target.value })}
                   >
                     <MenuItem value="">Не задано</MenuItem>
                     <MenuItem value="Передній">Передній</MenuItem>
@@ -1080,7 +1074,7 @@ export default function DonorsPage() {
                   <Select
                     value={carForm.transmissionType || ''}
                     label="Тип КПП"
-                    onChange={(e) => setCarForm({ ...carForm, transmissionType: e.target.value })}
+                    onChange={(e: SelectChangeEvent<string>) => setCarForm({ ...carForm, transmissionType: e.target.value })}
                   >
                     <MenuItem value="">Не задано</MenuItem>
                     <MenuItem value="АКПП">АКПП</MenuItem>
@@ -1095,7 +1089,7 @@ export default function DonorsPage() {
                   fullWidth
                   label="Модель КПП"
                   value={carForm.transmissionModel}
-                  onChange={(e) => setCarForm({ ...carForm, transmissionModel: e.target.value })}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCarForm({ ...carForm, transmissionModel: e.target.value })}
                   autoComplete="off"
                   size="small"
                 />
@@ -1106,7 +1100,7 @@ export default function DonorsPage() {
                   <Select
                     value={carForm.steeringWheel || ''}
                     label="Розташування керма"
-                    onChange={(e) => setCarForm({ ...carForm, steeringWheel: e.target.value })}
+                    onChange={(e: SelectChangeEvent<string>) => setCarForm({ ...carForm, steeringWheel: e.target.value })}
                   >
                     <MenuItem value="">Не задано</MenuItem>
                     <MenuItem value="Лівий">Лівий</MenuItem>
@@ -1128,7 +1122,7 @@ export default function DonorsPage() {
                   label="Ціна"
                   type="number"
                   value={carForm.price}
-                  onChange={(e) => setCarForm({ ...carForm, price: e.target.value })}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCarForm({ ...carForm, price: e.target.value })}
                   autoComplete="off"
                   size="small"
                   InputProps={{
@@ -1151,7 +1145,7 @@ export default function DonorsPage() {
                   multiline
                   rows={2}
                   value={carForm.description}
-                  onChange={(e) => setCarForm({ ...carForm, description: e.target.value })}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCarForm({ ...carForm, description: e.target.value })}
                   autoComplete="off"
                   size="small"
                 />
@@ -1163,7 +1157,7 @@ export default function DonorsPage() {
                   multiline
                   rows={2}
                   value={carForm.note}
-                  onChange={(e) => setCarForm({ ...carForm, note: e.target.value })}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCarForm({ ...carForm, note: e.target.value })}
                   autoComplete="off"
                   size="small"
                 />

@@ -21,6 +21,8 @@ export interface Part {
   createdAt?: Date;
 }
 
+export * from './car';
+
 export interface CarBrand {
   name: string;
   models?: string[];

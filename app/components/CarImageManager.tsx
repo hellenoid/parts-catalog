@@ -15,15 +15,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import ImageWithWatermark from './ImageWithWatermark';
-
-interface CloudinaryImage {
-  url: string;
-  publicId: string;
-  width?: number;
-  height?: number;
-  size?: number;
-  format?: string;
-}
+import { CloudinaryImage } from '@/app/types/car';
 
 interface CarImageManagerProps {
   images: CloudinaryImage[];

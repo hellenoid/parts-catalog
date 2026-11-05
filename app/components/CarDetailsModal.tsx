@@ -13,29 +13,7 @@ import {
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import ImageGallery from './ImageGallery';
-
-interface DonorCar {
-  _id: string;
-  images: string[];
-  brand: string;
-  modelName: string;
-  vin?: string;
-  year?: string;
-  price?: number;
-  donorNumber?: string;
-  engine?: string;
-  body?: string;
-  equipment?: string;
-  transmissionType?: string;
-  driveTrain?: string;
-  color?: string;
-  steeringWheel?: string;
-  mileage?: number;
-  supply?: string;
-  storage?: string;
-  description?: string;
-  note?: string;
-}
+import { Car } from '@/app/types/car';
 
 interface CarDetailsModalProps {
   donorNumber: string | null;
@@ -44,7 +22,7 @@ interface CarDetailsModalProps {
 }
 
 const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ donorNumber, open, onClose }) => {
-  const [car, setCar] = useState<DonorCar | null>(null);
+  const [car, setCar] = useState<Car | null>(null);
   const [loading, setLoading] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const theme = useTheme();
