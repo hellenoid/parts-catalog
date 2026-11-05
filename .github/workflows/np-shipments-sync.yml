@@ -15,29 +15,31 @@ jobs:
       run: |
         # Логуємо URL для діагностики
         echo "Викликаю URL: $VERCEL_URL/api/np-shipments/auto-sync"
-        
+
         # Переконуємося, що URL має протокол
         if [[ "$VERCEL_URL" != https://* ]]; then
           FULL_URL="https://$VERCEL_URL/api/np-shipments/auto-sync"
         else
           FULL_URL="$VERCEL_URL/api/np-shipments/auto-sync"
         fi
-        
+
         echo "Повний URL: $FULL_URL"
-        
-        # Додаємо -L для слідування за redirect та -f для помилок HTTP
-        response=$(curl -s -L -f -w "\n%{http_code}" -X GET "$FULL_URL" \
+
+        # Змінюємо curl без -f щоб отримати тіло відповіді навіть при помилці
+        response=$(curl -s -L -w "\n%{http_code}" -X GET "$FULL_URL" \
           -H "Authorization: Bearer $CRON_SECRET" \
-          -H "Content-Type: application/json")
+          -H "Content-Type: application/json" \
+          --max-time 30)
         http_code=$(echo "$response" | tail -n1)
         body=$(echo "$response" | sed '$d')
-        
+
+        echo "HTTP Code: $http_code"
+        echo "Response body: $body"
+
         if [ "$http_code" -eq 200 ] || [ "$http_code" -eq 201 ]; then
           echo "✅ Синхронізація успішна"
-          echo "$body"
         else
           echo "❌ Помилка синхронізації: HTTP $http_code"
-          echo "$body"
           exit 1
         fi
       env:
