@@ -58,7 +58,7 @@ export default function LoginPage() {
     const checkAuthAndRedirect = async () => {
       try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 секунд таймаут
+        const timeoutId = setTimeout(() => controller.abort(), 3000); // 3 секунди таймаут
 
         const response = await fetch('/api/users/verify', {
           method: 'GET',
@@ -67,17 +67,17 @@ export default function LoginPage() {
         });
 
         clearTimeout(timeoutId);
-        
+
         if (response.ok) {
           const userData = await response.json();
           const userPermissions = userData.user?.permissions;
-          
+
           // Якщо користувач вже авторизований, перенаправляємо на першу доступну сторінку
           const availableRoute = getFirstAvailableRoute(userPermissions);
-          
+
           // Перевіряємо останню активну сторінку з localStorage
           const lastActivePage = typeof window !== 'undefined' ? localStorage.getItem('lastActivePage') : null;
-          
+
           // Мапінг маршрутів до дозволів для перевірки доступу
           const routePermissions: { [key: string]: string } = {
             '/catalog': 'catalog',
@@ -90,13 +90,13 @@ export default function LoginPage() {
             '/telegram': 'telegram',
             '/settings': 'settings',
           };
-          
+
           let urlToRedirect = availableRoute;
-          
+
           // Якщо є остання активна сторінка і користувач має до неї доступ, використовуємо її
           if (lastActivePage && userPermissions) {
             const lastPath = lastActivePage.split('?')[0];
-            
+
             // Перевіряємо, чи користувач має доступ до останньої активної сторінки
             let hasAccess = false;
             for (const [route, permission] of Object.entries(routePermissions)) {
@@ -113,13 +113,13 @@ export default function LoginPage() {
                 }
               }
             }
-            
+
             // Якщо користувач має доступ, використовуємо останню активну сторінку
             if (hasAccess) {
               urlToRedirect = lastActivePage;
             }
           }
-          
+
           // Перенаправляємо користувача
           router.replace(urlToRedirect);
           return;
@@ -132,10 +132,11 @@ export default function LoginPage() {
           console.error('Auth check error:', error);
         }
       } finally {
+        // Завжди знімаємо завантаження, навіть при помилці
         setCheckingAuth(false);
       }
     };
-    
+
     checkAuthAndRedirect();
   }, [router]);
 
