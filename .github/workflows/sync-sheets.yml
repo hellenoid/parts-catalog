@@ -28,4 +28,4 @@ jobs:
           SHEETS_URL_PARTS: ${{ secrets.SHEETS_URL_PARTS }}
           SHEETS_URL_CARS: ${{ secrets.SHEETS_URL_CARS }}
           SHEETS_URL_UARU: ${{ secrets.SHEETS_URL_UARU }}
-        run: npx ts-node sync-from-sheets.ts
+        run: npx ts-node scripts/sync-from-sheets.ts
