@@ -11,36 +11,21 @@ jobs:
     runs-on: ubuntu-latest
     
     steps:
-    - name: Call currency rates import endpoint
-      run: |
-        # Логуємо URL для діагностики
-        echo "Викликаю URL: $VERCEL_URL/api/currency-rates/auto-import"
-        
-        # Переконуємося, що URL має протокол
-        if [[ "$VERCEL_URL" != https://* ]]; then
-          FULL_URL="https://$VERCEL_URL/api/currency-rates/auto-import"
-        else
-          FULL_URL="$VERCEL_URL/api/currency-rates/auto-import"
-        fi
-        
-        echo "Повний URL: $FULL_URL"
-        
-        # Додаємо -L для слідування за redirect та -f для помилок HTTP
-        response=$(curl -s -L -f -w "\n%{http_code}" -X GET "$FULL_URL" \
-          -H "Authorization: Bearer $CRON_SECRET" \
-          -H "Content-Type: application/json")
-        http_code=$(echo "$response" | tail -n1)
-        body=$(echo "$response" | sed '$d')
-        
-        if [ "$http_code" -eq 200 ] || [ "$http_code" -eq 201 ]; then
-          echo "✅ Завантаження курсів валют успішне"
-          echo "$body"
-        else
-          echo "❌ Помилка завантаження курсів: HTTP $http_code"
-          echo "$body"
-          exit 1
-        fi
+    - name: Checkout repository
+      uses: actions/checkout@v4
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '24'
+        cache: 'npm'
+    
+    - name: Install dependencies
+      run: npm ci --prefer-offline --no-audit
+    
+    - name: Import currency rates directly to MongoDB
+      run: npm run import-currency-rates
       env:
-        VERCEL_URL: ${{ secrets.VERCEL_URL }}
-        CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        MONGODB_URI: ${{ secrets.MONGODB_URI }}
+        DATABASE_URL: ${{ secrets.DATABASE_URL }}
 

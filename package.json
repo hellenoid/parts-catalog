@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.15.153",
+  "version": "2.15.154",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
@@ -31,7 +31,8 @@
     "init-roles": "ts-node scripts/init-roles.ts",
     "update-users-permissions": "ts-node scripts/update-users-permissions.ts",
     "pull": "powershell -ExecutionPolicy Bypass -File scripts/pull.ps1",
-    "generate-xml-feeds": "ts-node scripts/generate-xml-feeds.ts"
+    "generate-xml-feeds": "ts-node scripts/generate-xml-feeds.ts",
+    "import-currency-rates": "ts-node scripts/import-currency-rates.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.982.0",
