@@ -28,6 +28,7 @@ export interface Car {
   note?: string;
   price?: number;
   supply?: string;
+  storage?: string;
   images: string[];
   cloudinaryImages: CloudinaryImage[];
   carType?: string;
