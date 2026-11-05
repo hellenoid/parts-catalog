@@ -180,6 +180,7 @@ async function findExistingShipmentForSender(sender: any, docNumber: string, fin
 async function processShipments(allShipments: any[], sender: any) {
   const savedShipments = [];
   const updatedShipments = [];
+  let senderNeedsSave = false;
 
   for (const shipmentData of allShipments) {
     // Витягуємо дані з TrackingDocument API
@@ -212,6 +213,22 @@ async function processShipments(allShipments: any[], sender: any) {
     const { existingShipment: earlyExisting, forceUpdateArchivedLinkedToOrder: earlyForceUpdate } =
       await findExistingShipmentForSender(sender, docNumber, finalDocRef);
 
+    // Якщо API повернув коректні дані, розархівуємо відправлення, якщо воно було архівоване через "Номер не знайдено"
+    // Також видаляємо номер зі списку excludedDocumentNumbers
+    if (isDataValid && earlyExisting && earlyExisting.isArchived && !earlyExisting.manuallyUnarchivedAt) {
+      // Перевіряємо, чи відправлення було архівоване через "Номер не знайдено" (isActual = false)
+      if (earlyExisting.isActual === false) {
+        earlyExisting.isArchived = false;
+        earlyExisting.isActual = true;
+        await earlyExisting.save();
+      }
+      // Видаляємо номер зі списку excludedDocumentNumbers, якщо він там є
+      if (sender.excludedDocumentNumbers && sender.excludedDocumentNumbers.includes(docNumber)) {
+        sender.excludedDocumentNumbers = sender.excludedDocumentNumbers.filter((num: string) => num !== docNumber);
+        senderNeedsSave = true;
+      }
+    }
+
     if (!isDataValid) {
       if (
         earlyExisting &&
@@ -233,7 +250,7 @@ async function processShipments(allShipments: any[], sender: any) {
       status: shipmentData.Status || shipmentData.StatusName || shipmentData.StateName || 'Невідомий',
       statusCode: shipmentData.StatusCode || shipmentData.StateId || 0,
       isActual: true,
-      isArchived: false,
+      // isArchived не встановлюємо тут - він буде визначатися динамічно при оновленні
       // Основні поля - підтримує обидва API
       // Для getDocumentList справжнє ім'я отримувача в RecipientContactPerson, а не в RecipientDescription
       recipientFullName: shipmentData.RecipientContactPerson || shipmentData.RecipientFullName || shipmentData.RecipientDescription || '',
@@ -374,8 +391,9 @@ async function processShipments(allShipments: any[], sender: any) {
             }
           }
           // Перевіряємо, чи відправка має статус "Відмова від отримання"
-          const currentStatus = (existingShipment.status || '').trim().toLowerCase();
-          const isRefusalStatus = currentStatus === 'відмова від отримання' || currentStatus.includes('відмова від отримання');
+          // Перевіряємо новий статус з API, а не поточний статус в БД
+          const newStatus = (shipmentDoc.status || '').trim().toLowerCase();
+          const isRefusalStatus = newStatus === 'відмова від отримання' || newStatus.includes('відмова від отримання');
           
           // Зберігаємо оригінальні дані отримувача перед оновленням
           // Це потрібно, щоб не перезаписати їх, якщо вони змінилися через повернення
@@ -410,6 +428,12 @@ async function processShipments(allShipments: any[], sender: any) {
           const docForAssign = shipmentDoc;
           const wasArchived = existingShipment.isArchived;
           Object.assign(existingShipment, docForAssign);
+
+          // Відновлюємо архівний статус, якщо він був true
+          // Це важливо, оскільки shipmentDoc не містить isArchived
+          if (wasArchived) {
+            existingShipment.isArchived = true;
+          }
 
           // Якщо відправка має статус "Відмова від отримання", відновлюємо оригінальні дані отримувача
           if (isRefusalStatus) {
@@ -771,6 +795,7 @@ async function processShipments(allShipments: any[], sender: any) {
         const currentPhone = sender.phoneNumber ? sender.phoneNumber.replace(/\D/g, '') : '';
         if (currentPhone !== normalizedPhone) {
           sender.phoneNumber = normalizedPhone;
+          senderNeedsSave = true;
         }
       }
     }
