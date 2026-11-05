@@ -225,8 +225,9 @@ const partsMapping: Record<string, keyof Part> = {
   'Номер производителя': 'manufacturerNumber', 'Кросс-номера': 'crossNumbers',
   'Комментарий': 'comment', 'Заметка': 'note', 'Состояние': 'condition', 'Оценка состояния': 'conditionAssessment', 'Маркировка': 'marking',
   'Создан': 'createdAt', 'Украина (свободно)': 'availabilityFree',
+  'Украина (резерв)': 'availabilityReserved', 'Украина (ожидается)': 'availabilityExpected',
 };
-const partsNumericFields: (keyof Part)[] = ['price', 'availabilityFree'];
+const partsNumericFields: (keyof Part)[] = ['price', 'availabilityFree', 'availabilityReserved', 'availabilityExpected'];
 const partsArrayFields: (keyof Part)[] = ['images', 'crossNumbers'];
 
 // --- Конфігурація для АВТОМОБІЛІВ ---
