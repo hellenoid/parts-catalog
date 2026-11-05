@@ -1,5 +1,8 @@
 'use client';
 
+// @ts-ignore - xlsx installed from CDN
+import * as XLSX from 'xlsx';
+
 import { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
 import {
   Box,
@@ -331,7 +334,6 @@ export default function DonorsPage() {
   // Export to CSV
   const exportToCSV = useCallback(async () => {
     try {
-      const XLSX = (await import('xlsx')).default;
 
       let allCars: any[] = [];
       let currentSkip = 0;
@@ -408,7 +410,6 @@ export default function DonorsPage() {
   // Export to XLSX
   const exportToXLSX = useCallback(async () => {
     try {
-      const XLSX = (await import('xlsx')).default;
 
       let allCars: any[] = [];
       let currentSkip = 0;
@@ -488,7 +489,6 @@ export default function DonorsPage() {
     if (!file) return;
 
     try {
-      const XLSX = (await import('xlsx')).default;
       const reader = new FileReader();
 
       reader.onload = async (event) => {
