@@ -2,15 +2,9 @@ const { MongoClient, ObjectId } = require('mongodb');
 const axios = require('axios');
 
 const MONGODB_URI = process.env.MONGODB_URI;
-const NP_API_KEY = process.env.NP_API_KEY;
 
 if (!MONGODB_URI) {
   console.error('MONGODB_URI is required');
-  process.exit(1);
-}
-
-if (!NP_API_KEY) {
-  console.error('NP_API_KEY is required');
   process.exit(1);
 }
 
@@ -20,10 +14,10 @@ const NP_API_URL = 'https://api.novaposhta.ua/v2.0/json/';
 /**
  * Отримання статусу відправки за номером документа
  */
-async function getDocumentStatus(documentNumber) {
+async function getDocumentStatus(documentNumber, apiKey) {
   try {
     const response = await axios.post(NP_API_URL, {
-      apiKey: NP_API_KEY,
+      apiKey: apiKey,
       modelName: 'TrackingDocument',
       calledMethod: 'getStatusDocuments',
       methodProperties: {
@@ -123,27 +117,39 @@ async function main() {
     for (const sender of senders) {
       const intervalMinutes = sender.syncIntervalMinutes || 30;
       const intervalMs = intervalMinutes * 60 * 1000;
-      
+
       console.log(`\n🔄 Обробка відправника: ${sender.name}`);
-      
+
+      // Перевіряємо, чи є API ключ
+      if (!sender.apiKey) {
+        console.log(`  - ⚠️ Відправник не має API ключа, пропускаємо`);
+        results.skipped++;
+        results.details.push({
+          sender: sender.name,
+          status: 'skipped',
+          reason: 'Відсутній API ключ'
+        });
+        continue;
+      }
+
       // Перевіряємо, чи потрібна синхронізація
       let shouldSync = false;
-      
+
       if (!sender.lastSyncAt) {
         shouldSync = true;
         console.log(`  - Немає lastSyncAt, синхронізуємо одразу`);
       } else {
         const timeSinceLastSync = now.getTime() - new Date(sender.lastSyncAt).getTime();
         const timeSinceLastSyncMinutes = Math.round(timeSinceLastSync / 60000);
-        
+
         console.log(`  - Інтервал: ${intervalMinutes} хв, з останньої синхронізації: ${timeSinceLastSyncMinutes} хв`);
-        
+
         if (timeSinceLastSync >= intervalMs) {
           shouldSync = true;
           console.log(`  - Пройшло достатньо часу, синхронізуємо`);
         }
       }
-      
+
       if (!shouldSync) {
         const timeUntilNextSync = intervalMs - (now.getTime() - new Date(sender.lastSyncAt).getTime());
         const timeUntilNextSyncMinutes = Math.round(timeUntilNextSync / 60000);
@@ -156,29 +162,29 @@ async function main() {
         console.log(`  - ⏭️ Пропускаємо, наступна синхронізація через ${timeUntilNextSyncMinutes} хв`);
         continue;
       }
-      
+
       // Синхронізуємо всі номери документів відправника
       const documentNumbers = sender.documentNumbers || [];
       console.log(`  - Номери документів: ${documentNumbers.join(', ')}`);
-      
+
       let syncedCount = 0;
       let errorCount = 0;
-      
+
       for (const docNumber of documentNumbers) {
         try {
           console.log(`    - Отримую статус для ${docNumber}...`);
-          
-          const documentStatus = await getDocumentStatus(docNumber);
-          
+
+          const documentStatus = await getDocumentStatus(docNumber, sender.apiKey);
+
           if (documentStatus) {
             // Знаходимо відправку в базі за номером документа
             const shipment = await shipmentsCollection.findOne({
               trackingNumber: docNumber
             });
-            
+
             if (shipment) {
               const updateResult = await updateShipment(shipmentsCollection, shipment._id, documentStatus);
-              
+
               if (updateResult && updateResult.modifiedCount > 0) {
                 syncedCount++;
                 console.log(`    - ✅ Оновлено: ${docNumber} (${documentStatus.StatusName})`);
@@ -192,22 +198,22 @@ async function main() {
             errorCount++;
             console.log(`    - ❌ Не вдалося отримати статус: ${docNumber}`);
           }
-          
+
           // Затримка між запитами до API
           await new Promise(resolve => setTimeout(resolve, 500));
-          
+
         } catch (error) {
           errorCount++;
           console.error(`    - ❌ Помилка синхронізації ${docNumber}:`, error.message);
         }
       }
-      
+
       // Оновлюємо lastSyncAt відправника
       await sendersCollection.updateOne(
         { _id: sender._id },
         { $set: { lastSyncAt: now } }
       );
-      
+
       results.synced += syncedCount;
       results.errors += errorCount;
       results.details.push({
@@ -216,9 +222,9 @@ async function main() {
         synced: syncedCount,
         errors: errorCount
       });
-      
+
       console.log(`  - Результат: ${syncedCount} оновлено, ${errorCount} помилок`);
-      
+
       // Затримка між відправниками
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
