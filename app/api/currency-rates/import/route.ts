@@ -82,6 +82,10 @@ export async function POST(request: NextRequest) {
       if (fetchError.name === 'AbortError') {
         throw new Error('Час очікування вичерпано. Спробуйте пізніше.');
       }
+      // Обробка SSL/TLS помилок
+      if (fetchError.message?.includes('SSL') || fetchError.message?.includes('ssl') || fetchError.message?.includes('TLS') || fetchError.message?.includes('tls')) {
+        throw new Error('Помилка SSL/TLS з\'єднання з сайтом банку. Спробуйте пізніше або використайте ручне введення курсу.');
+      }
       throw new Error(`Помилка підключення до сайту: ${fetchError.message || 'Невідома помилка'}`);
     }
     
@@ -260,11 +264,27 @@ export async function POST(request: NextRequest) {
     
   } catch (error: any) {
     console.error('Error importing currency rates:', error);
-    
+
+    // Обробка SSL/TLS помилок MongoDB
+    if (error.message?.includes('SSL') || error.message?.includes('ssl') || error.message?.includes('TLS') || error.message?.includes('tls')) {
+      return NextResponse.json(
+        { error: 'Помилка з\'єднання з базою даних (SSL/TLS). Спробуйте пізніше.' },
+        { status: 500 }
+      );
+    }
+
+    // Обробка помилок з'єднань
+    if (error.message?.includes('connection') || error.message?.includes('Connection') || error.name === 'MongooseServerSelectionError') {
+      return NextResponse.json(
+        { error: 'Перевищено ліміт з\'єднань з базою даних. Зачекайте кілька секунд і спробуйте знову.' },
+        { status: 503 }
+      );
+    }
+
     // Обробка специфічних помилок
     let errorMessage = 'Помилка завантаження курсів валют';
     let statusCode = 500;
-    
+
     if (error.name === 'AbortError' || error.message?.includes('timeout') || error.message?.includes('Час очікування')) {
       errorMessage = 'Час очікування вичерпано. Спробуйте пізніше.';
       statusCode = 408;
@@ -277,9 +297,9 @@ export async function POST(request: NextRequest) {
     } else if (error.message) {
       errorMessage = error.message;
     }
-    
+
     return NextResponse.json(
-      { 
+      {
         error: errorMessage,
         details: process.env.NODE_ENV === 'development' ? error.stack : undefined
       },

@@ -53,6 +53,23 @@ export async function GET(
     return NextResponse.json({ sale });
   } catch (error: any) {
     console.error('Помилка при отриманні продажу:', error);
+
+    // Обробка SSL/TLS помилок MongoDB
+    if (error.message?.includes('SSL') || error.message?.includes('ssl') || error.message?.includes('TLS') || error.message?.includes('tls')) {
+      return NextResponse.json(
+        { error: 'Помилка з\'єднання з базою даних (SSL/TLS). Спробуйте оновити сторінку.' },
+        { status: 500 }
+      );
+    }
+
+    // Обробка помилок з'єднань
+    if (error.message?.includes('connection') || error.message?.includes('Connection') || error.name === 'MongooseServerSelectionError') {
+      return NextResponse.json(
+        { error: 'Перевищено ліміт з\'єднань з базою даних. Зачекайте кілька секунд і оновіть сторінку.' },
+        { status: 503 }
+      );
+    }
+
     return NextResponse.json(
       { error: 'Помилка при отриманні продажу: ' + (error.message || 'Невідома помилка') },
       { status: 500 }
@@ -397,6 +414,23 @@ export async function PUT(
     console.error('Помилка при оновленні продажу:', error);
     console.error('Error stack:', error.stack);
     console.error('Request body parsing failed or body unavailable in catch block');
+
+    // Обробка SSL/TLS помилок MongoDB
+    if (error.message?.includes('SSL') || error.message?.includes('ssl') || error.message?.includes('TLS') || error.message?.includes('tls')) {
+      return NextResponse.json(
+        { error: 'Помилка з\'єднання з базою даних (SSL/TLS). Спробуйте пізніше.' },
+        { status: 500 }
+      );
+    }
+
+    // Обробка помилок з'єднань
+    if (error.message?.includes('connection') || error.message?.includes('Connection') || error.name === 'MongooseServerSelectionError') {
+      return NextResponse.json(
+        { error: 'Перевищено ліміт з\'єднань з базою даних. Зачекайте кілька секунд і спробуйте знову.' },
+        { status: 503 }
+      );
+    }
+
     return NextResponse.json(
       { error: 'Помилка при оновленні продажу: ' + (error.message || 'Невідома помилка') },
       { status: 500 }
@@ -447,6 +481,15 @@ export async function DELETE(
     });
   } catch (error: any) {
     console.error('Помилка при видаленні продажу:', error);
+
+    // Обробка SSL/TLS помилок MongoDB
+    if (error.message?.includes('SSL') || error.message?.includes('ssl') || error.message?.includes('TLS') || error.message?.includes('tls')) {
+      return NextResponse.json(
+        { error: 'Помилка з\'єднання з базою даних (SSL/TLS). Спробуйте пізніше.' },
+        { status: 500 }
+      );
+    }
+
     return NextResponse.json(
       { error: 'Помилка при видаленні продажу: ' + (error.message || 'Невідома помилка') },
       { status: 500 }

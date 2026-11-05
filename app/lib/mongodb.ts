@@ -146,61 +146,112 @@ if (!global.mongoose) {
  * Для Node.js 24+ автоматично конвертує mongodb+srv:// в стандартний формат
  */
 export async function connectToDatabase(): Promise<Db> {
-  if (cached.conn) {
+  // Перевіряємо, чи з'єднання активне та валідне
+  if (cached.conn && mongoose.connection.readyState === 1) {
     if (!mongoose.connection.db) {
       throw new Error('Database connection not established');
     }
     return asDb(mongoose.connection.db);
   }
 
-  // Важливо: promise ставимо синхронно, ДО будь-якого await (SRV DNS),
-  // інакше паралельні запити викликають mongoose.connect з різними URI.
-  if (!cached.promise) {
-    cached.promise = (async () => {
-      let connectionUri = ORIGINAL_MONGODB_URI;
-      if (ORIGINAL_MONGODB_URI.startsWith('mongodb+srv://')) {
-        try {
-          connectionUri = await convertSrvToStandard(ORIGINAL_MONGODB_URI);
-        } catch (e: any) {
-          throw new Error(`Failed to convert SRV URI to standard format: ${e.message}`);
-        }
+  // Якщо з'єднання в процесі, чекаємо
+  if (cached.promise) {
+    try {
+      cached.conn = await cached.promise;
+      if (!mongoose.connection.db) {
+        throw new Error('Database connection not established');
       }
-
-      const opts: mongoose.ConnectOptions = {
-        bufferCommands: false,
-        maxPoolSize: 16,
-        serverSelectionTimeoutMS: 30000,
-        connectTimeoutMS: 30000,
-        socketTimeoutMS: 300000, // XML/CSV експорт великих каталогів
-        family: 4,
-        retryWrites: true,
-        tls: connectionUri.startsWith('mongodb://') && !connectionUri.startsWith('mongodb+srv://'),
-        tlsAllowInvalidCertificates: false,
-      };
-
-      mongoose.set('strictQuery', false);
-
-      // Якщо вже підключені (HMR / гонка) — не викликаємо connect повторно
-      if (mongoose.connection.readyState === 1 && mongoose.connection.db) {
-        return mongoose;
-      }
-
-      return mongoose.connect(connectionUri, opts);
-    })().catch((error) => {
+      return asDb(mongoose.connection.db);
+    } catch (e) {
+      // При помилці скидаємо кеш і пробуємо знову
       cached.promise = null;
+      cached.conn = null;
+    }
+  }
+
+  let connectionUri = ORIGINAL_MONGODB_URI;
+  if (ORIGINAL_MONGODB_URI.startsWith('mongodb+srv://')) {
+    try {
+      connectionUri = await convertSrvToStandard(ORIGINAL_MONGODB_URI);
+    } catch (e: any) {
+      throw new Error(`Failed to convert SRV URI to standard format: ${e.message}`);
+    }
+  }
+
+  const opts: mongoose.ConnectOptions = {
+    bufferCommands: false,
+    maxPoolSize: 10, // Зменшено з 16 до 10 для FREE плану MongoDB Atlas (ліміт 500 з'єднань)
+    minPoolSize: 0, // Зменшено з 1 до 0 - не тримати зайві з'єднання
+    maxIdleTimeMS: 10000, // Зменшено з 30000 до 10000 - швидше закривати неактивні з'єднання
+    serverSelectionTimeoutMS: 15000, // Зменшено з 30000 до 15000
+    connectTimeoutMS: 15000, // Зменшено з 30000 до 15000
+    socketTimeoutMS: 300000, // залишаємо для великих експортів (XML/CSV)
+    family: 4,
+    retryWrites: true,
+    tls: connectionUri.startsWith('mongodb://') && !connectionUri.startsWith('mongodb+srv://'),
+    tlsAllowInvalidCertificates: false
+  };
+
+  mongoose.set('strictQuery', false);
+
+  // Якщо є старе з'єднання, закриваємо його перед новим підключенням
+  if (mongoose.connection.readyState !== 0) {
+    try {
+      console.log('[MongoDB] Disconnecting old connection before reconnect...');
+      await mongoose.disconnect();
+    } catch (e) {
+      // Ігноруємо помилки закриття
+    }
+  }
+
+  cached.promise = mongoose.connect(connectionUri, opts)
+    .then((mongoose) => {
+      return mongoose;
+    })
+    .catch((error) => {
       throw error;
     });
-  }
 
   try {
     cached.conn = await cached.promise;
+
     if (!mongoose.connection.db) {
       throw new Error('Database connection not established');
     }
+
+    // Логуємо успішне підключення
+    if (mongoose.connection.readyState === 1) {
+      console.log('[MongoDB] Connected successfully');
+    }
+
     return asDb(mongoose.connection.db);
   } catch (e: any) {
     cached.promise = null;
     cached.conn = null;
+
+    // Скидаємо кеш конвертованого URI при помилках підключення
+    if (ORIGINAL_MONGODB_URI.startsWith('mongodb+srv://')) {
+      cachedStandardUri = null;
+    }
+
+    // Обробка SSL/TLS помилок MongoDB
+    if (e.message?.includes('SSL') || e.message?.includes('ssl') || e.message?.includes('TLS') || e.message?.includes('tls')) {
+      console.error('[MongoDB] SSL/TLS error:', e.message);
+      throw new Error('Помилка SSL/TLS з\'єднання з базою даних. Спробуйте пізніше.');
+    }
+
+    // Обробка помилок ReplicaSet
+    if (e.message?.includes('ReplicaSetNoPrimary') || e.name === 'MongooseServerSelectionError') {
+      console.error('[MongoDB] Server Selection Error:', e.message);
+      throw new Error('Помилка підключення до сервера бази даних. Спробуйте пізніше.');
+    }
+
+    // Обробка помилки перевищення ліміту з'єднань
+    if (e.message?.includes('connection') || e.message?.includes('Connection')) {
+      console.error('[MongoDB] Connection error:', e.message);
+      throw new Error('Перевищено ліміт з\'єднань з базою даних. Зачекайте або оновіть сторінку.');
+    }
+
     throw e;
   }
 }

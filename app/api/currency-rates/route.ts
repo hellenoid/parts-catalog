@@ -87,8 +87,17 @@ export async function GET(request: NextRequest) {
       hasMore: (page + 1) * limit < totalCount
     });
     
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error fetching currency rates:', error);
+
+    // Обробка помилок з'єднань
+    if (error.message?.includes('connection') || error.message?.includes('Connection') || error.name === 'MongooseServerSelectionError') {
+      return NextResponse.json(
+        { error: 'Перевищено ліміт з\'єднань з базою даних. Зачекайте кілька секунд і оновіть сторінку.' },
+        { status: 503 }
+      );
+    }
+
     return NextResponse.json(
       { error: 'Не вдалося завантажити курси валют' },
       { status: 500 }
@@ -218,7 +227,23 @@ export async function POST(request: NextRequest) {
     
   } catch (error: any) {
     console.error('Error creating currency rate:', error);
-    
+
+    // Обробка SSL/TLS помилок MongoDB
+    if (error.message?.includes('SSL') || error.message?.includes('ssl') || error.message?.includes('TLS') || error.message?.includes('tls')) {
+      return NextResponse.json(
+        { error: 'Помилка з\'єднання з базою даних (SSL/TLS). Спробуйте пізніше.' },
+        { status: 500 }
+      );
+    }
+
+    // Обробка помилок з'єднань
+    if (error.message?.includes('connection') || error.message?.includes('Connection') || error.name === 'MongooseServerSelectionError') {
+      return NextResponse.json(
+        { error: 'Перевищено ліміт з\'єднань з базою даних. Зачекайте кілька секунд і спробуйте знову.' },
+        { status: 503 }
+      );
+    }
+
     // Обробка помилок MongoDB
     if (error && typeof error === 'object' && 'code' in error && error.code === 11000) {
       return NextResponse.json(
@@ -226,7 +251,7 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    
+
     // Обробка помилок валідації
     if (error && typeof error === 'object' && 'name' in error && error.name === 'ValidationError') {
       const validationErrors = Object.values((error as any).errors).map((err: any) => err.message);
@@ -235,7 +260,7 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    
+
     return NextResponse.json(
       { error: error?.message || 'Не вдалося створити курс валют' },
       { status: 500 }

@@ -235,6 +235,23 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(response);
   } catch (error: any) {
     console.error('Помилка при отриманні продажів:', error);
+
+    // Обробка SSL/TLS помилок MongoDB
+    if (error.message?.includes('SSL') || error.message?.includes('ssl') || error.message?.includes('TLS') || error.message?.includes('tls')) {
+      return NextResponse.json(
+        { error: 'Помилка з\'єднання з базою даних (SSL/TLS). Спробуйте оновити сторінку.' },
+        { status: 500 }
+      );
+    }
+
+    // Обробка помилок з'єднань
+    if (error.message?.includes('connection') || error.message?.includes('Connection') || error.name === 'MongooseServerSelectionError') {
+      return NextResponse.json(
+        { error: 'Перевищено ліміт з\'єднань з базою даних. Зачекайте кілька секунд і оновіть сторінку.' },
+        { status: 503 }
+      );
+    }
+
     return NextResponse.json(
       { error: 'Помилка при отриманні продажів: ' + (error.message || 'Невідома помилка') },
       { status: 500 }
@@ -486,6 +503,23 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error('Помилка при створенні продажу:', error);
     console.error('Error stack:', error.stack);
+
+    // Обробка SSL/TLS помилок MongoDB
+    if (error.message?.includes('SSL') || error.message?.includes('ssl') || error.message?.includes('TLS') || error.message?.includes('tls')) {
+      return NextResponse.json(
+        { error: 'Помилка з\'єднання з базою даних (SSL/TLS). Спробуйте пізніше.' },
+        { status: 500 }
+      );
+    }
+
+    // Обробка помилок з'єднань
+    if (error.message?.includes('connection') || error.message?.includes('Connection') || error.name === 'MongooseServerSelectionError') {
+      return NextResponse.json(
+        { error: 'Перевищено ліміт з\'єднань з базою даних. Зачекайте кілька секунд і спробуйте знову.' },
+        { status: 503 }
+      );
+    }
+
     return NextResponse.json(
       { error: 'Помилка при створенні продажу: ' + (error.message || 'Невідома помилка') },
       { status: 500 }
