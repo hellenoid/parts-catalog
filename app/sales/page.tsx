@@ -151,6 +151,55 @@ const parsePaymentAmountInput = (inputValue: string): number => {
   return parseFloat(inputValue) || 0;
 };
 
+const PaymentAmountFillIcon = () => (
+  <svg
+    width="20"
+    height="20"
+    viewBox="0 0 32 32"
+    fill="none"
+    stroke="#475569"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    strokeMiterlimit="10"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <path d="M3 9h26v14H3z" />
+    <circle cx="16" cy="16" r="4" />
+    <path d="M7 9c0 2.2-1.8 4-4 4m0 6c2.2 0 4 1.8 4 4M25 9c0 2.2 1.8 4 4 4m0 6c-2.2 0-4 1.8-4 4" />
+  </svg>
+);
+
+const highlightPaymentAmounts = (text: string): React.ReactNode => {
+  const amountPattern = /(\$\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:грн|\$)?)/g;
+
+  return text.split(amountPattern).map((part, index) => {
+    const isAmount = /^\$?\d/.test(part.trim());
+
+    return (
+      <React.Fragment key={index}>
+        {isAmount ? (
+          <Box
+            component="span"
+            sx={{
+              fontWeight: 700,
+              color: 'warning.dark',
+              bgcolor: 'rgba(245, 124, 0, 0.12)',
+              px: 0.5,
+              borderRadius: 0.5
+            }}
+          >
+            {part}
+          </Box>
+        ) : (
+          part
+        )}
+      </React.Fragment>
+    );
+  });
+};
+
 type PaymentInfoSnapshot = {
   types: Array<'cod' | 'fop' | 'transfer' | 'cash'>;
   prepaymentAmount?: number;
@@ -1225,7 +1274,7 @@ export default function SalesPage() {
   const [confirmDialog, setConfirmDialog] = useState<{
     open: boolean;
     title: string;
-    message: string;
+    message: React.ReactNode;
     onConfirm: () => void;
     onCancel: () => void;
   }>({
@@ -9321,8 +9370,7 @@ export default function SalesPage() {
                                   onClick={() => {
                                     removeSaleItem(item.id);
                                   }}
-                                  color="error"
-                                  sx={{ width: 44, height: 44 }}
+                                  sx={{ width: 44, height: 44, color: '#d32f2f' }}
                                 >
                                   <DeleteIcon />
                                 </IconButton>
@@ -9330,8 +9378,7 @@ export default function SalesPage() {
                                   <IconButton
                                     size="medium"
                                     onClick={() => handleClearReplacement(item.id)}
-                                    color="primary"
-                                    sx={{ width: 44, height: 44 }}
+                                    sx={{ width: 44, height: 44, color: '#0288d1' }}
                                     title="Зняти заміну"
                                   >
                                     <SwapHorizIcon />
@@ -9340,8 +9387,7 @@ export default function SalesPage() {
                                   <IconButton
                                     size="medium"
                                     onClick={() => openReplacementDialog(item)}
-                                    color="info"
-                                    sx={{ width: 44, height: 44 }}
+                                    sx={{ width: 44, height: 44, color: '#0288d1' }}
                                     title="Замінити товар (додати новий замість цього)"
                                   >
                                     <SwapHorizIcon />
@@ -9524,11 +9570,10 @@ export default function SalesPage() {
                       <Box sx={{ display: 'flex', gap: 0.5 }}>
                         <IconButton
                           size="small"
-                          sx={{ width: '40px' }}
+                          sx={{ width: '40px', color: '#d32f2f' }}
                           onClick={() => {
                             removeSaleItem(item.id);
                           }}
-                          color="error"
                         >
                           <DeleteIcon fontSize="small" />
                         </IconButton>
@@ -9536,7 +9581,7 @@ export default function SalesPage() {
                           <IconButton
                             size="small"
                             onClick={() => handleClearReplacement(item.id)}
-                            color="primary"
+                            sx={{ color: '#0288d1' }}
                             title="Зняти позначення заміни"
                           >
                             <SwapHorizIcon fontSize="small" />
@@ -9545,7 +9590,7 @@ export default function SalesPage() {
                           <IconButton
                             size="small"
                             onClick={() => openReplacementDialog(item)}
-                            color="info"
+                            sx={{ color: '#0288d1' }}
                             title="Позначити як заміну"
                           >
                             <SwapHorizIcon fontSize="small" />
@@ -10148,9 +10193,8 @@ export default function SalesPage() {
                             Готівка
                           </Typography>
                           <Typography variant="body2">
-                            {paymentInfo.cashCurrency === 'USD' 
-                              ? `$${paymentInfo.cashAmountUSD?.toFixed(2) || 0}` 
-                              : `${paymentInfo.cashAmountUAH?.toFixed(2) || 0} грн`}
+                            {((paymentInfo.cashAmountUAH || 0) > 0 ? `${paymentInfo.cashAmountUAH?.toFixed(2) || 0} грн` : '') +
+                             ((paymentInfo.cashAmountUSD || 0) > 0 ? ((paymentInfo.cashAmountUAH || 0) > 0 ? ' + ' : '') + `$${paymentInfo.cashAmountUSD?.toFixed(2) || 0}` : '')}
                           </Typography>
                         </Box>
                       )}
@@ -10160,7 +10204,7 @@ export default function SalesPage() {
                             Переказ
                           </Typography>
                           <Typography variant="body2">
-                            ${paymentInfo.transferAmount?.toFixed(2) || 0}
+                            {paymentInfo.transferAmount?.toFixed(2) || 0} грн
                           </Typography>
                         </Box>
                       )}
@@ -11510,6 +11554,26 @@ export default function SalesPage() {
                     onChange={(e) => setCashAmountUAH(parsePaymentAmountInput(e.target.value))}
                     size="small"
                     margin="dense"
+                    sx={{ width: { xs: '100%', sm: 240 }, maxWidth: '100%' }}
+                    InputProps={{
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <Tooltip title='Заповнити'>
+                            <IconButton
+                              size="small"
+                              aria-label="Заповнити сумою угоди в гривнях"
+                              onClick={() => {
+                                setCashAmountUAH(declaredValue || (totalAmount * (usdRate || 1)));
+                                setCashAmountUSD(0);
+                                setFocusedPaymentAmountField(null);
+                              }}
+                            >
+                              <PaymentAmountFillIcon />
+                            </IconButton>
+                          </Tooltip>
+                        </InputAdornment>
+                      )
+                    }}
                   />
                   <TextField
                     label="Сума (USD)"
@@ -11520,6 +11584,26 @@ export default function SalesPage() {
                     onChange={(e) => setCashAmountUSD(parsePaymentAmountInput(e.target.value))}
                     size="small"
                     margin="dense"
+                    sx={{ width: { xs: '100%', sm: 240 }, maxWidth: '100%' }}
+                    InputProps={{
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <Tooltip title='Заповнити'>
+                            <IconButton
+                              size="small"
+                              aria-label="Заповнити сумою угоди в доларах"
+                              onClick={() => {
+                                setCashAmountUSD(totalAmount);
+                                setCashAmountUAH(0);
+                                setFocusedPaymentAmountField(null);
+                              }}
+                            >
+                              <PaymentAmountFillIcon />
+                            </IconButton>
+                          </Tooltip>
+                        </InputAdornment>
+                      )
+                    }}
                   />
                 </Box>
               )}
@@ -11580,6 +11664,8 @@ export default function SalesPage() {
                 if (paymentTypes.includes('cash')) {
                   savedPaymentInfo.cashAmountUAH = cashAmountUAH || 0;
                   savedPaymentInfo.cashAmountUSD = cashAmountUSD || 0;
+                  // Визначаємо основну валюту готівки (якщо обидва поля заповнені, пріоритет у USD)
+                  savedPaymentInfo.cashCurrency = (cashAmountUSD > 0) ? 'USD' : 'UAH';
                 }
 
                 setPaymentInfo(savedPaymentInfo);
@@ -11667,40 +11753,115 @@ export default function SalesPage() {
                 return;
               }
               
-              // Перевірка загальної суми
-              const totalPaymentAmount = 
-                (paymentTypes.includes('cod') ? (prepaymentAmount || 0) + (controlAmount || 0) : 0) +
-                (paymentTypes.includes('transfer') ? (transferAmount || 0) : 0) +
-                (paymentTypes.includes('cash') ? (cashAmountUAH || 0) + ((cashAmountUSD || 0) * (usdRate || 1)) : 0);
+              // Перевірка суми оплати для кожного типу окремо
+              // Для готівки в UAH порівнюємо з "Сума угоди (грн)" (declaredValue)
+              // Для готівки в USD порівнюємо з "Сума угоди" (totalAmount)
+              // Для переказу та COD порівнюємо з "Сума угоди (грн)" (declaredValue)
               
-              // Для ліміту оплати в USD беремо суму угоди без Екстра/Екстра+; для НП також є declaredValue
-              const totalSumInUSD = totalAmount;
+              let validationError: string | null = null;
+              let validationPaymentType: 'cash' | 'transfer' | 'cod' | null = null;
+              const getAmountMismatchError = (
+                enteredAmount: number,
+                expectedAmount: number,
+                enteredLabel: string,
+                expectedLabel: string
+              ): string | null => {
+                if (enteredAmount > expectedAmount + 0.10) {
+                  return `${enteredLabel} перевищує ${expectedLabel}`;
+                }
+                if (enteredAmount < expectedAmount - 0.10) {
+                  return `${enteredLabel} менша за ${expectedLabel}`;
+                }
+                return null;
+              };
               
-              // Визначаємо максимальну суму в залежності від способу доставки
-              let maxAmount = 0;
-              if (deliveryMethod === 'self-pickup' || !deliveryMethod) {
-                // Для самовивозу - розраховуємо за курсом з урахуванням Екстра
-                maxAmount = totalSumInUSD * (usdRate || 1);
-              } else {
-                // Для Нової Пошти - використовуємо declaredValue
-                maxAmount = declaredValue || (totalSumInUSD * (usdRate || 1));
+              // Перевірка готівки в UAH
+              if (paymentTypes.includes('cash') && cashAmountUAH > 0) {
+                const maxUAH = declaredValue || (totalAmount * (usdRate || 1));
+                const cashUAHError = getAmountMismatchError(
+                  cashAmountUAH,
+                  maxUAH,
+                  `Сума готівки в UAH (${cashAmountUAH.toFixed(2)} грн)`,
+                  `"Сума угоди (грн)" (${maxUAH.toFixed(2)} грн)`
+                );
+                if (cashUAHError) {
+                  validationError = cashUAHError;
+                  validationPaymentType = 'cash';
+                }
               }
-              
-              if (totalPaymentAmount > maxAmount + 0.10) { // +0.10 для уникнення помилок округлення
-                // Пропонуємо підтвердження для всіх типів оплат при перевищенні суми
+
+              // Перевірка готівки в USD
+              if (paymentTypes.includes('cash') && cashAmountUSD > 0 && !validationError) {
+                const cashUSDError = getAmountMismatchError(
+                  cashAmountUSD,
+                  totalAmount,
+                  `Сума готівки в USD ($${cashAmountUSD.toFixed(2)})`,
+                  `"Сума угоди" ($${totalAmount.toFixed(2)})`
+                );
+                if (cashUSDError) {
+                  validationError = cashUSDError;
+                  validationPaymentType = 'cash';
+                }
+              }
+
+              // Перевірка грошового переказу
+              if (paymentTypes.includes('transfer') && transferAmount > 0 && !validationError) {
+                const maxTransfer = declaredValue || (totalAmount * (usdRate || 1));
+                const transferError = getAmountMismatchError(
+                  transferAmount,
+                  maxTransfer,
+                  `Сума грошового переказу (${transferAmount.toFixed(2)} грн)`,
+                  `"Сума угоди (грн)" (${maxTransfer.toFixed(2)} грн)`
+                );
+                if (transferError) {
+                  validationError = transferError;
+                  validationPaymentType = 'transfer';
+                }
+              }
+
+              // Перевірка COD (передоплата + контроль оплати)
+              if (paymentTypes.includes('cod') && !validationError) {
+                const codTotal = (prepaymentAmount || 0) + (controlAmount || 0);
+                if (codTotal > 0) {
+                  const maxCOD = declaredValue || (totalAmount * (usdRate || 1));
+                  const codError = getAmountMismatchError(
+                    codTotal,
+                    maxCOD,
+                    `Сума COD (${codTotal.toFixed(2)} грн)`,
+                    `"Сума угоди (грн)" (${maxCOD.toFixed(2)} грн)`
+                  );
+                  if (codError) {
+                    validationError = codError;
+                    validationPaymentType = 'cod';
+                  }
+                }
+              }
+
+              if (validationError) {
+                // Пропонуємо підтвердження для готівки (ручне введення) та грошового переказу
                 const hasCashPayment = paymentTypes.includes('cash');
                 const hasTransferPayment = paymentTypes.includes('transfer');
                 const isManualEntry = hasCashPayment && (cashAmountUAH > 0 || cashAmountUSD > 0);
                 
-                // Дозволяємо підтвердження для готівки (ручне введення) та грошового переказу
                 const canConfirm = isManualEntry || hasTransferPayment;
                 
                 if (canConfirm) {
-                  const paymentTypeText = hasTransferPayment ? 'грошового переказу' : 'ручного введення готівки';
+                  const paymentTypeText = validationPaymentType === 'transfer'
+                    ? 'грошового переказу'
+                    : validationPaymentType === 'cod'
+                      ? 'накладеного платежу'
+                      : 'ручного введення готівки';
                   setConfirmDialog({
                     open: true,
                     title: 'Перевищення суми угоди',
-                    message: `Введена сума оплати (${totalPaymentAmount.toFixed(2)} грн) перевищує загальну суму угоди (${maxAmount.toFixed(2)} грн). Це може бути пов\'язано з ${paymentTypeText}.\n\nПродовжити внесення оплати?`,
+                    message: (
+                      <>
+                        {highlightPaymentAmounts(validationError)}. Це може бути пов'язано з {paymentTypeText}.
+                        <br />
+                        <br />
+                        Продовжити внесення оплати?
+                      </>
+                    ),
                     onConfirm: () => {
                       setConfirmDialog(prev => ({ ...prev, open: false }));
                       // Продовжуємо обробку оплати
@@ -11711,7 +11872,7 @@ export default function SalesPage() {
                     }
                   });
                 } else {
-                  showNotification(`Загальна сума оплати (${totalPaymentAmount.toFixed(2)} грн) не може перевищувати загальну суму угоди (${maxAmount.toFixed(2)} грн)`, 'error');
+                  showNotification(validationError, 'error');
                 }
                 return;
               }
@@ -11842,9 +12003,16 @@ export default function SalesPage() {
                   <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 600 }}>
                     Готівка
                   </Typography>
-                  <Typography variant="body1">
-                    Валюта: {paymentInfo.cashCurrency || 'UAH'}
-                  </Typography>
+                  {(paymentInfo.cashAmountUAH || 0) > 0 && (
+                    <Typography variant="body1">
+                      UAH: {paymentInfo.cashAmountUAH?.toFixed(2) || 0} грн
+                    </Typography>
+                  )}
+                  {(paymentInfo.cashAmountUSD || 0) > 0 && (
+                    <Typography variant="body1">
+                      USD: ${paymentInfo.cashAmountUSD?.toFixed(2) || 0}
+                    </Typography>
+                  )}
                 </Box>
               )}
             </Box>
