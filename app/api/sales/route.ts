@@ -85,7 +85,9 @@ export async function GET(request: NextRequest) {
     
     // Пошук по товарах (saleItems та manualItems)
     if (search) {
-      const searchRegex = new RegExp(search, 'i'); // case-insensitive пошук
+      // Екрануємо спецсимволи для безпечного створення регулярного виразу
+      const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const searchRegex = new RegExp(escapedSearch, 'i'); // case-insensitive пошук
       query.$or = [
         // Пошук в saleItems
         { 'saleItems.itemNumber': searchRegex },
@@ -121,7 +123,7 @@ export async function GET(request: NextRequest) {
 
       // Пошук по ПІП та телефону в накладних
       const Shipment = (await import('@/app/api/models/Shipment')).default;
-      const shipmentSearchRegex = new RegExp(search, 'i');
+      const shipmentSearchRegex = new RegExp(escapedSearch, 'i');
       const shipmentsByRecipient = await Shipment.find({
         $or: [
           { recipientFullName: shipmentSearchRegex },
@@ -235,6 +237,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(response);
   } catch (error: any) {
     console.error('Помилка при отриманні продажів:', error);
+
+    // Обробка помилок регулярних виразів
+    if (error.message?.includes('Invalid regular expression') || error.message?.includes('RegExp')) {
+      return NextResponse.json(
+        { error: 'Некоректний пошуковий запит. Спробуйте ввести пошуковий текст без спецсимволів.' },
+        { status: 400 }
+      );
+    }
 
     // Обробка SSL/TLS помилок MongoDB
     if (error.message?.includes('SSL') || error.message?.includes('ssl') || error.message?.includes('TLS') || error.message?.includes('tls')) {
@@ -503,6 +513,14 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error('Помилка при створенні продажу:', error);
     console.error('Error stack:', error.stack);
+
+    // Обробка помилок регулярних виразів
+    if (error.message?.includes('Invalid regular expression') || error.message?.includes('RegExp')) {
+      return NextResponse.json(
+        { error: 'Некоректний пошуковий запит. Спробуйте ввести пошуковий текст без спецсимволів.' },
+        { status: 400 }
+      );
+    }
 
     // Обробка SSL/TLS помилок MongoDB
     if (error.message?.includes('SSL') || error.message?.includes('ssl') || error.message?.includes('TLS') || error.message?.includes('tls')) {
