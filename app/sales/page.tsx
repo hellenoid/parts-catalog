@@ -10498,13 +10498,6 @@ export default function SalesPage() {
                         <ClearIcon fontSize="small" />
                       </IconButton>
                     )}
-                    <IconButton
-                      size="small"
-                      onClick={() => openDatePicker(invoiceDateFilterRef.current)}
-                      edge="end"
-                    >
-                      <CalendarTodayIcon fontSize="small" />
-                    </IconButton>
                   </InputAdornment>
                 ),
               }}
