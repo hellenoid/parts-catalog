@@ -1205,6 +1205,8 @@ const CatalogPageContent = () => {
   const [donorNumberOptions, setDonorNumberOptions] = useState<Array<{ value: string; description: string }>>([]);
   const [rate, setRate] = useState<number | null>(null);
   const [lastUpdate, setLastUpdate] = useState<number | null>(null);
+  const [currencyRatesDialogOpen, setCurrencyRatesDialogOpen] = useState(false);
+  const [allCurrencyRates, setAllCurrencyRates] = useState<any[]>([]);
   // Мапа перекладів: російська назва (lowercase) -> українська назва
   const [translationsMap, setTranslationsMap] = useState<Record<string, string>>({});
   const searchParams = useSearchParams();
@@ -1819,8 +1821,29 @@ const CatalogPageContent = () => {
           return;
         }
         const data = await res.json();
-        setRate(data.rate);
-        setLastUpdate(data.lastUpdate);
+        
+        // Якщо курс не завантажений або дорівнює 0, беремо курс на поточну дату з /api/currency-rates/by-date
+        if (!data.rate || data.rate === 0) {
+          const today = new Date().toISOString().split('T')[0];
+          const currencyRes = await fetch(`/api/currency-rates/by-date?date=${today}`);
+          if (currencyRes.ok) {
+            const currencyData = await currencyRes.json();
+            // Приоритет USD sellRate
+            if (currencyData.rates && currencyData.rates.USD) {
+              setRate(currencyData.rates.USD);
+              setLastUpdate(data.lastUpdate);
+            } else {
+              setRate(null);
+              setLastUpdate(null);
+            }
+          } else {
+            setRate(null);
+            setLastUpdate(null);
+          }
+        } else {
+          setRate(data.rate);
+          setLastUpdate(data.lastUpdate);
+        }
       } catch (e) {
         setRate(null);
         setLastUpdate(null);
@@ -6144,7 +6167,7 @@ const CatalogPageContent = () => {
       >
         <DialogTitle>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Typography variant="h6">
+            <Typography variant="h6" component="span">
               Редагування запчастини
             </Typography>
             <IconButton 
@@ -8268,7 +8291,24 @@ const CatalogPageContent = () => {
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
           {/* Курс долара та дата */}
         <Box>
-            <Chip label={rate ? `Курс $: ${rate}` : 'Курс $: ...'} sx={{ bgcolor: '#FFD600', color: '#333', fontWeight: 600 }} size="small" />
+            <Chip
+              label={rate ? `Курс $: ${rate.toFixed(2)}` : 'Курс $: ...'}
+              sx={{ bgcolor: '#FFD600', color: '#333', fontWeight: 600, cursor: 'pointer' }}
+              size="small"
+              onClick={async () => {
+                const today = new Date().toISOString().split('T')[0];
+                try {
+                  const res = await fetch(`/api/currency-rates?dateFrom=${today}T00:00:00.000Z&dateTo=${today}T23:59:59.999Z`);
+                  if (res.ok) {
+                    const data = await res.json();
+                    setAllCurrencyRates(data.rates || []);
+                    setCurrencyRatesDialogOpen(true);
+                  }
+                } catch (e) {
+                  showNotification('Помилка завантаження курсів валют', 'error');
+                }
+              }}
+            />
             {dateStr && (
               <Typography variant="caption" sx={{ color: '#555', display: 'block', mt: 0.5 }}>
                 {dateStr}
@@ -9107,7 +9147,7 @@ const CatalogPageContent = () => {
       >
         <DialogTitle>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Typography variant="h6">Налаштування синхронізації</Typography>
+            <Typography variant="h6" component="span">Налаштування синхронізації</Typography>
             <IconButton onClick={() => setSyncSettingsOpen(false)} size="small">
               <CloseIcon />
             </IconButton>
@@ -9497,6 +9537,64 @@ const CatalogPageContent = () => {
           </>
         );
       })()}
+
+      {/* Модальне вікно з курсами валют */}
+      <Dialog
+        open={currencyRatesDialogOpen}
+        onClose={() => setCurrencyRatesDialogOpen(false)}
+        maxWidth="sm"
+        fullWidth
+        PaperProps={{
+          sx: {
+            borderRadius: 2,
+          }
+        }}
+      >
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', pb: 2 }}>
+          <Typography variant="body1" sx={{ fontWeight: 600, fontSize: '1.25rem' }}>
+            Курси валют на {new Date().toLocaleDateString('uk-UA')}
+          </Typography>
+          <IconButton
+            onClick={() => setCurrencyRatesDialogOpen(false)}
+            sx={{ position: 'absolute', right: 8, top: 8 }}
+          >
+            <CloseIcon />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent sx={{ pt: 1 }}>
+          {allCurrencyRates.length === 0 ? (
+            <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>
+              Немає курсів валют на сьогодні
+            </Typography>
+          ) : (
+            <TableContainer component={Paper} variant="outlined">
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={{ fontWeight: 600 }}>Валюта</TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>Купівля</TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>Продаж</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {allCurrencyRates
+                    .sort((a, b) => {
+                      const order = ['USD', 'EUR', 'EUR/USD'];
+                      return order.indexOf(a.currency) - order.indexOf(b.currency);
+                    })
+                    .map((rate) => (
+                      <TableRow key={rate._id}>
+                        <TableCell sx={{ fontWeight: 500 }}>{rate.currency}</TableCell>
+                        <TableCell>{rate.buyRate.toFixed(2)}</TableCell>
+                        <TableCell>{rate.sellRate.toFixed(2)}</TableCell>
+                      </TableRow>
+                    ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </DialogContent>
+      </Dialog>
     </Container>
   );
 };
