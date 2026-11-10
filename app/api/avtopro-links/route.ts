@@ -48,10 +48,16 @@ export async function GET(request: NextRequest) {
     const page = parsePage(searchParams.get('page'));
     const limit = parseLimit(searchParams.get('limit'));
     const search = searchParams.get('search')?.trim() || '';
+    const exactPartNumber = searchParams.get('partNumber')?.trim() || '';
 
     const filters: AvtoproLinkFilter = {};
 
-    if (search) {
+    if (exactPartNumber) {
+      const normalizedExact = normalizePartNumber(exactPartNumber);
+      if (normalizedExact) {
+        filters.normalizedPartNumber = normalizedExact;
+      }
+    } else if (search) {
       const escapedSearch = escapeRegExp(search);
       const searchConditions: AvtoproLinkFilter[] = [
         { partNumber: { $regex: escapedSearch, $options: 'i' } },
@@ -71,7 +77,7 @@ export async function GET(request: NextRequest) {
     }
 
     const links = await AvtoproLink.find(filters)
-      .sort({ partNumber: 1 })
+      .sort({ createdAt: -1, _id: -1 })
       .skip(page * limit)
       .limit(limit);
 
@@ -104,6 +110,10 @@ export async function POST(request: NextRequest) {
 
     if (!partNumber) {
       return NextResponse.json({ error: 'Номер на запчастині є обов\'язковим' }, { status: 400 });
+    }
+
+    if (/\p{Script=Cyrillic}/u.test(partNumber)) {
+      return NextResponse.json({ error: 'Номер на запчастині не може містити кирилицю' }, { status: 400 });
     }
 
     if (body.name !== undefined && body.name !== null && typeof body.name !== 'string') {

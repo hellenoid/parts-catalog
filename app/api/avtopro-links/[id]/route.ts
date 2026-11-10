@@ -60,6 +60,10 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: 'Номер на запчастині є обов\'язковим' }, { status: 400 });
     }
 
+    if (/\p{Script=Cyrillic}/u.test(partNumber)) {
+      return NextResponse.json({ error: 'Номер на запчастині не може містити кирилицю' }, { status: 400 });
+    }
+
     const url = body.url === undefined
       ? link.url
       : normalizeAvtoproUrl(body.url);

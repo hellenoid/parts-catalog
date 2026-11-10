@@ -61,7 +61,7 @@ interface AvtoproLinkColumn {
 const PAGE_SIZE = 50;
 const ITEM_HEIGHT = 52;
 const TABLE_HEIGHT_OFFSET = 300;
-const TABLE_MIN_HEIGHT = 400;
+const TABLE_MIN_HEIGHT = 300;
 const EMPTY_LOCAL_CHANGES: Record<string, Record<string, unknown>> = {};
 const EMPTY_FORM: AvtoproLinkForm = {
   partNumber: '',
@@ -123,6 +123,9 @@ const AvtoproLinksManager: React.FC = () => {
   const [editingLink, setEditingLink] = useState<AvtoproLink | null>(null);
   const [form, setForm] = useState<AvtoproLinkForm>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
+  const [partNumberError, setPartNumberError] = useState<string | null>(null);
+  const [partNumberChecking, setPartNumberChecking] = useState(false);
+  const [autoFilling, setAutoFilling] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [viewingLink, setViewingLink] = useState<AvtoproLink | null>(null);
@@ -130,7 +133,10 @@ const AvtoproLinksManager: React.FC = () => {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [tableHeight, setTableHeight] = useState(TABLE_MIN_HEIGHT);
+  const [rowHeight, setRowHeight] = useState(ITEM_HEIGHT);
 
+  const tableContainerRef = useRef<HTMLDivElement>(null);
+  const autoFilledUrlRef = useRef('');
   const loadedPagesRef = useRef<Set<number>>(new Set());
   const loadingPagesRef = useRef<Map<number, number>>(new Map());
   const requestIdRef = useRef(0);
@@ -152,6 +158,132 @@ const AvtoproLinksManager: React.FC = () => {
 
     return () => clearTimeout(timer);
   }, [searchTerm]);
+
+  useEffect(() => {
+    const container = tableContainerRef.current;
+    if (!container) {
+      return;
+    }
+
+    const measureRowHeight = () => {
+      const rows = container.querySelectorAll<HTMLElement>('tbody tr');
+      for (const row of Array.from(rows)) {
+        if (row.style.height || row.querySelector('.MuiSkeleton-root')) {
+          continue;
+        }
+        const height = row.getBoundingClientRect().height;
+        if (height >= 20) {
+          setRowHeight((previousHeight) =>
+            Math.abs(previousHeight - height) > 1 ? height : previousHeight
+          );
+          return;
+        }
+      }
+    };
+
+    measureRowHeight();
+    const frame = requestAnimationFrame(measureRowHeight);
+    return () => cancelAnimationFrame(frame);
+  }, [links]);
+
+  useEffect(() => {
+    if (!dialogOpen) {
+      setAutoFilling(false);
+      return;
+    }
+
+    const normalizedUrl = normalizeAvtoproUrl(form.url);
+    if (!normalizedUrl || autoFilledUrlRef.current === normalizedUrl) {
+      return;
+    }
+
+    const needsName = !form.name.trim();
+    const needsManufacturer = !form.manufacturer.trim();
+    if (!needsName && !needsManufacturer) {
+      return;
+    }
+
+    const partNumber = form.partNumber.trim();
+    const timer = setTimeout(async () => {
+      setAutoFilling(true);
+      try {
+        const params = new URLSearchParams({ url: normalizedUrl });
+        if (partNumber) {
+          params.set('partNumber', partNumber);
+        }
+        const response = await fetch(`/api/avtopro-links/preview?${params.toString()}`, {
+          credentials: 'include'
+        });
+
+        if (!response.ok) {
+          return;
+        }
+
+        const data = (await response.json()) as { name?: string; manufacturer?: string };
+        autoFilledUrlRef.current = normalizedUrl;
+        setForm((previousForm) => ({
+          ...previousForm,
+          name: previousForm.name.trim() ? previousForm.name : data.name || '',
+          manufacturer: previousForm.manufacturer.trim() ? previousForm.manufacturer : data.manufacturer || ''
+        }));
+      } catch {
+        // Preview is best-effort; the save request resolves missing fields anyway
+      } finally {
+        setAutoFilling(false);
+      }
+    }, 800);
+
+    return () => clearTimeout(timer);
+  }, [dialogOpen, form.url, form.partNumber, form.name, form.manufacturer]);
+
+  useEffect(() => {
+    if (!dialogOpen) {
+      setPartNumberError(null);
+      setPartNumberChecking(false);
+      return;
+    }
+
+    const rawPartNumber = form.partNumber.trim();
+    if (!rawPartNumber) {
+      setPartNumberError(null);
+      setPartNumberChecking(false);
+      return;
+    }
+
+    const normalizedInput = rawPartNumber.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    if (!normalizedInput) {
+      setPartNumberError('Номер містить лише службові символи');
+      setPartNumberChecking(false);
+      return;
+    }
+
+    setPartNumberChecking(true);
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ partNumber: rawPartNumber, limit: '10' });
+        const response = await fetch(`/api/avtopro-links?${params.toString()}`, {
+          credentials: 'include'
+        });
+
+        if (!response.ok) {
+          setPartNumberError(null);
+          return;
+        }
+
+        const data = (await response.json()) as AvtoproLinksResponse;
+        const duplicate = data.links.find((link) => link._id !== editingLink?._id);
+        setPartNumberError(
+          duplicate ? `Номер запчастини "${duplicate.partNumber}" вже внесено` : null
+        );
+      } catch {
+        setPartNumberError(null);
+      } finally {
+        setPartNumberChecking(false);
+      }
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [dialogOpen, editingLink, form.partNumber]);
 
   const fetchLinksPage = useCallback(async (page: number, search: string, requestId: number) => {
     if (loadingPagesRef.current.get(page) === requestId) {
@@ -252,6 +384,13 @@ const AvtoproLinksManager: React.FC = () => {
     }
   }, [debouncedSearchTerm, fetchLinksPage, totalCount]);
 
+  const refreshLoadedPages = useCallback(() => {
+    const requestId = requestIdRef.current;
+    loadedPagesRef.current.forEach((page) => {
+      void fetchLinksPage(page, debouncedSearchTerm, requestId);
+    });
+  }, [debouncedSearchTerm, fetchLinksPage]);
+
   const columns = useMemo<AvtoproLinkColumn[]>(() => [
     { field: 'partNumber', label: 'Номер на запчастині', minWidth: 160 },
     { field: 'manufacturer', label: 'Виробник', minWidth: 120 },
@@ -264,6 +403,9 @@ const AvtoproLinksManager: React.FC = () => {
     setEditingLink(null);
     setForm(EMPTY_FORM);
     setFormError(null);
+    setPartNumberError(null);
+    setPartNumberChecking(false);
+    autoFilledUrlRef.current = '';
     setDialogOpen(true);
   }, []);
 
@@ -276,6 +418,9 @@ const AvtoproLinksManager: React.FC = () => {
       url: link.url
     });
     setFormError(null);
+    setPartNumberError(null);
+    setPartNumberChecking(false);
+    autoFilledUrlRef.current = '';
     setDialogOpen(true);
   }, []);
 
@@ -284,6 +429,8 @@ const AvtoproLinksManager: React.FC = () => {
     setEditingLink(null);
     setForm(EMPTY_FORM);
     setFormError(null);
+    setPartNumberError(null);
+    setPartNumberChecking(false);
     setSaving(false);
   }, []);
 
@@ -297,6 +444,16 @@ const AvtoproLinksManager: React.FC = () => {
 
     if (!partNumber) {
       setFormError('Вкажіть номер на запчастині');
+      return;
+    }
+
+    if (!partNumber.replace(/[^A-Za-z0-9]/g, '')) {
+      setFormError('Номер містить лише службові символи');
+      return;
+    }
+
+    if (partNumberError) {
+      setFormError(partNumberError);
       return;
     }
 
@@ -348,13 +505,13 @@ const AvtoproLinksManager: React.FC = () => {
       }
 
       closeDialog();
-      loadFirstPage();
+      refreshLoadedPages();
     } catch (error) {
       setFormError(error instanceof Error ? error.message : 'Не вдалося зберегти посилання');
     } finally {
       setSaving(false);
     }
-  }, [closeDialog, editingLink, form.manufacturer, form.name, form.partNumber, form.url, loadFirstPage]);
+  }, [closeDialog, editingLink, form.manufacturer, form.name, form.partNumber, form.url, partNumberError, refreshLoadedPages]);
 
   const handleDeleteClick = useCallback((link: AvtoproLink) => {
     setDeleteTarget(link);
@@ -385,13 +542,13 @@ const AvtoproLinksManager: React.FC = () => {
       }
 
       closeDeleteDialog();
-      loadFirstPage();
+      refreshLoadedPages();
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : 'Не вдалося видалити посилання');
     } finally {
       setDeleting(false);
     }
-  }, [closeDeleteDialog, deleteTarget, loadFirstPage]);
+  }, [closeDeleteDialog, deleteTarget, refreshLoadedPages]);
 
   const renderCell = useCallback((link: AvtoproLink | null, column: AvtoproLinkColumn) => {
     if (!link) {
@@ -517,6 +674,7 @@ const AvtoproLinksManager: React.FC = () => {
       ) : (
         <>
           <TableContainer
+            ref={tableContainerRef}
             sx={{
               maxHeight: tableHeight,
               overflow: 'auto',
@@ -543,7 +701,7 @@ const AvtoproLinksManager: React.FC = () => {
               <VirtualizedTable
                 items={links}
                 totalCount={totalCount}
-                itemHeight={ITEM_HEIGHT}
+                itemHeight={rowHeight}
                 containerHeight={tableHeight}
                 columns={columns}
                 isSimpleView={true}
@@ -593,7 +751,19 @@ const AvtoproLinksManager: React.FC = () => {
             margin="dense"
             label="Номер на запчастині"
             value={form.partNumber}
-            onChange={(event) => setForm((previousForm) => ({ ...previousForm, partNumber: event.target.value }))}
+            onChange={(event) => setForm((previousForm) => ({
+              ...previousForm,
+              partNumber: event.target.value.replace(/\p{Script=Cyrillic}/gu, '')
+            }))}
+            error={Boolean(partNumberError)}
+            helperText={partNumberError || (partNumberChecking ? 'Перевірка номера…' : undefined)}
+            InputProps={{
+              endAdornment: partNumberChecking ? (
+                <InputAdornment position="end">
+                  <CircularProgress size={18} />
+                </InputAdornment>
+              ) : null
+            }}
             autoFocus
           />
           <TextField
@@ -618,7 +788,14 @@ const AvtoproLinksManager: React.FC = () => {
             label="Посилання"
             value={form.url}
             onChange={(event) => setForm((previousForm) => ({ ...previousForm, url: event.target.value }))}
-            helperText="Наприклад: https://avtopro.ua/..."
+            helperText={autoFilling ? 'Визначаємо назву та виробника…' : 'Наприклад: https://avtopro.ua/...'}
+            InputProps={{
+              endAdornment: autoFilling ? (
+                <InputAdornment position="end">
+                  <CircularProgress size={18} />
+                </InputAdornment>
+              ) : null
+            }}
           />
         </DialogContent>
         <DialogActions>
