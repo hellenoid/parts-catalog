@@ -1199,7 +1199,6 @@ const CatalogPageContent = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [filters, setFilters] = useState<Filters>(initialFilters);
   const [parts, setParts] = useState<(Part | null)[]>([]);
-  const [loading, setLoading] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [page, setPage] = useState(0);
   const [filterAnchorEl, setFilterAnchorEl] = useState<null | HTMLElement>(null);
@@ -1261,6 +1260,10 @@ const CatalogPageContent = () => {
   // ВАЖЛИВО: Кеш зберігається тільки в RAM (пам'ять JavaScript), не на диску
   // Очищається автоматично при перезавантаженні сторінки
   const partsCacheRef = useRef<Map<string, { parts: Part[]; total: number; timestamp: number }>>(new Map());
+  // Лічильник запитів для ігнорування застарілих відповідей fetchParts
+  const fetchRequestIdRef = useRef(0);
+  // Запобігає повторним початковим завантаженням з резервного ефекту
+  const initialFetchTriggeredRef = useRef(false);
   const MAX_CACHE_SIZE = 50; // Максимальна кількість сторінок в кеші (зменшено для безпеки)
   const CACHE_TTL = 1 * 60 * 1000; // 1 хвилина (зменшено для швидшого застосування змін сортування)
   const MAX_MEMORY_ESTIMATE = 50 * 1024 * 1024; // ~50MB приблизна оцінка (20 частин * 2KB * 50 сторінок)
@@ -2096,10 +2099,13 @@ const CatalogPageContent = () => {
   // Додатковий useEffect для початкового завантаження даних
   useEffect(() => {
     // Якщо дані ще не завантажені і є автентифікація, завантажуємо їх
-    if (isAuthenticated && parts.length === 0 && !loading && filtersLoadedRef.current) {
+    // initialFetchTriggeredRef запобігає повторним і зацикленим запитам,
+    // коли каталог порожній (parts.length === 0 після відповіді)
+    if (isAuthenticated && parts.length === 0 && !isLoading && filtersLoadedRef.current && !initialFetchTriggeredRef.current) {
+      initialFetchTriggeredRef.current = true;
       fetchParts(0, filters, universalNumberSearch, inStockOnly);
     }
-  }, [isAuthenticated, parts.length, loading, filters, universalNumberSearch, inStockOnly]);
+  }, [isAuthenticated, parts.length, isLoading, filters, universalNumberSearch, inStockOnly]);
 
   // Ефект, що реагує на URL як на головне джерело істини
   useEffect(() => {
@@ -4933,11 +4939,6 @@ const CatalogPageContent = () => {
     }
   };
 
-  // Функція для повного очищення кешу (при зміні сортування)
-  const clearAllCache = () => {
-    partsCacheRef.current.clear();
-  };
-
   const fetchPartReference = async (partNumber: string | null) => {
     if (!partNumber) return;
     setCompatibilitySearchNumber(partNumber);
@@ -4993,6 +4994,9 @@ const CatalogPageContent = () => {
     currentUniversalSearch: string,
     currentInStockOnly: boolean = inStockOnly
   ) => {
+    // Кожен новий запит інвалідовує попередні — застосовуємо лише останню відповідь
+    const requestId = ++fetchRequestIdRef.current;
+
     // Генеруємо ключ кешу
     const cacheKey = getCacheKey(currentFilters, currentUniversalSearch, currentInStockOnly, pageNum);
     
@@ -5087,17 +5091,22 @@ const CatalogPageContent = () => {
       }
       
       const data = await response.json();
-      
-      // Зберігаємо в кеш
+
+      // Зберігаємо в кеш (кеш ключований, тому дані завжди коректні навіть для застарілого запиту)
       partsCacheRef.current.set(cacheKey, {
         parts: data.parts,
         total: data.total,
         timestamp: Date.now()
       });
-      
+
+      // Якщо під час запиту почався новіший — ігноруємо застарілу відповідь
+      if (requestId !== fetchRequestIdRef.current) {
+        return;
+      }
+
       // Очищаємо старий кеш
       cleanCache();
-      
+
       // Оновлюємо totalCount тільки на першій сторінці
       if (pageNum === 0) {
         setTotalCount(data.total);
@@ -5127,15 +5136,20 @@ const CatalogPageContent = () => {
       
       setHasMore(data.parts.length === limit);
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Невідома помилка');
+      if (requestId === fetchRequestIdRef.current) {
+        setError(error instanceof Error ? error.message : 'Невідома помилка');
+      }
     } finally {
-      setIsLoading(false);
+      // Знімаємо індикатор завантаження лише для актуального запиту
+      if (requestId === fetchRequestIdRef.current) {
+        setIsLoading(false);
+      }
     }
   };
 
   const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
     const { scrollTop, clientHeight, scrollHeight } = event.currentTarget;
-    if (scrollHeight - scrollTop <= clientHeight * 1.5 && !loading && hasMore) {
+    if (scrollHeight - scrollTop <= clientHeight * 1.5 && !isLoading && hasMore) {
       const nextPage = page + 1;
       setPage(nextPage);
       // Передаємо актуальні фільтри і при довантаженні
@@ -7009,9 +7023,6 @@ const CatalogPageContent = () => {
     // Встановлюємо прапорець, що фільтри були очищені користувачем
     localStorage.setItem('catalogFiltersCleared', 'true');
     setMobileFilterOpen(false);
-
-    // Очищаємо кеш при зміні фільтрів
-    clearAllCache();
 
     // Очищаємо URL від всіх параметрів фільтрів
     const currentUrl = new URL(window.location.href);
