@@ -223,12 +223,20 @@ const MobileSelectDialog = ({ open, onClose, options, value, onChange, label, tr
   );
 };
 
+interface AvtoproLinkInfo {
+  partNumber: string;
+  name?: string;
+  url: string;
+}
+
 interface Part {
   _id: string;
   itemNumber: string;
   name: string;
   nameUa?: string;
   oeNameApplied?: boolean;
+  hasOeCompatibility?: boolean;
+  avtoproLink?: AvtoproLinkInfo | null;
   brand: string;
   model: string;
   body: string | null;
@@ -1150,6 +1158,31 @@ const PreviewCell: React.FC<{ part: Part; onRowClick: (part: Part) => void }> = 
   return prevProps.part._id === nextProps.part._id && 
          JSON.stringify(prevProps.part.images) === JSON.stringify(nextProps.part.images);
 });
+
+const AvtoproLinkChip = ({ link }: { link?: AvtoproLinkInfo | null }) => {
+  if (!link?.url) return null;
+
+  return (
+    <Chip
+      label="avtopro"
+      size="small"
+      onClick={(event) => {
+        event.stopPropagation();
+        window.open(link.url, '_blank', 'noopener,noreferrer');
+      }}
+      sx={{
+        bgcolor: '#111111',
+        color: '#ffffff',
+        fontSize: '0.7rem',
+        height: '20px',
+        cursor: 'pointer',
+        '&:hover': {
+          bgcolor: '#000000'
+        }
+      }}
+    />
+  );
+};
 
 const CatalogPageContent = () => {
   const { showNotification } = useNotificationContext();
@@ -6000,6 +6033,7 @@ const CatalogPageContent = () => {
                     sx={{ fontSize: '0.7rem', height: '20px' }}
                   />
                   <GrnPrice price={selectedPart.price} rate={rate} size="small" />
+                  <AvtoproLinkChip link={selectedPart.avtoproLink} />
                 </Box>
                 <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
                   {selectedPart.condition && (
@@ -6019,7 +6053,7 @@ const CatalogPageContent = () => {
                     />
                   )}
                 </Box>
-                {selectedPart.manufacturerNumber && (
+                {selectedPart.hasOeCompatibility && (
                   <Box sx={{ mt: 1 }}>
                     <Chip 
                       label="Сумісність"
@@ -6346,9 +6380,10 @@ const CatalogPageContent = () => {
                     sx={{ fontSize: '0.7rem', height: '20px' }}
                   />
                 )}
+                <AvtoproLinkChip link={part.avtoproLink} />
               </Grid>
               {/* Чіп сумісності на окремому рядку */}
-              {part.manufacturerNumber && (
+              {part.hasOeCompatibility && (
                 <Grid item xs={12}>
                   <Chip
                     label="Сумісність"
@@ -6688,9 +6723,10 @@ const CatalogPageContent = () => {
                     sx={{ fontSize: '0.7rem', height: '20px' }}
                   />
                 )}
+                <AvtoproLinkChip link={part.avtoproLink} />
               </Box>
               {/* Чіп сумісності на окремому рядку */}
-              {part.manufacturerNumber && (
+              {part.hasOeCompatibility && (
                 <Box sx={{ mt: 1 }}>
                   <Chip
                     label="Сумісність"
@@ -9542,11 +9578,12 @@ const CatalogPageContent = () => {
       <Dialog
         open={currencyRatesDialogOpen}
         onClose={() => setCurrencyRatesDialogOpen(false)}
-        maxWidth="sm"
-        fullWidth
+        maxWidth={isMobile ? false : 'sm'}
+        fullWidth={isMobile}
         PaperProps={{
           sx: {
             borderRadius: 2,
+            ...(isMobile && { width: '90%', maxWidth: '90%' })
           }
         }}
       >

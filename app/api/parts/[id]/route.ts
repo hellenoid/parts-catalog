@@ -3,6 +3,7 @@ import connectDB from '../../lib/mongodb';
 import Part from '../../models/Part';
 import PartReference from '../../models/PartReference';
 import { enrichPartWithOeNames } from '../../lib/part-reference-enrichment';
+import { enrichPartsWithAvtoproLinks } from '../../lib/avtopro-link-enrichment';
 
 // Функція для відновлення дефісів з нормалізованого номера
 function restoreDashesFromNormalized(normalized: string): string {
@@ -158,7 +159,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       });
     }
     
-    const enrichedPart = await enrichPartWithOeNames(part.toObject ? part.toObject() : part);
+    const oeEnrichedPart = await enrichPartWithOeNames(part.toObject ? part.toObject() : part);
+    const [enrichedPart] = await enrichPartsWithAvtoproLinks([oeEnrichedPart]);
 
     return new NextResponse(JSON.stringify(enrichedPart), {
       status: 200,

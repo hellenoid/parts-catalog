@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectToDatabase } from '../lib/mongodb';
 import Part from '../models/Part';
 import { enrichPartsWithOeNames } from '../lib/part-reference-enrichment';
+import { enrichPartsWithAvtoproLinks } from '../lib/avtopro-link-enrichment';
 import { ObjectId } from 'mongodb';
 
 export const dynamic = 'force-dynamic';
@@ -32,7 +33,8 @@ function escapeRegExp(string: string) {
 }
 
 async function buildPartsResponse(parts: any[], total: number, skip: number, limit: number) {
-  const enrichedParts = await enrichPartsWithOeNames(parts);
+  const oeEnrichedParts = await enrichPartsWithOeNames(parts);
+  const enrichedParts = await enrichPartsWithAvtoproLinks(oeEnrichedParts);
   const lastCreatedAt = enrichedParts.length > 0 ? enrichedParts[enrichedParts.length - 1].createdAt : null;
 
   return new NextResponse(JSON.stringify({

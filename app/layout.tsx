@@ -1,3 +1,4 @@
+import type { Viewport } from 'next';
 import { Providers } from './providers';
 import Navigation from './components/Navigation';
 import ServiceWorkerRegister from './components/ServiceWorkerRegister';
@@ -16,12 +17,13 @@ export const metadata = {
   formatDetection: {
     telephone: false,
   },
-  viewport: {
-    width: 'device-width',
-    initialScale: 1,
-    maximumScale: 1,
-    userScalable: false,
-  },
+};
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
   themeColor: '#0f172a',
 };
 

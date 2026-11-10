@@ -81,7 +81,15 @@ const CompatibilityCarsDisplay: React.FC<CompatibilityCarsDisplayProps> = ({ htm
                 }}
               >
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, mb: entry.engine ? 0.75 : 0 }}>
-                  <Chip label={entry.year} size="small" color="primary" variant="outlined" />
+                  {entry.year.split(',').map((year, yearIndex) => (
+                    <Chip
+                      key={`${entry.year}-${yearIndex}`}
+                      label={year.trim()}
+                      size="small"
+                      color="primary"
+                      variant="outlined"
+                    />
+                  ))}
                   {!showGroupHeaders && (
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>
                       {entry.make} {entry.model}

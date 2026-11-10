@@ -25,6 +25,7 @@ import {
   FolderOpen as GroupIcon,
   DirectionsCar as CarIcon,
   CalendarToday as CalendarIcon,
+  Link as LinkIcon,
   Web as WebIcon,
   FileDownload as FileDownloadIcon,
   AccountBalance as AccountBalanceIcon,
@@ -220,6 +221,25 @@ const ToolsPage = () => {
                   </CardContent>
                   <CardActions>
                     <Link href="/admin/currency-rates" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+
+              <Grid item xs={12} md={6}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <LinkIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Посилання на avtopro.ua</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Номери запчастин та посилання на avtopro.ua для кожного номера окремо
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/admin/avtopro-links" passHref>
                       <Buttons.Custom type="primary" text="Відкрити" />
                     </Link>
                   </CardActions>

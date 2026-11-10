@@ -131,6 +131,20 @@ export function findOeReferenceForPart(
   return null;
 }
 
+function hasManufacturerOeMatch(
+  part: PartNumberLookupSource,
+  oeMap: Map<string, OeNameReference>
+): boolean {
+  const manufacturerKeys = [
+    part.normalizedManufacturerNumber,
+    part.manufacturerNumber,
+  ]
+    .map((value) => (value ? normalizePartNumber(value) : ''))
+    .filter(Boolean);
+
+  return manufacturerKeys.some((key) => oeMap.has(key));
+}
+
 export function applyOeNamesToPart<T extends { nameUa?: string; name?: string; nameRU?: string; oeNameApplied?: boolean }>(
   part: T,
   oeRef: OeNameReference | null
@@ -165,7 +179,9 @@ export async function enrichPartsWithOeNames<T extends PartNumberLookupSource & 
 
     return parts.map((part) => {
       const oeRef = findOeReferenceForPart(part, oeMap);
-      return applyOeNamesToPart({ ...part }, oeRef);
+      const enrichedPart = applyOeNamesToPart({ ...part }, oeRef) as T & { hasOeCompatibility?: boolean };
+      enrichedPart.hasOeCompatibility = hasManufacturerOeMatch(part, oeMap);
+      return enrichedPart;
     });
   } catch (error) {
     console.error('Error enriching parts with OE names:', error);
