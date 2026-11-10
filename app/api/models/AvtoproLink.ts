@@ -4,6 +4,7 @@ export interface IAvtoproLink extends Document {
   partNumber: string;
   normalizedPartNumber: string;
   name: string;
+  manufacturer: string;
   url: string;
   createdAt: Date;
   updatedAt: Date;
@@ -22,6 +23,11 @@ const AvtoproLinkSchema = new Schema<IAvtoproLink>({
     trim: true
   },
   name: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  manufacturer: {
     type: String,
     trim: true,
     default: ''

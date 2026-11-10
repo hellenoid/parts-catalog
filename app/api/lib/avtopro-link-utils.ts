@@ -203,7 +203,37 @@ function resolveAvtoproHeadingName(
   return name;
 }
 
-export async function resolveAvtoproPartName(partNumber: string, url: string): Promise<string> {
+export interface AvtoproPartDetails {
+  name: string;
+  manufacturer: string;
+}
+
+export function extractManufacturerFromAvtoproUrl(url: string, partNumber?: string): string {
+  try {
+    const pathname = new URL(url).pathname;
+    const match = pathname.match(/\/(?:zapchastyna|zapchasti)-\d+-(.+?)\/?$/i);
+    if (!match?.[1]) {
+      return '';
+    }
+
+    const segments = match[1].split('-').filter(Boolean);
+    if (segments.length === 0) {
+      return '';
+    }
+
+    const normalizedPartNumber = partNumber ? normalizePartNumber(partNumber) : '';
+    const lastSegment = segments[segments.length - 1];
+    const hasPartNumberSuffix = normalizedPartNumber
+      && normalizePartNumber(lastSegment) === normalizedPartNumber;
+
+    const brandSegments = hasPartNumberSuffix ? segments.slice(0, -1) : segments;
+    return brandSegments.join('-');
+  } catch {
+    return '';
+  }
+}
+
+export async function resolveAvtoproPartDetails(partNumber: string, url: string): Promise<AvtoproPartDetails> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), AVTOPRO_FETCH_TIMEOUT_MS);
 
@@ -216,24 +246,28 @@ export async function resolveAvtoproPartName(partNumber: string, url: string): P
     });
 
     if (!response.ok) {
-      return '';
+      return { name: '', manufacturer: '' };
     }
 
     const html = await response.text();
     const context = parseAvtoproSearchContext(html);
     const categoryName = cleanText(context?.Part?.Crossgroup?.Category?.Name);
+    const manufacturer = cleanText(context?.Part?.Brand?.Name);
 
-    if (categoryName) {
-      return categoryName;
-    }
-
-    return resolveAvtoproHeadingName(context, extractH1Text(html), partNumber);
+    return {
+      name: categoryName || resolveAvtoproHeadingName(context, extractH1Text(html), partNumber),
+      manufacturer
+    };
   } catch (error) {
-    console.error('Error resolving avtopro part name:', error);
-    return '';
+    console.error('Error resolving avtopro part details:', error);
+    return { name: '', manufacturer: '' };
   } finally {
     clearTimeout(timeout);
   }
+}
+
+export async function resolveAvtoproPartName(partNumber: string, url: string): Promise<string> {
+  return (await resolveAvtoproPartDetails(partNumber, url)).name;
 }
 
 export async function resolveOePartName(partNumber: string): Promise<string> {

@@ -35,12 +35,14 @@ interface AvtoproLink {
   _id: string;
   partNumber: string;
   name?: string;
+  manufacturer?: string;
   url: string;
 }
 
 interface AvtoproLinkForm {
   partNumber: string;
   name: string;
+  manufacturer: string;
   url: string;
 }
 
@@ -58,18 +60,21 @@ interface AvtoproLinkColumn {
 
 const PAGE_SIZE = 50;
 const ITEM_HEIGHT = 52;
-const TABLE_HEIGHT = 520;
+const TABLE_HEIGHT_OFFSET = 300;
+const TABLE_MIN_HEIGHT = 400;
 const EMPTY_LOCAL_CHANGES: Record<string, Record<string, unknown>> = {};
 const EMPTY_FORM: AvtoproLinkForm = {
   partNumber: '',
   name: '',
+  manufacturer: '',
   url: ''
 };
 
 const COLUMN_WIDTHS: Record<string, number> = {
   partNumber: 180,
-  name: 300,
-  url: 420,
+  manufacturer: 140,
+  name: 280,
+  url: 400,
   actions: 96
 };
 
@@ -124,10 +129,21 @@ const AvtoproLinksManager: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<AvtoproLink | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [tableHeight, setTableHeight] = useState(TABLE_MIN_HEIGHT);
 
   const loadedPagesRef = useRef<Set<number>>(new Set());
   const loadingPagesRef = useRef<Map<number, number>>(new Map());
   const requestIdRef = useRef(0);
+
+  useEffect(() => {
+    const updateTableHeight = () => {
+      setTableHeight(Math.max(TABLE_MIN_HEIGHT, window.innerHeight - TABLE_HEIGHT_OFFSET));
+    };
+
+    updateTableHeight();
+    window.addEventListener('resize', updateTableHeight);
+    return () => window.removeEventListener('resize', updateTableHeight);
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -238,8 +254,9 @@ const AvtoproLinksManager: React.FC = () => {
 
   const columns = useMemo<AvtoproLinkColumn[]>(() => [
     { field: 'partNumber', label: 'Номер на запчастині', minWidth: 160 },
-    { field: 'name', label: 'Назва', minWidth: 240 },
-    { field: 'url', label: 'Посилання', minWidth: 320 },
+    { field: 'manufacturer', label: 'Виробник', minWidth: 120 },
+    { field: 'name', label: 'Назва', minWidth: 220 },
+    { field: 'url', label: 'Посилання', minWidth: 300 },
     { field: 'actions', label: 'Дії', minWidth: 88 }
   ], []);
 
@@ -255,6 +272,7 @@ const AvtoproLinksManager: React.FC = () => {
     setForm({
       partNumber: link.partNumber,
       name: link.name || '',
+      manufacturer: link.manufacturer || '',
       url: link.url
     });
     setFormError(null);
@@ -276,10 +294,32 @@ const AvtoproLinksManager: React.FC = () => {
   const handleSave = useCallback(async () => {
     const partNumber = form.partNumber.trim();
     const name = form.name.trim();
-    const normalizedUrl = normalizeAvtoproUrl(form.url);
 
-    if (!partNumber || !normalizedUrl) {
-      setFormError('Заповніть номер на запчастині та вкажіть коректне посилання на avtopro.ua');
+    if (!partNumber) {
+      setFormError('Вкажіть номер на запчастині');
+      return;
+    }
+
+    const trimmedUrl = form.url.trim();
+    if (!trimmedUrl) {
+      setFormError('Вкажіть посилання на avtopro.ua');
+      return;
+    }
+
+    const normalizedUrl = normalizeAvtoproUrl(trimmedUrl);
+    if (!normalizedUrl) {
+      let hostname = '';
+      try {
+        hostname = new URL(/^https?:\/\//i.test(trimmedUrl) ? trimmedUrl : `https://${trimmedUrl}`).hostname;
+      } catch {
+        hostname = '';
+      }
+
+      setFormError(
+        hostname
+          ? `Посилання має вести на avtopro.ua, а не на ${hostname}`
+          : 'Вкажіть коректне посилання на avtopro.ua'
+      );
       return;
     }
 
@@ -296,6 +336,7 @@ const AvtoproLinksManager: React.FC = () => {
           body: JSON.stringify({
             partNumber,
             name,
+            manufacturer: form.manufacturer.trim(),
             url: normalizedUrl
           })
         }
@@ -313,7 +354,7 @@ const AvtoproLinksManager: React.FC = () => {
     } finally {
       setSaving(false);
     }
-  }, [closeDialog, editingLink, form.name, form.partNumber, form.url, loadFirstPage]);
+  }, [closeDialog, editingLink, form.manufacturer, form.name, form.partNumber, form.url, loadFirstPage]);
 
   const handleDeleteClick = useCallback((link: AvtoproLink) => {
     setDeleteTarget(link);
@@ -369,6 +410,14 @@ const AvtoproLinksManager: React.FC = () => {
       return (
         <Typography variant="body2" color={link.name ? 'text.primary' : 'text.secondary'}>
           {link.name || '—'}
+        </Typography>
+      );
+    }
+
+    if (column.field === 'manufacturer') {
+      return (
+        <Typography variant="body2" color={link.manufacturer ? 'text.primary' : 'text.secondary'}>
+          {link.manufacturer || '—'}
         </Typography>
       );
     }
@@ -437,7 +486,7 @@ const AvtoproLinksManager: React.FC = () => {
         label="Пошук"
         value={searchTerm}
         onChange={(event) => setSearchTerm(event.target.value)}
-        placeholder="Номер, назва або посилання"
+        placeholder="Номер, назва, виробник або посилання"
         InputProps={{
           startAdornment: (
             <InputAdornment position="start">
@@ -469,7 +518,7 @@ const AvtoproLinksManager: React.FC = () => {
         <>
           <TableContainer
             sx={{
-              maxHeight: TABLE_HEIGHT,
+              maxHeight: tableHeight,
               overflow: 'auto',
               border: '1px solid',
               borderColor: 'divider',
@@ -479,6 +528,7 @@ const AvtoproLinksManager: React.FC = () => {
             <Table size="small" stickyHeader sx={{ tableLayout: 'fixed', width: '100%' }}>
               <colgroup>
                 <col style={{ width: COLUMN_WIDTHS.partNumber }} />
+                <col style={{ width: COLUMN_WIDTHS.manufacturer }} />
                 <col style={{ width: COLUMN_WIDTHS.name }} />
                 <col style={{ width: COLUMN_WIDTHS.url }} />
                 <col style={{ width: COLUMN_WIDTHS.actions }} />
@@ -494,7 +544,7 @@ const AvtoproLinksManager: React.FC = () => {
                 items={links}
                 totalCount={totalCount}
                 itemHeight={ITEM_HEIGHT}
-                containerHeight={TABLE_HEIGHT}
+                containerHeight={tableHeight}
                 columns={columns}
                 isSimpleView={true}
                 isEditMode={false}
@@ -549,6 +599,14 @@ const AvtoproLinksManager: React.FC = () => {
           <TextField
             fullWidth
             margin="dense"
+            label="Виробник"
+            value={form.manufacturer}
+            onChange={(event) => setForm((previousForm) => ({ ...previousForm, manufacturer: event.target.value }))}
+            helperText="Необов'язково. Якщо порожньо — буде визначено автоматично"
+          />
+          <TextField
+            fullWidth
+            margin="dense"
             label="Назва"
             value={form.name}
             onChange={(event) => setForm((previousForm) => ({ ...previousForm, name: event.target.value }))}
@@ -584,6 +642,14 @@ const AvtoproLinksManager: React.FC = () => {
               </Typography>
               <Typography variant="body1">
                 {viewingLink?.partNumber || '—'}
+              </Typography>
+            </Box>
+            <Box>
+              <Typography variant="subtitle2" color="text.secondary">
+                Виробник
+              </Typography>
+              <Typography variant="body1">
+                {viewingLink?.manufacturer || '—'}
               </Typography>
             </Box>
             <Box>

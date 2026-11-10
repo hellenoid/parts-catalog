@@ -3,15 +3,17 @@ import connect from '../../lib/mongodb';
 import AvtoproLink from '../../models/AvtoproLink';
 import { requireToolsPermission } from '../../lib/require-tools-permission';
 import {
+  extractManufacturerFromAvtoproUrl,
   normalizeAvtoproUrl,
   normalizePartNumber,
-  resolveAvtoproPartName,
+  resolveAvtoproPartDetails,
   resolveOePartName
 } from '../../lib/avtopro-link-utils';
 
 interface AvtoproLinkInput {
   partNumber?: unknown;
   name?: unknown;
+  manufacturer?: unknown;
   url?: unknown;
 }
 
@@ -40,6 +42,10 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
     if (body.name !== undefined && body.name !== null && typeof body.name !== 'string') {
       return NextResponse.json({ error: 'Назва має бути рядком' }, { status: 400 });
+    }
+
+    if (body.manufacturer !== undefined && body.manufacturer !== null && typeof body.manufacturer !== 'string') {
+      return NextResponse.json({ error: 'Виробник має бути рядком' }, { status: 400 });
     }
 
     if (body.url !== undefined && typeof body.url !== 'string') {
@@ -83,22 +89,45 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
     const resolvedUrl = url || link.url;
     const linkDataChanged = partNumber !== link.partNumber || resolvedUrl !== link.url;
-    let name = link.name;
     const hasNameField = Object.prototype.hasOwnProperty.call(body, 'name');
+    const hasManufacturerField = Object.prototype.hasOwnProperty.call(body, 'manufacturer');
+    const providedName = hasNameField && typeof body.name === 'string' ? body.name.trim() : '';
+    const providedManufacturer = hasManufacturerField && typeof body.manufacturer === 'string'
+      ? body.manufacturer.trim()
+      : '';
+    const slugManufacturer = extractManufacturerFromAvtoproUrl(resolvedUrl, partNumber);
 
+    const shouldResolveName = hasNameField
+      ? !providedName
+      : linkDataChanged && !link.name;
+    const shouldResolveManufacturer = hasManufacturerField
+      ? !providedManufacturer
+      : linkDataChanged && !link.manufacturer;
+
+    const details = shouldResolveName || shouldResolveManufacturer
+      ? await resolveAvtoproPartDetails(partNumber, resolvedUrl)
+      : { name: '', manufacturer: '' };
+
+    let name = link.name;
     if (hasNameField) {
-      const providedName = typeof body.name === 'string' ? body.name.trim() : '';
       name = providedName
-        || await resolveAvtoproPartName(partNumber, resolvedUrl)
+        || details.name
         || await resolveOePartName(partNumber);
     } else if (linkDataChanged && !link.name) {
-      name = await resolveAvtoproPartName(partNumber, resolvedUrl)
-        || await resolveOePartName(partNumber);
+      name = details.name || await resolveOePartName(partNumber);
+    }
+
+    let manufacturer = link.manufacturer || '';
+    if (hasManufacturerField) {
+      manufacturer = providedManufacturer || details.manufacturer || slugManufacturer;
+    } else if (linkDataChanged && !manufacturer) {
+      manufacturer = details.manufacturer || slugManufacturer;
     }
 
     link.partNumber = partNumber;
     link.normalizedPartNumber = normalizedPartNumber;
     link.name = name;
+    link.manufacturer = manufacturer;
     link.url = resolvedUrl;
 
     await link.save();

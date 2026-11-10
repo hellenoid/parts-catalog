@@ -6,15 +6,17 @@ import type { IAvtoproLink } from '../models/AvtoproLink';
 import { requireToolsPermission } from '../lib/require-tools-permission';
 import {
   escapeRegExp,
+  extractManufacturerFromAvtoproUrl,
   normalizeAvtoproUrl,
   normalizePartNumber,
-  resolveAvtoproPartName,
+  resolveAvtoproPartDetails,
   resolveOePartName
 } from '../lib/avtopro-link-utils';
 
 interface AvtoproLinkInput {
   partNumber?: unknown;
   name?: unknown;
+  manufacturer?: unknown;
   url?: unknown;
 }
 
@@ -54,6 +56,7 @@ export async function GET(request: NextRequest) {
       const searchConditions: AvtoproLinkFilter[] = [
         { partNumber: { $regex: escapedSearch, $options: 'i' } },
         { name: { $regex: escapedSearch, $options: 'i' } },
+        { manufacturer: { $regex: escapedSearch, $options: 'i' } },
         { url: { $regex: escapedSearch, $options: 'i' } }
       ];
 
@@ -107,6 +110,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Назва має бути рядком' }, { status: 400 });
     }
 
+    if (body.manufacturer !== undefined && body.manufacturer !== null && typeof body.manufacturer !== 'string') {
+      return NextResponse.json({ error: 'Виробник має бути рядком' }, { status: 400 });
+    }
+
     if (!url) {
       return NextResponse.json({ error: 'Вкажіть коректне посилання на avtopro.ua' }, { status: 400 });
     }
@@ -125,14 +132,23 @@ export async function POST(request: NextRequest) {
     }
 
     const providedName = typeof body.name === 'string' ? body.name.trim() : '';
+    const providedManufacturer = typeof body.manufacturer === 'string' ? body.manufacturer.trim() : '';
+    const slugManufacturer = extractManufacturerFromAvtoproUrl(url, partNumber);
+    const needsPageLookup = !providedName || !providedManufacturer;
+    const details = needsPageLookup
+      ? await resolveAvtoproPartDetails(partNumber, url)
+      : { name: '', manufacturer: '' };
+
     const name = providedName
-      || await resolveAvtoproPartName(partNumber, url)
+      || details.name
       || await resolveOePartName(partNumber);
+    const manufacturer = providedManufacturer || details.manufacturer || slugManufacturer;
 
     const link = new AvtoproLink({
       partNumber,
       normalizedPartNumber,
       name,
+      manufacturer,
       url
     });
 
