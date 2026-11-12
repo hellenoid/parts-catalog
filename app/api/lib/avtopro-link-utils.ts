@@ -7,6 +7,8 @@ export function escapeRegExp(value: string): string {
 }
 
 const AVTOPRO_FETCH_TIMEOUT_MS = 8000;
+const AVTOPRO_FETCH_RETRY_DELAY_MS = 1500;
+const AVTOPRO_FETCH_MAX_ATTEMPTS = 2;
 const AVTOPRO_FETCH_HEADERS: Record<string, string> = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
   'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
@@ -208,6 +210,24 @@ export interface AvtoproPartDetails {
   manufacturer: string;
 }
 
+const SLUG_ALL_CAPS_BRANDS = new Set([
+  'VAG', 'BMW', 'DS', 'GAZ', 'ZAZ', 'BAZ', 'KRAZ', 'LADA', 'ISUZU'
+]);
+
+function formatSlugManufacturer(value: string): string {
+  return value
+    .split('-')
+    .filter(Boolean)
+    .map((segment) => {
+      const upperSegment = segment.toUpperCase();
+      if (SLUG_ALL_CAPS_BRANDS.has(upperSegment)) {
+        return upperSegment;
+      }
+      return segment.charAt(0).toUpperCase() + segment.slice(1).toLowerCase();
+    })
+    .join('-');
+}
+
 export function extractManufacturerFromAvtoproUrl(url: string, partNumber?: string): string {
   try {
     const pathname = new URL(url).pathname;
@@ -227,10 +247,14 @@ export function extractManufacturerFromAvtoproUrl(url: string, partNumber?: stri
       && normalizePartNumber(lastSegment) === normalizedPartNumber;
 
     const brandSegments = hasPartNumberSuffix ? segments.slice(0, -1) : segments;
-    return brandSegments.join('-');
+    return formatSlugManufacturer(brandSegments.join('-'));
   } catch {
     return '';
   }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export async function resolveAvtoproPartDetails(partNumber: string, url: string): Promise<AvtoproPartDetails> {
@@ -238,28 +262,43 @@ export async function resolveAvtoproPartDetails(partNumber: string, url: string)
   const timeout = setTimeout(() => controller.abort(), AVTOPRO_FETCH_TIMEOUT_MS);
 
   try {
-    const response = await fetch(url, {
-      headers: AVTOPRO_FETCH_HEADERS,
-      redirect: 'follow',
-      cache: 'no-store',
-      signal: controller.signal
-    });
+    for (let attempt = 0; attempt < AVTOPRO_FETCH_MAX_ATTEMPTS; attempt++) {
+      if (attempt > 0) {
+        await delay(AVTOPRO_FETCH_RETRY_DELAY_MS);
+      }
 
-    if (!response.ok) {
-      return { name: '', manufacturer: '' };
+      try {
+        const response = await fetch(url, {
+          headers: AVTOPRO_FETCH_HEADERS,
+          redirect: 'follow',
+          cache: 'no-store',
+          signal: controller.signal
+        });
+
+        if (!response.ok) {
+          continue;
+        }
+
+        const html = await response.text();
+        const isWafChallenge = html.includes('Azure WAF');
+        const context = isWafChallenge ? null : parseAvtoproSearchContext(html);
+
+        if (isWafChallenge || (!context && !extractH1Text(html))) {
+          continue;
+        }
+
+        const categoryName = cleanText(context?.Part?.Crossgroup?.Category?.Name);
+        const manufacturer = cleanText(context?.Part?.Brand?.Name);
+
+        return {
+          name: categoryName || resolveAvtoproHeadingName(context, extractH1Text(html), partNumber),
+          manufacturer
+        };
+      } catch {
+        // Retry on network/timeout errors
+      }
     }
 
-    const html = await response.text();
-    const context = parseAvtoproSearchContext(html);
-    const categoryName = cleanText(context?.Part?.Crossgroup?.Category?.Name);
-    const manufacturer = cleanText(context?.Part?.Brand?.Name);
-
-    return {
-      name: categoryName || resolveAvtoproHeadingName(context, extractH1Text(html), partNumber),
-      manufacturer
-    };
-  } catch (error) {
-    console.error('Error resolving avtopro part details:', error);
     return { name: '', manufacturer: '' };
   } finally {
     clearTimeout(timeout);
