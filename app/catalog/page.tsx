@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useLayoutEffect, useRef, Suspense, memo, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useNotificationContext } from '../contexts/NotificationContext';
 import {
   Box,
@@ -64,7 +65,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import ScrollToTop from '../components/ScrollToTop';
 import { useAuth } from '../hooks/useAuth';
-import VirtualizedTable from '../components/VirtualizedTable';
+import CatalogDataTable from '../components/CatalogDataTable';
 import { formatDateTime } from '../lib/date-utils';
 import { getPartDisplayName, getPartPositionSideSuffix } from '../lib/part-display-name';
 import CompatibilityCarsDisplay from '../components/CompatibilityCarsDisplay';
@@ -229,7 +230,7 @@ interface AvtoproLinkInfo {
   url: string;
 }
 
-interface Part {
+export interface Part {
   _id: string;
   itemNumber: string;
   name: string;
@@ -267,7 +268,7 @@ interface Part {
   updatedAt: string;
 }
 
-interface Filters {
+export interface Filters {
   name: string;
   brand: string;
   model: string;
@@ -1051,6 +1052,7 @@ const CellText = memo(({ children, color, fontWeight = 'normal', onClick, title,
 // Компонент для прев'ю зображення з hover-ефектом
 const PreviewCell: React.FC<{ part: Part; onRowClick: (part: Part) => void }> = memo(({ part, onRowClick }) => {
   const [hovered, setHovered] = useState(false);
+  const isOutOfStock = (part.availability?.free ?? 0) === 0;
   
   if (!part.images || part.images.length === 0) {
     return (
@@ -1085,7 +1087,9 @@ const PreviewCell: React.FC<{ part: Part; onRowClick: (part: Part) => void }> = 
           cursor: 'pointer',
           border: '1px solid',
           borderColor: 'divider',
-          transition: 'transform 0.2s',
+          transition: 'transform 0.2s, opacity 0.2s, filter 0.2s',
+          opacity: isOutOfStock ? 0.5 : 1,
+          filter: isOutOfStock ? 'grayscale(50%)' : 'none',
           '&:hover': {
             transform: 'scale(1.05)'
           }
@@ -1114,7 +1118,8 @@ const PreviewCell: React.FC<{ part: Part; onRowClick: (part: Part) => void }> = 
             flexDirection: 'row',
             gap: 0.25,
             alignItems: 'flex-start',
-            whiteSpace: 'nowrap'
+            whiteSpace: 'nowrap',
+            opacity: 1,
           }}
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
@@ -1131,7 +1136,8 @@ const PreviewCell: React.FC<{ part: Part; onRowClick: (part: Part) => void }> = 
                 boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'center'
+                justifyContent: 'center',
+                opacity: 1,
               }}
             >
               <Box
@@ -1144,7 +1150,9 @@ const PreviewCell: React.FC<{ part: Part; onRowClick: (part: Part) => void }> = 
                   borderRadius: 1,
                   objectFit: 'contain',
                   maxHeight: '250px',
-                  display: 'block'
+                  display: 'block',
+                  opacity: isOutOfStock ? 0.5 : 1,
+                  filter: isOutOfStock ? 'grayscale(50%)' : 'none',
                 }}
               />
             </Box>
@@ -1219,8 +1227,6 @@ const CatalogPageContent = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
-  const [dragStart, setDragStart] = useState<{ x: number; y: number; scrollTop: number; scrollLeft: number }>({ x: 0, y: 0, scrollTop: 0, scrollLeft: 0 });
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [exactMatch, setExactMatch] = useState(false);
   const [nameOptions, setNameOptions] = useState<string[]>([]);
@@ -1321,15 +1327,6 @@ const CatalogPageContent = () => {
   
   // Стейт для збереження значення активної комірки
   const [activeCellValue, setActiveCellValue] = useState<string>('');
-  
-  // Стейт для розмірів стовпців (завантажуємо з localStorage)
-  const [columnWidths, setColumnWidths] = useState<{[key: string]: number}>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('catalogColumnWidths');
-      return saved ? JSON.parse(saved) : {};
-    }
-    return {};
-  });
   
   // Стейт для перевірки прав доступу
   const [hasEditPermission, setHasEditPermission] = useState(false);
@@ -1512,13 +1509,6 @@ const CatalogPageContent = () => {
     }
   }, [isSimpleView]);
 
-  // Зберігаємо ширину стовпців у localStorage при зміні
-  useEffect(() => {
-    if (typeof window !== 'undefined' && Object.keys(columnWidths).length > 0) {
-      localStorage.setItem('catalogColumnWidths', JSON.stringify(columnWidths));
-    }
-  }, [columnWidths]);
-  
   // Зберігаємо групи в localStorage
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -5157,63 +5147,6 @@ const CatalogPageContent = () => {
     }
   };
 
-  // Обробники подій для перетягування таблиці
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (e.button === 0 && desktopContainerRef.current) { // Тільки ліва кнопка миші
-      setIsDragging(true);
-      setDragStart({ 
-        x: e.clientX, 
-        y: e.clientY,
-        scrollTop: desktopContainerRef.current.scrollTop,
-        scrollLeft: desktopContainerRef.current.scrollLeft
-      });
-      e.preventDefault();
-    }
-  };
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (isDragging && desktopContainerRef.current) {
-      const deltaX = e.clientX - dragStart.x;
-      const deltaY = e.clientY - dragStart.y;
-      
-      // Прокручуємо контейнер замість фізичного переміщення
-      desktopContainerRef.current.scrollLeft = dragStart.scrollLeft - deltaX;
-      desktopContainerRef.current.scrollTop = dragStart.scrollTop - deltaY;
-    }
-  };
-
-  const handleMouseUp = () => {
-    setIsDragging(false);
-  };
-
-  // Додаємо обробники подій до window для перетягування за межами елемента
-  useEffect(() => {
-    if (isDragging) {
-      const handleGlobalMouseMove = (e: MouseEvent) => {
-        if (desktopContainerRef.current) {
-          const deltaX = e.clientX - dragStart.x;
-          const deltaY = e.clientY - dragStart.y;
-          
-          // Прокручуємо контейнер замість фізичного переміщення
-          desktopContainerRef.current.scrollLeft = dragStart.scrollLeft - deltaX;
-          desktopContainerRef.current.scrollTop = dragStart.scrollTop - deltaY;
-        }
-      };
-
-      const handleGlobalMouseUp = () => {
-        setIsDragging(false);
-      };
-
-      document.addEventListener('mousemove', handleGlobalMouseMove);
-      document.addEventListener('mouseup', handleGlobalMouseUp);
-
-      return () => {
-        document.removeEventListener('mousemove', handleGlobalMouseMove);
-        document.removeEventListener('mouseup', handleGlobalMouseUp);
-      };
-    }
-  }, [isDragging, dragStart]);
-
   // Типізовані функції для обробки фільтрів
   const onFilterChange = (field: FilterField, value: string) => {
     // Скидаємо прапорець очищення фільтрів, оскільки користувач вводить нові дані
@@ -5635,7 +5568,7 @@ const CatalogPageContent = () => {
         }
         handleCloseDialog();
       }}
-      maxWidth="lg"
+      maxWidth="xl"
       fullWidth
       disableEscapeKeyDown
       sx={{
@@ -5643,7 +5576,7 @@ const CatalogPageContent = () => {
           margin: { xs: 1, sm: 2 }, // Зменшені відступи з боків
           maxHeight: '90vh', // Максимальна висота
           width: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 32px)' }, // Ширина з урахуванням відступів
-          maxWidth: { xs: 'none', sm: '1000px' } // Максимальна ширина для великих екранів
+          maxWidth: { xs: 'none', sm: '1400px' } // Збільшена максимальна ширина для десктопу
         }
       }}
     >
@@ -7638,8 +7571,7 @@ const CatalogPageContent = () => {
     if (isOutOfStock) {
       return {
         backgroundColor: 'action.disabledBackground',
-        opacity: 0.7,
-        transition: 'background 0.2s, opacity 0.2s'
+        // opacity прибрано, щоб не створювати stacking context для hover-панелей
       };
     }
     return undefined;
@@ -8712,472 +8644,41 @@ const CatalogPageContent = () => {
           </Box>
         </>
       ) : (
-        <>
-        <Paper sx={{ width: '100%', overflow: 'visible' }}>
-          <TableContainer
-            ref={desktopContainerRef}
-          sx={{
-            height: 'calc(100vh - 200px)',
-            position: 'relative',
-            cursor: isDragging ? 'grabbing' : 'grab',
-            userSelect: 'none',
-            overflow: 'auto',
-            '& .MuiTable-root': {
-              thead: {
-                '& tr': {
-                  th: {
-                    position: 'sticky',
-                    top: 0,
-                    zIndex: 10,
-                    backgroundColor: 'background.paper',
-                    borderBottom: '2px solid',
-                    borderColor: 'divider'
-                  }
-                }
+        <CatalogDataTable
+          parts={parts}
+          totalCount={totalCount}
+          isLoading={isLoading}
+          page={page}
+          columns={isSimpleView ? simpleColumns : columns}
+          isEditMode={isEditMode}
+          filters={filters}
+          activeFilter={activeFilter}
+          setActiveFilter={setActiveFilter}
+          setActiveCell={setActiveCell}
+          activeCell={activeCell}
+          renderFilterComponent={renderFilterComponent}
+          renderCell={renderCell}
+          getRowStyle={getRowStyle}
+          handleRowClick={handleRowClick}
+          onVisibleRangeChange={(startIndex, stopIndex) => {
+            const itemsPerPage = 20;
+            const startPage = Math.floor(startIndex / itemsPerPage);
+            const stopPage = Math.floor(stopIndex / itemsPerPage);
+
+            for (let p = Math.max(0, startPage - 1); p <= Math.min(stopPage + 1, Math.floor(totalCount / itemsPerPage)); p++) {
+              const pageStart = p * itemsPerPage;
+              const pageEnd = Math.min((p + 1) * itemsPerPage, totalCount);
+              const isPageLoaded = pageEnd <= parts.length &&
+                parts.slice(pageStart, pageEnd).every(part => part !== null && part !== undefined);
+
+              if (!isPageLoaded) {
+                fetchParts(p, filters, debouncedUniversalNumberSearch, inStockOnly).catch(() => {});
               }
             }
           }}
-            onScroll={handleScroll}
-          onClick={(e) => {
-            // Перевіряємо, чи клік не був на елементах редагування комірки
-            const target = e.target as HTMLElement;
-            const isEditingCellClick = 
-              target.closest('[data-editing-cell]') ||
-              target.closest('[data-editing-actions]') ||
-              target.closest('.MuiTextField-root') ||
-              target.closest('.MuiInputBase-root') ||
-              target.closest('.MuiInput-root') ||
-              target.closest('.MuiSelect-root') ||
-              target.closest('.MuiFormControl-root') ||
-              target.closest('.MuiOutlinedInput-root') ||
-              target.closest('input') ||
-              target.closest('textarea');
-            
-            // Закриваємо активну комірку тільки якщо клік був поза елементами редагування
-            if (!isEditingCellClick) {
-              setActiveCell(null);
-            }
-            
-            // Перевіряємо, чи клік не був на вмісті фільтра або на елементах фільтра
-            const isFilterClick = 
-              target.closest('[data-filter-content]') ||
-              target.closest('.MuiAutocomplete-root') || 
-              target.closest('.MuiTextField-root') || 
-              target.closest('button') ||
-              target.closest('.MuiInputBase-root') ||
-              target.closest('.MuiInput-root') ||
-              target.closest('.MuiPopper-root') ||
-              target.closest('[role="listbox"]');
-            if (!isFilterClick) {
-              setActiveFilter(null);
-              setActiveCell(null);
-            }
-          }}
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          >
-            <Table 
-              stickyHeader 
-              size="small"
-              onClick={(e) => {
-                // Якщо клік був на Table (не на TableRow), закриваємо активну комірку
-                const target = e.target as HTMLElement;
-                // Перевіряємо, чи клік не був на елементах редагування
-                const isEditingCellClick = 
-                  target.closest('[data-editing-cell]') ||
-                  target.closest('[data-editing-actions]') ||
-                  target.closest('.MuiTextField-root') ||
-                  target.closest('.MuiInputBase-root') ||
-                  target.closest('.MuiInput-root') ||
-                  target.closest('.MuiSelect-root') ||
-                  target.closest('.MuiFormControl-root') ||
-                  target.closest('.MuiOutlinedInput-root') ||
-                  target.closest('input') ||
-                  target.closest('textarea') ||
-                  target.closest('tr') ||
-                  target.closest('td');
-                
-                // Закриваємо активну комірку тільки якщо клік був поза елементами редагування та не на рядку/комірці
-                if (!isEditingCellClick && activeCell) {
-                  // Перевіряємо, чи клік був безпосередньо на Table (не на дочірніх елементах)
-                  if (target === e.currentTarget || target.tagName === 'TABLE') {
-                    setActiveCell(null);
-                  }
-                }
-              }}
-              sx={{
-                tableLayout: 'fixed',
-                width: '100%',
-                overflow: 'visible'
-              }}
-            >
-              <TableHead sx={{ overflow: 'visible' }}>
-                <TableRow sx={{ backgroundColor: theme.palette.grey[200], overflow: 'visible' }}>
-                  {(isSimpleView ? simpleColumns : columns).map(column => {
-                    const savedWidth = column.field in columnWidths ? columnWidths[column.field] : undefined;
-                    // Перевіряємо, чи ширина не занадто мала (менше 20px), якщо так - використовуємо minWidth
-                    const width = savedWidth && savedWidth >= 20 ? savedWidth : (column.minWidth ?? 100);
-                    return (
-                    <TableCell
-                      key={`header-${column.field}`}
-                      data-filter-cell={activeFilter === column.field ? 'true' : 'false'}
-                      sx={{
-                        width: `${width}px !important`,
-                        minWidth: `${width}px !important`,
-                        maxWidth: 'none',
-                        p: 0.5,
-                        minHeight: '40px',
-                        height: '40px',
-                        position: 'relative',
-                        backgroundColor: activeFilter === column.field ? 'background.paper !important' : 'transparent',
-                        fontWeight: 'normal',
-                        borderBottom: '2px solid',
-                        borderBottomColor: 'divider',
-                        verticalAlign: 'middle'
-                      }}
-                      onClick={(e) => {
-                        // Не зупиняємо поширення події, щоб TableContainer міг обробити клік
-                        // TableContainer перевірить data-filter-cell і закриє фільтр, якщо клік був поза коміркою
-                      }}
-                    >
-                      {column.field === 'preview' || column.field === 'availability' ? (
-                        <Typography variant="body2" sx={{ fontWeight: 'normal', whiteSpace: 'nowrap' }}>
-                          {column.label}
-                        </Typography>
-                      ) : activeFilter === column.field ? (
-                        <Box 
-                          data-filter-content
-                          sx={{ position: 'relative', zIndex: 10 }}
-                          onMouseDown={(e) => e.stopPropagation()}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {renderFilterComponent(column)}
-                          <IconButton
-                            size="small"
-                            sx={{
-                              position: 'absolute',
-                              right: -8,
-                              top: -8,
-                              width: 20,
-                              height: 20,
-                              backgroundColor: 'background.paper',
-                              border: '1px solid',
-                              borderColor: 'divider',
-                              boxShadow: 1,
-                              '&:hover': {
-                                backgroundColor: 'action.hover'
-                              }
-                            }}
-                            onClick={(e) => {
-                        e.stopPropagation();
-                              setActiveFilter(null);
-                            }}
-                          >
-                            <CloseIcon fontSize="small" />
-                          </IconButton>
-                        </Box>
-                      ) : (
-                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-                          <Typography 
-                            variant="body2" 
-                            sx={{ 
-                              fontWeight: 'normal',
-                              cursor: 'pointer',
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis'
-                            }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setActiveFilter(column.field as keyof Filters);
-                            }}
-                          >
-                            {column.label}
-                          </Typography>
-                          {filters[column.field as FilterField] && (
-                            <Typography 
-                              variant="caption" 
-                              sx={{ 
-                                color: 'text.secondary',
-                                fontSize: '1.0rem',
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                cursor: 'pointer'
-                              }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setActiveFilter(column.field as keyof Filters);
-                              }}
-                            >
-                              {filters[column.field as FilterField]}
-                            </Typography>
-                          )}
-                        </Box>
-                      )}
-                      <Box 
-                        sx={{ 
-                          position: 'absolute', 
-                          right: -5, 
-                          top: 0,
-                          bottom: 0,
-                          width: 10,
-                          cursor: 'col-resize',
-                          backgroundColor: 'transparent',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          userSelect: 'none',
-                          WebkitUserSelect: 'none',
-                          '&:hover': {
-                            backgroundColor: 'rgba(0, 0, 0, 0.1)'
-                          }
-                        }}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          const startX = e.clientX;
-                          // Отримуємо поточну фактичну ширину комірки з DOM
-                          const cellElement = (e.currentTarget as HTMLElement).parentElement as HTMLElement;
-                          const currentWidth = cellElement ? cellElement.getBoundingClientRect().width : 0;
-                          // Використовуємо збережену ширину, поточну ширину з DOM, або minWidth як fallback
-                          const savedWidth = column.field in columnWidths ? columnWidths[column.field] : undefined;
-                          const startWidth = savedWidth ?? currentWidth ?? (column.minWidth ?? 100);
-                          
-                          const handleMouseMove = (moveEvent: MouseEvent) => {
-                            moveEvent.preventDefault();
-                            const deltaX = moveEvent.clientX - startX;
-                            // Дозволяємо змінювати ширину на будь-яку (від 20px до будь-якого максимуму, без обмежень)
-                            const newWidth = Math.max(20, startWidth + deltaX);
-                            setColumnWidths(prev => {
-                              const updated = {
-                              ...prev,
-                                [column.field]: newWidth
-                              };
-                              // Зберігаємо в localStorage
-                              if (typeof window !== 'undefined') {
-                                localStorage.setItem('catalogColumnWidths', JSON.stringify(updated));
-                              }
-                              return updated;
-                            });
-                          };
-                          
-                          const handleMouseUp = () => {
-                            document.removeEventListener('mousemove', handleMouseMove);
-                            document.removeEventListener('mouseup', handleMouseUp);
-                          };
-                          
-                          document.addEventListener('mousemove', handleMouseMove);
-                          document.addEventListener('mouseup', handleMouseUp);
-                        }}
-                      >
-                        <Box sx={{ 
-                          width: 2, 
-                          height: 20, 
-                          backgroundColor: '#ddd',
-                          borderRadius: 1
-                        }} />
-                      </Box>
-                    </TableCell>
-                    );
-                  })}
-                </TableRow>
-              </TableHead>
-              {parts.length === 0 && !isLoading ? (
-              <TableBody>
-                  <TableRow>
-                    <TableCell 
-                      colSpan={(isSimpleView ? simpleColumns : columns).length}
-                      sx={{ 
-                        textAlign: 'center', 
-                        py: 8,
-                        borderBottom: 'none'
-                      }}
-                    >
-                      <Box sx={{ 
-                        display: 'flex', 
-                        flexDirection: 'column', 
-                        alignItems: 'center', 
-                        justifyContent: 'center'
-                      }}>
-                        <Typography variant="h6" color="text.secondary" sx={{ mb: 2 }}>
-                          Нічого не знайдено
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                          Спробуйте змінити фільтри або пошуковий запит
-                        </Typography>
-                      </Box>
-                    </TableCell>
-                  </TableRow>
-                </TableBody>
-              ) : totalCount > 0 ? (
-                <VirtualizedTable
-                    items={parts}
-                    totalCount={totalCount}
-                    itemHeight={40}
-                    containerHeight={typeof window !== 'undefined' ? window.innerHeight - 300 : 600}
-                    columns={isSimpleView ? simpleColumns : columns}
-                    isSimpleView={isSimpleView}
-                    isEditMode={isEditMode}
-                    isLoading={isLoading}
-                    localChanges={localChanges}
-                    activeCell={activeCell}
-                    activeCellValue={activeCellValue}
-                    setActiveCell={setActiveCell}
-                    setActiveCellValue={setActiveCellValue}
-                    setLocalChanges={setLocalChanges}
-                    savePartField={savePartField}
-                    handleRowClick={handleRowClick}
-                    handleNumberClick={(value: string, field: string) => handleNumberClick(value, field as keyof Filters)}
-                    columnWidths={columnWidths}
-                    renderCell={renderCell}
-                    getRowStyle={getRowStyle}
-                    onLoadRange={(startIndex: number, stopIndex: number) => {
-                      const itemsPerPage = 20;
-                      const startPage = Math.floor(startIndex / itemsPerPage);
-                      const stopPage = Math.floor(stopIndex / itemsPerPage);
-
-                      // Завантажуємо сторінки, які ще не завантажені
-                      for (let p = Math.max(0, startPage - 1); p <= Math.min(stopPage + 1, Math.floor(totalCount / itemsPerPage)); p++) {
-                        const pageStart = p * itemsPerPage;
-                        const pageEnd = Math.min((p + 1) * itemsPerPage, totalCount);
-
-                        // Перевіряємо чи сторінка вже завантажена
-                        // Перевіряємо чи масив достатньо великий і чи всі елементи не null
-                        const isPageLoaded = pageEnd <= parts.length &&
-                          parts.slice(pageStart, pageEnd).every(part => part !== null && part !== undefined);
-
-                        if (!isPageLoaded) {
-                          // Викликаємо fetchParts для завантаження сторінки (може викликатися паралельно)
-                          fetchParts(p, filters, debouncedUniversalNumberSearch, inStockOnly).catch(() => {
-                            // Помилка завантаження сторінки
-                          });
-                        }
-                      }
-                    }}
-                    itemsPerPage={20}
-                  />
-              ) : (
-                <TableBody sx={{ overflow: 'visible' }}>
-                  {isLoading && page === 0 ? (
-                    Array(25).fill({}).map((_, index) => (
-                    <TableRow 
-                        key={`loading-row-${index}`}
-                      sx={{
-                          backgroundColor: 'background.paper',
-                        }}
-                      >
-                        {(isSimpleView ? simpleColumns : columns).map((column, colIndex) => {
-                          const savedWidth = column.field in columnWidths ? columnWidths[column.field] : undefined;
-                          // Перевіряємо, чи ширина не занадто мала (менше 20px), якщо так - використовуємо minWidth
-                          const width = savedWidth && savedWidth >= 20 ? savedWidth : (column.minWidth ?? 100);
-                          return (
-                          <TableCell 
-                            key={`loading-cell-${index}-${column.field}-${colIndex}`} 
-                            sx={{ 
-                              p: 1,
-                              backgroundColor: 'transparent',
-                              width: `${width}px !important`,
-                              minWidth: `${width}px !important`,
-                              maxWidth: 'none',
-                            }}
-                          >
-                            <Skeleton animation="wave" />
-                          </TableCell>
-                          );
-                        })}
-                      </TableRow>
-                    ))
-                  ) : (
-                    parts.filter(part => part !== null).map((part, index) => (
-                    <TableRow
-                      key={`row-${part!._id || `loading-${index}`}-${index}`}
-                      hover={true}
-                      onClick={() => part!._id && handleRowClick(part!)}
-                      sx={{
-                        backgroundColor: 'background.paper',
-                        overflow: 'visible',
-                        '&:hover': {
-                          backgroundColor: `${theme.palette.action.hover} !important`,
-                        cursor: part!._id ? 'pointer' : 'default'
-                        },
-                        cursor: part!._id ? 'pointer' : 'default'
-                      }}
-                    >
-                      {(isSimpleView ? simpleColumns : columns).map((column, colIndex) => {
-                        const savedWidth = column.field in columnWidths ? columnWidths[column.field] : undefined;
-                        // Перевіряємо, чи ширина не занадто мала (менше 20px), якщо так - використовуємо minWidth
-                        const width = savedWidth && savedWidth >= 20 ? savedWidth : (column.minWidth ?? 100);
-                        return (
-                        <TableCell
-                          key={`cell-${part!._id || `loading-${index}`}-${column.field}-${colIndex}`}
-                          sx={{
-                            p: 1,
-                            backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'transparent',
-                            width: `${width}px !important`,
-                            minWidth: `${width}px !important`,
-                            maxWidth: 'none',
-                            overflow: column.field === 'preview' ? 'visible' : 'hidden',
-                            position: column.field === 'preview' ? 'relative' : 'static',
-                            zIndex: column.field === 'preview' ? 10 : 'auto',
-                            '&:hover': {
-                              backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'rgba(0, 0, 0, 0.04)'
-                            }
-                          }}
-                          onMouseDown={(e) => {
-                            // Якщо в режимі редагування або це клік на комірку з номером для фільтрації, зупиняємо подію
-                            // itemNumber не включаємо - він не має бути клікабельним
-                            // Для preview не зупиняємо події, щоб hover працював
-                            if (isEditMode) {
-                              e.stopPropagation();
-                            }
-                          }}
-                          onClick={(e) => {
-                            // Якщо в режимі редагування або це клік на комірку з номером для фільтрації, зупиняємо подію
-                            // itemNumber не включаємо - він не має бути клікабельним
-                            // Для preview не зупиняємо події, щоб hover працював
-                            if (isEditMode) {
-                              e.stopPropagation();
-                            }
-                          }}
-                        >
-                          {renderCell(part, column, colIndex, index)}
-                        </TableCell>
-                        );
-                      })}
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-              )}
-            </Table>
-          </TableContainer>
-          
-          {/* Overlay індикація завантаження */}
-            {isLoading && page > 0 && (
-            <Box sx={{ 
-              position: 'absolute',
-              bottom: 0,
-              left: 0,
-              right: 0,
-              backgroundColor: 'background.paper',
-              borderTop: 1,
-              borderColor: 'divider',
-              py: 1,
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'center',
-              zIndex: 2
-            }}>
-              <CircularProgress size={20} sx={{ mr: 1 }} />
-              <Typography color="text.secondary" variant="body2">
-                Завантаження...
-              </Typography>
-              </Box>
-            )}
-        </Paper>
-        </>
+          onScroll={handleScroll}
+          scrollContainerRef={desktopContainerRef}
+        />
       )}
 
       {renderSelectedPartsDialog()}
