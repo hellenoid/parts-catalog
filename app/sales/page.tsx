@@ -8354,10 +8354,13 @@ export default function SalesPage() {
                               if (saleItems.length === 1 && roundedValue > 0 && usdRate && usdRate > 0) {
                                 const item = saleItems[0];
                                 const price1 = item.price1 ?? item.price ?? 0;
+                                const price2 = item.price2 ?? 0;
+                                const priceExtra = item.priceExtra ?? 0;
+                                const priceExtraPlus = item.priceExtraPlus ?? 0;
                                 const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
 
-                                // Якщо товар без ціни (price1 === 0), розраховуємо price1
-                                if (price1 === 0 && effectiveQuantity > 0) {
+                                // Якщо товар без ціни (price1, price2, priceExtra та priceExtraPlus = 0), розраховуємо price1
+                                if (price1 === 0 && price2 === 0 && priceExtra === 0 && priceExtraPlus === 0 && effectiveQuantity > 0) {
                                   const newPrice1 = (roundedValue / usdRate) / effectiveQuantity;
                                   const roundedPrice1 = Math.round(newPrice1 * 100) / 100;
 
@@ -8421,10 +8424,13 @@ export default function SalesPage() {
                             if (saleItems.length === 1 && roundedValue > 0 && usdRate && usdRate > 0) {
                               const item = saleItems[0];
                               const price1 = item.price1 ?? item.price ?? 0;
+                              const price2 = item.price2 ?? 0;
+                              const priceExtra = item.priceExtra ?? 0;
+                              const priceExtraPlus = item.priceExtraPlus ?? 0;
                               const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
 
-                              // Якщо товар без ціни (price1 === 0), розраховуємо price1
-                              if (price1 === 0 && effectiveQuantity > 0) {
+                              // Якщо товар без ціни (price1, price2, priceExtra та priceExtraPlus = 0), розраховуємо price1
+                              if (price1 === 0 && price2 === 0 && priceExtra === 0 && priceExtraPlus === 0 && effectiveQuantity > 0) {
                                 const newPrice1 = (roundedValue / usdRate) / effectiveQuantity;
                                 const roundedPrice1 = Math.round(newPrice1 * 100) / 100;
 
