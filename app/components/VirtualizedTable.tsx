@@ -31,6 +31,7 @@ interface VirtualizedTableProps {
   getRowHeight?: (item: any, index: number) => number;
   renderExpandedContent?: (item: any, index: number) => React.ReactNode;
   isRowExpanded?: (item: any, index: number) => boolean;
+  disableRowClick?: boolean;
 }
 
 const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
@@ -59,6 +60,7 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
   getRowHeight,
   renderExpandedContent,
   isRowExpanded,
+  disableRowClick = false,
 }) => {
   const theme = useTheme();
   const tbodyRef = useRef<HTMLTableSectionElement>(null);
@@ -172,7 +174,7 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
               // Не викликаємо handleRowClick, але дозволяємо події поширюватися далі
               return;
             }
-            if (part && part._id) {
+            if (!disableRowClick && part && part._id) {
               handleRowClick(part);
             }
           }}
@@ -184,9 +186,9 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
               backgroundColor: rowStyle?.backgroundColor
                 ? `${rowStyle.backgroundColor} !important`
                 : `${theme.palette.action.hover} !important`,
-              cursor: part && part._id ? 'pointer' : 'default',
+              cursor: part && part._id && !disableRowClick ? 'pointer' : 'default',
             },
-            cursor: part && part._id ? 'pointer' : 'default',
+            cursor: part && part._id && !disableRowClick ? 'pointer' : 'default',
             display: 'table-row',
           }}
         >

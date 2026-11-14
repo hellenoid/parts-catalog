@@ -7281,6 +7281,7 @@ export default function SalesPage() {
                       setActiveCellValue={() => {}}
                       setLocalChanges={() => {}}
                       savePartField={async () => {}}
+                      disableRowClick={true}
                       handleRowClick={(sale) => {
                         if (canEdit) {
                           handleOpenDialog(sale);
