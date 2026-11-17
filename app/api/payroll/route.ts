@@ -3,6 +3,7 @@ import { connectToDatabase } from '../lib/mongodb';
 import Payroll from '../models/Payroll';
 import User from '../models/User';
 import { verifyToken } from '../lib/auth';
+import { ensurePercentageUserNames } from '../lib/payroll-utils';
 
 // Функція для підрахунку робочих днів у місяці (без суботи та неділі)
 function getWorkingDays(year: number, month: number, upToDay?: number): number {
@@ -392,6 +393,9 @@ export async function GET(request: NextRequest) {
           year: payrollYear, 
           month: payrollMonth 
         });
+
+        // Легасі-записи можуть не мати userName — без цього save() падає з ValidationError
+        const percentageNamesFixed = payrollDoc ? await ensurePercentageUserNames(payrollDoc) : false;
         
         if (payrollDoc && payrollDoc.users) {
           let needsUpdate = false;
@@ -458,8 +462,10 @@ export async function GET(request: NextRequest) {
             }
           });
           
-          if (needsUpdate) {
-            payrollDoc.markModified('users');
+          if (needsUpdate || percentageNamesFixed) {
+            if (needsUpdate) {
+              payrollDoc.markModified('users');
+            }
             await payrollDoc.save();
             console.log('GET: Оновлено баланси в базі даних для', payrollYear, payrollMonth);
           }
@@ -579,8 +585,10 @@ export async function GET(request: NextRequest) {
               }
             });
             
-            if (needsPercentageUpdate) {
-              payrollDoc.markModified('percentageUsers');
+            if (needsPercentageUpdate || percentageNamesFixed) {
+              if (needsPercentageUpdate) {
+                payrollDoc.markModified('percentageUsers');
+              }
               await payrollDoc.save();
               console.log('GET: Оновлено баланси в базі даних для percentageUsers', payrollYear, payrollMonth);
             }
@@ -840,6 +848,9 @@ export async function POST(request: NextRequest) {
         existingPayroll.markModified('users');
       }
       
+      // Відновлюємо відсутні userName в легасі percentageUsers перед save()
+      await ensurePercentageUserNames(existingPayroll);
+
       // Зберігаємо зміни, включаючи можливі нові percentageUsers
       await existingPayroll.save();
       
@@ -866,6 +877,9 @@ export async function POST(request: NextRequest) {
         console.log('Перенесено користувачів з відсотками з попереднього місяця:', percentageUsersData.length);
       }
       
+      // Відновлюємо відсутні userName у скопійованих percentageUsers
+      await ensurePercentageUserNames({ percentageUsers: percentageUsersData });
+
       const newPayroll = new Payroll({
         year,
         month,

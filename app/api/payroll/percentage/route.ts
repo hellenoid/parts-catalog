@@ -3,6 +3,7 @@ import { connectToDatabase } from '../../lib/mongodb';
 import Payroll from '../../models/Payroll';
 import User from '../../models/User';
 import { verifyToken } from '../../lib/auth';
+import { ensurePercentageUserNames } from '../../lib/payroll-utils';
 
 // Функція для розрахунку receivedAmount з платежів
 function calculateReceivedAmount(payments: any[]): number {
@@ -267,7 +268,7 @@ export async function POST(request: NextRequest) {
       }
       
       // Видаляємо працівників, яких немає в новому списку (якщо у них немає виплат або manualPreviousBalance)
-      const newUserIds = usersData.map((u: any) => {
+      const newUserIds = validUsersData.map((u: any) => {
         const uId = typeof u.userId === 'string' ? u.userId : u.userId.toString();
         return uId.trim();
       });
@@ -297,6 +298,9 @@ export async function POST(request: NextRequest) {
         return hasPayments || hasManualBalance || hasReceivedAmount;
       });
       
+      // Відновлюємо відсутні userName в легасі percentageUsers перед save()
+      const percentageNamesFixed = await ensurePercentageUserNames(existingPayroll);
+
       // Зберігаємо зміни, якщо були оновлення, додані нові користувачі або видалені
       const hasChanges = newUsers.length > 0 || 
         validUsersData.some((u: any) => {
@@ -304,7 +308,7 @@ export async function POST(request: NextRequest) {
           return existingUserIds.includes(uId.trim());
         });
       
-      if (hasChanges) {
+      if (hasChanges || percentageNamesFixed) {
         existingPayroll.updatedAt = new Date();
         existingPayroll.markModified('percentageUsers');
         await existingPayroll.save();
@@ -385,6 +389,9 @@ export async function DELETE(request: NextRequest) {
       }
       return uId !== userId;
     });
+
+    // Відновлюємо відсутні userName в легасі percentageUsers перед save()
+    await ensurePercentageUserNames(payroll);
 
     payroll.updatedAt = new Date();
     payroll.markModified('percentageUsers');

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import User from './User';
 
 // Схема для запису про отримання коштів користувачем
 const paymentRecordSchema = new mongoose.Schema({
@@ -249,6 +250,54 @@ const payrollSchema = new mongoose.Schema({
   }
 }, {
   timestamps: true
+});
+
+function getEntryUserId(userId: any): string {
+  if (!userId) return '';
+  if (typeof userId === 'object') {
+    if ('_id' in userId) return String(userId._id);
+    return String(userId);
+  }
+  return String(userId);
+}
+
+// Legacy records may miss userName; mongoose `required` validation fails on save otherwise.
+// Backfill names for both `users` and `percentageUsers` before every save.
+payrollSchema.pre('save', async function () {
+  const pending: { entry: any; id: string }[] = [];
+
+  for (const list of [this.users, this.percentageUsers]) {
+    if (!Array.isArray(list)) continue;
+    for (const entry of list) {
+      if (!entry || (entry.userName && String(entry.userName).trim()) || !entry.userId) continue;
+
+      const populatedName =
+        typeof entry.userId === 'object' && entry.userId !== null
+          ? (entry.userId as any).name
+          : undefined;
+      if (populatedName) {
+        entry.userName = String(populatedName);
+        continue;
+      }
+
+      const id = getEntryUserId(entry.userId);
+      if (id) {
+        pending.push({ entry, id });
+      } else {
+        entry.userName = 'Unknown';
+      }
+    }
+  }
+
+  if (pending.length === 0) return;
+
+  const ids = [...new Set(pending.map((p) => p.id))];
+  const users = await User.find({ _id: { $in: ids } }).select('name').lean();
+  const nameById = new Map(users.map((u: any) => [u._id.toString(), u.name]));
+
+  for (const { entry, id } of pending) {
+    entry.userName = nameById.get(id) || `User_${id}`;
+  }
 });
 
 // Індекс для унікальності комбінації рік-місяць
