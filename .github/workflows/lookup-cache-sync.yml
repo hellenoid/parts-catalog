@@ -2,8 +2,8 @@ name: Lookup Data Cache
 
 on:
   schedule:
-    # Виконується кожні 30 хвилин
-    - cron: '*/30 * * * *'
+    # Виконується кожну годину
+    - cron: '0 * * * *'
   workflow_dispatch: # Можна запустити вручну
 
 jobs:
