@@ -1918,6 +1918,20 @@ const CatalogPageContent = () => {
     // Перевіряємо, чи фільтри були очищені користувачем
     const filtersCleared = localStorage.getItem('catalogFiltersCleared') === 'true';
     
+    // Якщо фільтри були очищені користувачем, завжди використовуємо початкові фільтри
+    // Це має пріоритет над localStorage та URL параметрами
+    if (filtersCleared) {
+      console.log('Фільтри були очищені користувачем, використовуємо початкові фільтри');
+      localStorage.removeItem('catalogFiltersCleared');
+      filtersLoadedRef.current = true;
+      setFilters(initialFilters);
+      setUniversalNumberSearch('');
+      setExactMatch(false);
+      setInStockOnly(false);
+      fetchParts(0, initialFilters, '', false);
+      return;
+    }
+    
     if (hasFilterParams && searchParams) {
       // Перевіряємо, чи фільтри були очищені користувачем перед застосуванням URL параметрів
       // Якщо фільтри були очищені, не застосовуємо параметри з URL навіть якщо вони є
@@ -2052,16 +2066,6 @@ const CatalogPageContent = () => {
     // Позначаємо, що це завантаження з localStorage, а не введення користувача
     userInputRef.current = false;
     
-    // Якщо фільтри були очищені користувачем, використовуємо початкові фільтри
-    if (filtersCleared) {
-      setFilters(initialFilters);
-      setUniversalNumberSearch('');
-      setExactMatch(false);
-      setInStockOnly(false);
-      fetchParts(0, initialFilters, '', false);
-      return;
-    }
-    
     // Завантажуємо фільтри з localStorage
     const savedFilters = localStorage.getItem('catalogFilters');
     const savedSearch = localStorage.getItem('universalNumberSearch');
@@ -2111,6 +2115,17 @@ const CatalogPageContent = () => {
     const itemNumber = searchParams?.get('itemNumber');
     const selectedParts = searchParams?.get('selectedParts');
 
+    // Перевіряємо, чи фільтри були очищені користувачем
+    const filtersCleared = localStorage.getItem('catalogFiltersCleared') === 'true';
+    
+    // Якщо фільтри були очищені користувачем, ігноруємо всі параметри URL
+    if (filtersCleared) {
+      console.log('Фільтри були очищені користувачем, ігноруємо параметри URL');
+      localStorage.removeItem('catalogFiltersCleared');
+      filtersLoadedRef.current = true;
+      return;
+    }
+
     // Перевіряємо, чи є параметри фільтрації в URL
     const filterParamKeys = Object.keys(initialFilters);
     const hasFilterParams = searchParams && Array.from(searchParams.keys()).some(key => 
@@ -2118,16 +2133,6 @@ const CatalogPageContent = () => {
     );
 
     if (donorNumber) {
-      // Перевіряємо, чи фільтри були очищені користувачем перед обробкою donorNumber
-      const filtersCleared = localStorage.getItem('catalogFiltersCleared') === 'true';
-      
-      if (filtersCleared) {
-        console.log('Фільтри були очищені користувачем, ігноруємо donorNumber з URL');
-        localStorage.removeItem('catalogFiltersCleared');
-        filtersLoadedRef.current = true;
-        return;
-      }
-
       if (userInputRef.current) {
         return;
       }
@@ -7008,6 +7013,9 @@ const CatalogPageContent = () => {
       // Оскільки користувач скинув фільтри, ми не зберігаємо жодних параметрів
       router.push('/catalog', { scroll: false });
     }
+    
+    // Скидаємо прапорець завантаження фільтрів, щоб наступне завантаження використовувало очищені фільтри
+    filtersLoadedRef.current = false;
     
     // Показуємо повідомлення про очищення
     showNotification('Всі фільтри очищено', 'info');
