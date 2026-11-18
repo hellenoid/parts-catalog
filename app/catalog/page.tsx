@@ -1228,7 +1228,6 @@ const CatalogPageContent = () => {
   const [error, setError] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState(0);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
-  const [exactMatch, setExactMatch] = useState(false);
   const [nameOptions, setNameOptions] = useState<string[]>([]);
   const [colorOptions, setColorOptions] = useState<string[]>([]);
   const [bodyOptions, setBodyOptions] = useState<string[]>([]);
@@ -1295,6 +1294,15 @@ const CatalogPageContent = () => {
   const [inStockOnly, setInStockOnly] = useState(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('catalogInStockOnly');
+      return saved !== null ? JSON.parse(saved) : false;
+    }
+    return false;
+  });
+
+  // Додаю стейт для exactMatch
+  const [exactMatch, setExactMatch] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('catalogExactMatch');
       return saved !== null ? JSON.parse(saved) : false;
     }
     return false;
@@ -1490,18 +1498,6 @@ const CatalogPageContent = () => {
   const [listsPopoverAnchor, setListsPopoverAnchor] = useState<HTMLElement | null>(null);
   const listsPopoverOpen = Boolean(listsPopoverAnchor);
   const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
-
-  // Зберігаю зміни у localStorage при зміні стану
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('catalogInStockOnly', JSON.stringify(inStockOnly));
-    }
-  }, [inStockOnly]);
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('catalogExactMatch', JSON.stringify(exactMatch));
-    }
-  }, [exactMatch]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -1913,13 +1909,16 @@ const CatalogPageContent = () => {
       return;
     }
     
-    // Перевіряємо, чи є параметри в URL (крім donorNumber)
-    const hasUrlParams = searchParams && Array.from(searchParams.keys()).some(key => key !== 'donorNumber');
+    // Перевіряємо, чи є параметри фільтрації в URL (ігноруємо спеціальні параметри)
+    const filterParamKeys = Object.keys(initialFilters);
+    const hasFilterParams = searchParams && Array.from(searchParams.keys()).some(key => 
+      filterParamKeys.includes(key) || key === 'search' || key === 'exactMatch' || key === 'inStockOnly'
+    );
     
     // Перевіряємо, чи фільтри були очищені користувачем
     const filtersCleared = localStorage.getItem('catalogFiltersCleared') === 'true';
     
-    if (hasUrlParams && searchParams) {
+    if (hasFilterParams && searchParams) {
       // Перевіряємо, чи фільтри були очищені користувачем перед застосуванням URL параметрів
       // Якщо фільтри були очищені, не застосовуємо параметри з URL навіть якщо вони є
       if (filtersCleared) {
@@ -2063,26 +2062,33 @@ const CatalogPageContent = () => {
       return;
     }
     
-    // Завантажуємо фільтри з localStorage тільки один раз
-      const savedFilters = localStorage.getItem('catalogFilters');
-      const savedSearch = localStorage.getItem('universalNumberSearch');
-      const finalSearch = savedSearch && savedSearch !== 'null' ? savedSearch : universalNumberSearch;
-      
-      if (savedFilters) {
-        try {
-          const parsedFilters = JSON.parse(savedFilters);
-          setFilters(parsedFilters);
-          // Завантажуємо дані з збереженими фільтрами
-          fetchParts(0, parsedFilters, finalSearch, inStockOnly);
-        } catch (e) {
-          localStorage.removeItem('catalogFilters');
-          setFilters(initialFilters);
-          fetchParts(0, initialFilters, finalSearch, inStockOnly);
-        }
-      } else {
+    // Завантажуємо фільтри з localStorage
+    const savedFilters = localStorage.getItem('catalogFilters');
+    const savedSearch = localStorage.getItem('universalNumberSearch');
+    const savedInStockOnly = localStorage.getItem('catalogInStockOnly');
+    const savedExactMatch = localStorage.getItem('catalogExactMatch');
+    const finalSearch = savedSearch && savedSearch !== 'null' ? savedSearch : universalNumberSearch;
+    const finalInStockOnly = savedInStockOnly !== null ? JSON.parse(savedInStockOnly) : inStockOnly;
+    const finalExactMatch = savedExactMatch !== null ? JSON.parse(savedExactMatch) : exactMatch;
+    
+    if (savedFilters) {
+      try {
+        const parsedFilters = JSON.parse(savedFilters);
+        setFilters(parsedFilters);
+        setInStockOnly(finalInStockOnly);
+        setExactMatch(finalExactMatch);
+        fetchParts(0, parsedFilters, finalSearch, finalInStockOnly);
+      } catch (e) {
+        localStorage.removeItem('catalogFilters');
         setFilters(initialFilters);
-        fetchParts(0, initialFilters, finalSearch, inStockOnly);
+        fetchParts(0, initialFilters, finalSearch, finalInStockOnly);
       }
+    } else {
+      setFilters(initialFilters);
+      setInStockOnly(finalInStockOnly);
+      setExactMatch(finalExactMatch);
+      fetchParts(0, initialFilters, finalSearch, finalInStockOnly);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, searchParams]);
 
@@ -2102,26 +2108,30 @@ const CatalogPageContent = () => {
     if (!isAuthenticated) return;
     
     const donorNumber = searchParams?.get('donorNumber');
+    const itemNumber = searchParams?.get('itemNumber');
+    const selectedParts = searchParams?.get('selectedParts');
+
+    // Перевіряємо, чи є параметри фільтрації в URL
+    const filterParamKeys = Object.keys(initialFilters);
+    const hasFilterParams = searchParams && Array.from(searchParams.keys()).some(key => 
+      filterParamKeys.includes(key) || key === 'search' || key === 'exactMatch' || key === 'inStockOnly'
+    );
 
     if (donorNumber) {
       // Перевіряємо, чи фільтри були очищені користувачем перед обробкою donorNumber
       const filtersCleared = localStorage.getItem('catalogFiltersCleared') === 'true';
       
       if (filtersCleared) {
-        // Якщо фільтри були очищені, ігноруємо donorNumber і залишаємо сторінку чистою
         console.log('Фільтри були очищені користувачем, ігноруємо donorNumber з URL');
         localStorage.removeItem('catalogFiltersCleared');
         filtersLoadedRef.current = true;
         return;
       }
 
-      // Якщо користувач активно змінює фільтри, не перезаписуємо стан з URL —
-      // завантаження даних виконує ефект ручного керування фільтрами.
       if (userInputRef.current) {
         return;
       }
       
-      // "Режим донора": URL є головним, але зберігаємо всі активні фільтри з URL.
       const urlParams = new URLSearchParams(searchParams.toString());
       const { filters: urlFilters, universalNumberSearch: urlSearch, exactMatch: urlExactMatch, inStockOnly: urlInStockOnly } = applyUrlParamsToFilters(urlParams);
 
@@ -2134,11 +2144,27 @@ const CatalogPageContent = () => {
 
       fetchParts(0, urlFilters, urlSearch, urlInStockOnly);
 
-      // Очищуємо localStorage від попередньої ручної сесії.
       localStorage.removeItem('catalogFilters');
       localStorage.removeItem('universalNumberSearch');
       filtersLoadedRef.current = true;
+    } else if (hasFilterParams && !filtersLoadedRef.current) {
+      // Якщо є параметри фільтрації в URL і фільтри ще не завантажені, застосовуємо їх
+      // Це для випадків, коли користувач відкриває посилання з фільтрами
+      const urlParams = new URLSearchParams(searchParams.toString());
+      const { filters: urlFilters, universalNumberSearch: urlSearch, exactMatch: urlExactMatch, inStockOnly: urlInStockOnly } = applyUrlParamsToFilters(urlParams);
+
+      userInputRef.current = false;
+      setFilters(urlFilters);
+      setUniversalNumberSearch(urlSearch);
+      setExactMatch(urlExactMatch);
+      setInStockOnly(urlInStockOnly);
+      setPage(0);
+      setHasMore(true);
+
+      fetchParts(0, urlFilters, urlSearch, urlInStockOnly);
+      filtersLoadedRef.current = true;
     }
+    // Якщо немає параметрів фільтрації, фільтри залишаються з localStorage
   }, [searchParams, isAuthenticated, inStockOnly]);
 
   // Завантажуємо переклади при монтуванні
@@ -6888,6 +6914,22 @@ const CatalogPageContent = () => {
     
     return () => clearTimeout(timeoutId);
   }, [universalNumberSearch]);
+
+  useEffect(() => {
+    // Не зберігаємо exactMatch, якщо користувач активно вводить дані
+    if (userInputRef.current) {
+      return;
+    }
+    
+    // Використовуємо debounce для збереження
+    const timeoutId = setTimeout(() => {
+      if (!userInputRef.current) {
+        localStorage.setItem('catalogExactMatch', JSON.stringify(exactMatch));
+      }
+    }, 500);
+    
+    return () => clearTimeout(timeoutId);
+  }, [exactMatch]);
 
   const handleNumberClick = (value: string, field: keyof Filters) => (event: React.MouseEvent) => {
     event.stopPropagation();
