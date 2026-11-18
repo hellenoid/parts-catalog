@@ -2,7 +2,9 @@
 const nextConfig = {
   reactStrictMode: true,
   // Turbopack конфігурація для Next.js 16
-  turbopack: {},
+  turbopack: {
+    root: __dirname,
+  },
   // Налаштування для боротьби з проблемами пам'яті
   serverExternalPackages: [],
   // Вимикаємо trailing slash redirect для запобігання HTTP 307

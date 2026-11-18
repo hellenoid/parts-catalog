@@ -996,21 +996,31 @@ export default function SalesPage() {
         item.id === itemId ? { ...item, ...updates } : item
       );
 
+      // ВАЖЛИВО: returnedQuantity НЕ змінює курс, declaredValue або Екстра
+      // При поверненні товарів курс і сума угоди мають залишатися незмінними
+      const isReturnedQuantityChange = 'returnedQuantity' in updates;
+
+      if (isReturnedQuantityChange) {
+        // При зміні returnedQuantity просто оновлюємо товар без перерахунку курсу та Екстра
+        return updatedItems;
+      }
+
       // % від продажу та інші поля поза ціною/кількістю не змінюють суму угоди для ліміту declaredValue
-      // priceExtra та priceExtraPlus не впливають на розрахунок суми угоди або курсу
       const updateAffectsLineTotalForCap = Object.keys(updates).some((key) =>
-        ['price', 'price1', 'price2', 'quantity', 'returnedQuantity'].includes(key)
+        ['price', 'price1', 'price2', 'quantity'].includes(key)
       );
 
       // При зміні цін/кількості автоматично оновлюємо суму угоди або курс та перераховуємо Екстра
       if (usdRate && usdRate > 0 && declaredValue && declaredValue > 0 && updateAffectsLineTotalForCap) {
-        // Обчислюємо нову загальну суму товарів (без Екстра та Екстра+)
+        // Обчислюємо нову загальну суму товарів (з урахуванням Екстра та Екстра+ для коректного розрахунку курсу при поверненнях)
         const newTotalSum = updatedItems.reduce((sum, item) => {
           const price1 = item.price1 ?? item.price ?? 0;
           const price2 = item.price2 ?? 0;
-          // priceExtra та priceExtraPlus не враховуються в розрахунку суми угоди
+          const priceExtra = item.priceExtra ?? 0;
+          const priceExtraPlus = item.priceExtraPlus ?? 0;
+          // Враховуємо всі ціни при розрахунку суми для коректного курсу при поверненнях
           const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
-          return sum + ((price1 + price2) * Math.max(0, effectiveQuantity));
+          return sum + ((price1 + price2 + priceExtra + priceExtraPlus) * Math.max(0, effectiveQuantity));
         }, 0);
 
         const newTotalInUAH = Math.round(newTotalSum * usdRate);
@@ -1022,7 +1032,6 @@ export default function SalesPage() {
 
         if (hasInvoices) {
           // Адаптуємо курс до нової суми товарів при фіксованій сумі угоди
-          // Не змінюємо курс, якщо сума товарів дорівнює 0 (наприклад, при повному поверненні)
           let rateToUse = usdRate;
           if (newTotalSum > 0) {
             const newRate = declaredValue / newTotalSum;
@@ -1032,9 +1041,9 @@ export default function SalesPage() {
             rateToUse = roundedRate;
           }
 
-          // Якщо зміна торкається price1, price2, quantity або returnedQuantity, перераховуємо Екстра
+          // Якщо зміна торкається price1, price2, quantity, перераховуємо Екстра
           const updateAffectsExtra = Object.keys(updates).some((key) =>
-            ['price', 'price1', 'price2', 'quantity', 'returnedQuantity'].includes(key)
+            ['price', 'price1', 'price2', 'quantity'].includes(key)
           );
 
           if (updateAffectsExtra) {
@@ -1044,9 +1053,9 @@ export default function SalesPage() {
           // Якщо немає відправок, автоматично оновлюємо суму угоди при зміні цін товарів
           setDeclaredValue(newTotalInUAH);
 
-          // Якщо зміна торкається price1, price2, quantity або returnedQuantity, перераховуємо Екстра
+          // Якщо зміна торкається price1, price2, quantity, перераховуємо Екстра
           const updateAffectsExtra = Object.keys(updates).some((key) =>
-            ['price', 'price1', 'price2', 'quantity', 'returnedQuantity'].includes(key)
+            ['price', 'price1', 'price2', 'quantity'].includes(key)
           );
 
           if (updateAffectsExtra) {
@@ -1890,6 +1899,7 @@ export default function SalesPage() {
   // Функція для перерахунку Екстра при зміні цін #1 або #2
   // Сценарій 1: Екстра = (Сума угоди в грн / Курс $) - (Ціна #1 + Ціна #2 + Екстра+)
   // Розподіляється пропорційно до суми (Ціна #1 + Ціна #2 + Екстра+) кожного товару
+  // ВАЖЛИВО: Розподіляється тільки між ефективними (неповерненими) товарами
   const recalculateExtra = (
     items: Array<{
       id: string;
@@ -1923,15 +1933,36 @@ export default function SalesPage() {
       }));
     }
 
+    // ВАЖЛИВО: Перевіряємо, чи була Екстра вже встановлена в товарах
+    // Якщо всі priceExtra = 0, то при перерахунку не додаємо Екстра
+    const hasExistingExtra = items.some(item => {
+      const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
+      return effectiveQuantity > 0 && (item.priceExtra || 0) > 0;
+    });
+
+    if (!hasExistingExtra) {
+      // Якщо Екстра не була встановлена, залишаємо її 0 для всіх товарів
+      return items.map(item => ({
+        ...item,
+        priceExtra: 0,
+        priceExtraPlus: item.priceExtraPlus ?? 0,
+        pricePercent: item.pricePercent ?? 7
+      }));
+    }
+
     // Обчислюємо загальну суму в доларах (Сума угоди в грн / Курс $)
     const totalInUSD = currentDeclaredValue / currentUsdRate;
 
-    // Обчислюємо загальну суму товарів БЕЗ Екстра (Ціна #1 + Ціна #2 + Екстра+) для всіх товарів
+    // Обчислюємо загальну суму товарів БЕЗ Екстра (Ціна #1 + Ціна #2 + Екстра+) тільки для ефективних (неповернених) товарів
     const totalItemsSumWithoutExtra = items.reduce((sum, item) => {
       const price1 = item.price1 ?? item.price ?? 0;
       const price2 = item.price2 ?? 0;
       const priceExtraPlus = item.priceExtraPlus ?? 0;
       const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
+      // Розподіляємо Екстру тільки між ефективними товарами (з effectiveQuantity > 0)
+      if (effectiveQuantity <= 0) {
+        return sum; // Пропускаємо повністю повернені товари
+      }
       const itemTotal = (price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity);
       return sum + itemTotal;
     }, 0);
@@ -1955,14 +1986,28 @@ export default function SalesPage() {
     }
 
     // Якщо загальна сума товарів дорівнює 0, але є загальна сума в USD, розподіляємо рівномірно
+    // Тільки серед ефективних (неповернених) товарів
     if (totalItemsSumWithoutExtra <= 0) {
       const totalQuantity = items.reduce((sum, item) => {
         const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
+        // Рахуємо тільки ефективні товари
+        if (effectiveQuantity <= 0) {
+          return sum;
+        }
         return sum + Math.max(0, effectiveQuantity);
       }, 0);
       if (totalQuantity > 0) {
         return items.map(item => {
           const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
+          // Якщо товар повністю повернено, залишаємо Екстру 0
+          if (effectiveQuantity <= 0) {
+            return {
+              ...item,
+              priceExtra: 0,
+              priceExtraPlus: item.priceExtraPlus ?? 0,
+              pricePercent: item.pricePercent ?? 7
+            };
+          }
           const itemQuantity = Math.max(0, effectiveQuantity);
           const proportion = itemQuantity / totalQuantity;
           const itemShareInUSD = totalInUSD * proportion;
@@ -1992,7 +2037,20 @@ export default function SalesPage() {
 
     // Розподіляємо загальну суму в USD пропорційно до суми (Ціна #1 + Ціна #2 + Екстра+) кожного товару
     // Екстра = (Загальна сума в USD * Пропорція товару) - (Ціна #1 + Ціна #2 + Екстра+)
+    // Розподіляємо тільки серед ефективних (неповернених) товарів
     return items.map(item => {
+      const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
+
+      // Якщо товар повністю повернено, залишаємо Екстру 0 і не розподіляємо на нього
+      if (effectiveQuantity <= 0) {
+        return {
+          ...item,
+          priceExtra: 0,
+          priceExtraPlus: item.priceExtraPlus ?? 0,
+          pricePercent: item.pricePercent ?? 7
+        };
+      }
+
       // Якщо користувач явно встановив Екстра в 0, не перераховуємо його
       if (item.isExtraManuallySet && (item.priceExtra === 0 || item.priceExtra === null || item.priceExtra === undefined)) {
         return {
@@ -2004,7 +2062,6 @@ export default function SalesPage() {
       const price1 = item.price1 ?? item.price ?? 0;
       const price2 = item.price2 ?? 0;
       const priceExtraPlus = item.priceExtraPlus ?? 0;
-      const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
       const itemSum = (price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity);
 
       // Пропорція товару в загальній сумі (без Екстра)
@@ -2044,6 +2101,7 @@ export default function SalesPage() {
   };
 
  // Функція для валідації та коригування Екстра, щоб загальна сума не перевищувала declaredValue
+ // ВАЖЛИВО: Коригується тільки серед ефективних (неповернених) товарів
   const validateAndAdjustExtra = (
     items: Array<{
       id: string;
@@ -2070,6 +2128,7 @@ export default function SalesPage() {
     }
 
     // Обчислюємо загальну суму в доларах (без урахування % від продажу)
+    // Тільки для ефективних (неповернених) товарів
     const totalInUSD = items.reduce((sum, item) => {
       const price1 = item.price1 ?? item.price ?? 0;
       const price2 = item.price2 ?? 0;
@@ -2077,6 +2136,10 @@ export default function SalesPage() {
       const priceExtraPlus = item.priceExtraPlus ?? 0;
       // pricePercent не враховується в сумі угоди, оскільки це комісія
       const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
+      // Пропускаємо повністю повернені товари
+      if (effectiveQuantity <= 0) {
+        return sum;
+      }
       const itemTotal = (price1 + price2 + priceExtra + priceExtraPlus) * Math.max(0, effectiveQuantity);
       // pricePercent không tính vào phép tính giá iced, vì nó là hoa tiêu
       return sum + itemTotal;
@@ -2091,11 +2154,16 @@ export default function SalesPage() {
     }
 
     // Якщо перевищує, коригуємо Екстра пропорційно
+    // Тільки серед ефективних (неповернених) товарів
     const excess = totalInUSD - maxTotalInUSD;
     const totalExtra = items.reduce((sum, item) => {
       const priceExtra = item.priceExtra ?? 0;
       const priceExtraPlus = item.priceExtraPlus ?? 0;
       const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
+      // Пропускаємо повністю повернені товари
+      if (effectiveQuantity <= 0) {
+        return sum;
+      }
       return sum + ((priceExtra + priceExtraPlus) * Math.max(0, effectiveQuantity));
     }, 0);
 
@@ -2106,17 +2174,25 @@ export default function SalesPage() {
 
     // Зменшуємо Екстра пропорційно
     // Але не змінюємо товари, де користувач явно встановив Екстра в 0
+    // Ігноруємо повністю повернені товари
     return items.map(item => {
+      const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
+
+      // Якщо товар повністю повернено, залишаємо його без змін
+      if (effectiveQuantity <= 0) {
+        return item;
+      }
+
       // Якщо користувач явно встановив Екстра в 0, не змінюємо його
       if (item.isExtraManuallySet && (item.priceExtra === 0 || item.priceExtra === null || item.priceExtra === undefined)) {
         return item;
       }
 
       const currentExtra = item.priceExtra ?? 0;
-      const itemExtraTotal = currentExtra * (item.quantity || 1);
+      const itemExtraTotal = currentExtra * effectiveQuantity;
       const proportion = totalExtra > 0 ? itemExtraTotal / totalExtra : 0;
       const reduction = excess * proportion;
-      const newExtra = Math.max(0, currentExtra - (reduction / (item.quantity || 1)));
+      const newExtra = Math.max(0, currentExtra - (reduction / effectiveQuantity));
       const roundedExtra = Math.round(newExtra * 100) / 100;
 
       return {
@@ -5586,12 +5662,16 @@ export default function SalesPage() {
 
       const usdRateToUse = usdRate && usdRate > 0 ? usdRate : 0;
 
+      // ВАЖЛИВО: Перевіряємо, чи є повернення товарів
+      const hasReturns = effectiveItems.some(item => item.returnedQuantity && item.returnedQuantity > 0);
+
       // Розрахунок Суми #1 та загальної суми - логіка як в інтерфейсі
       let sum1UAH;
       let totalSumUAH;
 
-      if (declaredValue && declaredValue > 0 && usdRateToUse > 0) {
+      if (declaredValue && declaredValue > 0 && usdRateToUse > 0 && !hasReturns) {
         // Розподіляємо declaredValue пропорційно між sum1, sum2, totalExtra (як в інтерфейсі)
+        // Тільки якщо НІМАЄ повернень
         const sumExtraPlus = effectiveItems.reduce((sum, item) => {
           const priceExtraPlus = item.priceExtraPlus ?? 0;
           return sum + (priceExtraPlus * item.effectiveQuantity);
@@ -5627,7 +5707,8 @@ export default function SalesPage() {
           totalSumUAH = declaredValue;
         }
       } else {
-        // Якщо declaredValue не встановлено, використовуємо стандартний розрахунок
+        // Якщо declaredValue не встановлено АБО Є ПОВЕРНЕННЯ - використовуємо стандартний розрахунок за курсом
+        // При поверненнях Сума #1 і Сума #2 розраховуються як sum1 * usdRate і sum2 * usdRate
         sum1UAH = usdRateToUse > 0 ? Math.round(sum1 * usdRateToUse) : 0;
         totalSumUAH = usdRateToUse > 0 ? Math.round((sum1 + sum2 + totalExtra) * usdRateToUse) : 0;
       }
@@ -8099,10 +8180,10 @@ export default function SalesPage() {
                             setIsUsdRateManual(true);
                             setIsOrderJustLoaded(false); // Скидаємо прапорець завантаження при ручній зміні курсу
                             markOrderDirty();
-                            
+
                             // При ручному введенні курсу перераховуємо Екстра:
                             // Екстра = ("Сума угоди (грн)" / "Курс $") - (price1 + price2 + priceExtraPlus)
-                            // Розподіляємо різницю пропорційно між товарами
+                            // Розподіляємо різницю пропорційно між ефективними (неповерненими) товарами
                             setSaleItems(prevItems => {
                               const recalculated = recalculateExtra(prevItems, roundedValue, declaredValue);
                               return recalculated;
@@ -8564,41 +8645,45 @@ export default function SalesPage() {
                       return sum + (priceExtra * Math.max(0, effectiveQuantity));
                     }, 0);
                     const totalSum = sum1 + sum2;
-                    
+
+                    // ВАЖЛИВО: Перевіряємо, чи є повернення товарів
+                    const hasReturns = saleItems.some(item => (item.returnedQuantity || 0) > 0);
+
                     // Для самовивізу або коли спосіб доставки не обрано - сума розраховується автоматично за курсом
                     // Для Нової Пошти - використовуємо declaredValue
-                    
+
                     // Розраховуємо загальну суму в USD (з Екстра, що відповідає declaredValue)
                     const totalSumInUSD = sum1 + sum2 + totalExtra + sumExtraPlus;
-                    
+
                     // Прямий розрахунок згідно з вимогами:
                     // Сума #1 = sum $ ціні #1 * Курс
-                    // Сума #2 = sum $ ціні #2 * Курс  
+                    // Сума #2 = sum $ ціні #2 * Курс
                     // Екстра = sum $ Екстра * Курс
                     // Всього = Сума #1 + Сума #2 + Екстра + Екстра+ (відповідає declaredValue)
                     const rateToUse = usdRate || 1; // Використовуємо поточний курс
-                    
+
                     // Всього = Сума #1 + Сума #2 + Екстра + Екстра+ (відповідає declaredValue)
                     // Якщо declaredValue встановлено, розподіляємо його пропорційно між sum1, sum2, totalExtra
                     // sumExtraPlus розраховується окремо і додається до загальної суми
                     let orderValue1, orderValue2, orderValueExtra, orderValueExtraPlus, orderValueTotalRounded;
-                    
-                    if (declaredValue && declaredValue > 0) {
+
+                    if (declaredValue && declaredValue > 0 && !hasReturns) {
+                      // Розподіляємо declaredValue тільки якщо НІМАЄ повернень
                       // Розраховуємо sumExtraPlus окремо за курсом
                       orderValueExtraPlus = Math.round(sumExtraPlus * rateToUse);
-                      
+
                       // Виключаємо sumExtraPlus з declaredValue перед розподілом
                       const declaredValueWithoutExtraPlus = declaredValue - orderValueExtraPlus;
-                      
+
                       // Розраховуємо загальну вагу в USD (без sumExtraPlus)
                       const totalWeight = sum1 + sum2 + totalExtra;
-                      
+
                       if (totalWeight > 0 && declaredValueWithoutExtraPlus > 0) {
                         // Розподіляємо declaredValueWithoutExtraPlus пропорційно до ваги кожного компонента
                         orderValue1 = Math.round(declaredValueWithoutExtraPlus * (sum1 / totalWeight));
                         orderValue2 = Math.round(declaredValueWithoutExtraPlus * (sum2 / totalWeight));
                         orderValueExtra = Math.round(declaredValueWithoutExtraPlus * (totalExtra / totalWeight));
-                        
+
                         // Коригуємо останній компонент, щоб сума точно дорівнювала declaredValueWithoutExtraPlus
                         const adjustedSum = orderValue1 + orderValue2 + orderValueExtra;
                         const finalDifference = declaredValueWithoutExtraPlus - adjustedSum;
@@ -8618,11 +8703,12 @@ export default function SalesPage() {
                         orderValue2 = 0;
                         orderValueExtra = 0;
                       }
-                      
+
                       // Загальна сума включає всі компоненти
                       orderValueTotalRounded = orderValue1 + orderValue2 + orderValueExtra + orderValueExtraPlus;
                     } else {
-                      // Якщо declaredValue не встановлено, використовуємо стандартний розрахунок
+                      // Якщо declaredValue не встановлено АБО Є ПОВЕРНЕННЯ - використовуємо стандартний розрахунок за курсом
+                      // При поверненнях Сума #1 і Сума #2 розраховуються як sum1 * usdRate і sum2 * usdRate
                       orderValue1 = Math.round(sum1 * rateToUse);
                       orderValue2 = Math.round(sum2 * rateToUse);
                       orderValueExtra = Math.round(totalExtra * rateToUse);
@@ -9972,6 +10058,8 @@ export default function SalesPage() {
                             setDeclaredValue(newValue);
                             setIsDeclaredValueManual(true);
                             markOrderDirty();
+                            // При зміні суми угоди перераховуємо Екстра
+                            // Екстра розподіляється тільки між ефективними (неповерненими) товарами
                             if (usdRate && usdRate > 0 && newValue > 0) {
                               setSaleItems(prevItems => {
                                 const recalculated = recalculateExtra(prevItems, usdRate, newValue);

@@ -4,6 +4,7 @@ import AvtoproLink from '../../models/AvtoproLink';
 import { requireToolsPermission } from '../../lib/require-tools-permission';
 import {
   extractManufacturerFromAvtoproUrl,
+  extractNameFromAvtoproUrl,
   normalizeAvtoproUrl,
   normalizePartNumber,
   resolveAvtoproPartDetails,
@@ -100,6 +101,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       ? body.manufacturer.trim()
       : '';
     const slugManufacturer = extractManufacturerFromAvtoproUrl(resolvedUrl, partNumber);
+    const slugName = extractNameFromAvtoproUrl(resolvedUrl, partNumber);
 
     const shouldResolveName = hasNameField
       ? !providedName
@@ -116,9 +118,10 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     if (hasNameField) {
       name = providedName
         || details.name
+        || slugName
         || await resolveOePartName(partNumber);
     } else if (linkDataChanged && !link.name) {
-      name = details.name || await resolveOePartName(partNumber);
+      name = details.name || slugName || await resolveOePartName(partNumber);
     }
 
     let manufacturer = link.manufacturer || '';

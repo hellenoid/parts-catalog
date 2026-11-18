@@ -7,6 +7,7 @@ import { requireToolsPermission } from '../lib/require-tools-permission';
 import {
   escapeRegExp,
   extractManufacturerFromAvtoproUrl,
+  extractNameFromAvtoproUrl,
   normalizeAvtoproUrl,
   normalizePartNumber,
   resolveAvtoproPartDetails,
@@ -144,6 +145,7 @@ export async function POST(request: NextRequest) {
     const providedName = typeof body.name === 'string' ? body.name.trim() : '';
     const providedManufacturer = typeof body.manufacturer === 'string' ? body.manufacturer.trim() : '';
     const slugManufacturer = extractManufacturerFromAvtoproUrl(url, partNumber);
+    const slugName = extractNameFromAvtoproUrl(url, partNumber);
     const needsPageLookup = !providedName || !providedManufacturer;
     const details = needsPageLookup
       ? await resolveAvtoproPartDetails(partNumber, url)
@@ -151,6 +153,7 @@ export async function POST(request: NextRequest) {
 
     const name = providedName
       || details.name
+      || slugName
       || await resolveOePartName(partNumber);
     const manufacturer = providedManufacturer || details.manufacturer || slugManufacturer;
 

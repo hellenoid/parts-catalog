@@ -198,7 +198,15 @@ function resolveAvtoproHeadingName(
   name = stripLeadingBrand(name, context?.Part?.Brand?.Name);
   name = cleanText(name);
 
-  if (name.length < 3 || !/\p{L}/u.test(name) || isGenericAvtoproName(name)) {
+  // Check if the cleaned name is valid
+  if (name.length < 2 || !/\p{L}/u.test(name)) {
+    return '';
+  }
+
+  // Only filter out truly generic names if they're exactly matching
+  const normalizedName = name.toLowerCase();
+  const genericNames = ['запчастина', 'part', 'auto part'];
+  if (genericNames.includes(normalizedName)) {
     return '';
   }
 
@@ -253,6 +261,46 @@ export function extractManufacturerFromAvtoproUrl(url: string, partNumber?: stri
   }
 }
 
+export function extractNameFromAvtoproUrl(url: string, partNumber?: string): string {
+  try {
+    const pathname = new URL(url).pathname;
+    const match = pathname.match(/\/(?:zapchastyna|zapchasti)-\d+-(.+?)\/?$/i);
+    if (!match?.[1]) {
+      return '';
+    }
+
+    const segments = match[1].split('-').filter(Boolean);
+    if (segments.length === 0) {
+      return '';
+    }
+
+    const normalizedPartNumber = partNumber ? normalizePartNumber(partNumber) : '';
+    const lastSegment = segments[segments.length - 1];
+    const hasPartNumberSuffix = normalizedPartNumber
+      && normalizePartNumber(lastSegment) === normalizedPartNumber;
+
+    // The name is typically the segment before the part number
+    // If there's no part number suffix, we can't reliably extract the name
+    if (!hasPartNumberSuffix) {
+      return '';
+    }
+
+    const nameSegment = segments.length > 1 ? segments[segments.length - 2] : '';
+    if (!nameSegment) {
+      return '';
+    }
+
+    // Format the name segment to be more readable
+    return nameSegment
+      .split('-')
+      .filter(Boolean)
+      .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1).toLowerCase())
+      .join(' ');
+  } catch {
+    return '';
+  }
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -290,8 +338,11 @@ export async function resolveAvtoproPartDetails(partNumber: string, url: string)
         const categoryName = cleanText(context?.Part?.Crossgroup?.Category?.Name);
         const manufacturer = cleanText(context?.Part?.Brand?.Name);
 
+        const headingName = resolveAvtoproHeadingName(context, extractH1Text(html), partNumber);
+        const name = categoryName || headingName || extractNameFromAvtoproUrl(url, partNumber);
+
         return {
-          name: categoryName || resolveAvtoproHeadingName(context, extractH1Text(html), partNumber),
+          name,
           manufacturer
         };
       } catch {
@@ -299,7 +350,11 @@ export async function resolveAvtoproPartDetails(partNumber: string, url: string)
       }
     }
 
-    return { name: '', manufacturer: '' };
+    // If all attempts fail, try to extract name from URL as a fallback
+    return {
+      name: extractNameFromAvtoproUrl(url, partNumber),
+      manufacturer: ''
+    };
   } finally {
     clearTimeout(timeout);
   }

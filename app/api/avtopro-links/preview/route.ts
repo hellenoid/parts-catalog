@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireToolsPermission } from '../../lib/require-tools-permission';
 import {
   extractManufacturerFromAvtoproUrl,
+  extractNameFromAvtoproUrl,
   normalizeAvtoproUrl,
   resolveAvtoproPartDetails,
   resolveOePartName
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
     const slugManufacturer = extractManufacturerFromAvtoproUrl(url, partNumber);
     const details = await resolveAvtoproPartDetails(partNumber, url);
 
-    const name = details.name || (partNumber ? await resolveOePartName(partNumber) : '');
+    const name = details.name || extractNameFromAvtoproUrl(url, partNumber) || (partNumber ? await resolveOePartName(partNumber) : '');
     const manufacturer = details.manufacturer || slugManufacturer;
 
     return NextResponse.json({ name, manufacturer });
