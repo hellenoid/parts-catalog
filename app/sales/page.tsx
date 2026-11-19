@@ -4295,13 +4295,26 @@ export default function SalesPage() {
       return;
     }
 
-    // Allow saving when totalAmount is 0 if it's due to returns (all items returned)
+    // Allow saving when totalAmount is 0 if it's due to returns or zero-priced items
     const hasReturnedItems = saleItems.some(item => (item.returnedQuantity || 0) > 0);
-    
+    const allItemsZeroValue = saleItems.every(item => {
+      const itemPrice1 = item.price1 ?? item.price ?? 0;
+      const itemPrice2 = item.price2 ?? 0;
+      const itemPriceExtra = item.priceExtra ?? 0;
+      const itemPriceExtraPlus = item.priceExtraPlus ?? 0;
+      const itemEffectiveQuantity = Math.max(0, (item.quantity || 1) - (item.returnedQuantity || 0));
+      return (itemPrice1 + itemPrice2 + itemPriceExtra + itemPriceExtraPlus) * itemEffectiveQuantity <= 0;
+    });
+
     if (totalAmount <= 0 && !hasReturnedItems) {
-      showNotification('Сума угоди повинна бути більше нуля', 'error');
-      isSavingRef.current = false;
-      return;
+      if (allItemsZeroValue) {
+        // Zero-priced items are allowed to be saved with a warning
+        showNotification('Сума угоди дорівнює нулю — замовлення буде збережено з нульовою вартістю', 'warning');
+      } else {
+        showNotification('Сума угоди повинна бути більше нуля', 'error');
+        isSavingRef.current = false;
+        return;
+      }
     }
 
     try {
@@ -4650,13 +4663,26 @@ export default function SalesPage() {
       return;
     }
 
-    // Allow saving when totalAmount is 0 if it's due to returns (all items returned)
+    // Allow saving when totalAmount is 0 if it's due to returns or zero-priced items
     const hasReturnedItems = saleItems.some(item => (item.returnedQuantity || 0) > 0);
-    
+    const allItemsZeroValue = saleItems.every(item => {
+      const itemPrice1 = item.price1 ?? item.price ?? 0;
+      const itemPrice2 = item.price2 ?? 0;
+      const itemPriceExtra = item.priceExtra ?? 0;
+      const itemPriceExtraPlus = item.priceExtraPlus ?? 0;
+      const itemEffectiveQuantity = Math.max(0, (item.quantity || 1) - (item.returnedQuantity || 0));
+      return (itemPrice1 + itemPrice2 + itemPriceExtra + itemPriceExtraPlus) * itemEffectiveQuantity <= 0;
+    });
+
     if (totalAmount <= 0 && !hasReturnedItems) {
-      showNotification('Сума угоди повинна бути більше нуля', 'error');
-      isSavingRef.current = false;
-      return;
+      if (allItemsZeroValue) {
+        // Zero-priced items are allowed to be saved with a warning
+        showNotification('Сума угоди дорівнює нулю — замовлення буде збережено з нульовою вартістю', 'warning');
+      } else {
+        showNotification('Сума угоди повинна бути більше нуля', 'error');
+        isSavingRef.current = false;
+        return;
+      }
     }
 
     try {
@@ -5327,12 +5353,25 @@ export default function SalesPage() {
       return;
     }
 
-    // Allow saving when totalAmount is 0 if it's due to returns (all items returned)
+    // Allow saving when totalAmount is 0 if it's due to returns or zero-priced items
     const hasReturnedItems = saleItems.some(item => (item.returnedQuantity || 0) > 0);
-    
+    const allItemsZeroValue = saleItems.every(item => {
+      const itemPrice1 = item.price1 ?? item.price ?? 0;
+      const itemPrice2 = item.price2 ?? 0;
+      const itemPriceExtra = item.priceExtra ?? 0;
+      const itemPriceExtraPlus = item.priceExtraPlus ?? 0;
+      const itemEffectiveQuantity = Math.max(0, (item.quantity || 1) - (item.returnedQuantity || 0));
+      return (itemPrice1 + itemPrice2 + itemPriceExtra + itemPriceExtraPlus) * itemEffectiveQuantity <= 0;
+    });
+
     if (totalAmount <= 0 && !hasReturnedItems) {
-      showNotification('Сума угоди повинна бути більше нуля', 'error');
-      return;
+      if (allItemsZeroValue) {
+        // Zero-priced items are allowed to be saved with a warning
+        showNotification('Сума угоди дорівнює нулю — замовлення буде збережено з нульовою вартістю', 'warning');
+      } else {
+        showNotification('Сума угоди повинна бути більше нуля', 'error');
+        return;
+      }
     }
 
     if (!deliveryMethod) {

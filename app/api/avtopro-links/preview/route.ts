@@ -24,7 +24,12 @@ export async function GET(request: NextRequest) {
     const slugManufacturer = extractManufacturerFromAvtoproUrl(url, partNumber);
     const details = await resolveAvtoproPartDetails(partNumber, url);
 
-    const name = details.name || extractNameFromAvtoproUrl(url, partNumber) || (partNumber ? await resolveOePartName(partNumber) : '');
+    // Only use URL-extracted name if it's not just the manufacturer
+    const urlExtractedName = extractNameFromAvtoproUrl(url, partNumber);
+    const manufacturerToCheck = details.manufacturer || slugManufacturer;
+    const isValidUrlName = urlExtractedName && urlExtractedName.toLowerCase() !== manufacturerToCheck.toLowerCase();
+
+    const name = details.name || (isValidUrlName ? urlExtractedName : '') || (partNumber ? await resolveOePartName(partNumber) : '');
     const manufacturer = details.manufacturer || slugManufacturer;
 
     return NextResponse.json({ name, manufacturer });
