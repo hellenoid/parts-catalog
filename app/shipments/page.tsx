@@ -2559,7 +2559,7 @@ export default function ShipmentsPage() {
     setOrderItems([]);
 
     try {
-      const response = await fetch(`/api/sales?saleNumber=${encodeURIComponent(orderNumber)}`, {
+      const response = await fetch(`/api/shipments/order-items?saleNumber=${encodeURIComponent(orderNumber)}`, {
         credentials: 'include',
       });
 
@@ -2570,40 +2570,10 @@ export default function ShipmentsPage() {
 
       if (response.ok) {
         const data = await response.json();
-        const sales = data.sales || [];
-        
-        if (sales.length > 0) {
-          const sale = sales[0];
-          // Об'єднуємо saleItems та manualItems, уникаючи дублювання
-          const allItems: any[] = [];
-          const existingItemNumbers = new Set<string>();
-          
-          // Спочатку додаємо saleItems
-          if (sale.saleItems && Array.isArray(sale.saleItems)) {
-            sale.saleItems.forEach((item: any) => {
-              allItems.push(item);
-              if (item.itemNumber) {
-                existingItemNumbers.add(item.itemNumber);
-              }
-            });
-          }
-          
-          // Потім додаємо manualItems, пропускаючи дублікати
-          if (sale.manualItems && Array.isArray(sale.manualItems)) {
-            sale.manualItems.forEach((item: any) => {
-              // Пропускаємо товари, які вже є в saleItems (за номером)
-              if (!item.itemNumber || !existingItemNumbers.has(item.itemNumber)) {
-                allItems.push(item);
-                if (item.itemNumber) {
-                  existingItemNumbers.add(item.itemNumber);
-                }
-              }
-            });
-          }
-          
-          setOrderItems(allItems);
+        if (data.items && Array.isArray(data.items) && data.items.length > 0) {
+          setOrderItems(data.items);
         } else {
-          showNotification('Замовлення не знайдено', 'warning');
+          showNotification('Товари замовлення не знайдено', 'warning');
           setOrderItemsDialogOpen(false);
         }
       } else {

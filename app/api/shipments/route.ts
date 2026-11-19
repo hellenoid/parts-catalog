@@ -27,19 +27,33 @@ export async function GET(request: NextRequest) {
     }
     
     // Перевірка ролі для доступу до звіту
-    const userRole = decoded.role;
+    let userRole = decoded.role;
     const currentUserId = decoded.userId || decoded._id;
-    
+
+    // Завантажуємо актуальні role/permissions з БД, бо JWT містить застарілий знімок
+    let freshPermissions: any = decoded.permissions;
+    try {
+      const dbUser = await User.findById(currentUserId).select('role permissions').lean();
+      if (dbUser) {
+        userRole = dbUser.role;
+        freshPermissions = dbUser.permissions;
+      }
+    } catch (e) {
+      // У разі помилки використовуємо permissions з токена
+    }
+
     // Перевіряємо дозволи на перегляд відправлень
-    const hasViewPermission = (decoded.permissions as any)?.shipmentsView || (decoded.permissions as any)?.shipments;
-    
+    const hasViewPermission = freshPermissions?.shipmentsView || freshPermissions?.shipments;
+
     // Перевіряємо чи користувач може бачити всі відправки
-    const canViewAllShipments = 
-      userRole === 'admin' || 
-      userRole === 'super-admin' || 
-      userRole === 'superadmin' || 
-      (decoded.permissions as any)?.shipmentsViewScope === 'all';
-    
+    // Явно встановлений scope 'own' обмежує навіть admin; якщо scope не задано — працює fallback за роллю
+    const viewScope = freshPermissions?.shipmentsViewScope;
+    const canViewAllShipments =
+      userRole === 'super-admin' ||
+      userRole === 'superadmin' ||
+      viewScope === 'all' ||
+      (viewScope == null && userRole === 'admin');
+
     const { searchParams } = new URL(request.url);
     
     // Особливий випадок: якщо шукаємо за конкретними ID (ids параметр), 
@@ -533,20 +547,34 @@ export async function PATCH(request: NextRequest) {
     }
     
     // Перевіряємо дозвіл на редагування або перегляд (для оновлення)
-    const hasEditPermission = (decoded.permissions as any)?.shipmentsEdit || (decoded.permissions as any)?.shipments;
-    const hasViewPermission = (decoded.permissions as any)?.shipmentsView || (decoded.permissions as any)?.shipments;
-    
     // Перевірка ролі - адміністратори та супер-адміністратори мають повний доступ
     // Інші користувачі повинні мати відповідні дозволи
-    const userRole = decoded.role;
-    
+    let userRole = decoded.role;
+    let freshPermissions: any = decoded.permissions;
+    const currentUserId = decoded.userId || decoded._id;
+
+    // Завантажуємо актуальні role/permissions з БД, бо JWT містить застарілий знімок
+    try {
+      const dbUser = await User.findById(currentUserId).select('role permissions').lean();
+      if (dbUser) {
+        userRole = dbUser.role;
+        freshPermissions = dbUser.permissions;
+      }
+    } catch (e) {
+      // У разі помилки використовуємо permissions з токена
+    }
+
+    const hasEditPermission = freshPermissions?.shipmentsEdit || freshPermissions?.shipments;
+    const hasViewPermission = freshPermissions?.shipmentsView || freshPermissions?.shipments;
+
     // Перевіряємо чи користувач може бачити всі відправки
-    const canViewAllShipments = 
-      userRole === 'admin' || 
-      userRole === 'super-admin' || 
-      userRole === 'superadmin' || 
-      (decoded.permissions as any)?.shipmentsViewScope === 'all';
-    
+    const viewScope = freshPermissions?.shipmentsViewScope;
+    const canViewAllShipments =
+      userRole === 'super-admin' ||
+      userRole === 'superadmin' ||
+      viewScope === 'all' ||
+      (viewScope == null && userRole === 'admin');
+
     if (userRole !== 'admin' && userRole !== 'super-admin' && userRole !== 'superadmin') {
       if (!hasEditPermission && !hasViewPermission) {
         return NextResponse.json({ error: 'Недостатньо дозволів для редагування відправлень' }, { status: 403 });
@@ -574,7 +602,6 @@ export async function PATCH(request: NextRequest) {
     
     // Перевіряємо доступ до відправлення для не-адміністраторів
     if (!canViewAllShipments) {
-      const currentUserId = decoded.userId || decoded._id;
       const shipmentIdStr = shipment._id.toString();
       
       // Знаходимо замовлення, де це відправлення використовується і користувач є відповідальним
