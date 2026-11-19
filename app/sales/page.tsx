@@ -1933,23 +1933,6 @@ export default function SalesPage() {
       }));
     }
 
-    // ВАЖЛИВО: Перевіряємо, чи була Екстра вже встановлена в товарах
-    // Якщо всі priceExtra = 0, то при перерахунку не додаємо Екстра
-    const hasExistingExtra = items.some(item => {
-      const effectiveQuantity = (item.quantity || 1) - ((item as any).returnedQuantity || 0);
-      return effectiveQuantity > 0 && (item.priceExtra || 0) > 0;
-    });
-
-    if (!hasExistingExtra) {
-      // Якщо Екстра не була встановлена, залишаємо її 0 для всіх товарів
-      return items.map(item => ({
-        ...item,
-        priceExtra: 0,
-        priceExtraPlus: item.priceExtraPlus ?? 0,
-        pricePercent: item.pricePercent ?? 7
-      }));
-    }
-
     // Обчислюємо загальну суму в доларах (Сума угоди в грн / Курс $)
     const totalInUSD = currentDeclaredValue / currentUsdRate;
 
@@ -8589,42 +8572,29 @@ export default function SalesPage() {
                               return sum + ((price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity));
                             }, 0);
 
-                            // ПЕРШИМ: встановлюємо товари з відповідним Екстра
-                            // Для інших способів доставки: перераховуємо Екстра
+                            // ПЕРШИМ: встановлюємо declaredValue
+                            setDeclaredValue(roundedValue);
+                            setIsDeclaredValueManual(true); // Позначаємо, що значення змінено вручну
+                            setIsOrderJustLoaded(false); // Скидаємо прапорець завантаження при ручній зміні
+
+                            // ДРУГА: перераховуємо Екстра для інших способів доставки (самовивіз)
+                            // Використовуємо поточний курс usdRate, а не розраховуємо новий
                             if (roundedValue === 0) {
                               // Якщо сума угоди стала 0, встановлюємо Екстра в 0 для всіх товарів
                               setSaleItems(prev => prev.map(item => ({
                                 ...item,
                                 priceExtra: 0
                               })));
-                            } else if (totalAmountWithoutExtra > 0 && roundedValue > 0) {
-                              // Перераховуємо Екстра за новим курсом
-                              const newRate = roundedValue / totalAmountWithoutExtra;
-                              const roundedRate = Math.round(newRate * 100) / 100;
+                            } else if (usdRate && usdRate > 0 && totalAmountWithoutExtra > 0 && roundedValue > 0) {
+                              // Перераховуємо Екстра з поточним курсом користувача
+                              // Екстра = (declaredValue / usdRate) - (price1 + price2 + priceExtraPlus)
                               setSaleItems(prevItems => {
                                 if (prevItems.length === 0) {
                                   return prevItems;
                                 }
-                                const recalculated = recalculateExtra(prevItems, roundedRate, roundedValue);
+                                const recalculated = recalculateExtra(prevItems, usdRate, roundedValue);
                                 return recalculated;
                               });
-                            }
-                            
-                            // ДРУГА: встановлюємо declaredValue та курс
-                            setDeclaredValue(roundedValue);
-                            setIsDeclaredValueManual(true); // Позначаємо, що значення змінено вручну
-                            setIsOrderJustLoaded(false); // Скидаємо прапорець завантаження при ручній зміні
-                            
-                            // Якщо є товари з цінами, оновлюємо курс
-                            if (totalAmountWithoutExtra > 0 && roundedValue > 0) {
-                              // Розраховуємо новий курс на основі нової суми угоди та поточних цін товарів
-                              const newRate = roundedValue / totalAmountWithoutExtra;
-                              // Округлюємо до 2 знаків після коми (соті)
-                              const roundedRate = Math.round(newRate * 100) / 100;
-                              
-                              // Оновлюємо курс та позначаємо, що курс також змінено вручну (щоб заблокувати автоматичний перерахунок)
-                              setUsdRate(roundedRate);
-                              setIsUsdRateManual(true); // Курс змінено вручну разом із сумою угоди
                             }
                             
                             // Скидаємо прапорець ручної зміни після завершення всіх операцій
@@ -10094,16 +10064,24 @@ export default function SalesPage() {
                           value={declaredValue || 0}
                           disabled={false}
                           onChange={(newValue) => {
-                            setDeclaredValue(newValue);
+                            const roundedValue = Math.round(newValue);
+                            setDeclaredValue(roundedValue);
                             setIsDeclaredValueManual(true);
                             markOrderDirty();
                             // При зміні суми угоди перераховуємо Екстра
                             // Екстра розподіляється тільки між ефективними (неповерненими) товарами
-                            if (usdRate && usdRate > 0 && newValue > 0) {
+                            // Використовуємо поточний курс usdRate
+                            if (usdRate && usdRate > 0 && roundedValue > 0) {
                               setSaleItems(prevItems => {
-                                const recalculated = recalculateExtra(prevItems, usdRate, newValue);
+                                const recalculated = recalculateExtra(prevItems, usdRate, roundedValue);
                                 return recalculated;
                               });
+                            } else if (roundedValue === 0) {
+                              // Якщо сума угоди стала 0, встановлюємо Екстра в 0
+                              setSaleItems(prev => prev.map(item => ({
+                                ...item,
+                                priceExtra: 0
+                              })));
                             }
                           }}
                           sx={{ fontSize: '1.25rem', fontWeight: 600 }}
