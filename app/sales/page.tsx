@@ -201,7 +201,7 @@ const highlightPaymentAmounts = (text: string): React.ReactNode => {
 };
 
 type PaymentInfoSnapshot = {
-  types: Array<'cod' | 'fop' | 'transfer' | 'cash'>;
+  types: Array<'cod' | 'fop' | 'transfer' | 'cash' | 'noPayment'>;
   prepaymentAmount?: number;
   prepaymentSource?: 'fop' | 'transfer';
   prepaymentSenderId?: string;
@@ -232,7 +232,7 @@ const normalizePaymentInfoSnapshot = (raw: unknown): PaymentInfoSnapshot | null 
     types: Array.isArray(paymentInfoAny.types)
       ? (paymentInfoAny.types as PaymentInfoSnapshot['types'])
       : paymentInfoAny.type
-        ? [paymentInfoAny.type as 'cod' | 'fop' | 'transfer' | 'cash']
+        ? [paymentInfoAny.type as 'cod' | 'fop' | 'transfer' | 'cash' | 'noPayment']
         : [],
     prepaymentAmount: paymentInfoAny.prepaymentAmount as number | undefined,
     prepaymentSource: paymentInfoAny.prepaymentSource as 'fop' | 'transfer' | undefined,
@@ -903,7 +903,7 @@ interface Sale {
   status: string;
   paymentMethod?: string;
   paymentInfo?: {
-    type: 'cod' | 'fop' | 'transfer' | 'cash';
+    type: 'cod' | 'fop' | 'transfer' | 'cash' | 'noPayment';
     prepaymentAmount?: number;
     prepaymentSource?: 'fop' | 'transfer';
     prepaymentSenderId?: string;
@@ -1310,7 +1310,7 @@ export default function SalesPage() {
   const [isFullOrderLoad, setIsFullOrderLoad] = useState(false); // Прапорець повного завантаження замовлення (блокує кнопку Зберегти)
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false); // Діалог внесення оплати
   // Стани для варіантів оплати
-  const [paymentTypes, setPaymentTypes] = useState<Array<'cod' | 'fop' | 'transfer' | 'cash'>>([]); // Типи оплати (можна вибрати кілька)
+  const [paymentTypes, setPaymentTypes] = useState<Array<'cod' | 'fop' | 'transfer' | 'cash' | 'noPayment'>>([]); // Типи оплати (можна вибрати кілька)
   const [prepaymentAmount, setPrepaymentAmount] = useState<number>(0); // Сума передоплати
   const [prepaymentSource, setPrepaymentSource] = useState<'fop' | 'transfer' | ''>(''); // Джерело передоплати (ФОП чи Переказ)
   const [prepaymentSenderId, setPrepaymentSenderId] = useState<string>(''); // ID відправника для передоплати (якщо ФОП)
@@ -1327,7 +1327,7 @@ export default function SalesPage() {
   const [mobileTab, setMobileTab] = useState<'items' | 'details' | 'payment'>('items');
   // Інформація про внесену оплату
   const [paymentInfo, setPaymentInfo] = useState<{
-    types: Array<'cod' | 'fop' | 'transfer' | 'cash'>;
+    types: Array<'cod' | 'fop' | 'transfer' | 'cash' | 'noPayment'>;
     prepaymentAmount?: number;
     prepaymentSource?: 'fop' | 'transfer';
     prepaymentSenderId?: string;
@@ -3905,9 +3905,10 @@ export default function SalesPage() {
       // Зберігаємо попередню дату замовлення
       const saleDate = fullSale.saleDate ? new Date(fullSale.saleDate).toISOString().split('T')[0] : formData.saleDate;
       
-      // Автоматично оновлюємо статус на 'cancelled', якщо замовлення видане (completed) і має суму 0
+      // Автоматично оновлюємо статус на 'cancelled', якщо замовлення видане (completed),
+      // має суму 0 і всі його товари повернені (замовлення з нульовими цінами не скасовуємо)
       const effectiveAmount = calculateEffectiveAmount(fullSale);
-      if (fullSale.status === 'completed' && effectiveAmount === 0) {
+      if (isZeroAmountCancelled(fullSale, effectiveAmount)) {
         try {
           const updateResponse = await fetch(`/api/sales/${fullSale._id}`, {
             method: 'PUT',
@@ -4345,12 +4346,13 @@ export default function SalesPage() {
       // автоматично змінюємо статус на "Скасовано" (cancelled)
       // Замовлення залишається "Виданим" (не повертається в роботу)
       let finalStatus = editingSale?.status || 'pending';
-      
-      // Якщо сума угоди 0 і замовлення було "Видане", змінюємо статус на "Скасовано"
-      if (totalAmount === 0 && editingSale?.status === 'completed') {
+
+      // Якщо сума угоди 0, всі товари повернені і замовлення було "Видане", змінюємо статус на "Скасовано"
+      // Замовлення з нульовими цінами (без повернень) залишається "Завершеним"
+      if (totalAmount === 0 && editingSale?.status === 'completed' && isAllItemsReturned(saleItems)) {
         finalStatus = 'cancelled';
       }
-      
+
       const saleItemsToSave = (saleItems || []).map(item => ({
         partId: item.partId || undefined,
         itemNumber: item.itemNumber || '',
@@ -4713,12 +4715,13 @@ export default function SalesPage() {
       // автоматично змінюємо статус на "Скасовано" (cancelled)
       // Замовлення залишається "Виданим" (не повертається в роботу)
       let finalStatus = editingSale?.status || 'pending';
-      
-      // Якщо сума угоди 0 і замовлення було "Видане", змінюємо статус на "Скасовано"
-      if (totalAmount === 0 && editingSale?.status === 'completed') {
+
+      // Якщо сума угоди 0, всі товари повернені і замовлення було "Видане", змінюємо статус на "Скасовано"
+      // Замовлення з нульовими цінами (без повернень) залишається "Завершеним"
+      if (totalAmount === 0 && editingSale?.status === 'completed' && isAllItemsReturned(saleItems)) {
         finalStatus = 'cancelled';
       }
-      
+
       const requestBody = {
           carId: formData.carId || undefined,
         saleItems: (saleItems || []).map(item => ({
@@ -6233,9 +6236,7 @@ export default function SalesPage() {
   };
 
   const getStatusIcon = (status: string, sale?: Sale): React.ReactElement | undefined => {
-    // Якщо замовлення видане (completed) але сума 0, показуємо як скасоване
-    const effectiveAmount = sale ? calculateEffectiveAmount(sale) : null;
-    const isCancelled = status === 'cancelled' || (status === 'completed' && effectiveAmount === 0);
+    const isCancelled = status === 'cancelled' || (sale ? isZeroAmountCancelled(sale, calculateEffectiveAmount(sale)) : false);
     
     if (isCancelled) {
       return <CancelIcon color="error" />;
@@ -6252,9 +6253,8 @@ export default function SalesPage() {
   };
 
   const getStatusLabel = (status: string, sale?: Sale) => {
-    // Якщо замовлення видане (completed) але сума 0, показуємо як скасоване
-    const effectiveAmount = sale ? calculateEffectiveAmount(sale) : null;
-    const isCancelled = status === 'cancelled' || (status === 'completed' && effectiveAmount === 0);
+    // Якщо замовлення видане (completed), але всі товари повернені — показуємо як скасоване
+    const isCancelled = status === 'cancelled' || (sale ? isZeroAmountCancelled(sale, calculateEffectiveAmount(sale)) : false);
     
     if (isCancelled) {
       return 'Скасовано';
@@ -6270,6 +6270,22 @@ export default function SalesPage() {
       default:
         return status;
     }
+  };
+
+  // Перевіряє, чи всі товари замовлення повністю повернені
+  const isAllItemsReturned = (items: Array<{ quantity?: number; returnedQuantity?: number }> | undefined | null): boolean => {
+    if (!items || items.length === 0) return false;
+    return items.every(item => (item.returnedQuantity || 0) >= (item.quantity || 1));
+  };
+
+  // Замовлення вважається скасованим за сумою 0 лише якщо всі його товари повернені.
+  // Замовлення з нульовими цінами (без повернень) не повинно вважатися скасованим.
+  const isZeroAmountCancelled = (sale: Sale, effectiveAmount: number): boolean => {
+    if (sale.status !== 'completed' || effectiveAmount !== 0) return false;
+    const items = sale.saleItems || [];
+    // Якщо немає даних про товари — зберігаємо стару поведінку (сума 0 = скасовано)
+    if (items.length === 0) return true;
+    return isAllItemsReturned(items);
   };
 
   // Функції форматування для діалогу деталей відправки
@@ -6504,14 +6520,14 @@ export default function SalesPage() {
     // Фільтруємо null елементи
     if (!sale) return false;
     // Фільтр за статусом
-    // Замовлення з сумою 0 і статусом "completed" відображаються і як "completed", і як "cancelled"
+    // Замовлення з поверненими товарами і статусом "completed" відображаються і як "completed", і як "cancelled"
     if (statusFilter !== 'all') {
-      const amountWithoutExtra = calculateAmountWithoutExtra(sale);
-      const isZeroAmountCompleted = sale.status === 'completed' && (amountWithoutExtra === 0 || sale.amount === 0);
-      
-      if (statusFilter === 'completed' && isZeroAmountCompleted) {
+      const effectiveAmount = calculateEffectiveAmount(sale);
+      const isEffectivelyCancelled = isZeroAmountCancelled(sale, effectiveAmount);
+
+      if (statusFilter === 'completed') {
         // Пропускаємо - показуємо в "completed"
-      } else if (statusFilter === 'cancelled' && isZeroAmountCompleted) {
+      } else if (statusFilter === 'cancelled' && isEffectivelyCancelled) {
         // Пропускаємо - показуємо в "cancelled" також
       } else if (sale.status !== statusFilter) {
         return false;
@@ -6616,7 +6632,8 @@ export default function SalesPage() {
           ((sale.paymentInfo as any).types.includes('cash') && ('готівка'.includes(searchLower) || 'cash'.includes(searchLower))) ||
           ((sale.paymentInfo as any).types.includes('transfer') && ('переказ'.includes(searchLower) || 'transfer'.includes(searchLower))) ||
           ((sale.paymentInfo as any).types.includes('fop') && ('фоп'.includes(searchLower) || 'fop'.includes(searchLower))) ||
-          ((sale.paymentInfo as any).types.includes('cod') && ('накладений'.includes(searchLower) || 'нп'.includes(searchLower) || 'cod'.includes(searchLower)))
+          ((sale.paymentInfo as any).types.includes('cod') && ('накладений'.includes(searchLower) || 'нп'.includes(searchLower) || 'cod'.includes(searchLower))) ||
+          ((sale.paymentInfo as any).types.includes('noPayment') && ('без оплати'.includes(searchLower) || 'nopayment'.includes(searchLower)))
         )) ||
         // Зворотна сумісність для старого формату
         (sale.paymentMethod === 'cash' && ('готівка'.includes(searchLower) || 'cash'.includes(searchLower))) ||
@@ -7208,7 +7225,7 @@ export default function SalesPage() {
                               color={
                                 (() => {
                                   const effectiveAmount = calculateEffectiveAmount(sale);
-                                  const isCancelled = sale.status === 'cancelled' || (sale.status === 'completed' && effectiveAmount === 0);
+                                  const isCancelled = sale.status === 'cancelled' || isZeroAmountCancelled(sale, effectiveAmount);
                                   return isCancelled
                                     ? 'error'
                                     : sale.status === 'completed'
@@ -7721,9 +7738,9 @@ export default function SalesPage() {
                             // Перевіряємо новий формат - масив types в paymentInfo
                             if (sale.paymentInfo && 'types' in sale.paymentInfo && Array.isArray((sale.paymentInfo as any).types)) {
                               const paymentLabels: string[] = [];
-                              const types = (sale.paymentInfo as any).types as Array<'cod' | 'fop' | 'transfer' | 'cash'>;
+                              const types = (sale.paymentInfo as any).types as Array<'cod' | 'fop' | 'transfer' | 'cash' | 'noPayment'>;
 
-                              types.forEach((type: 'cod' | 'fop' | 'transfer' | 'cash') => {
+                              types.forEach((type: 'cod' | 'fop' | 'transfer' | 'cash' | 'noPayment') => {
                                 if (type === 'cash') {
                                   paymentLabels.push('Готівка');
                                 } else if (type === 'transfer') {
@@ -7740,6 +7757,8 @@ export default function SalesPage() {
                                     codParts.push(`Контроль: ${sale.paymentInfo.controlAmount.toFixed(2)} грн`);
                                   }
                                   paymentLabels.push(codParts.length > 0 ? `НП (${codParts.join(', ')})` : 'Накладений платіж');
+                                } else if (type === 'noPayment') {
+                                  paymentLabels.push('Без оплати');
                                 }
                               });
 
@@ -7782,9 +7801,9 @@ export default function SalesPage() {
                           }
                           
                           case 'saleStatus':
-                            // Визначаємо, чи замовлення скасоване (статус cancelled або completed з сумою 0)
+                            // Визначаємо, чи замовлення скасоване (статус cancelled або completed з поверненими товарами)
                             const effectiveAmount = calculateEffectiveAmount(sale);
-                            const isCancelled = sale.status === 'cancelled' || (sale.status === 'completed' && effectiveAmount === 0);
+                            const isCancelled = sale.status === 'cancelled' || isZeroAmountCancelled(sale, effectiveAmount);
                             return (
                               <Box sx={{ py: 1, display: 'flex', alignItems: 'center', height: '100%', minWidth: 0, overflow: 'hidden', transition: 'all 0.2s ease-in-out' }}>
                                 <Chip
@@ -10340,6 +10359,16 @@ export default function SalesPage() {
                           </Typography>
                         </Box>
                       )}
+                      {paymentInfo.types.includes('noPayment') && (
+                        <Box sx={{ mb: 1 }}>
+                          <Typography variant="caption" color="text.secondary">
+                            Оплата
+                          </Typography>
+                          <Typography variant="body2">
+                            Без оплати
+                          </Typography>
+                        </Box>
+                      )}
                     </CardContent>
                   </Card>
                 )}
@@ -11328,7 +11357,7 @@ export default function SalesPage() {
                     checked={paymentTypes.includes('cod')}
                     onChange={(e) => {
                       if (e.target.checked) {
-                        setPaymentTypes([...paymentTypes, 'cod']);
+                        setPaymentTypes([...paymentTypes.filter(pt => pt !== 'noPayment'), 'cod']);
                         let totalAnnouncedPrice = 0;
                         let totalAfterpaymentOnGoodsCost = 0;
                         selectedInvoiceData.forEach((invoice) => {
@@ -11528,7 +11557,7 @@ export default function SalesPage() {
                     checked={paymentTypes.includes('fop')}
                     onChange={(e) => {
                       if (e.target.checked) {
-                        setPaymentTypes([...paymentTypes, 'fop']);
+                        setPaymentTypes([...paymentTypes.filter(pt => pt !== 'noPayment'), 'fop']);
                       } else {
                         setPaymentTypes(paymentTypes.filter(t => t !== 'fop'));
                         setFopSenderId('');
@@ -11583,7 +11612,7 @@ export default function SalesPage() {
                     checked={paymentTypes.includes('transfer')}
                     onChange={(e) => {
                       if (e.target.checked) {
-                        setPaymentTypes([...paymentTypes, 'transfer']);
+                        setPaymentTypes([...paymentTypes.filter(pt => pt !== 'noPayment'), 'transfer']);
                       } else {
                         setPaymentTypes(paymentTypes.filter(t => t !== 'transfer'));
                         setTransferAmount(0);
@@ -11605,8 +11634,26 @@ export default function SalesPage() {
                     onBlur={() => setFocusedPaymentAmountField(null)}
                     onChange={(e) => setTransferAmount(parsePaymentAmountInput(e.target.value))}
                     size="small"
-                    fullWidth
                     margin="dense"
+                    sx={{ width: { xs: '100%', sm: 240 }, maxWidth: '100%' }}
+                    InputProps={{
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <Tooltip title='Заповнити'>
+                            <IconButton
+                              size="small"
+                              aria-label="Заповнити сумою угоди в гривнях"
+                              onClick={() => {
+                                setTransferAmount(declaredValue || (totalAmount * (usdRate || 1)));
+                                setFocusedPaymentAmountField(null);
+                              }}
+                            >
+                              <PaymentAmountFillIcon />
+                            </IconButton>
+                          </Tooltip>
+                        </InputAdornment>
+                      )
+                    }}
                   />
                 </Box>
               )}
@@ -11635,7 +11682,7 @@ export default function SalesPage() {
                     checked={paymentTypes.includes('cash')}
                     onChange={(e) => {
                       if (e.target.checked) {
-                        setPaymentTypes([...paymentTypes, 'cash']);
+                        setPaymentTypes([...paymentTypes.filter(pt => pt !== 'noPayment'), 'cash']);
                       } else {
                         setPaymentTypes(paymentTypes.filter(t => t !== 'cash'));
                         setCashAmountUAH(0);
@@ -11712,6 +11759,42 @@ export default function SalesPage() {
                   />
                 </Box>
               )}
+            </Box>
+
+            {/* Без оплати */}
+            <Box
+              sx={{
+                border: `1px solid ${paymentTypes.includes('noPayment') ? 'primary.main' : 'divider'}`,
+                borderRadius: 1,
+                p: 2,
+                transition: 'all 0.2s ease',
+                bgcolor: paymentTypes.includes('noPayment') ? 'action.selected' : 'transparent',
+                '&:hover': {
+                  borderColor: paymentTypes.includes('noPayment') ? 'primary.main' : 'text.secondary',
+                  bgcolor: paymentTypes.includes('noPayment') ? 'action.selected' : 'action.hover'
+                },
+                display: 'flex',
+                alignItems: 'center',
+                gap: 2
+              }}
+            >
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={paymentTypes.includes('noPayment')}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        // "Без оплати" є взаємовиключним з іншими типами оплати
+                        setPaymentTypes(['noPayment']);
+                      } else {
+                        setPaymentTypes(paymentTypes.filter(t => t !== 'noPayment'));
+                      }
+                    }}
+                  />
+                }
+                label="Без оплати"
+                sx={{ flex: '0 0 auto' }}
+              />
             </Box>
           </Stack>
         </DialogContent>
@@ -11816,6 +11899,10 @@ export default function SalesPage() {
                     cashParts.push(`${cashAmountUSD.toFixed(2)} USD`);
                   }
                   paymentMessages.push(`Готівка: ${cashParts.join(', ')}`);
+                }
+
+                if (paymentTypes.includes('noPayment')) {
+                  paymentMessages.push('Без оплати');
                 }
                 
                 const paymentMessage = paymentMessages.length > 0 
@@ -12118,6 +12205,13 @@ export default function SalesPage() {
                       USD: ${paymentInfo.cashAmountUSD?.toFixed(2) || 0}
                     </Typography>
                   )}
+                </Box>
+              )}
+              {paymentInfo.types && paymentInfo.types.includes('noPayment') && (
+                <Box>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                    Без оплати
+                  </Typography>
                 </Box>
               )}
             </Box>
