@@ -27,7 +27,15 @@ export async function GET(request: NextRequest) {
     // Only use URL-extracted name if it's not just the manufacturer
     const urlExtractedName = extractNameFromAvtoproUrl(url, partNumber);
     const manufacturerToCheck = details.manufacturer || slugManufacturer;
-    const isValidUrlName = urlExtractedName && urlExtractedName.toLowerCase() !== manufacturerToCheck.toLowerCase();
+
+    // Check if URL-extracted name looks like a manufacturer (all caps, short, or matches manufacturer)
+    const looksLikeManufacturer = (
+      urlExtractedName === urlExtractedName.toUpperCase() ||
+      urlExtractedName.length <= 3 ||
+      urlExtractedName.toLowerCase() === manufacturerToCheck.toLowerCase()
+    );
+
+    const isValidUrlName = urlExtractedName && !looksLikeManufacturer;
 
     const name = details.name || (isValidUrlName ? urlExtractedName : '') || (partNumber ? await resolveOePartName(partNumber) : '');
     const manufacturer = details.manufacturer || slugManufacturer;
