@@ -52,7 +52,16 @@ export async function GET(request: NextRequest) {
     const name = details.name || (isValidUrlName ? urlExtractedName : '') || (partNumber ? await resolveOePartName(partNumber) : '');
     const manufacturer = details.manufacturer || slugManufacturer;
 
-    return NextResponse.json({ name, manufacturer });
+    return NextResponse.json(
+      { name, manufacturer },
+      {
+        headers: {
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
+          'Pragma': 'no-cache',
+          'Expires': '0'
+        }
+      }
+    );
   } catch (error) {
     console.error('Error resolving avtopro link preview:', error);
     return NextResponse.json(
