@@ -28,23 +28,11 @@ export async function GET(request: NextRequest) {
     const urlExtractedName = extractNameFromAvtoproUrl(url, partNumber);
     const manufacturerToCheck = details.manufacturer || slugManufacturer;
 
-    // Common manufacturer names that should not be used as product names
-    const knownManufacturers = new Set([
-      'volvo', 'vag', 'bmw', 'audi', 'mercedes', 'vw', ' Volkswagen',
-      'ford', 'opel', 'chevrolet', 'toyota', 'nissan', 'honda', 'mazda',
-      'kia', 'hyundai', 'mitsubishi', 'subaru', 'suzuki', 'renault',
-      'peugeot', 'citroen', 'fiat', 'alfa', 'jeep', 'land rover',
-      'skoda', 'seat', 'mini', 'porsche', 'jaguar', 'lexus', 'infiniti',
-      'acura', 'genesis', 'ds', 'gaz', 'zaz', 'baz', 'kraz', 'lada',
-      'isuzu', 'daf', 'man', 'scania', 'volvo', 'iveco', 'renault truck'
-    ]);
-
-    // Check if URL-extracted name looks like a manufacturer
+    // Check if URL-extracted name looks like a manufacturer (all caps, short, or matches manufacturer)
     const looksLikeManufacturer = (
       urlExtractedName === urlExtractedName.toUpperCase() ||
       urlExtractedName.length <= 3 ||
-      urlExtractedName.toLowerCase() === manufacturerToCheck.toLowerCase() ||
-      knownManufacturers.has(urlExtractedName.toLowerCase())
+      urlExtractedName.toLowerCase() === manufacturerToCheck.toLowerCase()
     );
 
     const isValidUrlName = urlExtractedName && !looksLikeManufacturer;

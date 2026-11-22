@@ -989,7 +989,7 @@ export default function TelegramPage() {
                     size="small"
                     options={fopUsers}
                     getOptionLabel={(option) => option.name || ''}
-                    value={fopUsers.find(u => u._id === selectedFop) || null}
+                    value={fopUsers.find(u => u._id === selectedFop) || undefined}
                     onChange={(_e, newValue) => setSelectedFop(newValue?._id || undefined)}
                     renderInput={(params) => (
                       <TextField
