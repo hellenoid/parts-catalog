@@ -31,7 +31,8 @@ import {
   AccountBalance as AccountBalanceIcon,
   CurrencyExchange as CurrencyExchangeIcon,
   MonetizationOn as MonetizationOnIcon,
-  Code as CodeIcon
+  Code as CodeIcon,
+  Translate as TranslateIcon
 } from '@mui/icons-material';
 import { Buttons } from '../components/buttons';
 import VersionFooter from '../components/VersionFooter';
@@ -240,6 +241,25 @@ const ToolsPage = () => {
                   </CardContent>
                   <CardActions>
                     <Link href="/admin/avtopro-links" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+
+              <Grid item xs={12} md={6}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <TranslateIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Переклади</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Переклади назв та характеристик запчастин (ru → ua) з бази даних
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/admin/translations" passHref>
                       <Buttons.Custom type="primary" text="Відкрити" />
                     </Link>
                   </CardActions>
