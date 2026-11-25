@@ -1794,10 +1794,10 @@ export default function ProfilePage() {
             </Grid>
 
             {/* Заробітна плата - показуємо тільки якщо є дані */}
-            {payrollData?.userPayroll && 
-             payrollData.userPayroll.salaryType && 
+            {payrollData?.userPayroll &&
+             payrollData.userPayroll.salaryType &&
              ['fixed', 'daily'].includes(payrollData.userPayroll.salaryType) &&
-             payrollData.userPayroll.salary > 0 && (
+             (payrollData.userPayroll.salary > 0 || payrollData.userPayroll.salaryUSD > 0) && (
             <Grid 
               item 
               xs={12} 
@@ -1838,39 +1838,26 @@ export default function ProfilePage() {
 
                       {payrollData.userPayroll.salaryType === 'fixed' ? (
                         <>
-                          {((payrollData.userPayroll.salaryCurrency === 'USD' && payrollData.userPayroll.salary && payrollData.userPayroll.salary > 0) ||
-                            (payrollData.userPayroll.salaryCurrency !== 'USD' && ((payrollData.userPayroll.salary && payrollData.userPayroll.salary > 0) || (payrollData.userPayroll.salaryUSD !== undefined && payrollData.userPayroll.salaryUSD !== null && payrollData.userPayroll.salaryUSD > 0)))) && (
+                          {(payrollData.userPayroll.salary > 0 || payrollData.userPayroll.salaryUSD > 0) && (
                             <Box>
                               <Typography variant="body2" color="text.secondary">
                                 Зарплата
                               </Typography>
                               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                                {payrollData.userPayroll.salaryCurrency === 'USD' ? (
-                                  (payrollData.userPayroll.salary && payrollData.userPayroll.salary > 0) && (
-                                    <Typography variant="body1" sx={{ fontWeight: 'bold' }}>
-                                      $ {payrollData.userPayroll.salary.toLocaleString('uk-UA')}
-                                    </Typography>
-                                  )
-                                ) : (
-                                  <>
-                                    {(payrollData.userPayroll.salary && payrollData.userPayroll.salary > 0) && (
-                                      <Typography variant="body1" sx={{ fontWeight: 'bold' }}>
-                                        {payrollData.userPayroll.salary.toLocaleString('uk-UA')} грн
-                                      </Typography>
-                                    )}
-                                    {(payrollData.userPayroll.salaryUSD !== undefined && payrollData.userPayroll.salaryUSD !== null && payrollData.userPayroll.salaryUSD > 0) && (
-                                      <>
-                                        {(payrollData.userPayroll.salary && payrollData.userPayroll.salary > 0) && (
-                                          <Typography variant="body1" sx={{ fontWeight: 'bold', display: 'flex', alignItems: 'center' }}>
-                                            +
-                                          </Typography>
-                                        )}
-                                        <Typography variant="body1" sx={{ fontWeight: 'bold' }}>
-                                          $ {payrollData.userPayroll.salaryUSD.toLocaleString('uk-UA')}
-                                        </Typography>
-                                      </>
-                                    )}
-                                  </>
+                                {payrollData.userPayroll.salary > 0 && (
+                                  <Typography variant="body1" sx={{ fontWeight: 'bold' }}>
+                                    {payrollData.userPayroll.salary.toLocaleString('uk-UA')} грн
+                                  </Typography>
+                                )}
+                                {payrollData.userPayroll.salary > 0 && payrollData.userPayroll.salaryUSD > 0 && (
+                                  <Typography variant="body1" sx={{ fontWeight: 'bold' }}>
+                                    +
+                                  </Typography>
+                                )}
+                                {payrollData.userPayroll.salaryUSD > 0 && (
+                                  <Typography variant="body1" sx={{ fontWeight: 'bold' }}>
+                                    $ {payrollData.userPayroll.salaryUSD.toLocaleString('uk-UA')}
+                                  </Typography>
                                 )}
                               </Box>
                             </Box>
@@ -1947,18 +1934,22 @@ export default function ProfilePage() {
                           Нараховано
                         </Typography>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                          <Typography variant="h6" sx={{ fontWeight: 'bold', color: 'primary.main' }}>
-                            {payrollData.userPayroll.salaryCurrency === 'USD' ? '$ ' : ''}{payrollData.userPayroll.calculatedAmount?.toLocaleString('uk-UA')}{payrollData.userPayroll.salaryCurrency === 'USD' ? '' : ' грн'}
-                          </Typography>
+                          {payrollData.userPayroll.calculatedAmount > 0 && (
+                            <Typography variant="h6" sx={{ fontWeight: 'bold', color: 'primary.main' }}>
+                              {payrollData.userPayroll.salaryCurrency === 'USD' ? '$ ' : ''}{payrollData.userPayroll.calculatedAmount?.toLocaleString('uk-UA')}{payrollData.userPayroll.salaryCurrency === 'USD' ? '' : ' грн'}
+                            </Typography>
+                          )}
                           {(() => {
                             if (payrollData.userPayroll.salaryCurrency !== 'USD') {
                               const usdAmounts = calculateUSDAmounts(payrollData.userPayroll);
                               if (usdAmounts.calculatedAmountUSD > 0) {
                                 return (
                                   <>
-                                    <Typography variant="h6" sx={{ fontWeight: 'bold', color: 'primary.main', display: 'flex', alignItems: 'center' }}>
-                                      +
-                                    </Typography>
+                                    {payrollData.userPayroll.calculatedAmount > 0 && (
+                                      <Typography variant="h6" sx={{ fontWeight: 'bold', color: 'primary.main', display: 'flex', alignItems: 'center' }}>
+                                        +
+                                      </Typography>
+                                    )}
                                     <Typography variant="h6" sx={{ fontWeight: 'bold', color: 'primary.main' }}>
                                       $ {usdAmounts.calculatedAmountUSD.toLocaleString('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                     </Typography>
