@@ -40,6 +40,7 @@ import CarImageUpload from '@/app/components/CarImageUpload';
 import { useAuth } from '@/app/hooks/useAuth';
 import { Buttons } from '@/app/components/buttons';
 import { useNotificationContext } from '@/app/contexts/NotificationContext';
+import ErrorBoundary from '@/app/components/ErrorBoundary';
 import { Car, CloudinaryImage } from '@/app/types/car';
 
 interface CarForm {
@@ -724,7 +725,8 @@ export default function DonorsPage() {
   }, [loading, cars, hasMore, loadMore]);
 
   return (
-    <CarListContainer>
+    <ErrorBoundary>
+      <CarListContainer>
       <Box 
         sx={{ 
           position: 'sticky', 
@@ -1172,6 +1174,7 @@ export default function DonorsPage() {
           />
         </DialogActions>
       </Dialog>
-    </CarListContainer>
+      </CarListContainer>
+    </ErrorBoundary>
   );
 }

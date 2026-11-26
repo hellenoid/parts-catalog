@@ -25,6 +25,7 @@ import {
 import { Buttons } from '../components/buttons';
 import { useNotificationContext } from '../contexts/NotificationContext';
 import { getPartDisplayName } from '../lib/part-display-name';
+import ErrorBoundary from '../components/ErrorBoundary';
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
 import ClearIcon from "@mui/icons-material/Clear";
@@ -146,7 +147,7 @@ async function getStopwordsSet() {
   }
 }
 
-export default function TelegramPage() {
+function TelegramPageContent() {
   // Встановлюємо заголовок сторінки
   useEffect(() => {
     document.title = 'Telegram - Каталог AT';
@@ -183,18 +184,24 @@ export default function TelegramPage() {
   const [selectedFop, setSelectedFop] = useState<string | undefined>(undefined);
   const [fopUsers, setFopUsers] = useState<FopUser[]>([]);
   const [isSelfPickup, setIsSelfPickup] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   // Відновлення з localStorage
   useEffect(() => {
-    const savedParts = localStorage.getItem("tg_parts");
-    const savedReceiver = localStorage.getItem("tg_receiver");
-    const savedMessage = localStorage.getItem("tg_message");
-    if (savedParts) setParts(JSON.parse(savedParts));
-    if (savedReceiver) {
-      const parsed = JSON.parse(savedReceiver);
-      setReceiver(r => ({ ...r, ...parsed, deliveryType: parsed.deliveryType || "Відділення" }));
+    try {
+      const savedParts = localStorage.getItem("tg_parts");
+      const savedReceiver = localStorage.getItem("tg_receiver");
+      const savedMessage = localStorage.getItem("tg_message");
+      if (savedParts) setParts(JSON.parse(savedParts));
+      if (savedReceiver) {
+        const parsed = JSON.parse(savedReceiver);
+        setReceiver(r => ({ ...r, ...parsed, deliveryType: parsed.deliveryType || "Відділення" }));
+      }
+      if (savedMessage) setMessage(savedMessage);
+    } catch (error) {
+      console.error('Error loading from localStorage:', error);
     }
-    if (savedMessage) setMessage(savedMessage);
   }, []);
   // Збереження у localStorage
   useEffect(() => { localStorage.setItem("tg_parts", JSON.stringify(parts)); }, [parts]);
@@ -219,6 +226,11 @@ export default function TelegramPage() {
         }
       })
       .catch(() => setFopUsers([]));
+  }, []);
+
+  // Приховуємо loading після завантаження
+  useEffect(() => {
+    setIsLoading(false);
   }, []);
 
   // Автоматичне оновлення страховки при зміні parts або курсу, якщо користувач не редагував вручну
@@ -327,9 +339,11 @@ export default function TelegramPage() {
 
   // Автоматична генерація повідомлення при зміні parts/receiver
   useEffect(() => {
-    handleGenerate();
+    if (!isLoading) {
+      handleGenerate();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parts, receiver, isFopPaid, selectedFop, isSelfPickup]);
+  }, [parts, receiver, isFopPaid, selectedFop, isSelfPickup, isLoading]);
 
   useEffect(() => {
     if (!rawRecipientText) {
@@ -822,6 +836,11 @@ export default function TelegramPage() {
         px: 2,
       }}
     >
+      {isLoading ? (
+        <Paper elevation={4} sx={{ p: { xs: 2, sm: 4 }, width: '100%', maxWidth: 1200, borderRadius: 3, mx: 'auto', backgroundColor: 'background.paper', display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 200 }}>
+          <Typography variant="body1" sx={{ color: 'text.secondary' }}>Завантаження...</Typography>
+        </Paper>
+      ) : (
       <Paper elevation={4} sx={{ p: { xs: 2, sm: 4 }, width: '100%', maxWidth: 1200, borderRadius: 3, mx: 'auto', backgroundColor: 'background.paper' }}>
         <Typography variant="h5" gutterBottom fontWeight={600} align="center">
           Генератор повідомлень для Telegram
@@ -1247,6 +1266,15 @@ export default function TelegramPage() {
           </Dialog>
         )}
       </Paper>
+      )}
     </Box>
+  );
+}
+
+export default function TelegramPage() {
+  return (
+    <ErrorBoundary>
+      <TelegramPageContent />
+    </ErrorBoundary>
   );
 } 

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef, useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useNotificationContext } from '../contexts/NotificationContext';
+import ErrorBoundary from '../components/ErrorBoundary';
 
 // Оголошення для глобальної змінної
 declare global {
@@ -3211,7 +3212,8 @@ ${expensesList}
   };
   
   return (
-    <CarListContainer>
+    <ErrorBoundary>
+      <CarListContainer>
       <Box 
         sx={{ 
           position: 'sticky', 
@@ -4919,7 +4921,8 @@ ${expensesList}
       </Dialog>
 
       <ScrollToTop />
-    </CarListContainer>
+      </CarListContainer>
+    </ErrorBoundary>
   );
 }
 

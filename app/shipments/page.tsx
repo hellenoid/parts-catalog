@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import ErrorBoundary from '@/app/components/ErrorBoundary';
 import {
   Container,
   Typography,
@@ -3498,6 +3499,7 @@ export default function ShipmentsPage() {
   };
 
   return (
+    <ErrorBoundary>
     <>
       <Box 
         sx={{ 
@@ -6460,6 +6462,7 @@ export default function ShipmentsPage() {
       <ScrollToTop />
       </Container>
     </>
+    </ErrorBoundary>
   );
 }
 

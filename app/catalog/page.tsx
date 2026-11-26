@@ -64,6 +64,7 @@ import ImageWithFallback from '../components/ImageWithFallback';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import ScrollToTop from '../components/ScrollToTop';
+import ErrorBoundary from '../components/ErrorBoundary';
 import { useAuth } from '../hooks/useAuth';
 import CatalogDataTable from '../components/CatalogDataTable';
 import { formatDateTime } from '../lib/date-utils';
@@ -9205,12 +9206,14 @@ export default function CatalogPage() {
   }, []);
   
   return (
-    <Suspense fallback={
-      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }} suppressHydrationWarning>
-        <CircularProgress />
-      </Box>
-    }>
-      <CatalogPageContent />
-    </Suspense>
+    <ErrorBoundary>
+      <Suspense fallback={
+        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }} suppressHydrationWarning>
+          <CircularProgress />
+        </Box>
+      }>
+        <CatalogPageContent />
+      </Suspense>
+    </ErrorBoundary>
   );
 }

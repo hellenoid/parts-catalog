@@ -13,6 +13,7 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import UsersList from '../components/UsersList';
 import ActiveUsersList from '../components/ActiveUsersList';
 import VersionFooter from '../components/VersionFooter';
+import ErrorBoundary from '../components/ErrorBoundary';
 import { useNotificationContext } from '../contexts/NotificationContext';
 
 function decodeJwt(token: string) {
@@ -232,7 +233,8 @@ export default function AdminPage() {
 
 
   return (
-    <Box sx={{ flexGrow: 1 }}>
+    <ErrorBoundary>
+      <Box sx={{ flexGrow: 1 }}>
       <AppBar position="static">
         <Toolbar sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           {/* Назва пункту меню */}
@@ -558,6 +560,7 @@ export default function AdminPage() {
 
       </Container>
       <VersionFooter />
-    </Box>
+      </Box>
+    </ErrorBoundary>
   );
 } 

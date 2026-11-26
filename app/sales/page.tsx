@@ -90,6 +90,7 @@ import {
 } from '@mui/icons-material';
 import ContextMenu from '../../components/ui/ContextMenu';
 import { useAuth } from '../hooks/useAuth';
+import ErrorBoundary from '../components/ErrorBoundary';
 import { useNotificationContext } from '../contexts/NotificationContext';
 import ScrollToTop from '../components/ScrollToTop';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -986,6 +987,8 @@ export default function SalesPage() {
   // Оголошення змінних, які потрібні для функцій
   const [usdRate, setUsdRate] = useState<number | null>(null); // Курс USD за дату замовлення
   const [declaredValue, setDeclaredValue] = useState<number | null>(null); // Оголошена вартість угоди
+  const selectedInvoiceDataRef = useRef<unknown[]>([]);
+  const isDeclaredValueManualRef = useRef(false);
 
   // Функції для безпечного оновлення товарів за ID
   const updateSaleItem = useCallback((itemId: string, updates: Partial<typeof saleItems[0]>) => {
@@ -1025,23 +1028,23 @@ export default function SalesPage() {
 
         const newTotalInUAH = Math.round(newTotalSum * usdRate);
 
-        // Якщо є додані відправки, адаптуємо курс, а не суму угоди
-        // Сума угоди фіксується з накладної, але може бути змінена вручну
-        // Читаємо актуальне значення selectedInvoiceData напряму з стану
-        const hasInvoices = selectedInvoiceData && selectedInvoiceData.length > 0;
+        // Keep declaredValue fixed when it comes from invoices or was set manually.
+        // Otherwise (no invoices, auto declaredValue) update declaredValue from items at the current rate.
+        const hasInvoices = (selectedInvoiceDataRef.current?.length ?? 0) > 0;
+        const shouldKeepDeclaredValueFixed = hasInvoices || isDeclaredValueManualRef.current;
 
-        if (hasInvoices) {
-          // Адаптуємо курс до нової суми товарів при фіксованій сумі угоди
+        if (shouldKeepDeclaredValueFixed) {
+          // Adapt the rate to the new USD total while keeping declaredValue fixed.
           let rateToUse = usdRate;
           if (newTotalSum > 0) {
             const newRate = declaredValue / newTotalSum;
             const roundedRate = Math.round(newRate * 100) / 100;
             setUsdRate(roundedRate);
-            setIsUsdRateManual(true); // Позначаємо курс як вручну встановлений
+            setIsUsdRateManual(true);
             rateToUse = roundedRate;
           }
 
-          // Якщо зміна торкається price1, price2, quantity, перераховуємо Екстра
+          // Recalculate Extra when price/quantity-related fields change.
           const updateAffectsExtra = Object.keys(updates).some((key) =>
             ['price', 'price1', 'price2', 'quantity'].includes(key)
           );
@@ -1050,10 +1053,10 @@ export default function SalesPage() {
             return recalculateExtra(updatedItems, rateToUse, declaredValue);
           }
         } else {
-          // Якщо немає відправок, автоматично оновлюємо суму угоди при зміні цін товарів
+          // No invoices and declaredValue is auto-calculated: update declaredValue at the current rate.
           setDeclaredValue(newTotalInUAH);
 
-          // Якщо зміна торкається price1, price2, quantity, перераховуємо Екстра
+          // Recalculate Extra when price/quantity-related fields change.
           const updateAffectsExtra = Object.keys(updates).some((key) =>
             ['price', 'price1', 'price2', 'quantity'].includes(key)
           );
@@ -1301,6 +1304,12 @@ export default function SalesPage() {
   const [hasInitialLoad, setHasInitialLoad] = useState(false); // Відстеження початкового завантаження
   const [isUsdRateManual, setIsUsdRateManual] = useState(false); // Чи курс USD встановлено вручну
   const [isDeclaredValueManual, setIsDeclaredValueManual] = useState(false); // Чи declaredValue встановлено вручну
+
+  useEffect(() => {
+    selectedInvoiceDataRef.current = selectedInvoiceData as unknown[];
+    isDeclaredValueManualRef.current = isDeclaredValueManual;
+  }, [selectedInvoiceData, isDeclaredValueManual]);
+
   const isSavingRef = useRef(false); // Прапорець, що зараз відбувається збереження (використовуємо ref, щоб не викликати useEffect)
   const isSyncingAfterSaveRef = useRef(false); // Прапорець для блокування відстеження змін під час синхронізації після збереження
   const [isAutoCalculating, setIsAutoCalculating] = useState(false); // Прапорець автоматичного розрахунку (блокує відстеження змін)
@@ -1838,12 +1847,10 @@ export default function SalesPage() {
     };
   }, [openDialog]);
 
-  // Завантаження курсу USD за дату замовлення (для всіх замовлень)
+  // Load the market USD rate only for a new order while the rate is not manual.
+  // Existing orders keep their saved rate; a manual rate must not be overwritten.
   useEffect(() => {
-    // Завантажуємо курс тільки для НОВОГО замовлення або якщо курс встановлено вручну
-    // Для існуючого замовлення курс повинен залишатись збереженим
-    // Додатково перевіряємо, чи не йде процес завантаження існуючого замовлення
-    if (formData.saleDate && !editingSale && !isLoadingOrder) {
+    if (formData.saleDate && !editingSale && !isLoadingOrder && !isUsdRateManual) {
       loadUsdRateForDate(formData.saleDate);
     }
   }, [formData.saleDate, editingSale, isUsdRateManual, loadUsdRateForDate, isLoadingOrder]);
@@ -3391,6 +3398,8 @@ export default function SalesPage() {
       setSelectedInvoices(new Set());
       setDeclaredValue(null);
       setUsdRate(null);
+      setIsDeclaredValueManual(false);
+      setIsUsdRateManual(false);
       setWebsiteSalesSplit(false);
       setWebsiteOrderNumber('');
       setOriginalSaleData(null); // Скидаємо оригінальні дані попереднього замовлення
@@ -3859,6 +3868,23 @@ export default function SalesPage() {
         console.error('Помилка при завантаженні всіх invoiceIds:', error);
       });
 
+      // Detect whether the saved declaredValue matches the auto-calculated total at the saved rate.
+      // Auto values must keep following price changes at a fixed rate; only manual values fix the sum.
+      const savedUsdRateForCheck = fullSale.usdRate ?? null;
+      const savedDeclaredForCheck = fullSale.declaredValue ?? null;
+      let isSavedDeclaredAuto = false;
+      if (
+        typeof savedUsdRateForCheck === 'number' && savedUsdRateForCheck > 0 &&
+        savedDeclaredForCheck !== null && savedDeclaredForCheck !== undefined
+      ) {
+        const totalUsdForCheck = itemsToLoad.reduce((sum, item) => {
+          const effectiveQuantity = Math.max(0, (item.quantity || 1) - (item.returnedQuantity || 0));
+          const unitUsd = (item.price1 ?? item.price ?? 0) + (item.price2 ?? 0) + (item.priceExtra ?? 0) + (item.priceExtraPlus ?? 0);
+          return sum + unitUsd * effectiveQuantity;
+        }, 0);
+        isSavedDeclaredAuto = Math.abs(savedDeclaredForCheck - Math.round(totalUsdForCheck * savedUsdRateForCheck)) <= 1;
+      }
+
       // Встановлюємо declaredValue та usdRate з fullSale, якщо вони є
       // Встановлюємо прапорці, щоб вони не перераховувались автоматично після завантаження
       // Завантажуємо навіть якщо значення 0
@@ -3869,11 +3895,11 @@ export default function SalesPage() {
         // Перевіряємо, чи значення не null і не undefined (0 - це валідне значення)
         if (valueToLoad !== null && valueToLoad !== undefined) {
           setDeclaredValue(valueToLoad);
-          setIsDeclaredValueManual(true); // Встановлюємо в true, щоб не перераховувалось автоматично
+          setIsDeclaredValueManual(!isSavedDeclaredAuto); // Auto values keep tracking prices at a fixed rate
         } else if (valueToLoad === 0 || valueToLoad === '0') {
           // Якщо значення 0, також завантажуємо його
           setDeclaredValue(0);
-          setIsDeclaredValueManual(true);
+          setIsDeclaredValueManual(!isSavedDeclaredAuto);
         }
       }
       if ('usdRate' in fullSale) {
@@ -6807,6 +6833,7 @@ export default function SalesPage() {
   };
 
   return (
+    <ErrorBoundary>
     <>
       {/* Фіксована шапка */}
       <Box 
@@ -8582,36 +8609,45 @@ export default function SalesPage() {
                               }
                             }
 
-                            // Розраховуємо загальну суму товарів БЕЗ Екстра (тільки price1 + price2 + priceExtraPlus)
-                            const totalAmountWithoutExtra = saleItems.reduce((sum, item) => {
+                            // Calculate the USD total used as the rate denominator.
+                            const hasInvoices = selectedInvoiceData.length > 0;
+                            const totalAmountForRate = saleItems.reduce((sum, item) => {
                               const price1 = item.price1 ?? item.price ?? 0;
                               const price2 = item.price2 ?? 0;
+                              const priceExtra = item.priceExtra ?? 0;
                               const priceExtraPlus = item.priceExtraPlus ?? 0;
                               const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
-                              return sum + ((price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity));
+                              return sum + ((price1 + price2 + priceExtra + priceExtraPlus) * Math.max(0, effectiveQuantity));
                             }, 0);
 
-                            // ПЕРШИМ: встановлюємо declaredValue
-                            setDeclaredValue(roundedValue);
-                            setIsDeclaredValueManual(true); // Позначаємо, що значення змінено вручну
-                            setIsOrderJustLoaded(false); // Скидаємо прапорець завантаження при ручній зміні
+                            const rateFromDeclaredValue = !hasInvoices && totalAmountForRate > 0 && roundedValue > 0
+                              ? Math.round((roundedValue / totalAmountForRate) * 100) / 100
+                              : null;
 
-                            // ДРУГА: перераховуємо Екстра для інших способів доставки (самовивіз)
-                            // Використовуємо поточний курс usdRate, а не розраховуємо новий
+                            // FIRST: set declaredValue and derive the USD rate from it.
+                            setDeclaredValue(roundedValue);
+                            setIsDeclaredValueManual(true); // Mark the value as manually set
+                            setIsOrderJustLoaded(false); // Reset the order-loaded flag on manual change
+
+                            if (rateFromDeclaredValue && rateFromDeclaredValue > 0) {
+                              setUsdRate(rateFromDeclaredValue);
+                              setIsUsdRateManual(true);
+                            }
+
+                            // THEN: recalculate Extra using the derived rate.
+                            const rateToUse = rateFromDeclaredValue ?? usdRate;
                             if (roundedValue === 0) {
-                              // Якщо сума угоди стала 0, встановлюємо Екстра в 0 для всіх товарів
+                              // If the order amount becomes 0, set Extra to 0 for all items.
                               setSaleItems(prev => prev.map(item => ({
                                 ...item,
                                 priceExtra: 0
                               })));
-                            } else if (usdRate && usdRate > 0 && totalAmountWithoutExtra > 0 && roundedValue > 0) {
-                              // Перераховуємо Екстра з поточним курсом користувача
-                              // Екстра = (declaredValue / usdRate) - (price1 + price2 + priceExtraPlus)
+                            } else if (rateToUse && rateToUse > 0 && roundedValue > 0) {
                               setSaleItems(prevItems => {
                                 if (prevItems.length === 0) {
                                   return prevItems;
                                 }
-                                const recalculated = recalculateExtra(prevItems, usdRate, roundedValue);
+                                const recalculated = recalculateExtra(prevItems, rateToUse, roundedValue);
                                 return recalculated;
                               });
                             }
@@ -10084,19 +10120,38 @@ export default function SalesPage() {
                           disabled={false}
                           onChange={(newValue) => {
                             const roundedValue = Math.round(newValue);
+                            const hasInvoices = selectedInvoiceData.length > 0;
+                            const totalAmountForRate = saleItems.reduce((sum, item) => {
+                              const price1 = item.price1 ?? item.price ?? 0;
+                              const price2 = item.price2 ?? 0;
+                              const priceExtra = item.priceExtra ?? 0;
+                              const priceExtraPlus = item.priceExtraPlus ?? 0;
+                              const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                              return sum + ((price1 + price2 + priceExtra + priceExtraPlus) * Math.max(0, effectiveQuantity));
+                            }, 0);
+                            const rateFromDeclaredValue = !hasInvoices && totalAmountForRate > 0 && roundedValue > 0
+                              ? Math.round((roundedValue / totalAmountForRate) * 100) / 100
+                              : null;
+
                             setDeclaredValue(roundedValue);
                             setIsDeclaredValueManual(true);
                             markOrderDirty();
-                            // При зміні суми угоди перераховуємо Екстра
-                            // Екстра розподіляється тільки між ефективними (неповерненими) товарами
-                            // Використовуємо поточний курс usdRate
-                            if (usdRate && usdRate > 0 && roundedValue > 0) {
+
+                            if (rateFromDeclaredValue && rateFromDeclaredValue > 0) {
+                              setUsdRate(rateFromDeclaredValue);
+                              setIsUsdRateManual(true);
+                              setIsOrderJustLoaded(false);
+                            }
+
+                            // Recalculate Extra using the derived rate when there are no invoices.
+                            const rateToUse = rateFromDeclaredValue ?? usdRate;
+                            if (rateToUse && rateToUse > 0 && roundedValue > 0) {
                               setSaleItems(prevItems => {
-                                const recalculated = recalculateExtra(prevItems, usdRate, roundedValue);
+                                const recalculated = recalculateExtra(prevItems, rateToUse, roundedValue);
                                 return recalculated;
                               });
                             } else if (roundedValue === 0) {
-                              // Якщо сума угоди стала 0, встановлюємо Екстра в 0
+                              // If the order amount becomes 0, set Extra to 0.
                               setSaleItems(prev => prev.map(item => ({
                                 ...item,
                                 priceExtra: 0
@@ -12506,6 +12561,7 @@ export default function SalesPage() {
         type="info"
       />
     </>
+    </ErrorBoundary>
   );
 }
 

@@ -35,6 +35,7 @@ import {
 } from '@mui/icons-material';
 import { useAuth } from '../hooks/useAuth';
 import { Incoming } from '../types';
+import ErrorBoundary from '../components/ErrorBoundary';
 
 export default function IncomingPage() {
   // Встановлюємо заголовок сторінки
@@ -221,6 +222,7 @@ export default function IncomingPage() {
   }
 
   return (
+    <ErrorBoundary>
     <>
       {isMobile ? (
         // Мобільна версія
@@ -468,5 +470,6 @@ export default function IncomingPage() {
         </Box>
       )}
     </>
+    </ErrorBoundary>
   );
 }

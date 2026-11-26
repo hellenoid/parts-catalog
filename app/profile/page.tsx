@@ -44,6 +44,7 @@ import GavelIcon from '@mui/icons-material/Gavel';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import VersionFooter from '../components/VersionFooter';
+import ErrorBoundary from '../components/ErrorBoundary';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import IconButton from '@mui/material/IconButton';
@@ -1181,7 +1182,8 @@ export default function ProfilePage() {
   }
 
   return (
-    <Box sx={{ flexGrow: 1, pb: 4 }}>
+    <ErrorBoundary>
+      <Box sx={{ flexGrow: 1, pb: 4 }}>
       <Container maxWidth="lg" sx={{ mt: 2, pb: 4 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3, flexWrap: 'wrap', gap: 2 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0, flex: '1 1 auto' }}>
@@ -2645,7 +2647,8 @@ export default function ProfilePage() {
       </Dialog>
 
       <VersionFooter />
-    </Box>
+      </Box>
+    </ErrorBoundary>
   );
 }
 
