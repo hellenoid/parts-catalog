@@ -3,7 +3,6 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import packageJson from '../../package.json';
 import {
   Box,
   Container,
@@ -36,25 +35,20 @@ import {
 } from '@mui/icons-material';
 import { Buttons } from '../components/buttons';
 import VersionFooter from '../components/VersionFooter';
+import ErrorBoundary from '../components/ErrorBoundary';
 
 const ToolsPage = () => {
-  // Тимчасове рішення - використовуємо alert замість контексту сповіщень
-  const showNotification = (message: string, severity: 'success' | 'error' | 'info' | 'warning' = 'info') => {
-    // Можна також використовувати alert для критичних повідомлень
-    if (severity === 'error') {
-      alert(`Помилка: ${message}`);
-    }
-  };
-  
   // Встановлюємо заголовок сторінки та ініціалізуємо дату на клієнті
   useEffect(() => {
     document.title = 'Налаштування - Каталог AT';
     setCurrentDate(new Date().toLocaleDateString('uk-UA'));
   }, []);
-  
+
   const [userPermissions, setUserPermissions] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [versionInfo, setVersionInfo] = useState<any>(null);
+  const [nextjsVersion, setNextjsVersion] = useState<string>('');
   const [activeTab, setActiveTab] = useState(0);
   const [currentDate, setCurrentDate] = useState<string>('');
   const router = useRouter();
@@ -65,11 +59,12 @@ const ToolsPage = () => {
     const fetchVersionInfo = async () => {
       try {
         const response = await fetch('/api/version');
-        if (response.ok) {
-          const data = await response.json();
-          setVersionInfo(data);
-        }
-      } catch (error) {
+        if (!response.ok) throw new Error('Failed to fetch version info');
+        const data = await response.json();
+        setVersionInfo(data);
+      } catch (err) {
+        console.error('Error fetching version info:', err);
+        // Не блокуємо сторінку при помилці завантаження версії
       }
     };
 
@@ -79,23 +74,21 @@ const ToolsPage = () => {
           method: 'GET',
           credentials: 'include',
         });
-        
-        if (response.ok) {
-          const data = await response.json();
-          setUserPermissions(data.user.permissions);
-          
-          // Перевіряємо дозвіл на доступ до інструментів
-          if (!data.user.permissions?.tools) {
-            const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
-            router.push(`/login?returnUrl=${returnUrl}`);
-            return;
-          }
-        } else {
+
+        if (!response.ok) throw new Error('Failed to verify user');
+
+        const data = await response.json();
+        setUserPermissions(data.user.permissions);
+
+        // Перевіряємо дозвіл на доступ до інструментів
+        if (!data.user.permissions?.tools) {
           const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
           router.push(`/login?returnUrl=${returnUrl}`);
           return;
         }
-      } catch (error) {
+      } catch (err) {
+        console.error('Error fetching user permissions:', err);
+        setError('Не вдалося перевірити дозволи. Спробуйте оновити сторінку.');
         const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
         router.push(`/login?returnUrl=${returnUrl}`);
         return;
@@ -104,9 +97,31 @@ const ToolsPage = () => {
       }
     };
 
+    // Отримуємо версію Next.js з package.json через API або використовуємо дефолтне значення
+    const fetchNextjsVersion = async () => {
+      try {
+        const response = await fetch('/api/package-info');
+        if (response.ok) {
+          const data = await response.json();
+          setNextjsVersion(data.nextjsVersion || '14.x');
+        } else {
+          setNextjsVersion('14.x');
+        }
+      } catch {
+        setNextjsVersion('14.x');
+      }
+    };
+
     fetchVersionInfo();
     fetchUserPermissions();
+    fetchNextjsVersion();
   }, [router]);
+
+  const handleRetry = () => {
+    setError(null);
+    setLoading(true);
+    window.location.reload();
+  };
 
   // Показуємо завантаження поки перевіряємо дозволи
   if (loading) {
@@ -114,6 +129,20 @@ const ToolsPage = () => {
       <Container maxWidth="xl">
         <Box sx={{ py: 3, textAlign: 'center' }}>
           <Typography variant="h6">Перевірка дозволів...</Typography>
+        </Box>
+      </Container>
+    );
+  }
+
+  // Якщо є помилка, показуємо повідомлення про помилку
+  if (error) {
+    return (
+      <Container maxWidth="xl">
+        <Box sx={{ py: 3, textAlign: 'center' }}>
+          <Typography variant="h6" color="error">
+            {error}
+          </Typography>
+          <Buttons.Custom type="primary" text="Повторити" onClick={handleRetry} sx={{ mt: 2 }} />
         </Box>
       </Container>
     );
@@ -516,7 +545,7 @@ const ToolsPage = () => {
                   Версія системи
                 </Typography>
                 <Typography variant="body1">
-                  v{versionInfo?.version || packageJson.version}
+                  v{versionInfo?.version || '1.0.0'}
                 </Typography>
                 {versionInfo?.commitHash && (
                   <Typography variant="caption" color="text.secondary">
@@ -546,7 +575,7 @@ const ToolsPage = () => {
                   Next.js версія
                 </Typography>
                 <Typography variant="body1">
-                  {packageJson.dependencies.next.replace('^', '')}
+                  {nextjsVersion}
                 </Typography>
               </Grid>
             </Grid>
@@ -558,4 +587,10 @@ const ToolsPage = () => {
   );
 };
 
-export default ToolsPage;
+export default function SettingsPage() {
+  return (
+    <ErrorBoundary>
+      <ToolsPage />
+    </ErrorBoundary>
+  );
+}

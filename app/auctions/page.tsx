@@ -40,6 +40,7 @@ import SaveIcon from '@mui/icons-material/Save';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import { formatDate } from '../lib/date-utils';
 import { useNotificationContext } from '../contexts/NotificationContext';
+import ErrorBoundary from '../components/ErrorBoundary';
 
 interface Auction {
   _id: string;
@@ -78,7 +79,7 @@ interface ReportData {
   auctions: Auction[];
 }
 
-export default function AuctionsPage() {
+function AuctionsPageContent() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [auctions, setAuctions] = useState<Auction[]>([]);
@@ -928,5 +929,13 @@ export default function AuctionsPage() {
         </DialogContent>
       </Dialog>
     </Box>
+  );
+}
+
+export default function AuctionsPage() {
+  return (
+    <ErrorBoundary>
+      <AuctionsPageContent />
+    </ErrorBoundary>
   );
 }

@@ -31,6 +31,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import CarsList from '../components/CarsList';
 import CarListContainer from '../components/CarListContainer';
+import ErrorBoundary from '../components/ErrorBoundary';
 
 // Імпортуємо єдині налаштування
 const TILE_CONFIG = {
@@ -54,7 +55,7 @@ const throttle = (func: () => void, limit: number) => {
   }
 }
 
-export default function CarsPage() {
+function CarsPageContent() {
   // Встановлюємо заголовок сторінки
   useEffect(() => {
     document.title = 'Автомобілі - Каталог AT';
@@ -561,5 +562,13 @@ export default function CarsPage() {
 
       <ScrollToTop />
     </CarListContainer>
+  );
+}
+
+export default function CarsPage() {
+  return (
+    <ErrorBoundary>
+      <CarsPageContent />
+    </ErrorBoundary>
   );
 } 

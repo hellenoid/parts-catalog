@@ -74,6 +74,7 @@ import { notifyPayrollDataUpdated, subscribePayrollUpdates } from '@/lib/payroll
 import VersionFooter from '../../components/VersionFooter';
 import UserSelectionDialog from '../../components/UserSelectionDialog';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import ErrorBoundary from '../../components/ErrorBoundary';
 
 interface User {
   _id: string;
@@ -168,7 +169,7 @@ const monthNames = [
   'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'
 ];
 
-export default function PayrollPage() {
+function PayrollPageContent() {
   // Функція для розрахунку receivedAmount з платежів
   const calculateReceivedAmount = (payments: PaymentRecord[]): number => {
     if (!payments || !Array.isArray(payments)) {
@@ -8255,6 +8256,14 @@ export default function PayrollPage() {
       </Box>
       <VersionFooter />
     </Container>
+  );
+}
+
+export default function PayrollPage() {
+  return (
+    <ErrorBoundary>
+      <PayrollPageContent />
+    </ErrorBoundary>
   );
 }
 

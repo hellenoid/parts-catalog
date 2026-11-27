@@ -134,17 +134,26 @@ async function saveParseCase(input: string, parsed: ParsedRecipient, final: Reci
 
 // Глобальний кеш для stopwords
 let stopwordsSet: Set<string> | null = null;
+let stopwordsLoadingPromise: Promise<Set<string>> | null = null;
 async function getStopwordsSet() {
   if (stopwordsSet) return stopwordsSet;
-  try {
-    const res = await fetch('/lib/stopwords.json');
-    const arr = await res.json();
-    stopwordsSet = new Set((arr || []).map((w: string) => w.toLowerCase()));
-    return stopwordsSet;
-  } catch {
-    stopwordsSet = new Set();
-    return stopwordsSet;
-  }
+  if (stopwordsLoadingPromise) return stopwordsLoadingPromise;
+  stopwordsLoadingPromise = (async () => {
+    try {
+      const res = await fetch('/lib/stopwords.json');
+      if (!res.ok) throw new Error('Failed to load stopwords');
+      const arr = await res.json();
+      stopwordsSet = new Set((arr || []).map((w: string) => w.toLowerCase()));
+      return stopwordsSet;
+    } catch (err) {
+      console.error('Error loading stopwords:', err);
+      stopwordsSet = new Set();
+      return stopwordsSet;
+    } finally {
+      stopwordsLoadingPromise = null;
+    }
+  })();
+  return stopwordsLoadingPromise;
 }
 
 function TelegramPageContent() {
@@ -211,26 +220,47 @@ function TelegramPageContent() {
   // Отримуємо курс долара при завантаженні сторінки
   useEffect(() => {
     fetch('/api/dollar-rate')
-      .then(res => res.json())
+      .then(res => {
+        if (!res.ok) throw new Error('Failed to fetch dollar rate');
+        return res.json();
+      })
       .then(data => setDollarRate(data.rate))
-      .catch(() => setDollarRate(null));
+      .catch(err => {
+        console.error('Error fetching dollar rate:', err);
+        setDollarRate(null);
+      });
   }, []);
 
   // Отримуємо відправників (ФОПів) при завантаженні сторінки
   useEffect(() => {
     fetch('/api/senders')
-      .then(res => res.json())
+      .then(res => {
+        if (!res.ok) throw new Error('Failed to fetch senders');
+        return res.json();
+      })
       .then(data => {
         if (data.senders) {
           setFopUsers(data.senders);
         }
       })
-      .catch(() => setFopUsers([]));
+      .catch(err => {
+        console.error('Error fetching senders:', err);
+        setFopUsers([]);
+      });
   }, []);
 
-  // Приховуємо loading після завантаження
+  // Завантажуємо дані паралельно і приховуємо loading після завершення
   useEffect(() => {
-    setIsLoading(false);
+    // Попередньо завантажуємо stopwords, щоб уникнути затримок
+    getStopwordsSet().catch(err => {
+      console.error('Failed to preload stopwords:', err);
+    });
+
+    // Невелика затримка, щоб переконатися, що всі useEffect завершились
+    const timer = setTimeout(() => {
+      setIsLoading(false);
+    }, 100);
+    return () => clearTimeout(timer);
   }, []);
 
   // Автоматичне оновлення страховки при зміні parts або курсу, якщо користувач не редагував вручну
@@ -364,6 +394,7 @@ function TelegramPageContent() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ input: rawRecipientText })
         });
+        if (!res.ok) throw new Error('Failed to search parse cases');
         const data = await res.json();
         if (data.ok && data.case && data.template && Array.isArray(data.case.template)) {
           const lines = rawRecipientText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
@@ -781,23 +812,35 @@ function TelegramPageContent() {
   const phoneError = phoneDigits.length > 0 && phoneDigits.length < 9;
 
   const npCityLookup = async (query: string) => {
-    const res = await fetch('/api/np-city-lookup', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query })
-    });
-    const data = await res.json();
-    if (data.cities && data.cities.length > 0) return data.cities[0];
-    return null;
+    try {
+      const res = await fetch('/api/np-city-lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query })
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data.cities && data.cities.length > 0) return data.cities[0];
+      return null;
+    } catch (err) {
+      console.error('Error looking up NP city:', err);
+      return null;
+    }
   };
   const npWarehouseLookup = async (cityRef: string, number: string) => {
-    const res = await fetch('/api/np-warehouse-lookup', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cityRef, number })
-    });
-    const data = await res.json();
-    return data.warehouse || null;
+    try {
+      const res = await fetch('/api/np-warehouse-lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cityRef, number })
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.warehouse || null;
+    } catch (err) {
+      console.error('Error looking up NP warehouse:', err);
+      return null;
+    }
   };
   const lastCheckedCity = useRef('');
   const lastCheckedNumber = useRef('');
@@ -824,6 +867,13 @@ function TelegramPageContent() {
     })();
   }, [parsedRecipient.city, parsedRecipient.np]);
 
+  const handleRetry = () => {
+    setIsLoading(true);
+    setError(null);
+    // Перезавантажуємо сторінку
+    window.location.reload();
+  };
+
   return (
     <Box
       sx={{
@@ -839,6 +889,12 @@ function TelegramPageContent() {
       {isLoading ? (
         <Paper elevation={4} sx={{ p: { xs: 2, sm: 4 }, width: '100%', maxWidth: 1200, borderRadius: 3, mx: 'auto', backgroundColor: 'background.paper', display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 200 }}>
           <Typography variant="body1" sx={{ color: 'text.secondary' }}>Завантаження...</Typography>
+        </Paper>
+      ) : error ? (
+        <Paper elevation={4} sx={{ p: { xs: 2, sm: 4 }, width: '100%', maxWidth: 1200, borderRadius: 3, mx: 'auto', backgroundColor: 'background.paper', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: 200, gap: 2 }}>
+          <Typography variant="h6" color="error">Помилка завантаження</Typography>
+          <Typography variant="body2" sx={{ color: 'text.secondary', textAlign: 'center' }}>{error}</Typography>
+          <Buttons.Custom type="primary" text="Повторити" onClick={handleRetry} />
         </Paper>
       ) : (
       <Paper elevation={4} sx={{ p: { xs: 2, sm: 4 }, width: '100%', maxWidth: 1200, borderRadius: 3, mx: 'auto', backgroundColor: 'background.paper' }}>

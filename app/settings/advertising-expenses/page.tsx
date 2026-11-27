@@ -48,6 +48,7 @@ import { fetchUsers, showNotification } from '../../lib/api';
 import VersionFooter from '../../components/VersionFooter';
 import UserSelectionDialog from '../../components/UserSelectionDialog';
 import ContextMenu from '../../../components/ui/ContextMenu';
+import ErrorBoundary from '../../components/ErrorBoundary';
 
 interface AdvertisingExpenseRecord {
   _id: string;
@@ -86,7 +87,7 @@ const monthNames = [
   'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'
 ];
 
-export default function AdvertisingExpensesPage() {
+function AdvertisingExpensesPageContent() {
   // Встановлюємо заголовок сторінки
   useEffect(() => {
     document.title = 'Витрати на рекламу - Каталог AT';
@@ -1259,5 +1260,13 @@ export default function AdvertisingExpensesPage() {
         <VersionFooter />
       </Box>
     </Container>
+  );
+}
+
+export default function AdvertisingExpensesPage() {
+  return (
+    <ErrorBoundary>
+      <AdvertisingExpensesPageContent />
+    </ErrorBoundary>
   );
 }
