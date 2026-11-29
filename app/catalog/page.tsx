@@ -67,7 +67,7 @@ import ScrollToTop from '../components/ScrollToTop';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { useAuth } from '../hooks/useAuth';
 import CatalogDataTable from '../components/CatalogDataTable';
-import { formatDateTime } from '../lib/date-utils';
+import { formatDate, formatDateTime } from '../lib/date-utils';
 import { getPartDisplayName, getPartPositionSideSuffix } from '../lib/part-display-name';
 import CompatibilityCarsDisplay from '../components/CompatibilityCarsDisplay';
 import CarDetailsModal from '../components/CarDetailsModal';
@@ -266,6 +266,7 @@ export interface Part {
     expected: number;
   };
   createdAt: string;
+  priceChangedAt?: string | null;
   updatedAt: string;
 }
 
@@ -452,6 +453,7 @@ const columns = [
   { field: 'manufacturer', label: 'Виробник', minWidth: 120 },
   { field: 'condition', label: 'Стан', minWidth: 100 },
   { field: 'conditionAssessment', label: 'Оцінка стану', minWidth: 120 },
+  { field: 'priceChangedAt', label: 'Ціна змінена', minWidth: 150 },
 ] as const;
 
 // Спрощені колонки для компактного режиму
@@ -1267,9 +1269,12 @@ const CatalogPageContent = () => {
   // Очищається автоматично при перезавантаженні сторінки
   const partsCacheRef = useRef<Map<string, { parts: Part[]; total: number; timestamp: number }>>(new Map());
   // Лічильник запитів для ігнорування застарілих відповідей fetchParts
-  const fetchRequestIdRef = useRef(0);
+  // Для паралельного завантаження сторінок використовуємо Map замість одного лічильника
+  const fetchRequestIdsRef = useRef<Map<number, number>>(new Map());
   // Запобігає повторним початковим завантаженням з резервного ефекту
   const initialFetchTriggeredRef = useRef(false);
+  // Відстежує завантажені сторінки для віртуалізації
+  const loadedPagesRef = useRef<Set<number>>(new Set());
   const MAX_CACHE_SIZE = 50; // Максимальна кількість сторінок в кеші (зменшено для безпеки)
   const CACHE_TTL = 1 * 60 * 1000; // 1 хвилина (зменшено для швидшого застосування змін сортування)
   const MAX_MEMORY_ESTIMATE = 50 * 1024 * 1024; // ~50MB приблизна оцінка (20 частин * 2KB * 50 сторінок)
@@ -1889,6 +1894,7 @@ const CatalogPageContent = () => {
     // Позначаємо, що це зміна від користувача
     userInputRef.current = true;
 
+    loadedPagesRef.current.clear();
     fetchParts(0, debouncedFilters, debouncedUniversalNumberSearch, inStockOnly);
     setPage(0);
 
@@ -1929,6 +1935,7 @@ const CatalogPageContent = () => {
       setUniversalNumberSearch('');
       setExactMatch(false);
       setInStockOnly(false);
+      loadedPagesRef.current.clear();
       fetchParts(0, initialFilters, '', false);
       return;
     }
@@ -2054,8 +2061,9 @@ const CatalogPageContent = () => {
         // Запускаємо завантаження після невеликої затримки, щоб не блокувати рендеринг
         setTimeout(loadPartsByIds, 100);
       }
-      
+
       // Завантажуємо дані з параметрами з URL
+      loadedPagesRef.current.clear();
       fetchParts(0, urlFilters, urlSearch, urlInStockOnly);
       filtersLoadedRef.current = true;
       return;
@@ -2082,16 +2090,19 @@ const CatalogPageContent = () => {
         setFilters(parsedFilters);
         setInStockOnly(finalInStockOnly);
         setExactMatch(finalExactMatch);
+        loadedPagesRef.current.clear();
         fetchParts(0, parsedFilters, finalSearch, finalInStockOnly);
       } catch (e) {
         localStorage.removeItem('catalogFilters');
         setFilters(initialFilters);
+        loadedPagesRef.current.clear();
         fetchParts(0, initialFilters, finalSearch, finalInStockOnly);
       }
     } else {
       setFilters(initialFilters);
       setInStockOnly(finalInStockOnly);
       setExactMatch(finalExactMatch);
+      loadedPagesRef.current.clear();
       fetchParts(0, initialFilters, finalSearch, finalInStockOnly);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2104,6 +2115,7 @@ const CatalogPageContent = () => {
     // коли каталог порожній (parts.length === 0 після відповіді)
     if (isAuthenticated && parts.length === 0 && !isLoading && filtersLoadedRef.current && !initialFetchTriggeredRef.current) {
       initialFetchTriggeredRef.current = true;
+      loadedPagesRef.current.clear();
       fetchParts(0, filters, universalNumberSearch, inStockOnly);
     }
   }, [isAuthenticated, parts.length, isLoading, filters, universalNumberSearch, inStockOnly]);
@@ -2147,6 +2159,7 @@ const CatalogPageContent = () => {
       setExactMatch(urlExactMatch);
       setPage(0);
       setHasMore(true);
+      loadedPagesRef.current.clear();
 
       fetchParts(0, urlFilters, urlSearch, urlInStockOnly);
 
@@ -2166,6 +2179,7 @@ const CatalogPageContent = () => {
       setInStockOnly(urlInStockOnly);
       setPage(0);
       setHasMore(true);
+      loadedPagesRef.current.clear();
 
       fetchParts(0, urlFilters, urlSearch, urlInStockOnly);
       filtersLoadedRef.current = true;
@@ -2915,7 +2929,7 @@ const CatalogPageContent = () => {
         />
         
         {/* Решта полів як TextField */}
-        {columns.filter(col => !['itemNumber', 'name', 'brand', 'model', 'body', 'color', 'engine', 'year', 'position', 'side', 'supply', 'manufacturer', 'condition', 'conditionAssessment', 'manufacturerNumber', 'crossNumbers', 'availability', 'preview', 'donorNumber'].includes(col.field)).map((column) => (
+        {columns.filter(col => !['itemNumber', 'name', 'brand', 'model', 'body', 'color', 'engine', 'year', 'position', 'side', 'supply', 'manufacturer', 'condition', 'conditionAssessment', 'manufacturerNumber', 'crossNumbers', 'availability', 'preview', 'donorNumber', 'priceChangedAt'].includes(col.field)).map((column) => (
           <TextField
             key={`filter-${column.field}`}
             fullWidth
@@ -4654,7 +4668,8 @@ const CatalogPageContent = () => {
                       const newFilters = { ...filters, itemNumber: '' };
                       setFilters(newFilters);
                       setPage(0);
-                      
+                      loadedPagesRef.current.clear();
+
                       // Видаляємо параметр itemNumber з URL
                       const currentUrl = new URL(window.location.href);
                       if (currentUrl.searchParams.has('itemNumber')) {
@@ -4662,7 +4677,7 @@ const CatalogPageContent = () => {
                         const newUrl = currentUrl.pathname + (currentUrl.search ? currentUrl.search : '');
                         router.replace(newUrl, { scroll: false });
                       }
-                      
+
                       fetchParts(0, newFilters, '', inStockOnly);
                     }}
                     aria-label="Очистити номер товару"
@@ -4687,6 +4702,7 @@ const CatalogPageContent = () => {
                 const newFilters = { ...filters, itemNumber: trimmedValue };
                 setFilters(newFilters);
                 setPage(0);
+                loadedPagesRef.current.clear();
                 fetchParts(0, newFilters, '', inStockOnly);
               }
               // Закриваємо фільтр при втраті фокусу
@@ -4701,6 +4717,7 @@ const CatalogPageContent = () => {
                   const newFilters = { ...filters, itemNumber: currentValue };
                   setFilters(newFilters);
                   setPage(0);
+                  loadedPagesRef.current.clear();
                   fetchParts(0, newFilters, '', inStockOnly);
                 }
               }
@@ -4959,6 +4976,9 @@ const CatalogPageContent = () => {
       const toDelete = entries.slice(0, Math.floor(cache.size / 2));
       toDelete.forEach(([key]) => cache.delete(key));
     }
+
+    // Очищаємо Set завантажених сторінок
+    loadedPagesRef.current.clear();
   };
 
   const fetchPartReference = async (partNumber: string | null) => {
@@ -5016,8 +5036,14 @@ const CatalogPageContent = () => {
     currentUniversalSearch: string,
     currentInStockOnly: boolean = inStockOnly
   ) => {
-    // Кожен новий запит інвалідовує попередні — застосовуємо лише останню відповідь
-    const requestId = ++fetchRequestIdRef.current;
+    // Якщо це перша сторінка, очищаємо всі попередні запити (скидання фільтрів/пошуку)
+    if (pageNum === 0) {
+      fetchRequestIdsRef.current.clear();
+    }
+
+    // Для паралельного завантаження сторінок відстежуємо запити по pageNum
+    const requestId = (fetchRequestIdsRef.current.get(pageNum) || 0) + 1;
+    fetchRequestIdsRef.current.set(pageNum, requestId);
 
     // Генеруємо ключ кешу
     const cacheKey = getCacheKey(currentFilters, currentUniversalSearch, currentInStockOnly, pageNum);
@@ -5027,7 +5053,7 @@ const CatalogPageContent = () => {
     if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
       // Використовуємо дані з кешу
       const limit = 20;
-      
+
       if (pageNum === 0) {
         setTotalCount(cached.total);
         const newParts: (Part | null)[] = new Array(cached.total).fill(null);
@@ -5035,23 +5061,32 @@ const CatalogPageContent = () => {
           newParts[idx] = part;
         });
         setParts(newParts);
+        loadedPagesRef.current.clear();
+        loadedPagesRef.current.add(0);
       } else {
         setParts(prev => {
           const newParts = [...prev];
           const startIndex = pageNum * limit;
+          console.log(`[fetchParts CACHED] pageNum=${pageNum}, startIndex=${startIndex}, prev.length=${prev.length}, cached.parts.length=${cached.parts.length}`);
           // Ensure the array is large enough to accommodate new data
           while (newParts.length < startIndex + cached.parts.length) {
             newParts.push(null);
           }
+          console.log(`[fetchParts CACHED] After while loop: newParts.length=${newParts.length}`);
           cached.parts.forEach((part: Part, idx: number) => {
             if (startIndex + idx < newParts.length) {
+              console.log(`[fetchParts CACHED] Setting parts[${startIndex + idx}] = part`);
               newParts[startIndex + idx] = part;
+            } else {
+              console.log(`[fetchParts CACHED] SKIP: ${startIndex + idx} >= ${newParts.length}`);
             }
           });
+          console.log(`[fetchParts CACHED] Final newParts.length=${newParts.length}`);
           return newParts;
         });
+        loadedPagesRef.current.add(pageNum);
       }
-      
+
       setHasMore(pageNum * 20 + cached.parts.length < cached.total);
       setIsLoading(false);
       return;
@@ -5121,8 +5156,8 @@ const CatalogPageContent = () => {
         timestamp: Date.now()
       });
 
-      // Якщо під час запиту почався новіший — ігноруємо застарілу відповідь
-      if (requestId !== fetchRequestIdRef.current) {
+      // Якщо під час запиту для цієї сторінки почався новіший — ігноруємо застарілу відповідь
+      if (requestId !== fetchRequestIdsRef.current.get(pageNum)) {
         return;
       }
 
@@ -5138,32 +5173,42 @@ const CatalogPageContent = () => {
           newParts[idx] = part;
         });
         setParts(newParts);
+        // Очищаємо попередні завантажені сторінки та додаємо сторінку 0
+        loadedPagesRef.current.clear();
+        loadedPagesRef.current.add(0);
       } else {
         // Додаємо дані в правильну позицію
         setParts(prev => {
           const newParts = [...prev];
           const startIndex = pageNum * limit;
+          console.log(`[fetchParts] pageNum=${pageNum}, startIndex=${startIndex}, prev.length=${prev.length}, data.parts.length=${data.parts.length}`);
           // Переконаємося, що масив достатньо великий
           while (newParts.length < startIndex + data.parts.length) {
             newParts.push(null);
           }
+          console.log(`[fetchParts] After while loop: newParts.length=${newParts.length}`);
           data.parts.forEach((part: Part, idx: number) => {
             if (startIndex + idx < newParts.length) {
+              console.log(`[fetchParts] Setting parts[${startIndex + idx}] = part`);
               newParts[startIndex + idx] = part;
+            } else {
+              console.log(`[fetchParts] SKIP: ${startIndex + idx} >= ${newParts.length}`);
             }
           });
+          console.log(`[fetchParts] Final newParts.length=${newParts.length}`);
           return newParts;
         });
+        loadedPagesRef.current.add(pageNum);
       }
       
       setHasMore(data.parts.length === limit);
     } catch (error) {
-      if (requestId === fetchRequestIdRef.current) {
+      if (requestId === fetchRequestIdsRef.current.get(pageNum)) {
         setError(error instanceof Error ? error.message : 'Невідома помилка');
       }
     } finally {
-      // Знімаємо індикатор завантаження лише для актуального запиту
-      if (requestId === fetchRequestIdRef.current) {
+      // Знімаємо індикатор завантаження лише для актуального запиту цієї сторінки
+      if (requestId === fetchRequestIdsRef.current.get(pageNum)) {
         setIsLoading(false);
       }
     }
@@ -6004,6 +6049,99 @@ const CatalogPageContent = () => {
                     </Box>
                   </Typography>
                 </Box>
+                {/* Дати: Внесено та Ціна змінена */}
+                {(selectedPart.createdAt || selectedPart.priceChangedAt) && (
+                  <Box sx={{ display: 'flex', gap: 2, mb: 2 }}>
+                    {selectedPart.createdAt && (
+                      <Box sx={{ flex: 1 }}>
+                        <Typography variant="subtitle2" sx={{ color: 'text.primary', opacity: 0.8 }}>
+                          Внесено
+                        </Typography>
+                        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                          {formatDate(selectedPart.createdAt, {
+                            day: '2-digit',
+                            month: '2-digit',
+                            year: 'numeric'
+                          })}
+                        </Typography>
+                        <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.75rem', mt: -0.5, display: 'block' }}>
+                          {new Date(selectedPart.createdAt).toLocaleTimeString('uk-UA', {
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          })}
+                        </Typography>
+                      </Box>
+                    )}
+                    {selectedPart.priceChangedAt && (
+                      <Box sx={{ flex: 1 }}>
+                        <Typography variant="subtitle2" sx={{ color: 'text.primary', opacity: 0.8 }}>
+                          Ціна змінена
+                        </Typography>
+                        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                          {formatDate(selectedPart.priceChangedAt, {
+                            day: '2-digit',
+                            month: '2-digit',
+                            year: 'numeric'
+                          })}
+                        </Typography>
+                        <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.75rem', mt: -0.5, display: 'block' }}>
+                          {new Date(selectedPart.priceChangedAt).toLocaleTimeString('uk-UA', {
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          })}
+                        </Typography>
+                        {/* Попередження якщо ціна змінена більше 45 днів тому (лише для товарів в наявності) */}
+                        {(() => {
+                          const priceChangedDate = new Date(selectedPart.priceChangedAt);
+                          const now = new Date();
+                          const daysSinceChange = Math.floor((now.getTime() - priceChangedDate.getTime()) / (1000 * 60 * 60 * 24));
+                          const isInStock = (selectedPart.availability?.free ?? 0) > 0;
+
+                          // Функція для правильного відмінювання українських слів
+                          const getDayForm = (n: number) => {
+                            if (n === 1) return 'день';
+                            if (n >= 2 && n <= 4) return 'дні';
+                            return 'днів';
+                          };
+
+                          const getMonthForm = (n: number) => {
+                            if (n === 1) return 'місяць';
+                            if (n >= 2 && n <= 4) return 'місяці';
+                            return 'місяців';
+                          };
+
+                          const getYearForm = (n: number) => {
+                            if (n === 1) return 'рік';
+                            if (n >= 2 && n <= 4) return 'роки';
+                            return 'років';
+                          };
+
+                          if (daysSinceChange > 45 && isInStock) {
+                            // Розрахунок років, місяців і днів
+                            const years = Math.floor(daysSinceChange / 365);
+                            const remainingAfterYears = daysSinceChange % 365;
+                            const months = Math.floor(remainingAfterYears / 30);
+                            const days = remainingAfterYears % 30;
+
+                            // Форматування тексту з правильним відмінюванням
+                            const parts = [];
+                            if (years > 0) parts.push(`${years} ${getYearForm(years)}`);
+                            if (months > 0) parts.push(`${months} ${getMonthForm(months)}`);
+                            if (days > 0) parts.push(`${days} ${getDayForm(days)}`);
+                            parts.push(`(${daysSinceChange} ${getDayForm(daysSinceChange)})`);
+
+                            return (
+                              <Typography variant="caption" sx={{ color: 'warning.main', fontSize: '0.75rem', mt: 0.5, display: 'block', fontWeight: 'bold' }}>
+                                ⚠️ Ціна не оновлювалась {parts.join(' ')}
+                              </Typography>
+                            );
+                          }
+                          return null;
+                        })()}
+                      </Box>
+                    )}
+                  </Box>
+                )}
                 <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center', mt: 3 }}>
                   <Chip 
                     label={`$${selectedPart.price}`}
@@ -6034,7 +6172,7 @@ const CatalogPageContent = () => {
                 </Box>
                 {selectedPart.hasOeCompatibility && (
                   <Box sx={{ mt: 1 }}>
-                    <Chip 
+                    <Chip
                       label="Сумісність"
                       onClick={() => fetchPartReference(selectedPart.manufacturerNumber)}
                       clickable
@@ -6971,8 +7109,9 @@ const CatalogPageContent = () => {
     }
     newParams.set('search', value);
     router.push(`/catalog?${newParams.toString()}`, { scroll: false });
-    
+
     // Використовуємо поточні фільтри разом з новим пошуком
+    loadedPagesRef.current.clear();
     fetchParts(0, currentFilters, value, inStockOnly);
   };
 
@@ -6987,6 +7126,7 @@ const CatalogPageContent = () => {
     setFilters(newFilters);
     setUniversalNumberSearch('');
     // Використовуємо нові фільтри та порожній пошук безпосередньо
+    loadedPagesRef.current.clear();
     fetchParts(0, newFilters, '', inStockOnly);
   };
 
@@ -6997,6 +7137,7 @@ const CatalogPageContent = () => {
     setExactMatch(false);
     setInStockOnly(false);
     setPage(0);
+    loadedPagesRef.current.clear();
     localStorage.removeItem('catalogFilters');
     localStorage.removeItem('universalNumberSearch');
     localStorage.removeItem('catalogExactMatch');
@@ -7017,11 +7158,12 @@ const CatalogPageContent = () => {
     
     // Скидаємо прапорець завантаження фільтрів, щоб наступне завантаження використовувало очищені фільтри
     filtersLoadedRef.current = false;
-    
+
     // Показуємо повідомлення про очищення
     showNotification('Всі фільтри очищено', 'info');
-    
+
     // Завантажуємо дані з очищеними фільтрами
+    loadedPagesRef.current.clear();
     fetchParts(0, initialFilters, '', false);
   };
 
@@ -7138,6 +7280,7 @@ const CatalogPageContent = () => {
 
                 // Очищаємо кеш після синхронізації
                 partsCacheRef.current.clear();
+                loadedPagesRef.current.clear();
 
                 // Перезавантажуємо дані
                 fetchParts(0, filters, universalNumberSearch, inStockOnly);
@@ -7330,6 +7473,7 @@ const CatalogPageContent = () => {
                   lastSyncAt: data.lastSyncAt ? new Date(data.lastSyncAt) : null
                 }));
                 showNotification('Синхронізацію завершено', 'success');
+                loadedPagesRef.current.clear();
                 fetchParts(0, filters, universalNumberSearch, inStockOnly);
               }
             }
@@ -7464,19 +7608,12 @@ const CatalogPageContent = () => {
       const result = await response.json();
 
       // Оновлюємо локальні дані для відображення змін
-      setParts(prevParts => 
+      // Використовуємо дані з API, щоб отримати priceChangedAt та інші автоматичні оновлення
+      setParts(prevParts =>
         prevParts.map(p => {
-          if (p && p._id === partId) {
-            const updatedPart = { ...p };
-            if (field === 'crossNumbers') {
-              updatedPart.crossNumbers = value.split(',').map(n => n.trim()).filter(n => n);
-            } else if (field === 'name') {
-              // Оновлюємо обидва поля для сумісності
-              updatedPart.nameUa = value;
-              (updatedPart as any).name = value;
-            } else {
-              (updatedPart as any)[field] = field === 'price' ? parseFloat(value) || 0 : value;
-            }
+          if (p && p._id === partId && result.data) {
+            // Використовуємо дані з API для повного оновлення
+            const updatedPart = { ...p, ...result.data };
             return updatedPart;
           }
           return p;
@@ -7658,7 +7795,7 @@ const CatalogPageContent = () => {
     // У режимі редагування: якщо комірка активна - показуємо TextField, інакше - звичайний текст
     if (isEditMode) {
       const isActiveCell = activeCell?.partId === part._id && activeCell?.field === column.field;
-      const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview'];
+      const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview', 'priceChangedAt'];
       const isEditable = !nonEditableFields.includes(column.field);
       
       // Якщо комірка активна і редагована - показуємо TextField
@@ -7683,6 +7820,21 @@ const CatalogPageContent = () => {
             case 'name':
               const nameValue = part.nameUa || part.name || '';
               return nameValue;
+            case 'priceChangedAt':
+              if (part.priceChangedAt) {
+                const dateObj = new Date(part.priceChangedAt);
+                const dateStr = dateObj.toLocaleDateString('uk-UA', {
+                  day: '2-digit',
+                  month: '2-digit',
+                  year: 'numeric'
+                });
+                const timeStr = dateObj.toLocaleTimeString('uk-UA', {
+                  hour: '2-digit',
+                  minute: '2-digit'
+                });
+                return `${dateStr}\n${timeStr}`;
+              }
+              return '';
             default:
               return part[column.field as keyof Part] || '';
           }
@@ -8069,10 +8221,42 @@ const CatalogPageContent = () => {
             case 'conditionAssessment':
               displayValue = translateConditionAssessment(part.conditionAssessment, true);
               break;
+            case 'priceChangedAt':
+              if (part.priceChangedAt) {
+                const dateObj = new Date(part.priceChangedAt);
+                const dateStr = dateObj.toLocaleDateString('uk-UA', {
+                  day: '2-digit',
+                  month: '2-digit',
+                  year: 'numeric'
+                });
+                const timeStr = dateObj.toLocaleTimeString('uk-UA', {
+                  hour: '2-digit',
+                  minute: '2-digit'
+                });
+                displayValue = { date: dateStr, time: timeStr };
+              } else {
+                displayValue = '';
+              }
+              break;
             default:
               displayValue = String(part[column.field as keyof Part] || '');
           }
         }
+
+        // Спеціальний рендеринг для priceChangedAt (дата і час на різних рядках)
+        if (column.field === 'priceChangedAt' && typeof displayValue === 'object' && displayValue !== null && 'date' in displayValue) {
+          return (
+            <Box sx={{ textAlign: 'left' }}>
+              <Typography variant="body2" sx={{ fontSize: '0.875rem' }}>
+                {displayValue.date}
+              </Typography>
+              <Typography variant="caption" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>
+                {displayValue.time}
+              </Typography>
+            </Box>
+          );
+        }
+
         const displayValueStr = String(displayValue);
         return <CellText isEditable={true}>{displayValueStr}</CellText>;
       }
@@ -8108,13 +8292,44 @@ const CatalogPageContent = () => {
         case 'conditionAssessment':
           displayValue = translateConditionAssessment(part.conditionAssessment, true);
           break;
+        case 'priceChangedAt':
+          if (part.priceChangedAt) {
+            const dateObj = new Date(part.priceChangedAt);
+            const dateStr = dateObj.toLocaleDateString('uk-UA', {
+              day: '2-digit',
+              month: '2-digit',
+              year: 'numeric'
+            });
+            const timeStr = dateObj.toLocaleTimeString('uk-UA', {
+              hour: '2-digit',
+              minute: '2-digit'
+            });
+            displayValue = { date: dateStr, time: timeStr };
+          } else {
+            displayValue = '';
+          }
+          break;
         default:
           displayValue = String(part[column.field as keyof Part] || '');
       }
     }
-    
+
+    // Спеціальний рендеринг для priceChangedAt (дата і час на різних рядках)
+    if (column.field === 'priceChangedAt' && typeof displayValue === 'object' && displayValue !== null && 'date' in displayValue) {
+      return (
+        <Box sx={{ textAlign: 'left' }}>
+          <Typography variant="body2" sx={{ fontSize: '0.875rem' }}>
+            {displayValue.date}
+          </Typography>
+          <Typography variant="caption" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>
+            {displayValue.time}
+          </Typography>
+        </Box>
+      );
+    }
+
     const displayValueStr = String(displayValue ?? '');
-    
+
     if (column.field === 'donorNumber' && part.donorNumber) {
       return (
         <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
@@ -8717,10 +8932,7 @@ const CatalogPageContent = () => {
             const stopPage = Math.floor(stopIndex / itemsPerPage);
 
             for (let p = Math.max(0, startPage - 1); p <= Math.min(stopPage + 1, Math.floor(totalCount / itemsPerPage)); p++) {
-              const pageStart = p * itemsPerPage;
-              const pageEnd = Math.min((p + 1) * itemsPerPage, totalCount);
-              const isPageLoaded = pageEnd <= parts.length &&
-                parts.slice(pageStart, pageEnd).every(part => part !== null && part !== undefined);
+              const isPageLoaded = loadedPagesRef.current.has(p);
 
               if (!isPageLoaded) {
                 fetchParts(p, filters, debouncedUniversalNumberSearch, inStockOnly).catch(() => {});

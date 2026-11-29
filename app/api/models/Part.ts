@@ -87,6 +87,10 @@ const partSchema = new mongoose.Schema({
   createdAt: { 
     type: Date,
     default: Date.now
+  },
+  priceChangedAt: {
+    type: Date,
+    default: null
   }
 }, {
   timestamps: true
@@ -105,6 +109,8 @@ partSchema.index({ donorNumber: 1 });
 partSchema.index({ condition: 1 });
 partSchema.index({ supply: 1 });
 partSchema.index({ price: 1 });
+// Індекс для швидкого сортування по даті зміни ціни
+partSchema.index({ priceChangedAt: -1 });
 // Індекс для швидкого сортування по даті створення (важливо для пагінації)
 partSchema.index({ createdAt: -1 });
 

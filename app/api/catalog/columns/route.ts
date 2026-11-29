@@ -148,6 +148,7 @@ export async function GET() {
         note: 'Примітка',
         images: 'Зображення',
         createdAt: 'Дата створення товару',
+        priceChangedAt: 'Дата зміни ціни',
         category: 'Підгрупа (старе поле)',
         subgroup: 'Підгрупа',
         group: 'Група',

@@ -71,7 +71,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             break;
             
           case 'price':
-            updateData[field] = typeof value === 'number' ? value : parseFloat(String(value)) || 0;
+            const newPrice = typeof value === 'number' ? value : parseFloat(String(value)) || 0;
+            // Оновлюємо priceChangedAt тільки якщо ціна дійсно змінилася
+            if (existingPart.price !== newPrice) {
+              updateData[field] = newPrice;
+              updateData.priceChangedAt = new Date();
+            }
             break;
             
           default:

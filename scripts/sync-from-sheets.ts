@@ -43,7 +43,7 @@ function parseMileage(value: string): number | undefined {
 function translateConditionAssessmentFromCSV(value: string): string {
   if (!value) return '';
   const trimmed = value.trim();
-  
+
   // Переклад з RU на UA
   if (trimmed === 'С дефектами' || trimmed === 'с дефектами') {
     return 'Має дефекти';
@@ -53,6 +53,37 @@ function translateConditionAssessmentFromCSV(value: string): string {
   }
   // Якщо вже UA або інше значення, повертаємо як є
   return trimmed;
+}
+
+// Функція для парсингу дати з формату DD.MM.YYYY або YYYY-MM-DD HH:MM:SS
+// Час у Google Sheets записано за московським часом (UTC+3, фіксований)
+// JavaScript автоматично конвертує в локальний час з урахуванням DST
+function parseDateFromDDMMYYYY(value: string): Date | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+
+  // Спробуємо формат ISO (YYYY-MM-DD HH:MM:SS або YYYY-MM-DD)
+  if (trimmed.includes('-')) {
+    // Додаємо +03:00 (московський час) до рядка дати
+    // JavaScript автоматично конвертує в локальний час користувача з урахуванням DST
+    const dateStr = trimmed.replace(' ', 'T') + '+03:00';
+    const date = new Date(dateStr);
+
+    if (!isNaN(date.getTime())) {
+      return date;
+    }
+  }
+
+  // Спробуємо формат DD.MM.YYYY
+  const parts = trimmed.split('.');
+  if (parts.length === 3) {
+    const [day, month, year] = parts.map(Number);
+    if (!isNaN(day) && !isNaN(month) && !isNaN(year)) {
+      return new Date(year, month - 1, day);
+    }
+  }
+
+  return null;
 }
 
 async function fetchCsvFromUrl<T>(url: string, mapping: Record<string, keyof T>, numericFields: (keyof T)[] = [], arrayFields: (keyof T)[] = []): Promise<T[]> {
@@ -71,6 +102,8 @@ async function fetchCsvFromUrl<T>(url: string, mapping: Record<string, keyof T>,
         if (mileage !== undefined) obj[objKey] = mileage;
       } else if (objKey === 'conditionAssessment') {
         obj[objKey] = translateConditionAssessmentFromCSV(value || '');
+      } else if (objKey === 'priceChangedAt' || objKey === 'createdAt') {
+        obj[objKey] = parseDateFromDDMMYYYY(value || '');
       } else if (numericFields.includes(objKey as keyof T)) {
         obj[objKey] = parseFloat(value) || 0;
       } else {
@@ -211,6 +244,7 @@ interface Part {
     section: string;
     textBlock: string;
     createdAt: string;
+    priceChangedAt: Date | null;
     availabilityFree: number;
     availabilityReserved: number;
     availabilityExpected: number;
@@ -224,7 +258,7 @@ const partsMapping: Record<string, keyof Part> = {
   'Поставка': 'supply', 'Цвет': 'color', 'Производитель': 'manufacturer',
   'Номер производителя': 'manufacturerNumber', 'Кросс-номера': 'crossNumbers',
   'Комментарий': 'comment', 'Заметка': 'note', 'Состояние': 'condition', 'Оценка состояния': 'conditionAssessment', 'Маркировка': 'marking',
-  'Создан': 'createdAt', 'Украина (свободно)': 'availabilityFree',
+  'Создан': 'createdAt', 'Цена изменена в': 'priceChangedAt', 'Украина (свободно)': 'availabilityFree',
   'Украина (резерв)': 'availabilityReserved', 'Украина (ожидается)': 'availabilityExpected',
 };
 const partsNumericFields: (keyof Part)[] = ['price', 'availabilityFree', 'availabilityReserved', 'availabilityExpected'];

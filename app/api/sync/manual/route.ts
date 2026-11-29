@@ -18,6 +18,37 @@ function translateConditionAssessmentFromCSV(value: string): string {
   return trimmed;
 }
 
+// Функція для парсингу дати з формату DD.MM.YYYY або YYYY-MM-DD HH:MM:SS
+// Час у Google Sheets записано за московським часом (UTC+3, фіксований)
+// JavaScript автоматично конвертує в локальний час з урахуванням DST
+function parseDateFromDDMMYYYY(value: string): Date | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+
+  // Спробуємо формат ISO (YYYY-MM-DD HH:MM:SS або YYYY-MM-DD)
+  if (trimmed.includes('-')) {
+    // Додаємо +03:00 (московський час) до рядка дати
+    // JavaScript автоматично конвертує в локальний час користувача з урахуванням DST
+    const dateStr = trimmed.replace(' ', 'T') + '+03:00';
+    const date = new Date(dateStr);
+
+    if (!isNaN(date.getTime())) {
+      return date;
+    }
+  }
+
+  // Спробуємо формат DD.MM.YYYY
+  const parts = trimmed.split('.');
+  if (parts.length === 3) {
+    const [day, month, year] = parts.map(Number);
+    if (!isNaN(day) && !isNaN(month) && !isNaN(year)) {
+      return new Date(year, month - 1, day);
+    }
+  }
+
+  return null;
+}
+
 // Функція для отримання даних з CSV URL (покращена з sync-from-sheets.ts)
 async function fetchCsvFromUrl(url: string, mapping: Record<string, string>, numericFields: string[] = [], arrayFields: string[] = []) {
   console.log('[SYNC] Завантаження даних з:', url.substring(0, 80) + '...');
@@ -56,6 +87,8 @@ async function fetchCsvFromUrl(url: string, mapping: Record<string, string>, num
         obj[objKey] = value ? value.split(',').map((s: string) => s.trim()).filter(Boolean) : [];
       } else if (objKey === 'conditionAssessment') {
         obj[objKey] = translateConditionAssessmentFromCSV(value || '');
+      } else if (objKey === 'priceChangedAt' || objKey === 'createdAt') {
+        obj[objKey] = parseDateFromDDMMYYYY(value || '');
       } else if (numericFields.includes(objKey)) {
         obj[objKey] = parseFloat(value) || 0;
       } else {
@@ -78,7 +111,7 @@ const partsMappingRU: Record<string, string> = {
   'Поставка': 'supply', 'Цвет': 'color', 'Производитель': 'manufacturer',
   'Номер производителя': 'manufacturerNumber', 'Кросс-номера': 'crossNumbers',
   'Комментарий': 'comment', 'Заметка': 'note', 'Состояние': 'condition', 'Оценка состояния': 'conditionAssessment', 'Маркировка': 'marking',
-  'Создан': 'createdAt', 'Украина (свободно)': 'availabilityFree',
+  'Создан': 'createdAt', 'Цена изменена в': 'priceChangedAt', 'Украина (свободно)': 'availabilityFree',
 };
 
 // Мапінг для запчастин (англійські назви колонок - для експорту з MongoDB)
@@ -107,6 +140,7 @@ const partsMappingEN: Record<string, string> = {
   'conditionAssessment': 'conditionAssessment',
   'marking': 'marking',
   'createdAt': 'createdAt',
+  'priceChangedAt': 'priceChangedAt',
   'availabilityFree': 'availabilityFree',
 };
 
