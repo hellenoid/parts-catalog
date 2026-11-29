@@ -8189,7 +8189,7 @@ const CatalogPageContent = () => {
       
       // Якщо комірка не активна - показуємо звичайний текст (але клікабельний для активації)
       if (!isEditable) {
-        let displayValue: string | number = hasLocalChange ? localChanges[partKey][column.field] : '';
+        let displayValue: string | number | { date: string; time: string } = hasLocalChange ? localChanges[partKey][column.field] : '';
 
         if (!hasLocalChange) {
           switch (column.field) {
@@ -8263,7 +8263,7 @@ const CatalogPageContent = () => {
     }
 
     // Звичайний режим перегляду або неактивна комірка в режимі редагування
-    let displayValue: string | number = hasLocalChange ? localChanges[partKey][column.field] : '';
+    let displayValue: string | number | { date: string; time: string } = hasLocalChange ? localChanges[partKey][column.field] : '';
 
     if (!hasLocalChange) {
       switch (column.field) {
