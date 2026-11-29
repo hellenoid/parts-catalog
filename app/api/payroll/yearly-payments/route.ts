@@ -118,10 +118,8 @@ export async function GET(request: NextRequest) {
                 : 0;
             }
             
-            // Застосовуємо округлення, якщо roundToTen встановлено
-            if (userData.roundToTen && calculatedAmountUSD > 0) {
-              calculatedAmountUSD = Math.round(calculatedAmountUSD / 10) * 10;
-            }
+            // USD суми не округлюємо - залишаємо точне значення
+            // Округлення до 10 застосовується тільки для UAH
             
             // Додаємо нарахування в USD від базової ставки
             monthlyAccruals[monthKey].amountUSD += calculatedAmountUSD;

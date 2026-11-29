@@ -12,13 +12,22 @@ function calculateReceivedAmount(payments: any[]): number {
   }
   
   return payments.reduce((sum, payment) => {
-    // Враховуємо тільки UAH платежі або конвертовані з USD
+    // Гривневий баланс зменшують тільки виплати, які списуються з UAH балансу.
+    // Виплати з originalCurrency === 'USD' списуються з USD балансу і не мають
+    // впливати на UAH receivedAmount, інакше баланс у гривнях стає від'ємним.
+    // Виплати з isAutoDeducted === true та relatedUsdPayment - це UAH частина USD виплати,
+    // яка має враховуватися в UAH балансі.
     const paymentCurrency = payment.currency || 'UAH';
-    const hasOriginalCurrency = (payment as any).originalCurrency === 'USD' && (payment as any).exchangeRate;
-    
-    if (paymentCurrency === 'UAH' || hasOriginalCurrency) {
-      const amount = parseFloat(String(payment.amount)) || 0;
-      return sum + amount;
+    const originalCurrency = (payment as any).originalCurrency;
+    const isAutoDeducted = (payment as any).isAutoDeducted === true;
+    const relatedUsdPayment = (payment as any).relatedUsdPayment;
+
+    if (paymentCurrency === 'UAH' && originalCurrency !== 'USD') {
+      // Рахуємо якщо це пряма UAH виплата або UAH частина USD виплати
+      if (!isAutoDeducted || relatedUsdPayment) {
+        const amount = parseFloat(String(payment.amount)) || 0;
+        return sum + amount;
+      }
     }
     return sum;
   }, 0);
@@ -170,6 +179,54 @@ export async function POST(request: NextRequest) {
       }
     };
 
+    // Функція для отримання курсу продажу USD на дату
+    const getUSDSellRate = async (date: Date): Promise<number | null> => {
+      try {
+        const dateStr = date.toISOString().split('T')[0];
+        const startOfDay = new Date(dateStr);
+        startOfDay.setUTCHours(0, 0, 0, 0);
+        const endOfDay = new Date(dateStr);
+        endOfDay.setUTCHours(23, 59, 59, 999);
+        
+        // Спочатку шукаємо курс на точну дату
+        let rate = await CurrencyRate.findOne({
+          date: { $gte: startOfDay, $lte: endOfDay },
+          currency: 'USD'
+        }).sort({ date: -1 });
+        
+        if (rate) {
+          console.log('Знайдено курс USD (продаж) на дату виплати:', {
+            date: dateStr,
+            buyRate: rate.buyRate,
+            sellRate: rate.sellRate
+          });
+          return rate.sellRate;
+        }
+        
+        // Якщо не знайдено, шукаємо найближчий попередній курс
+        rate = await CurrencyRate.findOne({
+          date: { $lte: endOfDay },
+          currency: 'USD'
+        }).sort({ date: -1 });
+        
+        if (rate) {
+          console.log('Знайдено найближчий попередній курс USD (продаж):', {
+            date: dateStr,
+            rateDate: rate.date,
+            buyRate: rate.buyRate,
+            sellRate: rate.sellRate
+          });
+          return rate.sellRate;
+        }
+        
+        console.warn('Курс USD (продаж) не знайдено для дати:', dateStr);
+        return null;
+      } catch (error) {
+        console.error('Помилка отримання курсу USD (продаж):', error);
+        return null;
+      }
+    };
+
     // Функція для розрахунку USD балансу з урахуванням залишку з попереднього місяця
     const calculateUSDBalance = (userPayrollData: any, previousBalanceUSD: number = 0, manualPreviousBalance: number = 0): number => {
       if (!userPayrollData || !userPayrollData.salaryUSD || userPayrollData.salaryUSD <= 0) {
@@ -195,10 +252,7 @@ export async function POST(request: NextRequest) {
           : 0;
       }
 
-      // Застосовуємо округлення, якщо roundToTen встановлено
-      if (userPayrollData.roundToTen && calculatedAmountUSD > 0) {
-        calculatedAmountUSD = Math.round(calculatedAmountUSD / 10) * 10;
-      }
+      // USD суми не округлюємо - залишаємо точне значення
 
       // Розраховуємо receivedAmountUSD з payments (без урахування поточної виплати)
       let receivedAmountUSD = 0;
@@ -234,7 +288,6 @@ export async function POST(request: NextRequest) {
 
     let previousBalance = 0;
     let previousBalanceUSD = 0;
-    let manualPreviousBalance = 0;
     
     if (previousPayroll) {
       const previousUserData = previousPayroll.users.find((u: any) => {
@@ -251,48 +304,75 @@ export async function POST(request: NextRequest) {
       });
       if (previousUserData) {
         previousBalance = previousUserData.balance || 0;
-        manualPreviousBalance = previousUserData.manualPreviousBalance || 0;
-        
-        // Розраховуємо previousBalanceUSD з попереднього місяця
-        if (previousUserData.salaryUSD && previousUserData.salaryUSD > 0) {
-          let normalizedSalaryType: 'fixed' | 'daily' = 'fixed';
-          if (previousUserData.salaryType) {
-            const salaryTypeStr = String(previousUserData.salaryType).trim().toLowerCase();
-            if (salaryTypeStr === 'daily' || salaryTypeStr === 'fixed') {
-              normalizedSalaryType = salaryTypeStr;
-            }
-          }
-          
-          let calculatedAmountUSD = 0;
-          if (normalizedSalaryType === 'daily') {
-            calculatedAmountUSD = (previousUserData.salaryUSD || 0) * (previousUserData.workedDays || 0);
-          } else {
-            calculatedAmountUSD = previousUserData.salaryUSD > 0 && previousUserData.workingDays > 0 
-              ? (previousUserData.salaryUSD / previousUserData.workingDays) * (previousUserData.workedDays || 0)
-              : 0;
-          }
-          
-          if (previousUserData.roundToTen && calculatedAmountUSD > 0) {
-            calculatedAmountUSD = Math.round(calculatedAmountUSD / 10) * 10;
-          }
-          
-          let receivedAmountUSD = 0;
-          if (previousUserData.payments && Array.isArray(previousUserData.payments)) {
-            receivedAmountUSD = previousUserData.payments.reduce((sum: number, payment: any) => {
-              if (payment.originalCurrency === 'USD' && payment.exchangeRate) {
-                const originalAmount = payment.amount / payment.exchangeRate;
-                return sum + originalAmount;
-              } else if (payment.currency === 'USD') {
-                return sum + payment.amount;
-              }
-              return sum;
-            }, 0);
-          }
-          
-          previousBalanceUSD = calculatedAmountUSD - receivedAmountUSD;
-        }
       }
     }
+
+    // USD-залишок накопичується за всі попередні місяці (як у GET /api/payroll).
+    // Якщо брати тільки попередній місяць, доступний USD баланс буде заниженим,
+    // і частина грн-виплати помилково залишиться на гривневому балансі.
+    const allPreviousPayrolls = await Payroll.find({
+      $or: [
+        { year: { $lt: previousYear } },
+        { year: previousYear, month: { $lte: previousMonth } }
+      ]
+    }).sort({ year: 1, month: 1 }).lean();
+
+    let cumulativeUSDBalance = 0;
+    let cumulativeManualBalance = 0;
+
+    for (const prevPayroll of allPreviousPayrolls) {
+      const prevUserData = prevPayroll.users?.find((pu: any) => {
+        let puId: string;
+        if (!pu.userId) return false;
+        if (typeof pu.userId === 'object' && pu.userId !== null && '_id' in pu.userId) {
+          puId = (pu.userId as any)._id.toString();
+        } else if (pu.userId instanceof mongoose.Types.ObjectId) {
+          puId = pu.userId.toString();
+        } else {
+          puId = String(pu.userId);
+        }
+        return puId.trim() === normalizedUserId;
+      });
+
+      if (prevUserData && prevUserData.salaryUSD && prevUserData.salaryUSD > 0) {
+        let prevNormalizedSalaryType: 'fixed' | 'daily' = 'fixed';
+        if (prevUserData.salaryType) {
+          const prevSalaryTypeStr = String(prevUserData.salaryType).trim().toLowerCase();
+          if (prevSalaryTypeStr === 'daily' || prevSalaryTypeStr === 'fixed') {
+            prevNormalizedSalaryType = prevSalaryTypeStr;
+          }
+        }
+
+        let prevCalculatedAmountUSD = 0;
+        if (prevNormalizedSalaryType === 'daily') {
+          prevCalculatedAmountUSD = (prevUserData.salaryUSD || 0) * (prevUserData.workedDays || 0);
+        } else {
+          prevCalculatedAmountUSD = prevUserData.salaryUSD > 0 && prevUserData.workingDays > 0
+            ? (prevUserData.salaryUSD / prevUserData.workingDays) * (prevUserData.workedDays || 0)
+            : 0;
+        }
+
+        // USD суми не округлюємо - залишаємо точне значення
+
+        let prevReceivedAmountUSD = 0;
+        if (prevUserData.payments && Array.isArray(prevUserData.payments)) {
+          prevReceivedAmountUSD = prevUserData.payments.reduce((sum: number, payment: any) => {
+            if (payment.originalCurrency === 'USD' && payment.exchangeRate) {
+              const originalAmount = payment.amount / payment.exchangeRate;
+              return sum + originalAmount;
+            } else if (payment.currency === 'USD') {
+              return sum + payment.amount;
+            }
+            return sum;
+          }, 0);
+        }
+
+        cumulativeManualBalance += prevUserData.manualPreviousBalance || 0;
+        cumulativeUSDBalance += prevCalculatedAmountUSD - prevReceivedAmountUSD;
+      }
+    }
+
+    previousBalanceUSD = cumulativeUSDBalance + cumulativeManualBalance;
 
     // Ініціалізуємо змінну для нового платежу
     let newPayment: any = null;
@@ -322,16 +402,7 @@ export async function POST(request: NextRequest) {
       console.log('📍 EXECUTING: hasMixedCurrencies === TRUE branch');
       // Для працівників з USD ставкою: розраховуємо тільки грн частину
       // Отримуємо тільки грн виплати (без конвертованих з USD)
-      let receivedUAHAmount = 0;
-      if (userPayroll.payments && Array.isArray(userPayroll.payments)) {
-        receivedUAHAmount = userPayroll.payments.reduce((sum: number, payment: any) => {
-          if (payment.currency === 'UAH' && payment.originalCurrency !== 'USD') {
-            // Рахуємо тільки прямі грн виплати (не ті, що були конвертовані з USD)
-            return sum + payment.amount;
-          }
-          return sum;
-        }, 0);
-      }
+      const receivedUAHAmount = calculateReceivedAmount(userPayroll.payments || []);
       
       // Грн баланс = грн ставка + залишок з попереднього місяця - отримані грн (без конвертованих)
       currentUAHBalance = userPayroll.calculatedAmount + previousBalance - receivedUAHAmount;
@@ -354,11 +425,12 @@ export async function POST(request: NextRequest) {
     } else {
       console.log('📍 EXECUTING: hasMixedCurrencies === FALSE branch');
       // Для працівників тільки з грн ставкою: стара логіка
-      currentUAHBalance = (userPayroll.calculatedAmount + previousBalance) - (userPayroll.receivedAmount || 0);
+      const receivedUAHAmount = calculateReceivedAmount(userPayroll.payments || []);
+      currentUAHBalance = (userPayroll.calculatedAmount + previousBalance) - receivedUAHAmount;
       console.log('Розрахунок грн балансу для працівника з тільки грн ставкою:', {
         calculatedAmount: userPayroll.calculatedAmount,
         previousBalance,
-        receivedAmount: userPayroll.receivedAmount,
+        receivedAmount: receivedUAHAmount,
         currentUAHBalance
       });
     }
@@ -368,116 +440,119 @@ export async function POST(request: NextRequest) {
     let uahAmountToDeduct = 0; // Частина виплати, яка списується з грн балансу
     let usdAmountToDeduct = 0; // Частина виплати, яка списується з USD балансу
     let usdBuyRate = null;
-    
+    let uahCoveredUSD = 0; // USD-еквівалент частини виплати, покритої з UAH балансу
+
+    // Поточні баланси в обох валютах (без урахування поточної виплати)
+    const currentUSDBalanceForPayment = calculateUSDBalance(userPayroll, previousBalanceUSD, userPayroll.manualPreviousBalance || 0);
+    const maxUAHBalance = Math.max(0, currentUAHBalance);
+    const maxUSDBalance = Math.max(0, currentUSDBalanceForPayment);
+
     if (finalCurrency === 'USD') {
-      // Якщо виплата в USD, завжди записуємо її як USD виплату
-      // Списуємо з USD балансу (не більше ніж є, якщо баланс позитивний)
       if (hasMixedCurrencies) {
-        // Розраховуємо поточний USD баланс (без урахування поточної виплати)
-        const currentUSDBalance = calculateUSDBalance(userPayroll, previousBalanceUSD, manualPreviousBalance);
-        // Списуємо з USD балансу (не більше ніж є, якщо баланс позитивний)
-        // Але завжди записуємо виплату, навіть якщо баланс від'ємний
-        usdAmountToDeduct = currentUSDBalance > 0 
-          ? Math.min(paymentAmount, currentUSDBalance)
-          : paymentAmount; // Якщо баланс від'ємний, все одно записуємо виплату
+        console.log('Обробка USD виплати для працівника зі змішаними ставками:', {
+          paymentAmount,
+          currentUSDBalance: currentUSDBalanceForPayment,
+          currentUAHBalance,
+          currency: finalCurrency
+        });
+
+        if (paymentAmount <= currentUSDBalanceForPayment) {
+          // USD балансу достатньо - списуємо всю суму з USD
+          usdAmountToDeduct = paymentAmount;
+        } else {
+          // USD балансу недостатньо - списуємо весь доступний USD,
+          // решту беремо з UAH за курсом Продаж (не більше наявного UAH балансу).
+          // Непокритий залишок іде у від'ємний USD баланс.
+          const remainderUSD = paymentAmount - maxUSDBalance;
+          const usdSellRate = await getUSDSellRate(paymentDateObj);
+
+          if ((!usdSellRate || usdSellRate <= 0) || maxUAHBalance <= 0.01) {
+            // Немає можливості конвертувати в UAH - вся сума йде в USD (від'ємний баланс)
+            usdAmountToDeduct = paymentAmount;
+          } else {
+            const requiredUAH = remainderUSD * usdSellRate;
+            const uahTaken = Math.min(requiredUAH, maxUAHBalance);
+            uahCoveredUSD = uahTaken / usdSellRate;
+
+            console.log('USD баланс недостатній, списання з UAH за курсом Продаж:', {
+              availableUSD: maxUSDBalance,
+              remainderUSD,
+              usdSellRate,
+              requiredUAH,
+              uahTaken,
+              uahCoveredUSD
+            });
+
+            uahAmountToDeduct = uahTaken;
+            usdAmountToDeduct = paymentAmount - uahCoveredUSD;
+          }
+        }
       } else {
         // Якщо немає USD ставки, просто записуємо виплату в USD
         usdAmountToDeduct = paymentAmount;
       }
     } else if (finalCurrency === 'UAH' && hasMixedCurrencies) {
-      // Якщо виплата в грн і працівник має ставку в USD, спочатку списуємо з грн балансу, потім з USD
-      console.log('Обробка грн виплати для працівника зі змішаними ставками:', {
-        paymentAmount,
-        currentUAHBalance,
-        userHasUSDBalance: hasMixedCurrencies,
-        salaryUSD: userPayroll.salaryUSD,
-        calculatedAmountUSD: userPayroll.calculatedAmountUSD
-      });
-      
-      // Спочатку списуємо з грн балансу (не більше ніж є)
-      uahAmountToDeduct = Math.min(paymentAmount, Math.max(0, currentUAHBalance));
-      
-      console.log('🔢 UAH amount calculation in mixed branch:', {
-        paymentAmount,
-        currentUAHBalance,
-        uahAmountToDeduct,
-        willCreateUAHPayment: uahAmountToDeduct > 0
-      });
-      
-      // Розраховуємо залишок виплати, який потрібно списати з USD балансу
-      const remainingUAH = paymentAmount - uahAmountToDeduct;
-      
-      console.log('Розподіл виплати:', {
-        totalPayment: paymentAmount,
-        uahPart: uahAmountToDeduct,
-        remainingForUSD: remainingUAH
-      });
-      
-      if (remainingUAH > 0.01) { // Якщо є залишок після списання з грн
-        // Розраховуємо поточний USD баланс (без урахування поточної виплати)
-        const currentUSDBalance = calculateUSDBalance(userPayroll, previousBalanceUSD, manualPreviousBalance);
-        
-        console.log('Перевірка USD балансу для залишку:', {
-          remainingUAH,
-          currentUSDBalance,
-          willConvertToUSD: currentUSDBalance > 0
-        });
-        
-        if (currentUSDBalance > 0) {
-          // Отримуємо курс купівлі USD на дату виплати
-          // ВАЖЛИВО: завжди отримуємо курс з API на дату виплати, не використовуємо exchangeRate з фронтенду
-          usdBuyRate = await getUSDBuyRate(paymentDateObj);
-          
-          // Якщо курс не знайдено в API, логуємо помилку
-          if (!usdBuyRate || usdBuyRate <= 0) {
-            console.error('Курс USD на дату виплати не знайдено:', {
-              paymentDate: paymentDateObj.toISOString(),
-              paymentDateStr: paymentDateObj.toISOString().split('T')[0],
-              exchangeRateFromFrontend: exchangeRate
-            });
-            // Не списуємо з USD балансу, якщо курс не знайдено
-            // Залишок виплати залишиться несплаченим
-          } else {
-            // Конвертуємо залишок виплати в USD
-            const requiredUSD = remainingUAH / usdBuyRate;
-            
-            console.log('Конвертація залишку в USD:', {
-              remainingUAH,
-              usdBuyRate,
-              requiredUSD,
-              maxDeductible: Math.min(requiredUSD, currentUSDBalance)
-            });
-            
-            // Списуємо з USD балансу (не більше ніж є)
-            usdAmountToDeduct = Math.min(requiredUSD, currentUSDBalance);
-            
-            // ВАЖЛИВО: Розраховуємо скільки грн було використано для конвертації
-            const uahUsedForUSD = usdAmountToDeduct * usdBuyRate;
-            
-            // Оновлюємо суми:
-            // uahAmountToDeduct залишається як є (списано з грн балансу)
-            // Але потрібно додати залишок грн після конвертації
-            const remainingUAHAfterUSD = remainingUAH - uahUsedForUSD;
-            
-            console.log('Розрахунок після конвертації:', {
-              originalRemaining: remainingUAH,
-              usdAmountToDeduct,
-              uahUsedForUSD,
-              remainingUAHAfterUSD,
-              finalUAHPayment: uahAmountToDeduct + remainingUAHAfterUSD
-            });
-            
-            // Додаємо залишок до гривневої виплати
-            if (remainingUAHAfterUSD > 0.01) {
-              uahAmountToDeduct += remainingUAHAfterUSD;
-              console.log('Додано залишок до грн виплати:', remainingUAHAfterUSD);
-            }
-          }
+      // Користувач тільки з USD ставкою (немає UAH нарахувань і залишку) -
+      // конвертуємо всю UAH виплату в USD за курсом Купівля
+      const hasUAHAccruals = (userPayroll.salary && userPayroll.salary > 0) ||
+                             (userPayroll.calculatedAmount && userPayroll.calculatedAmount > 0);
+      const hasOnlyUSDSalary = !hasUAHAccruals && maxUAHBalance <= 0.01;
+
+      if (hasOnlyUSDSalary) {
+        console.log('Користувач тільки з USD ставкою, конвертуємо UAH в USD');
+        usdBuyRate = await getUSDBuyRate(paymentDateObj);
+        if (!usdBuyRate || usdBuyRate <= 0) {
+          console.error('Курс USD (купівля) не знайдено для конвертації UAH → USD');
+          uahAmountToDeduct = paymentAmount; // Fallback: списуємо як UAH
         } else {
-          console.log('USD баланс відсутній або від\'ємний, залишок не конвертується');
-          // Якщо USD баланс відсутній, весь залишок додається до грн виплати
-          uahAmountToDeduct += remainingUAH;
-          console.log('Весь залишок додано до грн виплати:', remainingUAH);
+          usdAmountToDeduct = paymentAmount / usdBuyRate;
+          console.log('Конвертовано UAH в USD за курсом Купівля:', {
+            paymentAmount,
+            usdBuyRate,
+            usdAmountToDeduct
+          });
+        }
+      } else if (paymentAmount <= currentUAHBalance) {
+        // UAH балансу достатньо - списуємо всю суму з UAH
+        uahAmountToDeduct = paymentAmount;
+      } else {
+        // UAH балансу недостатньо - списуємо весь доступний UAH,
+        // решту беремо з USD за курсом Купівля (не більше наявного USD балансу).
+        // Непокритий залишок іде у від'ємний UAH баланс.
+        console.log('Обробка грн виплати для працівника зі змішаними ставками:', {
+          paymentAmount,
+          currentUAHBalance,
+          maxUSDBalance,
+          salaryUSD: userPayroll.salaryUSD,
+          calculatedAmountUSD: userPayroll.calculatedAmountUSD
+        });
+
+        const remainderUAH = paymentAmount - maxUAHBalance;
+        usdBuyRate = await getUSDBuyRate(paymentDateObj);
+
+        if (!usdBuyRate || usdBuyRate <= 0) {
+          console.error('Курс USD (купівля) на дату виплати не знайдено:', {
+            paymentDate: paymentDateObj.toISOString(),
+            exchangeRateFromFrontend: exchangeRate
+          });
+          // Fallback: списуємо всю суму з UAH (баланс піде у мінус)
+          uahAmountToDeduct = paymentAmount;
+        } else {
+          const requiredUSD = remainderUAH / usdBuyRate;
+          const usdTaken = Math.min(requiredUSD, maxUSDBalance);
+          const usdCoveredUAH = usdTaken * usdBuyRate;
+
+          console.log('UAH баланс недостатній, списання з USD за курсом Купівля:', {
+            availableUAH: maxUAHBalance,
+            remainderUAH,
+            usdBuyRate,
+            requiredUSD,
+            usdTaken,
+            usdCoveredUAH
+          });
+
+          uahAmountToDeduct = paymentAmount - usdCoveredUAH;
+          usdAmountToDeduct = usdTaken;
         }
       }
     } else if (finalCurrency === 'UAH') {
@@ -508,16 +583,19 @@ export async function POST(request: NextRequest) {
       return Math.round(amount / 10) * 10;
     };
     
-    // Додаємо запис про виплату в грн (якщо є частина, яка списується з грн балансу)
+    // Додаємо запис про виплату в грн (тільки для UAH виплат).
+    // Для USD виплат UAH-частина створюється окремо нижче з isAutoDeducted.
     console.log('🔍 Before UAH payment check:', {
       uahAmountToDeduct,
-      condition: uahAmountToDeduct > 0
+      condition: uahAmountToDeduct > 0 && finalCurrency === 'UAH'
     });
-    
-    if (uahAmountToDeduct > 0) {
+
+    if (uahAmountToDeduct > 0 && finalCurrency === 'UAH') {
       console.log('📍 Entering UAH payment branch:', { uahAmountToDeduct });
-      // Округлюємо гривневу суму до кратних 10
-      const roundedUahAmount = roundToTen(uahAmountToDeduct);
+      // Округлюємо гривневу суму до кратних 10 тільки для цілих UAH виплат.
+      // Для розділених виплат (є USD частина) зберігаємо точну суму,
+      // щоб баланс рахувався без похибки.
+      const roundedUahAmount = usdAmountToDeduct > 0 ? uahAmountToDeduct : roundToTen(uahAmountToDeduct);
       
       const uahPaymentRecord: any = {
         amount: roundedUahAmount,
@@ -566,9 +644,11 @@ export async function POST(request: NextRequest) {
     // Додаємо запис про виплату в USD
     // Якщо виплата в USD, завжди створюємо запис з currency: 'USD'
     if (finalCurrency === 'USD') {
-      console.log('📍 Entering USD payment branch:', { finalCurrency, paymentAmount });
+      console.log('📍 Entering USD payment branch:', { finalCurrency, paymentAmount, usdAmountToDeduct, uahAmountToDeduct });
+      
+      // Створюємо USD виплату
       const usdPaymentRecord: any = {
-        amount: paymentAmount,
+        amount: usdAmountToDeduct,
         paymentDate: paymentDateObj,
         currency: 'USD',
         period: { 
@@ -577,6 +657,9 @@ export async function POST(request: NextRequest) {
         },
         createdAt: new Date()
       };
+      
+      // USD запис є основним платежем - не маркуємо його як isAutoDeducted.
+      // UAH-частина (якщо є) створюється окремим записом нижче.
       
       // ВАЖЛИВО: Зберігаємо курс обміну ТІЛЬКИ якщо виплата була в грн, але знімалася з USD
       // Якщо originalCurrency === 'USD', це означає що виплата була в грн, але знімалася з USD балансу
@@ -608,12 +691,14 @@ export async function POST(request: NextRequest) {
           usdPaymentRecord.exchangeRate = rateToUse;
         }
       } else {
-        // Пряма виплата в USD - НЕ зберігаємо курс обміну
-        console.log('Пряма виплата в USD - курс не зберігається:', {
-          date: paymentDateObj.toISOString().split('T')[0],
-          amount: paymentAmount,
-          originalCurrency: originalCurrency || 'не вказано'
-        });
+        // Пряма виплата в USD - НЕ зберігаємо курс обміну (крім випадку з конвертацією з UAH)
+        if (!usdPaymentRecord.exchangeRate) {
+          console.log('Пряма виплата в USD - курс не зберігається:', {
+            date: paymentDateObj.toISOString().split('T')[0],
+            amount: usdAmountToDeduct,
+            originalCurrency: originalCurrency || 'не вказано'
+          });
+        }
       }
 
       if (comment) {
@@ -633,6 +718,47 @@ export async function POST(request: NextRequest) {
         amount: newPayment.amount,
         currency: newPayment.currency
       });
+      
+      // Якщо частина виплати була взята з UAH балансу, створюємо додатковий UAH запис.
+      // Сума точна (без округлення), щоб баланс рахувався без похибки.
+      if (uahAmountToDeduct > 0) {
+        console.log('📍 Entering UAH deduction branch for USD payment:', { uahAmountToDeduct });
+
+        const uahPaymentRecord: any = {
+          amount: uahAmountToDeduct,
+          paymentDate: paymentDateObj,
+          currency: 'UAH',
+          period: {
+            year: paymentYear,
+            month: paymentMonth
+          },
+          createdAt: new Date(),
+          isAutoDeducted: true, // Позначка що це автоматичне списання
+          relatedUsdPayment: uahCoveredUSD // USD-еквівалент суми, конвертованої з UAH
+        };
+
+        // Зберігаємо курс Продаж, який використовувався
+        const usdSellRate = await getUSDSellRate(paymentDateObj);
+        if (usdSellRate && usdSellRate > 0) {
+          uahPaymentRecord.exchangeRate = usdSellRate;
+          uahPaymentRecord.rateType = 'sell';
+        }
+
+        if (comment) {
+          uahPaymentRecord.comment = comment;
+        }
+
+        userPayroll.payments.push(uahPaymentRecord);
+        userPayroll.receivedAmount = (userPayroll.receivedAmount || 0) + uahAmountToDeduct;
+
+        console.log('Створено UAH виплату як доповнення до USD:', {
+          amount: uahAmountToDeduct,
+          currency: 'UAH',
+          isAutoDeducted: uahPaymentRecord.isAutoDeducted,
+          relatedUsdPayment: uahPaymentRecord.relatedUsdPayment,
+          exchangeRate: uahPaymentRecord.exchangeRate
+        });
+      }
     } else if (usdAmountToDeduct > 0 && finalCurrency === 'UAH') {
       console.log('📍 Entering mixed payment branch (UAH with USD deduction):', { 
         usdAmountToDeduct, 
@@ -663,7 +789,8 @@ export async function POST(request: NextRequest) {
           createdAt: new Date(),
           isAutoDeducted: true, // Позначка що це автоматичне списання
           relatedUahPayment: uahAmountConverted, // Сума в грн, яка була конвертована в USD
-          exchangeRate: usdBuyRate // Курс, за яким було конвертовано (з API на дату виплати)
+          exchangeRate: usdBuyRate, // Курс, за яким було конвертовано (з API на дату виплати)
+          rateType: 'buy' // Тип курсу: 'buy' для конвертації UAH → USD
         };
         
         if (comment) {
@@ -686,12 +813,13 @@ export async function POST(request: NextRequest) {
         });
         
         // Логування для діагностики
-        console.log('Створено USD виплату з автоматичним списанням:', {
+        console.log('Створено USD виплату з автоматичним списанням (курс Купівля):', {
           amount: usdAmountToDeduct,
           currency: 'USD',
           isAutoDeducted: usdPaymentRecord.isAutoDeducted,
           relatedUahPayment: usdPaymentRecord.relatedUahPayment,
           exchangeRate: usdPaymentRecord.exchangeRate,
+          rateType: usdPaymentRecord.rateType,
           paymentDate: paymentDateObj.toISOString()
         });
       }

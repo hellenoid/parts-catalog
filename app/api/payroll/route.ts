@@ -23,6 +23,30 @@ function getWorkingDays(year: number, month: number, upToDay?: number): number {
   return workingDays;
 }
 
+// Рахуємо тільки ті виплати, які списуються з UAH балансу.
+// Виплати з originalCurrency === 'USD' належать до USD балансу.
+// Виплати з isAutoDeducted === true та relatedUsdPayment - це UAH частина USD виплати.
+function calculateUahReceivedAmount(payments: any[] | undefined): number {
+  if (!payments || !Array.isArray(payments)) {
+    return 0;
+  }
+
+  return payments.reduce((sum, payment) => {
+    const paymentCurrency = payment.currency || 'UAH';
+    const originalCurrency = (payment as any).originalCurrency;
+    const isAutoDeducted = (payment as any).isAutoDeducted === true;
+    const relatedUsdPayment = (payment as any).relatedUsdPayment;
+
+    if (paymentCurrency === 'UAH' && originalCurrency !== 'USD') {
+      // Рахуємо якщо це пряма UAH виплата або UAH частина USD виплати
+      if (!isAutoDeducted || relatedUsdPayment) {
+        return sum + (parseFloat(String(payment.amount)) || 0);
+      }
+    }
+    return sum;
+  }, 0);
+}
+
 // GET - отримати всі зарплатні відомості або конкретну за рік/місяць
 export async function GET(request: NextRequest) {
   try {
@@ -199,9 +223,7 @@ export async function GET(request: NextRequest) {
                   : 0;
               }
               
-              if (prevUserData.roundToTen && prevCalculatedAmountUSD > 0) {
-                prevCalculatedAmountUSD = Math.round(prevCalculatedAmountUSD / 10) * 10;
-              }
+              // USD суми не округлюємо - залишаємо точне значення
               
               // Розраховуємо receivedAmountUSD
               let prevReceivedAmountUSD = 0;
@@ -308,8 +330,9 @@ export async function GET(request: NextRequest) {
           }
           
           // Перераховуємо баланс з урахуванням актуального previousBalance та перерахованого calculatedAmount
+          const receivedAmount = calculateUahReceivedAmount(u.payments);
           let totalAmount = recalculatedAmount + previousBalance;
-          let recalculatedBalance = totalAmount - (u.receivedAmount || 0);
+          let recalculatedBalance = totalAmount - receivedAmount;
           
           // Розраховуємо USD суми для поточного місяця
           let calculatedAmountUSD = 0;
@@ -326,10 +349,8 @@ export async function GET(request: NextRequest) {
                 : 0;
             }
             
-            // Застосовуємо округлення, якщо roundToTen встановлено
-            if (roundToTen && calculatedAmountUSD > 0) {
-              calculatedAmountUSD = Math.round(calculatedAmountUSD / 10) * 10;
-            }
+            // USD суми не округлюємо - залишаємо точне значення
+            // Округлення до 10 застосовується тільки для UAH
             
             // Розраховуємо receivedAmountUSD з payments
             if (u.payments && Array.isArray(u.payments)) {
@@ -381,6 +402,7 @@ export async function GET(request: NextRequest) {
             workedDays: recalculatedWorkedDays,
             absentDays: recalculatedAbsentDays,
             calculatedAmount: recalculatedAmount, // Використовуємо перерахований calculatedAmount
+            receivedAmount, // Використовуємо перерахований receivedAmount
             balance: recalculatedBalance, // Використовуємо перерахований баланс
             calculatedAmountUSD, // USD нараховано
             balanceUSD, // USD баланс
@@ -425,9 +447,10 @@ export async function GET(request: NextRequest) {
               return uId.trim() === dbUId.trim();
             });
             
-            // Оновлюємо баланс, calculatedAmount, workedDays та absentDays, якщо вони відрізняються
+            // Оновлюємо баланс, calculatedAmount, receivedAmount, workedDays та absentDays, якщо вони відрізняються
             const balanceDiff = Math.abs((dbUser.balance || 0) - u.balance);
             const calculatedAmountDiff = Math.abs((dbUser.calculatedAmount || 0) - u.calculatedAmount);
+            const receivedAmountDiff = Math.abs((dbUser.receivedAmount || 0) - (u.receivedAmount || 0));
             const workedDaysDiff = Math.abs((dbUser.workedDays || 0) - u.workedDays);
             const absentDaysDiff = Math.abs((dbUser.absentDays || 0) - u.absentDays);
 
@@ -441,13 +464,15 @@ export async function GET(request: NextRequest) {
               });
             }
 
-            if (balanceDiff > 0.01 || calculatedAmountDiff > 0.01 || workedDaysDiff > 0.01 || absentDaysDiff > 0.01) {
+            if (balanceDiff > 0.01 || calculatedAmountDiff > 0.01 || receivedAmountDiff > 0.01 || workedDaysDiff > 0.01 || absentDaysDiff > 0.01) {
               console.log('GET: Оновлюємо дані в базі для користувача:', {
                 userName: u.userName || 'невідомо',
                 oldBalance: dbUser.balance,
                 newBalance: u.balance,
                 oldCalculatedAmount: dbUser.calculatedAmount,
                 newCalculatedAmount: u.calculatedAmount,
+                oldReceivedAmount: dbUser.receivedAmount,
+                newReceivedAmount: u.receivedAmount,
                 oldWorkedDays: dbUser.workedDays,
                 newWorkedDays: u.workedDays,
                 oldAbsentDays: dbUser.absentDays,
@@ -456,6 +481,7 @@ export async function GET(request: NextRequest) {
 
               dbUser.balance = u.balance;
               dbUser.calculatedAmount = u.calculatedAmount;
+              dbUser.receivedAmount = u.receivedAmount;
               dbUser.workedDays = u.workedDays;
               dbUser.absentDays = u.absentDays;
               needsUpdate = true;

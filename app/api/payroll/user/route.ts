@@ -174,9 +174,7 @@ export async function GET(request: NextRequest) {
               : 0;
           }
           
-          if (prevUserData.roundToTen && prevCalculatedAmountUSD > 0) {
-            prevCalculatedAmountUSD = Math.round(prevCalculatedAmountUSD / 10) * 10;
-          }
+          // USD суми не округлюємо - залишаємо точне значення
           
           // Розраховуємо receivedAmountUSD
           let prevReceivedAmountUSD = 0;
@@ -244,11 +242,8 @@ export async function GET(request: NextRequest) {
             : 0;
         }
         
-        // Застосовуємо округлення, якщо roundToTen встановлено
-        const roundToTen = userPayroll.roundToTen !== undefined ? Boolean(userPayroll.roundToTen) : false;
-        if (roundToTen && calculatedAmountUSD > 0) {
-          calculatedAmountUSD = Math.round(calculatedAmountUSD / 10) * 10;
-        }
+        // USD суми не округлюємо - залишаємо точне значення
+        // Округлення до 10 застосовується тільки для UAH
         
         // Розраховуємо receivedAmountUSD з payments
         let receivedAmountUSD = 0;
@@ -475,9 +470,7 @@ export async function GET(request: NextRequest) {
               : 0;
           }
           
-          if (prevUserData.roundToTen && prevCalculatedAmountUSD > 0) {
-            prevCalculatedAmountUSD = Math.round(prevCalculatedAmountUSD / 10) * 10;
-          }
+          // USD суми не округлюємо - залишаємо точне значення
           
           // Розраховуємо receivedAmountUSD
           let prevReceivedAmountUSD = 0;
@@ -545,11 +538,8 @@ export async function GET(request: NextRequest) {
           : 0;
       }
       
-      // Застосовуємо округлення, якщо roundToTen встановлено
-      const roundToTen = userPayroll.roundToTen !== undefined ? Boolean(userPayroll.roundToTen) : false;
-      if (roundToTen && calculatedAmountUSD > 0) {
-        calculatedAmountUSD = Math.round(calculatedAmountUSD / 10) * 10;
-      }
+      // USD суми не округлюємо - залишаємо точне значення
+      // Округлення до 10 застосовується тільки для UAH
       
       // Розраховуємо receivedAmountUSD з payments
       let receivedAmountUSD = 0;

@@ -562,13 +562,36 @@ function PayrollPageContent() {
   const currentMonth = getCurrentMonth();
 
   /** Період ще не настав (майбутній рік/місяць) */
-  const isFuturePeriod = (year: number, month: number) =>
-    year > currentYear || (year === currentYear && month > currentMonth);
+  const isFuturePeriod = (year: number, month: number) => {
+    // Якщо рік майбутній - завжди майбутній
+    if (year > currentYear) return true;
+    // Якщо рік минулий - ніколи не майбутній
+    if (year < currentYear) return false;
+    // Якщо рік поточний, перевіряємо місяць
+    if (month > currentMonth) {
+      // Обчислюємо дату початку наступного місяця
+      const nextMonthDate = new Date(currentYear, currentMonth, 1); // currentMonth вже +1, тому це наступний місяць
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const diffDays = Math.ceil((nextMonthDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      // Якщо до настання наступного місяця залишається ≤3 дні, дозволяємо вибір
+      return diffDays > 3;
+    }
+    return false;
+  };
 
-  /** Можна відкрити період: не майбутній і (є дані або це поточний місяць для заповнення) */
+  /** Можна відкрити період: не майбутній і (є дані або це поточний/наступний місяць для заповнення) */
   const isPeriodSelectable = (year: number, month: number) => {
     if (isFuturePeriod(year, month)) return false;
     if (year === currentYear && month === currentMonth) return true;
+    // Якщо це наступний місяць і до нього ≤3 дні - дозволяємо вибір навіть без даних
+    if (year === currentYear && month === currentMonth + 1) {
+      const nextMonthDate = new Date(currentYear, currentMonth, 1); // currentMonth вже +1, тому це наступний місяць
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const diffDays = Math.ceil((nextMonthDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      if (diffDays <= 3) return true;
+    }
     const monthsForYear = yearMonths[year] || [];
     return monthsForYear.includes(month);
   };
@@ -1233,27 +1256,29 @@ function PayrollPageContent() {
     // Визначаємо, чи це працівник з відсотком
     const isPercentageUser = !('salaryType' in paymentUser);
     
-    // Для працівників з відсотком: завантажуємо курс для UAH виплат
-    // Для працівників на ставці: завантажуємо курс для USD виплат
-    const targetCurrency = isPercentageUser ? 'UAH' : 'USD';
-    const paymentsWithTargetCurrency = multiplePayments.filter(p => p.currency === targetCurrency && p.date);
+    // Для працівників з відсотком: завантажуємо курс для UAH виплат (конвертація UAH → USD)
+    // Для працівників на ставці: курс НЕ потрібен, API саме визначить конвертацію
+    const targetCurrency = isPercentageUser ? 'UAH' : null;
+    const paymentsWithTargetCurrency = targetCurrency ? multiplePayments.filter(p => p.currency === targetCurrency && p.date) : [];
     
-    // Визначаємо тип курсу: для працівників з відсотком - купівля (buy), для працівників на ставці - продаж (sell)
-    const rateType = isPercentageUser ? 'buy' : 'sell';
+    // Визначаємо тип курсу: для працівників з відсотком - купівля (buy)
+    const rateType = isPercentageUser ? 'buy' : null;
     
     // Для кожної такої виплати завантажуємо курс на її дату
-    paymentsWithTargetCurrency.forEach(async (payment) => {
-      if (payment.date) {
-        const rate = await getExchangeRateForDate(payment.date, rateType);
-        if (rate && rate > 0) {
-          // Оновлюємо курс, якщо він ще не встановлений або відрізняється
-          const currentRate = parseFloat(exchangeRate) || 0;
-          if (Math.abs(currentRate - rate) > 0.01) {
-            setExchangeRate(rate.toFixed(2));
+    if (rateType) {
+      paymentsWithTargetCurrency.forEach(async (payment) => {
+        if (payment.date) {
+          const rate = await getExchangeRateForDate(payment.date, rateType);
+          if (rate && rate > 0) {
+            // Оновлюємо курс, якщо він ще не встановлений або відрізняється
+            const currentRate = parseFloat(exchangeRate) || 0;
+            if (Math.abs(currentRate - rate) > 0.01) {
+              setExchangeRate(rate.toFixed(2));
+            }
           }
         }
-      }
-    });
+      });
+    }
   }, [multiplePayments, paymentDialogOpen, paymentUser]);
 
   // Завжди перераховуємо workedDays та absentDays на основі markedDates при відкритті календаря
@@ -1681,8 +1706,8 @@ function PayrollPageContent() {
               absentDays: recalculatedAbsentDays,
               calculatedAmountUSD: u.calculatedAmountUSD || 0, // Зберігаємо розраховану USD суму
               previousBalanceUSD: u.previousBalanceUSD ?? 0, // Зберігаємо USD баланс з попереднього місяця
-              // Перераховуємо receivedAmount з платежів для консистентності
-              receivedAmount: calculateReceivedAmount(u.payments || [])
+              // Браємо receivedAmount з API, бо локальний перерахунок не враховує валюту виплат
+              receivedAmount: u.receivedAmount ?? calculateReceivedAmount(u.payments || [])
             };
           });
 
@@ -1712,8 +1737,10 @@ function PayrollPageContent() {
             calculatedAmount: u.calculatedAmount !== undefined && u.calculatedAmount !== null
               ? parseFloat(String(u.calculatedAmount)) || 0
               : 0,
-            // Перераховуємо receivedAmount з платежів для консистентності
-            receivedAmount: calculateReceivedAmount(u.payments || []),
+            // Браємо receivedAmount з API, бо локальний перерахунок не враховує валюту виплат
+            receivedAmount: u.receivedAmount !== undefined && u.receivedAmount !== null
+              ? parseFloat(String(u.receivedAmount)) || 0
+              : calculateReceivedAmount(u.payments || []),
             balance: u.balance !== undefined && u.balance !== null
               ? parseFloat(String(u.balance)) || 0
               : 0,
@@ -2896,8 +2923,8 @@ function PayrollPageContent() {
             return {
               ...u,
               salaryType: normalizedSalaryType,
-              // Перераховуємо receivedAmount з платежів для консистентності
-              receivedAmount: calculateReceivedAmount(u.payments || [])
+              // Браємо receivedAmount з API, бо локальний перерахунок не враховує валюту виплат
+              receivedAmount: u.receivedAmount ?? calculateReceivedAmount(u.payments || [])
             };
           });
           
@@ -3019,16 +3046,22 @@ function PayrollPageContent() {
             // originalCurrency залишається undefined (пряма виплата в USD)
           }
         } else {
-          // Для працівників на ставці - стандартна логіка
-          if (payment.currency === 'USD' && rate > 0) {
-            // Конвертуємо USD в UAH за курсом
-            amountToSend = parseFloat(payment.amount) * rate;
+          // Для працівників на ставці - нова логіка валютних виплат
+          // API саме визначить, з якого балансу списувати і чи потрібна конвертація
+          if (payment.currency === 'USD') {
+            // Виплата в USD - відправляємо як є, API вирішить:
+            // - якщо USD баланс достатній → списує з USD
+            // - якщо USD баланс недостатній → списує доступний USD, решту з UAH за курсом Продаж
+            finalCurrency = 'USD';
+            amountToSend = parseFloat(payment.amount);
+            // originalCurrency залишається undefined (пряма виплата в USD)
+          } else if (payment.currency === 'UAH') {
+            // Виплата в UAH - відправляємо як є, API вирішить:
+            // - якщо UAH баланс достатній → списує з UAH
+            // - якщо UAH баланс недостатній → списує доступний UAH, решту з USD за курсом Купівля
             finalCurrency = 'UAH';
-            exchangeRateToSend = rate;
-            // originalCurrency залишається undefined (це конвертація USD → UAH, не знімання з USD)
-          } else if (payment.currency === 'UAH' && finalCurrency === 'USD') {
-            // Виплата була в грн, але знімається з USD балансу
-            originalCurrencyToSend = 'USD';
+            amountToSend = parseFloat(payment.amount);
+            // originalCurrency залишається undefined
           }
         }
         
@@ -3159,15 +3192,23 @@ function PayrollPageContent() {
                         }
                       };
                       
-                      const updatedPayments = [...user.payments, newPayment].sort((a, b) => 
+                      const updatedPayments = [...user.payments, newPayment].sort((a, b) =>
                         new Date(a.paymentDate).getTime() - new Date(b.paymentDate).getTime()
                       );
-                      
+
+                      // Грн баланс змінюємо тільки для UAH виплат.
+                      // Для USD виплат USD баланс перераховується з payments,
+                      // а точні значення прийдуть з GET /api/payroll.
+                      const isUsdPayment = finalCurrency === 'USD';
+
                       return {
                         ...user,
                         payments: updatedPayments,
-                        receivedAmount: user.receivedAmount + amountToSend,
-                        balance: user.balance - amountToSend
+                        receivedAmount: isUsdPayment ? user.receivedAmount : user.receivedAmount + amountToSend,
+                        balance: isUsdPayment ? user.balance : user.balance - amountToSend,
+                        ...(isUsdPayment && user.balanceUSD !== undefined
+                          ? { balanceUSD: (user.balanceUSD || 0) - amountToSend }
+                          : {})
                       };
                     }
                     return user;
@@ -3222,8 +3263,15 @@ function PayrollPageContent() {
       } // Кінець циклу for
         
       if (addedCount > 0) {
-        showNotification(`Додано ${addedCount} ${addedCount === 1 ? 'запис' : addedCount < 5 ? 'записи' : 'записів'} про отримання коштів`, 'success');
-        
+        // Перезавантажуємо відомість через GET /api/payroll, бо локальне оновлення
+        // не враховує розділені виплати (USD + UAH) та перераховані баланси
+        await fetchPayroll({ silent: true, skipEarningsSync: true });
+
+        // Для однієї виплати повідомлення вже показано в циклі ("Виплату успішно додано")
+        if (addedCount > 1) {
+          showNotification(`Додано ${addedCount} ${addedCount < 5 ? 'записи' : 'записів'} про отримання коштів`, 'success');
+        }
+
         // Сповіщаємо профіль про оновлення даних при додаванні виплат
         if (typeof window !== 'undefined') {
           notifyPayrollDataUpdated(selectedYear, selectedMonth);
@@ -3440,21 +3488,30 @@ function PayrollPageContent() {
                   
                   if (userUserId === userId) {
                     const deletedPayment = user.payments.find(p => String(p._id || '') === paymentId);
-                    const deletedAmount = deletedPayment?.amount || 0;
                     const updatedPayments = user.payments.filter(p => String(p._id || '') !== paymentId);
-                    
+                    const updatedUser = { ...user, payments: updatedPayments };
+                    const newReceivedAmount = calculateUahReceivedAmount(updatedUser);
+                    const receivedDiff = (user.receivedAmount || 0) - newReceivedAmount;
+                    const usdBalanceDiff =
+                      deletedPayment?.currency === 'USD' && (deletedPayment as any)?.originalCurrency !== 'USD'
+                        ? (deletedPayment?.amount || 0)
+                        : 0;
+
                     return {
                       ...user,
                       payments: updatedPayments,
-                      receivedAmount: user.receivedAmount - deletedAmount,
-                      balance: user.balance + deletedAmount
+                      receivedAmount: newReceivedAmount,
+                      balance: (user.balance || 0) + receivedDiff,
+                      ...(user.balanceUSD !== undefined
+                        ? { balanceUSD: (user.balanceUSD || 0) + usdBalanceDiff }
+                        : {})
                     };
                   }
                   return user;
                 })
               };
             });
-            
+
             setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
             showNotification('Запис про отримання коштів видалено', 'success');
           } else {
@@ -3465,9 +3522,9 @@ function PayrollPageContent() {
             });
 
             if (response.ok) {
-              const data = await response.json();
+              await response.json();
               setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
-              
+
               // Оновлюємо локальний стан миттєво
               setPayroll(prev => {
                 if (!prev) return prev;
@@ -3481,7 +3538,7 @@ function PayrollPageContent() {
                     } else {
                       userUserId = String(user.userId || '');
                     }
-                    
+
                     if (userUserId === userId) {
                       const updatedPayments = user.payments.filter(p => {
                         const paymentIdStr = typeof p._id === 'object' && p._id !== null && '_id' in p._id
@@ -3495,15 +3552,22 @@ function PayrollPageContent() {
                           : String(p._id || '');
                         return paymentIdStr === paymentId;
                       });
-                      const deletedAmount = deletedPayment?.amount || 0;
-                      const newReceivedAmount = user.receivedAmount - deletedAmount;
-                      const newBalance = user.balance + deletedAmount;
-                      
+                      const updatedUser = { ...user, payments: updatedPayments };
+                      const newReceivedAmount = calculateUahReceivedAmount(updatedUser);
+                      const receivedDiff = (user.receivedAmount || 0) - newReceivedAmount;
+                      const usdBalanceDiff =
+                        deletedPayment?.currency === 'USD' && (deletedPayment as any)?.originalCurrency !== 'USD'
+                          ? (deletedPayment?.amount || 0)
+                          : 0;
+
                       return {
                         ...user,
                         payments: updatedPayments,
                         receivedAmount: newReceivedAmount,
-                        balance: newBalance
+                        balance: (user.balance || 0) + receivedDiff,
+                        ...(user.balanceUSD !== undefined
+                          ? { balanceUSD: (user.balanceUSD || 0) + usdBalanceDiff }
+                          : {})
                       };
                     }
                     return user;
@@ -3511,11 +3575,11 @@ function PayrollPageContent() {
                 };
               });
               
-              // Оновлюємо дані з сервера, якщо вони повернуті
-              if (data.payroll) {
-                updatePayrollFromApi(data.payroll);
-              }
-              
+              // Перезавантажуємо відомість через GET /api/payroll, щоб отримати
+              // перераховані значення (USD баланси, workedDays тощо), яких немає
+              // в "сирій" відповіді DELETE
+              await fetchPayroll({ silent: true, skipEarningsSync: true });
+
               // Сповіщаємо профіль про оновлення даних при видаленні виплати
               if (typeof window !== 'undefined') {
                 notifyPayrollDataUpdated(selectedYear, selectedMonth);
@@ -3761,7 +3825,10 @@ function PayrollPageContent() {
                 setPercentagePayroll(filteredUsers);
               }
             }
-            
+
+            // Перезавантажуємо відомість через GET /api/payroll для перерахованих значень
+            await fetchPayroll({ silent: true, skipEarningsSync: true });
+
             // Сповіщаємо профіль про оновлення даних при видаленні виплати працівника з відсотком
             if (typeof window !== 'undefined') {
               notifyPayrollDataUpdated(selectedYear, selectedMonth);
@@ -3922,6 +3989,31 @@ function PayrollPageContent() {
     }
   };
 
+  // Розраховуємо фактичні UAH виплати (без автоматичних списань з USD)
+  const calculateUahReceivedAmount = (user: UserPayroll): number => {
+    if (!user.payments || !Array.isArray(user.payments)) {
+      return 0;
+    }
+    
+    return user.payments.reduce((sum, payment) => {
+      const paymentCurrency = payment.currency || 'UAH';
+      const originalCurrency = (payment as any).originalCurrency;
+      const isAutoDeducted = (payment as any).isAutoDeducted === true;
+      const relatedUsdPayment = (payment as any).relatedUsdPayment;
+      
+      // Рахуємо тільки прямі UAH виплати:
+      // - currency === 'UAH'
+      // - БЕЗ originalCurrency === 'USD' (це UAH виплата з USD балансу)
+      // - Якщо isAutoDeducted === true, то це UAH частина USD виплати (relatedUsdPayment)
+      if (paymentCurrency === 'UAH' && originalCurrency !== 'USD') {
+        if (!isAutoDeducted || relatedUsdPayment) {
+          return sum + payment.amount;
+        }
+      }
+      return sum;
+    }, 0);
+  };
+
   // Розраховуємо USD еквіваленти для користувача
   const calculateUSDAmounts = (user: UserPayroll) => {
     if (!user.salaryUSD || user.salaryUSD <= 0) {
@@ -3932,11 +4024,28 @@ function PayrollPageContent() {
       };
     }
 
+    // Розраховуємо receivedAmountUSD з payments.
+    // Рахуємо тільки прямі USD виплати (currency === 'USD' без originalCurrency === 'USD')
+    // Виплати з originalCurrency === 'USD' - це UAH виплати, які списалися з USD балансу
+    let receivedAmountUSD = 0;
+    if (user.payments && Array.isArray(user.payments)) {
+      receivedAmountUSD = user.payments.reduce((sum, payment) => {
+        const paymentCurrency = payment.currency || 'UAH';
+        const originalCurrency = (payment as any).originalCurrency;
+
+        // Рахуємо тільки прямі USD виплати (без originalCurrency === 'USD')
+        if (paymentCurrency === 'USD' && originalCurrency !== 'USD') {
+          return sum + payment.amount;
+        }
+        return sum;
+      }, 0);
+    }
+
     // Якщо API вже повертає balanceUSD та calculatedAmountUSD, використовуємо їх
     if (user.balanceUSD !== undefined && user.calculatedAmountUSD !== undefined) {
       return {
         calculatedAmountUSD: user.calculatedAmountUSD,
-        receivedAmountUSD: 0, // API не повертає receivedAmountUSD, але balanceUSD вже враховує отримані кошти
+        receivedAmountUSD,
         balanceUSD: user.balanceUSD,
         previousBalanceUSD: user.previousBalanceUSD ?? 0
       };
@@ -3962,27 +4071,8 @@ function PayrollPageContent() {
         : 0;
     }
 
-    // Застосовуємо округлення, якщо roundToTen встановлено
-    if (user.roundToTen && calculatedAmountUSD > 0) {
-      calculatedAmountUSD = Math.round(calculatedAmountUSD / 10) * 10;
-    }
-
-    // Розраховуємо receivedAmountUSD з payments
-    let receivedAmountUSD = 0;
-    if (user.payments && Array.isArray(user.payments)) {
-      receivedAmountUSD = user.payments.reduce((sum, payment) => {
-        // Якщо payment має originalCurrency = 'USD', відновлюємо оригінальну суму в USD
-        if ((payment as any).originalCurrency === 'USD' && (payment as any).exchangeRate) {
-          // Відновлюємо оригінальну суму в USD (amount зберігається в UAH після конвертації)
-          const originalAmount = payment.amount / (payment as any).exchangeRate;
-          return sum + originalAmount;
-        } else if (payment.currency === 'USD') {
-          // Якщо payment вже в USD, додаємо безпосередньо
-          return sum + payment.amount;
-        }
-        return sum;
-      }, 0);
-    }
+    // USD суми не округлюємо - залишаємо точне значення
+    // Округлення до 10 застосовується тільки для UAH
 
     // Розраховуємо balanceUSD з урахуванням залишку з попереднього місяця в USD
     const userId = normalizePayrollUserId(user.userId);
@@ -5369,13 +5459,19 @@ function PayrollPageContent() {
                           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
                             Баланс
                           </Typography>
-                          <Typography
-                            variant="h6"
-                            color={user.balance < 0 ? 'error.main' : user.balance > 0 ? 'success.main' : 'text.primary'}
-                            fontWeight="bold"
-                          >
-                            {formatCurrency(user.balance)}
-                          </Typography>
+                          {(() => {
+                            const hasOnlyUSDSalary = (!user.salary || user.salary <= 0) && user.salaryUSD && user.salaryUSD > 0;
+                            const shouldShowUAH = !hasOnlyUSDSalary || user.balance !== 0;
+                            return shouldShowUAH ? (
+                              <Typography
+                                variant="h6"
+                                color={user.balance < 0 ? 'error.main' : user.balance > 0 ? 'success.main' : 'text.primary'}
+                                fontWeight="bold"
+                              >
+                                {formatCurrency(user.balance)}
+                              </Typography>
+                            ) : null;
+                          })()}
                           {(() => {
                             const usdAmounts = calculateUSDAmounts(user);
                             if (usdAmounts.balanceUSD !== 0) {
@@ -5442,7 +5538,7 @@ function PayrollPageContent() {
                                   Отримано
                                 </Typography>
                                 <Typography variant="body2" fontWeight="medium">
-                                  {formatCurrency(user.receivedAmount)}
+                                  {formatCurrency(calculateUahReceivedAmount(user))}
                                 </Typography>
                                 {(() => {
                                   const usdAmounts = calculateUSDAmounts(user);
@@ -5749,7 +5845,7 @@ function PayrollPageContent() {
                       </TableCell>
                       <TableCell align="right">
                         <Box>
-                          <Typography variant="body2">{formatCurrency(user.receivedAmount)}</Typography>
+                          <Typography variant="body2">{formatCurrency(calculateUahReceivedAmount(user))}</Typography>
                           {(() => {
                             const usdAmounts = calculateUSDAmounts(user);
                             if (usdAmounts.receivedAmountUSD > 0) {
@@ -5765,13 +5861,19 @@ function PayrollPageContent() {
                       </TableCell>
                       <TableCell align="right">
                         <Box>
-                          <Typography
-                            variant="body2"
-                            color={user.balance < 0 ? 'error.main' : user.balance > 0 ? 'success.main' : 'text.primary'}
-                            fontWeight="bold"
-                          >
-                            {formatCurrency(user.balance)}
-                          </Typography>
+                          {(() => {
+                            const hasOnlyUSDSalary = (!user.salary || user.salary <= 0) && user.salaryUSD && user.salaryUSD > 0;
+                            const shouldShowUAH = !hasOnlyUSDSalary || user.balance !== 0;
+                            return shouldShowUAH ? (
+                              <Typography
+                                variant="body2"
+                                color={user.balance < 0 ? 'error.main' : user.balance > 0 ? 'success.main' : 'text.primary'}
+                                fontWeight="bold"
+                              >
+                                {formatCurrency(user.balance)}
+                              </Typography>
+                            ) : null;
+                          })()}
                           {(() => {
                             const usdAmounts = calculateUSDAmounts(user);
                             if (usdAmounts.balanceUSD !== 0) {
@@ -7268,11 +7370,11 @@ function PayrollPageContent() {
                           const isPercentageUser = paymentUser && !('salaryType' in paymentUser);
                           
                           // Для працівників з відсотком: курс потрібен для UAH (конвертація UAH → USD)
-                          // Для працівників на ставці: курс потрібен для USD (конвертація USD → UAH)
-                          const shouldLoadRate = isPercentageUser ? payment.currency === 'UAH' : payment.currency === 'USD';
+                          // Для працівників на ставці: курс НЕ потрібен, API саме визначить конвертацію
+                          const shouldLoadRate = isPercentageUser && payment.currency === 'UAH';
                           
                           if (shouldLoadRate && newValue) {
-                            const rateType = isPercentageUser ? 'buy' : 'sell';
+                            const rateType = 'buy';
                             const rate = await getExchangeRateForDate(newValue, rateType);
                             if (rate && rate > 0) {
                               setExchangeRate(rate.toFixed(2));
@@ -7290,11 +7392,11 @@ function PayrollPageContent() {
                             const isPercentageUser = paymentUser && !('salaryType' in paymentUser);
                             
                             // Для працівників з відсотком: курс потрібен для UAH (конвертація UAH → USD)
-                            // Для працівників на ставці: курс потрібен для USD (конвертація USD → UAH)
-                            const shouldLoadRate = isPercentageUser ? payment.currency === 'UAH' : payment.currency === 'USD';
+                            // Для працівників на ставці: курс НЕ потрібен, API саме визначить конвертацію
+                            const shouldLoadRate = isPercentageUser && payment.currency === 'UAH';
                             
                             if (shouldLoadRate && newValue) {
-                              const rateType = isPercentageUser ? 'buy' : 'sell';
+                              const rateType = 'buy';
                               const rate = await getExchangeRateForDate(newValue, rateType);
                               if (rate && rate > 0) {
                                 setExchangeRate(rate.toFixed(2));
@@ -7370,11 +7472,11 @@ function PayrollPageContent() {
                             const isPercentageUser = paymentUser && !('salaryType' in paymentUser);
                             
                             // Для працівників з відсотком: курс потрібен для UAH (конвертація UAH → USD)
-                            // Для працівників на ставці: курс потрібен для USD (конвертація USD → UAH)
-                            const shouldLoadRate = isPercentageUser ? payment.currency === 'UAH' : payment.currency === 'USD';
+                            // Для працівників на ставці: курс НЕ потрібен, API саме визначить конвертацію
+                            const shouldLoadRate = isPercentageUser && payment.currency === 'UAH';
                             
                             if (shouldLoadRate) {
-                              const rateType = isPercentageUser ? 'buy' : 'sell';
+                              const rateType = 'buy';
                               const rate = await getExchangeRateForDate(parsedDate, rateType);
                               if (rate && rate > 0) {
                                 setExchangeRate(rate.toFixed(2));
@@ -7446,8 +7548,8 @@ function PayrollPageContent() {
                     {(() => {
                       const isPercentageUser = paymentUser && !('salaryType' in paymentUser);
                       // Для працівників з відсотком: курс потрібен для UAH (конвертація UAH → USD)
-                      // Для працівників на ставці: курс потрібен для USD (конвертація USD → UAH)
-                      const showExchangeRate = isPercentageUser ? payment.currency === 'UAH' : payment.currency === 'USD';
+                      // Для працівників на ставці: курс НЕ потрібен, API саме визначить конвертацію
+                      const showExchangeRate = isPercentageUser && payment.currency === 'UAH';
                       
                       if (!showExchangeRate) return null;
                       
@@ -7521,25 +7623,35 @@ function PayrollPageContent() {
                 {(() => {
                   const isPercentageUser = paymentUser && !('salaryType' in paymentUser);
                   const rate = parseFloat(exchangeRate) || 0;
-                  const totalAmount = multiplePayments.reduce((sum, payment) => {
+                  
+                  // Розраховуємо суми окремо для кожної валюти
+                  let totalUAH = 0;
+                  let totalUSD = 0;
+                  
+                  multiplePayments.forEach(payment => {
                     const amount = parseFloat(payment.amount) || 0;
                     
                     if (payment.currency === 'UAH') {
-                      // Виплата в UAH - додаємо як є
-                      return sum + amount;
-                    } else if (payment.currency === 'USD' && rate > 0) {
-                      // Виплата в USD - конвертуємо в грн за курсом
-                      return sum + (amount * rate);
+                      totalUAH += amount;
+                    } else if (payment.currency === 'USD') {
+                      totalUSD += amount;
                     }
-                    // Якщо курс не вказано, не додаємо до загальної суми
-                    return sum;
-                  }, 0);
+                  });
                   
-                  if (totalAmount > 0) {
+                  // Для працівників з відсотком конвертуємо USD в UAH для відображення
+                  // Для працівників на ставці показуємо обидві валюти окремо
+                  if (isPercentageUser && totalUSD > 0 && rate > 0) {
+                    totalUAH += totalUSD * rate;
+                    totalUSD = 0; // USD вже конвертовано в UAH
+                  }
+                  
+                  if (totalUAH > 0 || totalUSD > 0) {
                     return (
                       <Box sx={{ mt: 2, p: 2, backgroundColor: 'rgba(25, 118, 210, 0.08)', borderRadius: 1, border: '1px solid rgba(25, 118, 210, 0.2)' }}>
                         <Typography variant="body1" sx={{ fontWeight: 500, color: 'primary.main' }}>
-                          Загальна сума: {totalAmount.toLocaleString('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} грн
+                          {totalUAH > 0 && `Загальна сума: ${totalUAH.toLocaleString('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} грн`}
+                          {totalUAH > 0 && totalUSD > 0 && ' + '}
+                          {totalUSD > 0 && `${totalUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`}
                         </Typography>
                       </Box>
                     );
@@ -7822,10 +7934,8 @@ function PayrollPageContent() {
                                 : 0;
                             }
                             
-                            // Застосовуємо округлення, якщо roundToTen встановлено
-                            if (user.roundToTen && calculatedAmountUSD > 0) {
-                              calculatedAmountUSD = Math.round(calculatedAmountUSD / 10) * 10;
-                            }
+                            // USD суми не округлюємо - залишаємо точне значення
+                            // Округлення до 10 застосовується тільки для UAH
                             
                             currentAccrualsUSD += calculatedAmountUSD;
                           }
