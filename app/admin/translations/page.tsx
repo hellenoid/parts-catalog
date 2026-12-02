@@ -33,6 +33,7 @@ import {
 } from '@mui/icons-material';
 import { Buttons } from '../../components/buttons';
 import VersionFooter from '../../components/VersionFooter';
+import { hasToolAccess } from '../../lib/tools-permissions';
 
 interface Translation {
   _id: string;
@@ -79,7 +80,7 @@ const TranslationsPage = () => {
           const data = await response.json();
           setUserPermissions(data.user.permissions);
 
-          if (!data.user.permissions?.tools) {
+          if (!hasToolAccess(data.user.permissions, 'translations')) {
             router.push('/login');
             return;
           }
@@ -129,7 +130,7 @@ const TranslationsPage = () => {
   }, [page, search, showNotification]);
 
   useEffect(() => {
-    if (!permissionsLoading && userPermissions?.tools) {
+    if (!permissionsLoading && hasToolAccess(userPermissions, 'translations')) {
       fetchTranslations();
     }
   }, [permissionsLoading, userPermissions, fetchTranslations]);
@@ -239,7 +240,7 @@ const TranslationsPage = () => {
     );
   }
 
-  if (!userPermissions?.tools) {
+  if (!hasToolAccess(userPermissions, 'translations')) {
     return (
       <Container maxWidth="xl">
         <Box sx={{ py: 3, textAlign: 'center' }}>

@@ -13,6 +13,7 @@ import ImageGallery, { ExistingImage, ImageGallery as ImageGalleryComponent } fr
 import CompatibleCarsModal, { CompatibleCar } from '../../../components/CompatibleCarsModal';
 import ImageModal from '../../../components/ImageModal';
 import VirtualizedTable from '../../components/VirtualizedTable';
+import ToolGuard from '../../components/ToolGuard';
 import CatalogDataTable, { type CatalogColumn } from '../../components/CatalogDataTable';
 import type { Filters, Part } from '../../catalog/page';
 
@@ -5051,4 +5052,10 @@ const PartReferencesPage = () => {
   );
 };
 
-export default PartReferencesPage;
+export default function PartReferencesPageGuard() {
+  return (
+    <ToolGuard tool="partReferences">
+      <PartReferencesPage />
+    </ToolGuard>
+  );
+}

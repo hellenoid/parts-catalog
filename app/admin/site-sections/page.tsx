@@ -6,6 +6,7 @@ import { Swiper, SwiperSlide } from 'swiper/react';
 import 'swiper/css';
 import { parseCSVLineSmart } from '../../lib/csv-parser';
 import { useNotificationContext } from '../../contexts/NotificationContext';
+import { hasToolAccess } from '../../lib/tools-permissions';
 import {
   Box,
   Container,
@@ -106,7 +107,7 @@ const SiteSectionsPage = () => {
           setUserPermissions(data.user.permissions);
           
           // Перевіряємо дозвіл на доступ до інструментів
-          if (!data.user.permissions?.tools) {
+          if (!hasToolAccess(data.user.permissions, 'siteSections')) {
             router.push('/login');
             return;
           }
@@ -763,7 +764,7 @@ const SiteSectionsPage = () => {
   }
 
   // Якщо немає дозволу, не показуємо контент
-  if (!userPermissions?.tools) {
+  if (!hasToolAccess(userPermissions, 'siteSections')) {
     return (
       <Container maxWidth="xl">
         <Box sx={{ py: 3, textAlign: 'center' }}>

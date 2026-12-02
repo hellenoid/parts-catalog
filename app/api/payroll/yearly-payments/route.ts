@@ -3,6 +3,7 @@ import { connectToDatabase } from '../../lib/mongodb';
 import Payroll from '../../models/Payroll';
 import User from '../../models/User';
 import { verifyToken } from '../../lib/auth';
+import { hasToolAccess } from '@/app/lib/tools-permissions';
 
 // GET - отримати всі виплати користувача за рік
 export async function GET(request: NextRequest) {
@@ -19,7 +20,7 @@ export async function GET(request: NextRequest) {
 
     await connectToDatabase();
     const user = await User.findById(decoded.userId).select('permissions');
-    if (!user || !user.permissions?.tools) {
+    if (!user || !hasToolAccess(user.permissions, 'payroll')) {
       return NextResponse.json({ error: 'Доступ заборонено' }, { status: 403 });
     }
 

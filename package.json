@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.16.000",
+  "version": "2.17.000",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
@@ -137,7 +137,7 @@
     "lodash": ">=4.18.1",
     "fast-xml-parser": "^5.3.6",
     "ajv": "^8.18.0",
-    "minimatch": ">=11.0.1",
+    "minimatch": ">=11.0.7",
     "serialize-javascript": ">=7.0.3",
     "effect": "^3.21.0",
     "@emnapi/core": "^1.11.3",

@@ -27,6 +27,7 @@ import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import SecurityIcon from '@mui/icons-material/Security';
+import { TOOL_CATEGORIES, ALL_TOOL_KEYS, ToolKey } from '@/app/lib/tools-permissions';
 
 interface Role {
   _id: string;
@@ -56,6 +57,7 @@ interface Role {
     sales: boolean;
     salesView: boolean;
     salesEdit: boolean;
+    toolsAccess?: Record<string, boolean> | null;
   };
   isSystem: boolean;
   createdAt: string;
@@ -88,6 +90,7 @@ interface FormData {
     sales: boolean;
     salesView: boolean;
     salesEdit: boolean;
+    toolsAccess?: Record<string, boolean> | null;
   };
 }
 
@@ -113,7 +116,8 @@ const defaultPermissions = {
   shipmentsEdit: false,
   sales: false,
   salesView: false,
-  salesEdit: false
+  salesEdit: false,
+  toolsAccess: null
 };
 
 export default function RolesPage() {
@@ -219,12 +223,40 @@ export default function RolesPage() {
     }
   };
 
-  const handlePermissionChange = (permission: keyof typeof defaultPermissions) => {
+  const handlePermissionChange = (permission: Exclude<keyof typeof defaultPermissions, 'toolsAccess'>) => {
     setFormData(prev => ({
       ...prev,
       permissions: {
         ...prev.permissions,
         [permission]: !prev.permissions[permission]
+      }
+    }));
+  };
+
+  const isToolChecked = (toolKey: ToolKey): boolean => {
+    const permissions = formData.permissions;
+    if (!permissions.tools) return false;
+    if (permissions.toolsAccess === null || permissions.toolsAccess === undefined) return true;
+    return permissions.toolsAccess[toolKey] === true;
+  };
+
+  const handleToolToggle = (toolKey: ToolKey, checked: boolean) => {
+    const permissions = formData.permissions;
+    const currentAccess = permissions.toolsAccess ?? {};
+    const nextAccess: Record<string, boolean> = {};
+    ALL_TOOL_KEYS.forEach((key) => {
+      nextAccess[key] = currentAccess[key] !== undefined ? currentAccess[key] === true : true;
+    });
+    nextAccess[toolKey] = checked;
+
+    const allUnchecked = ALL_TOOL_KEYS.every((key) => nextAccess[key] !== true);
+
+    setFormData(prev => ({
+      ...prev,
+      permissions: {
+        ...prev.permissions,
+        toolsAccess: nextAccess,
+        tools: allUnchecked ? false : prev.permissions.tools
       }
     }));
   };
@@ -281,7 +313,7 @@ export default function RolesPage() {
                       </Typography>
                       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
                         {Object.entries(role.permissions).map(([key, value]) => (
-                          value && (
+                          value === true && (
                             <Chip
                               key={key}
                               label={key}
@@ -445,15 +477,54 @@ export default function RolesPage() {
                 }
                 label="Профіль користувача"
               />
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={formData.permissions.tools || false}
-                    onChange={() => handlePermissionChange('tools')}
-                  />
-                }
-                label="Інструменти"
-              />
+              <Box sx={{ gridColumn: '1 / -1' }}>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={formData.permissions.tools || false}
+                      onChange={() => handlePermissionChange('tools')}
+                    />
+                  }
+                  label="Інструменти"
+                />
+                {formData.permissions.tools && (
+                  <Box sx={{ pl: 3, display: 'flex', flexDirection: 'column', gap: 1.5, mt: 1 }}>
+                    {TOOL_CATEGORIES.map((category) => (
+                      <Box key={category.key}>
+                        <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                          {category.label}
+                        </Typography>
+                        {category.tools.map((tool) => (
+                          <FormControlLabel
+                            key={tool.key}
+                            sx={{ display: 'block' }}
+                            control={
+                              <Switch
+                                size="small"
+                                checked={isToolChecked(tool.key)}
+                                onChange={(e) => handleToolToggle(tool.key, e.target.checked)}
+                              />
+                            }
+                            label={tool.label}
+                          />
+                        ))}
+                        <Box sx={{ mt: 1 }}>
+                          <Button
+                            size="small"
+                            variant="text"
+                            onClick={() => setFormData(prev => ({
+                              ...prev,
+                              permissions: { ...prev.permissions, tools: true, toolsAccess: null }
+                            }))}
+                          >
+                            Усі інструменти
+                          </Button>
+                        </Box>
+                      </Box>
+                    ))}
+                  </Box>
+                )}
+              </Box>
               <FormControlLabel
                 control={
                   <Switch

@@ -36,6 +36,7 @@ import {
 import { Buttons } from '../components/buttons';
 import VersionFooter from '../components/VersionFooter';
 import ErrorBoundary from '../components/ErrorBoundary';
+import { TOOL_CATEGORIES, hasToolAccess, getAccessibleToolKeys } from '../lib/tools-permissions';
 
 const ToolsPage = () => {
   // Встановлюємо заголовок сторінки та ініціалізуємо дату на клієнті
@@ -165,11 +166,27 @@ const ToolsPage = () => {
     setActiveTab(newValue);
   };
 
+  // Фільтруємо вкладки та інструменти за індивідуальними дозволами toolsAccess
+  const allowedToolKeys = new Set(getAccessibleToolKeys(userPermissions));
+  const visibleTabs = TOOL_CATEGORIES.filter((category) =>
+    category.tools.some((tool) => allowedToolKeys.has(tool.key))
+  );
+  const safeActiveTab = Math.min(activeTab, Math.max(visibleTabs.length - 1, 0));
+  const activeTabKey = visibleTabs[safeActiveTab]?.key;
+
   return (
     <Container maxWidth="xl">
       <Box sx={{ py: 3 }}>
+        {visibleTabs.length === 0 ? (
+          <Box sx={{ py: 3, textAlign: 'center' }}>
+            <Typography variant="h6" color="error">
+              У вас немає доступу до жодного інструменту
+            </Typography>
+          </Box>
+        ) : (
+        <>
         <Tabs 
-          value={activeTab} 
+          value={safeActiveTab} 
           onChange={handleTabChange}
           variant={isMobile ? "scrollable" : "standard"}
           scrollButtons="auto"
@@ -185,21 +202,20 @@ const ToolsPage = () => {
             }
           }}
         >
-          <Tab label="Дані" />
-          <Tab label="Класифікація" />
-          <Tab label="Розділи для сайту" />
-          <Tab label="Експорт та інтеграції" />
-          <Tab label="Облік" />
+          {visibleTabs.map((category) => (
+            <Tab key={category.key} label={category.label} />
+          ))}
         </Tabs>
 
         {/* Вкладка: Дані */}
-        {activeTab === 0 && (
+        {activeTabKey === 'data' && (
           <Box>
             <Typography variant="h5" gutterBottom sx={{ mb: 3 }}>
               Дані
             </Typography>
             
             <Grid container spacing={3}>
+              {hasToolAccess(userPermissions, 'partReferences') && (
               <Grid item xs={12} md={6}>
                 <Card>
                   <CardContent>
@@ -218,7 +234,9 @@ const ToolsPage = () => {
                   </CardActions>
                 </Card>
               </Grid>
+              )}
 
+              {hasToolAccess(userPermissions, 'partNames') && (
               <Grid item xs={12} md={6}>
                 <Card>
                   <CardContent>
@@ -237,7 +255,9 @@ const ToolsPage = () => {
                   </CardActions>
                 </Card>
               </Grid>
+              )}
 
+              {hasToolAccess(userPermissions, 'currencyRates') && (
               <Grid item xs={12} md={6}>
                 <Card>
                   <CardContent>
@@ -256,7 +276,9 @@ const ToolsPage = () => {
                   </CardActions>
                 </Card>
               </Grid>
+              )}
 
+              {hasToolAccess(userPermissions, 'avtoproLinks') && (
               <Grid item xs={12} md={6}>
                 <Card>
                   <CardContent>
@@ -275,7 +297,9 @@ const ToolsPage = () => {
                   </CardActions>
                 </Card>
               </Grid>
+              )}
 
+              {hasToolAccess(userPermissions, 'translations') && (
               <Grid item xs={12} md={6}>
                 <Card>
                   <CardContent>
@@ -294,18 +318,20 @@ const ToolsPage = () => {
                   </CardActions>
                 </Card>
               </Grid>
+              )}
             </Grid>
           </Box>
         )}
 
         {/* Вкладка: Класифікація */}
-        {activeTab === 1 && (
+        {activeTabKey === 'classification' && (
           <Box>
             <Typography variant="h5" gutterBottom sx={{ mb: 3 }}>
               Класифікація
             </Typography>
             
             <Grid container spacing={3}>
+              {hasToolAccess(userPermissions, 'groups') && (
               <Grid item xs={12} md={6}>
                 <Card>
                   <CardContent>
@@ -324,7 +350,9 @@ const ToolsPage = () => {
                   </CardActions>
                 </Card>
               </Grid>
+              )}
 
+              {hasToolAccess(userPermissions, 'subgroups') && (
               <Grid item xs={12} md={6}>
                 <Card>
                   <CardContent>
@@ -343,18 +371,20 @@ const ToolsPage = () => {
                   </CardActions>
                 </Card>
               </Grid>
+              )}
             </Grid>
           </Box>
         )}
 
         {/* Вкладка: Розділи для сайту */}
-        {activeTab === 2 && (
+        {activeTabKey === 'siteSections' && (
           <Box>
             <Typography variant="h5" gutterBottom sx={{ mb: 3 }}>
               Розділи для сайту
             </Typography>
             
             <Grid container spacing={3}>
+              {hasToolAccess(userPermissions, 'brandModels') && (
               <Grid item xs={12} md={4}>
                 <Card>
                   <CardContent>
@@ -373,7 +403,9 @@ const ToolsPage = () => {
                   </CardActions>
                 </Card>
               </Grid>
+              )}
 
+              {hasToolAccess(userPermissions, 'years') && (
               <Grid item xs={12} md={4}>
                 <Card>
                   <CardContent>
@@ -392,7 +424,9 @@ const ToolsPage = () => {
                   </CardActions>
                 </Card>
               </Grid>
+              )}
 
+              {hasToolAccess(userPermissions, 'siteSections') && (
               <Grid item xs={12} md={4}>
                 <Card>
                   <CardContent>
@@ -411,18 +445,20 @@ const ToolsPage = () => {
                   </CardActions>
                 </Card>
               </Grid>
+              )}
             </Grid>
           </Box>
         )}
 
         {/* Вкладка: Експорт та інтеграції */}
-        {activeTab === 3 && (
+        {activeTabKey === 'export' && (
           <Box>
             <Typography variant="h5" gutterBottom sx={{ mb: 3 }}>
               Експорт та інтеграції
             </Typography>
             
             <Grid container spacing={3}>
+              {hasToolAccess(userPermissions, 'exportConfig') && (
               <Grid item xs={12} md={6}>
                 <Card>
                   <CardContent>
@@ -441,7 +477,9 @@ const ToolsPage = () => {
                   </CardActions>
                 </Card>
               </Grid>
+              )}
 
+              {hasToolAccess(userPermissions, 'xmlExportConfig') && (
               <Grid item xs={12} md={6}>
                 <Card>
                   <CardContent>
@@ -460,18 +498,41 @@ const ToolsPage = () => {
                   </CardActions>
                 </Card>
               </Grid>
+              )}
+
+              {hasToolAccess(userPermissions, 'marketplaceTemplates') && (
+              <Grid item xs={12} md={6}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <CodeIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Шаблони маркетплейсів</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Шаблони XML-вигрузки для маркетплейсів (Rozetka, Prom, Epicentr тощо)
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/admin/marketplace-templates" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+              )}
             </Grid>
           </Box>
         )}
 
         {/* Вкладка: Облік */}
-        {activeTab === 4 && (
+        {activeTabKey === 'accounting' && (
           <Box>
             <Typography variant="h5" gutterBottom sx={{ mb: 3 }}>
               Облік
             </Typography>
             
             <Grid container spacing={3}>
+              {hasToolAccess(userPermissions, 'payroll') && (
               <Grid item xs={12} md={4}>
                 <Card>
                   <CardContent>
@@ -490,7 +551,9 @@ const ToolsPage = () => {
                   </CardActions>
                 </Card>
               </Grid>
+              )}
 
+              {hasToolAccess(userPermissions, 'advertisingExpenses') && (
               <Grid item xs={12} md={4}>
                 <Card>
                   <CardContent>
@@ -509,7 +572,9 @@ const ToolsPage = () => {
                   </CardActions>
                 </Card>
               </Grid>
+              )}
 
+              {hasToolAccess(userPermissions, 'auctions') && (
               <Grid item xs={12} md={4}>
                 <Card>
                   <CardContent>
@@ -528,8 +593,11 @@ const ToolsPage = () => {
                   </CardActions>
                 </Card>
               </Grid>
+              )}
             </Grid>
           </Box>
+        )}
+        </>
         )}
 
         {/* Інформація про систему */}

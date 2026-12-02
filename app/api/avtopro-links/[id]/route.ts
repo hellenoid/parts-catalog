@@ -23,7 +23,7 @@ interface RouteParams {
 }
 
 export async function PUT(request: NextRequest, { params }: RouteParams) {
-  const authError = await requireToolsPermission(request);
+  const authError = await requireToolsPermission(request, 'avtoproLinks');
   if (authError) return authError;
 
   try {
@@ -157,7 +157,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 }
 
 export async function DELETE(request: NextRequest, { params }: RouteParams) {
-  const authError = await requireToolsPermission(request);
+  const authError = await requireToolsPermission(request, 'avtoproLinks');
   if (authError) return authError;
 
   try {

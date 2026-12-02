@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useNotificationContext } from '../../contexts/NotificationContext';
+import ToolGuard from '../../components/ToolGuard';
 import { useRouter } from 'next/navigation';
 import { formatDate } from '../../lib/date-utils';
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
@@ -172,7 +173,7 @@ function SortableMappingItem({
   );
 }
 
-export default function ExportConfigPage() {
+function ExportConfigPage() {
   const { showNotification } = useNotificationContext();
   const router = useRouter();
   
@@ -2624,3 +2625,11 @@ export default function ExportConfigPage() {
   );
 }
 
+
+export default function ExportConfigPageGuard() {
+  return (
+    <ToolGuard tool="exportConfig">
+      <ExportConfigPage />
+    </ToolGuard>
+  );
+}

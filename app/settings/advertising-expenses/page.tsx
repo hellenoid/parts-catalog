@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import ToolGuard from '../../components/ToolGuard';
 import {
   Box,
   Container,
@@ -1265,8 +1266,10 @@ function AdvertisingExpensesPageContent() {
 
 export default function AdvertisingExpensesPage() {
   return (
-    <ErrorBoundary>
-      <AdvertisingExpensesPageContent />
-    </ErrorBoundary>
+    <ToolGuard tool="advertisingExpenses">
+      <ErrorBoundary>
+        <AdvertisingExpensesPageContent />
+      </ErrorBoundary>
+    </ToolGuard>
   );
 }

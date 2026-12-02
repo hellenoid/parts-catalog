@@ -6,6 +6,7 @@ import 'swiper/css';
 import { parseCSVLineSmart } from '../../lib/csv-parser';
 import { filterOptionsByTokens } from '../../lib/search-utils';
 import { useNotificationContext } from '../../contexts/NotificationContext';
+import ToolGuard from '../../components/ToolGuard';
 import {
   Box,
   Container,
@@ -1479,4 +1480,10 @@ const CategoriesPage = () => {
   );
 };
 
-export default CategoriesPage;
+export default function SubgroupsPageGuard() {
+  return (
+    <ToolGuard tool="subgroups">
+      <CategoriesPage />
+    </ToolGuard>
+  );
+}

@@ -3,6 +3,7 @@ import { connectToDatabase } from '../lib/mongodb';
 import User from '../models/User';
 import AdvertisingExpense from '../models/AdvertisingExpense';
 import { verifyToken } from '../lib/auth';
+import { hasToolAccess } from '@/app/lib/tools-permissions';
 
 // GET - отримати витрати за рік/місяць
 export async function GET(request: NextRequest) {
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
     // Перевіряємо дозвіл на доступ до інструментів
     await connectToDatabase();
     const user = await User.findById(decoded.userId).select('permissions');
-    if (!user || !user.permissions?.tools) {
+    if (!user || !hasToolAccess(user.permissions, 'advertisingExpenses')) {
       return NextResponse.json({ error: 'Доступ заборонено' }, { status: 403 });
     }
 
@@ -85,7 +86,7 @@ export async function POST(request: NextRequest) {
     // Перевіряємо дозвіл на доступ до інструментів
     await connectToDatabase();
     const user = await User.findById(decoded.userId).select('permissions');
-    if (!user || !user.permissions?.tools) {
+    if (!user || !hasToolAccess(user.permissions, 'advertisingExpenses')) {
       return NextResponse.json({ error: 'Доступ заборонено' }, { status: 403 });
     }
 

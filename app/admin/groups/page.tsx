@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useNotificationContext } from '../../contexts/NotificationContext';
+import ToolGuard from '../../components/ToolGuard';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import 'swiper/css';
 import { parseCSVLineSmart } from '../../lib/csv-parser';
@@ -1381,4 +1382,10 @@ const GroupsPage = () => {
   );
 };
 
-export default GroupsPage;
+export default function GroupsPageGuard() {
+  return (
+    <ToolGuard tool="groups">
+      <GroupsPage />
+    </ToolGuard>
+  );
+}

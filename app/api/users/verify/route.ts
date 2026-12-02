@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
         // Перевіряємо та виправляємо permissions
         const requiredPermissions = [
           'catalog', 'catalogEdit', 'carsDonors', 'carsDonorsEdit', 'carsRestored', 'createRestored',
-          'admin', 'users', 'reports', 'settings', 'tools', 'profile', 'manageRoles',
+          'admin', 'users', 'reports', 'settings', 'tools', 'toolsAccess', 'profile', 'manageRoles',
           'telegram', 'incoming', 'incomingEdit', 'shipments', 'shipmentsView',
           'shipmentsEdit', 'shipmentsViewScope', 'sales', 'salesView', 'salesEdit'
         ];
@@ -52,6 +52,7 @@ export async function GET(req: NextRequest) {
             reports: user.permissions.reports ?? false,
             settings: user.permissions.settings ?? false,
             tools: user.permissions.tools ?? false,
+            toolsAccess: user.permissions.toolsAccess ?? null,
             profile: user.permissions.profile ?? true,
             manageRoles: user.permissions.manageRoles ?? false,
             telegram: user.permissions.telegram ?? false,

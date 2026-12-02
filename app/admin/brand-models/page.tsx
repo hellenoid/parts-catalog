@@ -6,6 +6,7 @@ import 'swiper/css';
 import { useRouter } from 'next/navigation';
 import { parseCSVLineSmart } from '../../lib/csv-parser';
 import { useNotificationContext } from '../../contexts/NotificationContext';
+import { hasToolAccess } from '../../lib/tools-permissions';
 import {
   Box,
   Container,
@@ -156,7 +157,7 @@ const BrandModelsPage = () => {
           setUserPermissions(data.user.permissions);
           
           // Перевіряємо дозвіл на доступ до інструментів
-          if (!data.user.permissions?.tools) {
+          if (!hasToolAccess(data.user.permissions, 'brandModels')) {
             router.push('/login');
             return;
           }
@@ -761,7 +762,7 @@ const BrandModelsPage = () => {
   }
 
   // Якщо немає дозволу, не показуємо контент
-  if (!userPermissions?.tools) {
+  if (!hasToolAccess(userPermissions, 'brandModels')) {
     return (
       <Container maxWidth="xl">
         <Box sx={{ py: 3, textAlign: 'center' }}>

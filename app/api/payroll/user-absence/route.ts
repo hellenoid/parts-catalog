@@ -3,6 +3,7 @@ import { connectToDatabase } from '../../lib/mongodb';
 import Payroll from '../../models/Payroll';
 import User from '../../models/User';
 import { verifyToken } from '../../lib/auth';
+import { hasToolAccess } from '@/app/lib/tools-permissions';
 import mongoose from 'mongoose';
 
 /**
@@ -24,7 +25,7 @@ export async function GET(request: NextRequest) {
 
     await connectToDatabase();
     const currentUser = await User.findById(decoded.userId).select('permissions');
-    if (!currentUser || !currentUser.permissions?.tools) {
+    if (!currentUser || !hasToolAccess(currentUser.permissions, 'payroll')) {
       return NextResponse.json({ error: 'Доступ заборонено' }, { status: 403 });
     }
 

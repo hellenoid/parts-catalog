@@ -39,7 +39,7 @@ function parseLimit(value: string | null): number {
 }
 
 export async function GET(request: NextRequest) {
-  const authError = await requireToolsPermission(request);
+  const authError = await requireToolsPermission(request, 'avtoproLinks');
   if (authError) return authError;
 
   try {
@@ -99,7 +99,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const authError = await requireToolsPermission(request);
+  const authError = await requireToolsPermission(request, 'avtoproLinks');
   if (authError) return authError;
 
   try {

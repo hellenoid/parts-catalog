@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useNotificationContext } from '../../contexts/NotificationContext';
+import ToolGuard from '../../components/ToolGuard';
 import { useRouter } from 'next/navigation';
 import {
   Box,
@@ -241,7 +242,7 @@ interface XmlRefreshJob {
   previousFinishedAt?: string | null; // Попередній finishedAt для порівняння
 }
 
-export default function XmlExportConfigPage() {
+function XmlExportConfigPage() {
   const { showNotification } = useNotificationContext();
   const router = useRouter();
   const theme = useTheme();
@@ -2635,5 +2636,13 @@ export default function XmlExportConfigPage() {
         </Menu>
       </Box>
     </Container>
+  );
+}
+
+export default function XmlExportConfigPageGuard() {
+  return (
+    <ToolGuard tool="xmlExportConfig">
+      <XmlExportConfigPage />
+    </ToolGuard>
   );
 }

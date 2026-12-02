@@ -62,6 +62,7 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import SyncIcon from '@mui/icons-material/Sync';
 import { useRouter } from 'next/navigation';
 import { useNotificationContext } from '../../contexts/NotificationContext';
+import { hasToolAccess } from '../../lib/tools-permissions';
 import { formatDate } from '../../lib/date-utils';
 import { getDateColor, getDateText, calculateDays, MarkedDates, syncMarkedDatesWithDays } from '../../../lib/calendar-utils';
 import {
@@ -686,7 +687,7 @@ function PayrollPageContent() {
 
   // useEffect для завантаження даних при зміні режиму
   useEffect(() => {
-    if (userPermissions?.tools && selectedYear && selectedMonth) {
+    if (hasToolAccess(userPermissions, 'payroll') && selectedYear && selectedMonth) {
       if (viewMode === 'auctions') {
         // Очищуємо вручну доданих користувачів при зміні режиму
         setManuallyAddedUsers(new Set());
@@ -902,7 +903,7 @@ function PayrollPageContent() {
   // Користувач може вручну оновити дані через кнопку, якщо це потрібно
 
   useEffect(() => {
-    if (userPermissions?.tools) {
+    if (hasToolAccess(userPermissions, 'payroll')) {
       // Скидаємо стейт попереднього місяця, щоб не було хибних перевірок «вже додані»
       setPayroll(null);
       setPercentagePayroll([]);
@@ -1340,7 +1341,7 @@ function PayrollPageContent() {
   }, [calendarDialogOpen, editingUser?.userId, editingUser?.markedDates, selectedYear, selectedMonth]);
 
   useEffect(() => {
-    if (userPermissions?.tools && !loading) {
+    if (hasToolAccess(userPermissions, 'payroll') && !loading) {
       const periodKey = `${selectedYear}-${selectedMonth}`;
       
       // Перевіряємо, чи вже виконувалось автоматичне додавання для цього періоду
@@ -1590,7 +1591,7 @@ function PayrollPageContent() {
         const data = await response.json();
         setUserPermissions(data.user.permissions);
         
-        if (!data.user.permissions?.tools) {
+        if (!hasToolAccess(data.user.permissions, 'payroll')) {
           router.push('/settings');
           return;
         }
@@ -4315,7 +4316,7 @@ function PayrollPageContent() {
     );
   }
 
-  if (!userPermissions?.tools) {
+  if (!hasToolAccess(userPermissions, 'payroll')) {
     return (
       <Container maxWidth="xl">
         <Box sx={{ py: 3, textAlign: 'center' }}>

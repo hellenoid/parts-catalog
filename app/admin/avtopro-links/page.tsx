@@ -4,9 +4,11 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Box, CircularProgress, Container, Typography } from '@mui/material';
 import AvtoproLinksManager from '../../components/AvtoproLinksManager';
+import { hasToolAccess } from '../../lib/tools-permissions';
 
 interface UserPermissions {
   tools?: boolean;
+  toolsAccess?: Record<string, boolean> | null;
 }
 
 interface VerifyResponse {
@@ -64,7 +66,7 @@ const AvtoproLinksPage = () => {
     );
   }
 
-  if (!userPermissions?.tools) {
+  if (!hasToolAccess(userPermissions, 'avtoproLinks')) {
     return (
       <Container maxWidth="xl">
         <Box sx={{ py: 8, textAlign: 'center' }}>

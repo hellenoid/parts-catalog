@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import ToolGuard from '../components/ToolGuard';
 import {
   Box,
   Typography,
@@ -934,8 +935,10 @@ function AuctionsPageContent() {
 
 export default function AuctionsPage() {
   return (
-    <ErrorBoundary>
-      <AuctionsPageContent />
-    </ErrorBoundary>
+    <ToolGuard tool="auctions">
+      <ErrorBoundary>
+        <AuctionsPageContent />
+      </ErrorBoundary>
+    </ToolGuard>
   );
 }

@@ -8,6 +8,7 @@ import 'swiper/css';
 import Papa from 'papaparse';
 import { parseCSVLineSmart, parseCSVLineSmartWithMerge, parseCSVAlternative } from '../../lib/csv-parser';
 import { filterOptionsByTokens } from '../../lib/search-utils';
+import { hasToolAccess } from '../../lib/tools-permissions';
 import {
   Box,
   Container,
@@ -1165,7 +1166,7 @@ const PartNamesPage = () => {
     );
   }
 
-  if (!userPermissions?.tools) {
+  if (!hasToolAccess(userPermissions, 'partNames')) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
         <Typography variant="h6" color="error">

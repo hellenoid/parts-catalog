@@ -35,6 +35,7 @@ const userSchema = new mongoose.Schema({
     reports: { type: Boolean, default: false },
     settings: { type: Boolean, default: false },
     tools: { type: Boolean, default: false }, // Інструменти
+    toolsAccess: { type: mongoose.Schema.Types.Mixed, default: null }, // Вибірковий доступ до інструментів (null = всі)
     profile: { type: Boolean, default: true },
     manageRoles: { type: Boolean, default: false },
     telegram: { type: Boolean, default: true },

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useNotificationContext } from '../../contexts/NotificationContext';
+import ToolGuard from '../../components/ToolGuard';
 import {
   Box,
   Container,
@@ -143,7 +144,7 @@ const FIELD_OPTIONS = [
   { value: 'color', label: 'Колір', category: 'Інше' },
 ];
 
-export default function MarketplaceTemplatesPage() {
+function MarketplaceTemplatesPage() {
   const { showNotification } = useNotificationContext();
   
   const [templates, setTemplates] = useState<MarketplaceTemplate[]>([]);
@@ -662,5 +663,13 @@ export default function MarketplaceTemplatesPage() {
         </Dialog>
       </Box>
     </Container>
+  );
+}
+
+export default function MarketplaceTemplatesPageGuard() {
+  return (
+    <ToolGuard tool="marketplaceTemplates">
+      <MarketplaceTemplatesPage />
+    </ToolGuard>
   );
 }

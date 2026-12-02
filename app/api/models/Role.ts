@@ -28,6 +28,7 @@ const roleSchema = new mongoose.Schema({
     reports: { type: Boolean, default: false },
     settings: { type: Boolean, default: false },
     tools: { type: Boolean, default: false },
+    toolsAccess: { type: mongoose.Schema.Types.Mixed, default: null },
     profile: { type: Boolean, default: true },
     manageRoles: { type: Boolean, default: false },
     telegram: { type: Boolean, default: false },

@@ -47,6 +47,7 @@ export interface UserPermissions {
   reports?: boolean;
   settings?: boolean;
   tools?: boolean;
+  toolsAccess?: Record<string, boolean> | null;
   profile?: boolean;
   manageRoles?: boolean;
   telegram?: boolean;

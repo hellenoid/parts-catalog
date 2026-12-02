@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from './auth';
+import { hasToolAccess, ToolKey, ToolsPermissions } from '@/app/lib/tools-permissions';
 
-interface PermissionsPayload {
-  tools?: boolean;
-}
+interface PermissionsPayload extends ToolsPermissions {}
 
-export async function requireToolsPermission(request: NextRequest): Promise<NextResponse | null> {
+export async function requireToolsPermission(
+  request: NextRequest,
+  tool?: ToolKey
+): Promise<NextResponse | null> {
   const token = request.cookies.get('token')?.value;
 
   if (!token) {
@@ -20,7 +22,11 @@ export async function requireToolsPermission(request: NextRequest): Promise<Next
 
   const permissions = payload.permissions as PermissionsPayload | undefined;
 
-  if (!permissions?.tools) {
+  const allowed = tool
+    ? hasToolAccess(permissions, tool)
+    : permissions?.tools === true;
+
+  if (!allowed) {
     return NextResponse.json({ error: 'Недостатньо прав доступу' }, { status: 403 });
   }
 

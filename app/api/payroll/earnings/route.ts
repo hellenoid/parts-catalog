@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { User } from '../../models/User';
 import { calculateMonthlyEarnings } from '../../../../lib/monthly-earnings';
 import { verifyToken } from '../../lib/auth';
+import { hasToolAccess } from '@/app/lib/tools-permissions';
 import { connectToDatabase } from '../../../lib/mongodb';
 
 export async function GET(request: NextRequest) {
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest) {
 
     await connectToDatabase();
     const user = await User.findById(decoded.userId).select('permissions');
-    if (!user || !user.permissions?.tools) {
+    if (!user || !hasToolAccess(user.permissions, 'payroll')) {
       return NextResponse.json({ error: 'Доступ заборонено' }, { status: 403 });
     }
 

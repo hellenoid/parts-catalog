@@ -9,7 +9,7 @@ import {
 } from '../../lib/avtopro-link-utils';
 
 export async function GET(request: NextRequest) {
-  const authError = await requireToolsPermission(request);
+  const authError = await requireToolsPermission(request, 'avtoproLinks');
   if (authError) return authError;
 
   try {

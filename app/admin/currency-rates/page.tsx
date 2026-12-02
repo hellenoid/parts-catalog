@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNotificationContext } from '../../contexts/NotificationContext';
+import ToolGuard from '../../components/ToolGuard';
 import { useImportContext } from '../../contexts/ImportContext';
 import {
   Box,
@@ -1291,5 +1292,11 @@ const CurrencyRatesPage = () => {
   );
 };
 
-export default CurrencyRatesPage;
+export default function CurrencyRatesPageGuard() {
+  return (
+    <ToolGuard tool="currencyRates">
+      <CurrencyRatesPage />
+    </ToolGuard>
+  );
+}
 

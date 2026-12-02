@@ -36,6 +36,7 @@ import { Buttons } from './buttons';
 import ConfirmDialog from './ConfirmDialog';
 import InputAdornment from '@mui/material/InputAdornment';
 import { UserPermissions } from '@/app/types';
+import { TOOL_CATEGORIES, ALL_TOOL_KEYS, ToolKey } from '@/app/lib/tools-permissions';
 import { useNotificationContext } from '../contexts/NotificationContext';
 import { formatDate } from '../lib/date-utils';
 
@@ -113,7 +114,8 @@ export default function UsersList() {
       shipmentsViewScope: 'all',
       sales: false,
       salesView: false,
-      salesEdit: false
+      salesEdit: false,
+      toolsAccess: null as any
     }
   });
 
@@ -144,7 +146,8 @@ export default function UsersList() {
       shipmentsViewScope: 'all',
       sales: false,
       salesView: false,
-      salesEdit: false
+      salesEdit: false,
+      toolsAccess: null
     };
 
     // Спочатку перевіряємо, чи є роль у списку завантажених ролей
@@ -164,6 +167,7 @@ export default function UsersList() {
         reports: role.permissions.reports ?? defaultPermissions.reports,
         settings: role.permissions.settings ?? defaultPermissions.settings,
         tools: role.permissions.tools ?? defaultPermissions.tools,
+        toolsAccess: role.permissions.toolsAccess ?? defaultPermissions.toolsAccess,
         profile: role.permissions.profile ?? defaultPermissions.profile,
         manageRoles: role.permissions.manageRoles ?? defaultPermissions.manageRoles,
         telegram: role.permissions.telegram ?? defaultPermissions.telegram,
@@ -319,6 +323,7 @@ export default function UsersList() {
         reports: user.permissions.reports ?? false,
         settings: user.permissions.settings ?? false,
         tools: (user.permissions as any).tools ?? false,
+        toolsAccess: (user.permissions as any).toolsAccess ?? null,
         profile: user.permissions.profile ?? true,
         manageRoles: user.permissions.manageRoles ?? false,
         telegram: user.permissions.telegram ?? false,
@@ -384,7 +389,8 @@ export default function UsersList() {
             shipmentsViewScope: 'all',
             sales: false,
             salesView: false,
-            salesEdit: false
+            salesEdit: false,
+            toolsAccess: null
           } as any
         });
         showNotification(
@@ -480,6 +486,37 @@ export default function UsersList() {
     });
   };
 
+  // Допоміжні функції для вибору конкретних інструментів
+  const isToolChecked = (toolKey: ToolKey): boolean => {
+    const permissions: any = formData.permissions;
+    if (!permissions?.tools) return false;
+    // toolsAccess = null/undefined означає доступ до всіх інструментів
+    if (permissions.toolsAccess === null || permissions.toolsAccess === undefined) return true;
+    return permissions.toolsAccess[toolKey] === true;
+  };
+
+  const handleToolToggle = (toolKey: ToolKey, checked: boolean) => {
+    const permissions: any = formData.permissions;
+    // Матеріалізуємо повну мапу з поточного ефективного стану
+    const currentAccess = permissions.toolsAccess ?? {};
+    const nextAccess: Record<string, boolean> = {};
+    ALL_TOOL_KEYS.forEach((key) => {
+      nextAccess[key] = currentAccess[key] !== undefined ? currentAccess[key] === true : true;
+    });
+    nextAccess[toolKey] = checked;
+
+    const allUnchecked = ALL_TOOL_KEYS.every((key) => nextAccess[key] !== true);
+
+    setFormData({
+      ...formData,
+      permissions: {
+        ...permissions,
+        toolsAccess: nextAccess,
+        tools: allUnchecked ? false : permissions.tools
+      } as any
+    });
+  };
+
   if (loading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 200 }}>
@@ -525,7 +562,8 @@ export default function UsersList() {
                 shipmentsEdit: false,
                 sales: false,
                 salesView: false,
-                salesEdit: false
+                salesEdit: false,
+                toolsAccess: null
               } as any
             });
             setOpenDialog(true);
@@ -1112,18 +1150,56 @@ export default function UsersList() {
                     }
                     label="Налаштування"
                   />
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        checked={formData.permissions.tools ?? false}
-                        onChange={(e) => setFormData({
-                          ...formData,
-                          permissions: { ...formData.permissions, tools: e.target.checked }
-                        })}
-                      />
-                    }
-                    label="Інструменти"
-                  />
+                  <Box>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={formData.permissions.tools ?? false}
+                          onChange={(e) => setFormData({
+                            ...formData,
+                            permissions: { ...formData.permissions, tools: e.target.checked }
+                          })}
+                        />
+                      }
+                      label="Інструменти"
+                    />
+                    {formData.permissions.tools && (
+                      <Box sx={{ pl: 3, display: 'flex', flexDirection: 'column', gap: 1.5, mt: 1 }}>
+                        {TOOL_CATEGORIES.map((category) => (
+                          <Box key={category.key}>
+                            <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                              {category.label}
+                            </Typography>
+                            {category.tools.map((tool) => (
+                              <FormControlLabel
+                                key={tool.key}
+                                sx={{ display: 'block' }}
+                                control={
+                                  <Switch
+                                    size="small"
+                                    checked={isToolChecked(tool.key)}
+                                    onChange={(e) => handleToolToggle(tool.key, e.target.checked)}
+                                  />
+                                }
+                                label={tool.label}
+                              />
+                            ))}
+                          </Box>
+                        ))}
+                        <Box sx={{ mt: 1 }}>
+                          <Buttons.Custom
+                            type="secondary"
+                            text="Усі інструменти"
+                            size="small"
+                            onClick={() => setFormData({
+                              ...formData,
+                              permissions: { ...formData.permissions, tools: true, toolsAccess: null } as any
+                            })}
+                          />
+                        </Box>
+                      </Box>
+                    )}
+                  </Box>
                 </Box>
               </Box>
               {/* Користувацькі дозволи */}
