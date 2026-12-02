@@ -64,6 +64,10 @@ interface CatalogDataTableProps {
   onVisibleRangeChange: (startIndex: number, stopIndex: number) => void;
   onScroll?: (event: React.UIEvent<HTMLDivElement>) => void;
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
+  height?: string;
+  columnWidthsStorageKey?: string;
+  enableColumnResizing?: boolean;
+  showFilters?: boolean;
 }
 
 const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
@@ -85,6 +89,10 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
   onVisibleRangeChange,
   onScroll,
   scrollContainerRef,
+  height = 'calc(100vh - 200px)',
+  columnWidthsStorageKey = COLUMN_WIDTHS_STORAGE_KEY,
+  enableColumnResizing = true,
+  showFilters = true,
 }) => {
   const theme = useTheme();
 
@@ -103,7 +111,7 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>(() => {
     if (typeof window === 'undefined') return {};
     try {
-      const saved = localStorage.getItem(COLUMN_WIDTHS_STORAGE_KEY);
+      const saved = localStorage.getItem(columnWidthsStorageKey);
       return saved ? JSON.parse(saved) : {};
     } catch {
       return {};
@@ -112,9 +120,9 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem(COLUMN_WIDTHS_STORAGE_KEY, JSON.stringify(columnSizing));
+      localStorage.setItem(columnWidthsStorageKey, JSON.stringify(columnSizing));
     }
-  }, [columnSizing]);
+  }, [columnSizing, columnWidthsStorageKey]);
 
   const table = useReactTable({
     data: parts,
@@ -122,7 +130,7 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
     state: { columnSizing },
     onColumnSizingChange: setColumnSizing,
     columnResizeMode: 'onChange',
-    enableColumnResizing: true,
+    enableColumnResizing,
     getCoreRowModel: getCoreRowModel(),
   });
 
@@ -238,7 +246,7 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
     const isActiveCell = activeCell?.partId === part?._id && activeCell?.field === column.field;
     const isEditable = !nonEditableFields.includes(column.field);
     const stopForEdit = isEditMode && (isActiveCell || isEditable);
-    const isOutOfStock = part && (part.availability?.free ?? 0) === 0;
+    const isOutOfStock = !!part?.availability && (part.availability.free ?? 0) === 0;
     const cellOpacity = isOutOfStock && column.field !== 'preview' ? 0.7 : 1;
 
     return (
@@ -317,7 +325,7 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
       <TableContainer
         ref={scrollContainerRef}
         sx={{
-          height: 'calc(100vh - 200px)',
+          height,
           position: 'relative',
           cursor: isDragging ? 'grabbing' : 'grab',
           userSelect: 'none',
@@ -442,7 +450,7 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
                         // Клік обробляє TableContainer (закриття фільтра/комірки)
                       }}
                     >
-                      {meta.field === 'preview' || meta.field === 'availability' ? (
+                      {meta.field === 'preview' || meta.field === 'availability' || !showFilters ? (
                         <Typography
                           variant="body2"
                           sx={{ fontWeight: 'normal', whiteSpace: 'nowrap' }}
@@ -520,6 +528,7 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
                           )}
                         </Box>
                       )}
+                      {enableColumnResizing && (
                       <Box
                         sx={{
                           position: 'absolute',
@@ -556,6 +565,7 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
                           }}
                         />
                       </Box>
+                      )}
                     </TableCell>
                   );
                 })}

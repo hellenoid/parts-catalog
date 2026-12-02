@@ -660,6 +660,23 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
                   <UploadIcon sx={{ mr: 1 }} />
                   Оновити БД з файлу
                 </MenuItem>
+                {/* Пункт меню тільки для part-references */}
+                {pathname.startsWith('/admin/part-references') && (
+                  <MenuItem
+                    onClick={() => {
+                      // Викликаємо глобальну функцію зі сторінки
+                      if (typeof window !== 'undefined' && (window as any).handleFetchMissingNumbers) {
+                        (window as any).handleFetchMissingNumbers();
+                      } else {
+                        showNotification('Функція недоступна на цій сторінці', 'warning');
+                      }
+                      setAnchorEl(null);
+                    }}
+                  >
+                    <InventoryIcon sx={{ mr: 1 }} />
+                    Відсутні номери запчастин
+                  </MenuItem>
+                )}
               </Menu>
             </>
           )}

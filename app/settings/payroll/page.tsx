@@ -568,15 +568,7 @@ function PayrollPageContent() {
     // Якщо рік минулий - ніколи не майбутній
     if (year < currentYear) return false;
     // Якщо рік поточний, перевіряємо місяць
-    if (month > currentMonth) {
-      // Обчислюємо дату початку наступного місяця
-      const nextMonthDate = new Date(currentYear, currentMonth, 1); // currentMonth вже +1, тому це наступний місяць
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const diffDays = Math.ceil((nextMonthDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-      // Якщо до настання наступного місяця залишається ≤3 дні, дозволяємо вибір
-      return diffDays > 3;
-    }
+    if (month > currentMonth) return true;
     return false;
   };
 
@@ -584,14 +576,6 @@ function PayrollPageContent() {
   const isPeriodSelectable = (year: number, month: number) => {
     if (isFuturePeriod(year, month)) return false;
     if (year === currentYear && month === currentMonth) return true;
-    // Якщо це наступний місяць і до нього ≤3 дні - дозволяємо вибір навіть без даних
-    if (year === currentYear && month === currentMonth + 1) {
-      const nextMonthDate = new Date(currentYear, currentMonth, 1); // currentMonth вже +1, тому це наступний місяць
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const diffDays = Math.ceil((nextMonthDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-      if (diffDays <= 3) return true;
-    }
     const monthsForYear = yearMonths[year] || [];
     return monthsForYear.includes(month);
   };

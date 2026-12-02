@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Swiper, SwiperSlide } from 'swiper/react';
@@ -13,6 +13,8 @@ import ImageGallery, { ExistingImage, ImageGallery as ImageGalleryComponent } fr
 import CompatibleCarsModal, { CompatibleCar } from '../../../components/CompatibleCarsModal';
 import ImageModal from '../../../components/ImageModal';
 import VirtualizedTable from '../../components/VirtualizedTable';
+import CatalogDataTable, { type CatalogColumn } from '../../components/CatalogDataTable';
+import type { Filters, Part } from '../../catalog/page';
 
 // Динамічний імпорт HTML редактора
 const MDEditor = dynamic(
@@ -38,7 +40,6 @@ import {
   DialogContent,
   DialogActions,
   IconButton,
-  Chip,
   Autocomplete,
   FormControl,
   InputLabel,
@@ -51,7 +52,6 @@ import {
   CircularProgress,
   InputAdornment,
   Tooltip,
-  Menu,
   Divider,
   AppBar,
   Toolbar,
@@ -71,7 +71,6 @@ import {
   Cancel as CancelIcon,
   Refresh as RefreshIcon,
   DeleteSweep as DeleteSweepIcon,
-  MoreVert as MoreVertIcon,
   FileDownload as FileDownloadIcon,
   FileUpload as FileUploadIcon,
   FilterList as FilterListIcon,
@@ -140,6 +139,13 @@ interface PartNameDirectory {
   mountingSide: string;
 }
 
+interface MissingNumberItem {
+  manufacturerNumber: string;
+  nameRu: string;
+  nameUa: string;
+  inStock: boolean;
+}
+
 const PartReferencesPage = () => {
   const { showNotification } = useNotificationContext();
   
@@ -198,6 +204,55 @@ const PartReferencesPage = () => {
   const importCancelledRef = useRef(false);
   const [brandInputValue, setBrandInputValue] = useState('');
   
+  // Стан для модального вікна відсутніх номерів
+  const [missingNumbersDialog, setMissingNumbersDialog] = useState(false);
+  const [missingNumbers, setMissingNumbers] = useState<MissingNumberItem[]>([]);
+  const [loadingMissingNumbers, setLoadingMissingNumbers] = useState(false);
+  const [activeTab, setActiveTab] = useState<'inStock' | 'outOfStock'>('inStock');
+  const [addPartConfirmDialog, setAddPartConfirmDialog] = useState(false);
+  const [selectedMissingPart, setSelectedMissingPart] = useState<{manufacturerNumber: string} | null>(null);
+
+  // Мемоізовані розділені масиви для швидкого перемикання
+  const inStockNumbers = useMemo(() => {
+    return missingNumbers.filter(item => item.inStock);
+  }, [missingNumbers]);
+
+  const outOfStockNumbers = useMemo(() => {
+    return missingNumbers.filter(item => !item.inStock);
+  }, [missingNumbers]);
+
+  // Мемоізовані фільтровані дані для вкладок (використовуємо готові масиви)
+  const filteredMissingNumbers = useMemo(() => {
+    return activeTab === 'inStock' ? inStockNumbers : outOfStockNumbers;
+  }, [activeTab, inStockNumbers, outOfStockNumbers]);
+
+  // Мемоізовані лічильники для вкладок
+  const inStockCount = useMemo(() => {
+    return inStockNumbers.length;
+  }, [inStockNumbers]);
+
+  const outOfStockCount = useMemo(() => {
+    return outOfStockNumbers.length;
+  }, [outOfStockNumbers]);
+
+  // Мемоізовані опції та індекс для пошуку назв запчастин (пошук за всіма словами, включно з альтернативною назвою)
+  const partNameOptions = useMemo(() => {
+    return partNames.map(name => name.nameUA);
+  }, [partNames]);
+
+  const partNameSearchIndex = useMemo(() => {
+    const map = new Map<string, string>();
+    partNames.forEach(name => {
+      map.set(name.nameUA, `${name.nameUA} ${name.alternativeNameUA ?? ''}`.toLowerCase());
+    });
+    return map;
+  }, [partNames]);
+
+  // Мемоізовані обробники для вкладок
+  const handleTabChange = useCallback((tab: 'inStock' | 'outOfStock') => {
+    setActiveTab(tab);
+  }, []);
+
   // Стан для віртуальної таблиці
   const [totalCount, setTotalCount] = useState(0);
   const [currentPage, setCurrentPage] = useState(0);
@@ -702,6 +757,86 @@ const PartReferencesPage = () => {
     setLinkedParts([]);
     setCompatibleCars([]); // Очищуємо сумісні автомобілі для нової запчастини
     setOpen(true);
+  };
+
+  // Функція для відкриття діалогу додавання запчастини з попередньо заповненими даними
+  const handleOpenWithData = useCallback((manufacturerNumber: string) => {
+    setSelectedMissingPart({ manufacturerNumber });
+    setAddPartConfirmDialog(true);
+  }, []);
+
+  // Віртуалізована таблиця для діалогу відсутніх номерів (CatalogDataTable)
+  const missingNumbersScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const missingNumbersColumns = useMemo<CatalogColumn[]>(() => [
+    { field: 'manufacturerNumber', label: 'Номер виробника', minWidth: 150 },
+    { field: 'nameUa', label: 'Назва UA', minWidth: 200 },
+    { field: 'nameRu', label: 'Назва RU', minWidth: 200 },
+  ], []);
+
+  const renderMissingNumberCell = useCallback((
+    part: Part | null,
+    column: CatalogColumn,
+  ) => {
+    const item = part as unknown as MissingNumberItem | null;
+    if (!item) return null;
+    if (column.field === 'manufacturerNumber') {
+      return (
+        <Typography
+          variant="body2"
+          onClick={() => handleOpenWithData(item.manufacturerNumber)}
+          sx={{
+            fontFamily: 'monospace',
+            color: 'primary.main',
+            cursor: 'pointer',
+            '&:hover': {
+              textDecoration: 'underline'
+            }
+          }}
+        >
+          {item.manufacturerNumber}
+        </Typography>
+      );
+    }
+    const value = column.field === 'nameUa' ? item.nameUa : item.nameRu;
+    return <Typography variant="body2">{value}</Typography>;
+  }, [handleOpenWithData]);
+
+  // Функція для закриття діалогу відсутніх номерів з очищенням даних
+  const handleCloseMissingNumbersDialog = () => {
+    setMissingNumbersDialog(false);
+    setMissingNumbers([]);
+    setActiveTab('inStock');
+    setAddPartConfirmDialog(false);
+    setSelectedMissingPart(null);
+  };
+
+  // Функція для підтвердження додавання запчастини
+  const handleConfirmAddPart = async () => {
+    if (selectedMissingPart) {
+      // Спочатку закриваємо діалоги та очищуємо дані
+      handleCloseMissingNumbersDialog();
+      setAddPartConfirmDialog(false);
+      setSelectedMissingPart(null);
+      
+      // Невелика затримка для завершення анімації закриття діалогів
+      await new Promise(resolve => setTimeout(resolve, 100));
+      
+      // Тепер готуємо форму та відкриваємо діалог додавання
+      resetForm();
+      setEditingPart(null);
+      setLinkedParts([]);
+      setCompatibleCars([]);
+      
+      // Заповнюємо тільки поле partNumber номером виробника
+      setFormData(prev => ({
+        ...prev,
+        partNumber: selectedMissingPart.manufacturerNumber
+      }));
+      
+      // Відкриваємо діалог додавання
+      setOpen(true);
+    }
   };
 
   // Функція для очищення пошуку
@@ -1227,12 +1362,14 @@ const PartReferencesPage = () => {
       (window as any).handleImportClick = () => {
         document.getElementById('import-file-parts')?.click();
       };
+      (window as any).handleFetchMissingNumbers = handleFetchMissingNumbers;
     }
 
     return () => {
       if (typeof window !== 'undefined') {
         delete (window as any).handleExport;
         delete (window as any).handleImportClick;
+        delete (window as any).handleFetchMissingNumbers;
       }
     };
   }, []);
@@ -1965,6 +2102,32 @@ const PartReferencesPage = () => {
     } catch (error) {
       console.error('Error auto-filling part references:', error);
       showNotification('Помилка автозаповнення', 'error');
+    }
+  };
+
+  // Функція для завантаження відсутніх номерів
+  const handleFetchMissingNumbers = async () => {
+    setLoadingMissingNumbers(true);
+    setMissingNumbersDialog(true); // Відкриваємо діалог одразу для показу індикатора завантаження
+    try {
+      const response = await fetch('/api/part-references/missing-numbers');
+      const data = await response.json();
+      
+      if (response.ok) {
+        setMissingNumbers(data.missingNumbers || []);
+        if (data.missingNumbers.length > 0) {
+          showNotification(`Знайдено ${data.missingNumbers.length} відсутніх номерів запчастин`, 'info');
+        } else {
+          showNotification('Всі номери запчастин вже є в OE базі', 'success');
+        }
+      } else {
+        throw new Error(data.error || 'Failed to fetch missing numbers');
+      }
+    } catch (error) {
+      console.error('Error fetching missing numbers:', error);
+      showNotification('Помилка завантаження відсутніх номерів запчастин', 'error');
+    } finally {
+      setLoadingMissingNumbers(false);
     }
   };
 
@@ -3235,7 +3398,7 @@ const PartReferencesPage = () => {
               <Grid item xs={12} md={6}>
                 <Autocomplete
                   freeSolo
-                  options={partNames.map(name => name.nameUA)}
+                  options={partNameOptions}
                   value={formData.nameUA}
                   inputValue={nameUASearch}
                   onInputChange={(_, newInputValue) => setNameUASearch(newInputValue)}
@@ -3244,9 +3407,19 @@ const PartReferencesPage = () => {
                     setNameUASearch(newValue || '');
                   }}
                   filterOptions={(options, { inputValue }) => {
-                    return options.filter(option =>
-                      option.toLowerCase().includes(inputValue.toLowerCase())
-                    );
+                    const query = inputValue.trim().toLowerCase();
+                    if (!query) return options;
+                    const tokens = query.split(/\s+/);
+                    return options
+                      .filter(option => {
+                        const haystack = (partNameSearchIndex.get(option) ?? option).toLowerCase();
+                        return tokens.every(token => haystack.includes(token));
+                      })
+                      .sort((a, b) => {
+                        const aIndex = (partNameSearchIndex.get(a) ?? a).toLowerCase().indexOf(tokens[0]);
+                        const bIndex = (partNameSearchIndex.get(b) ?? b).toLowerCase().indexOf(tokens[0]);
+                        return aIndex - bIndex;
+                      });
                   }}
                   renderInput={(params) => (
                     <TextField {...params} label="Назва UA" />
@@ -4761,6 +4934,118 @@ const PartReferencesPage = () => {
           initialCars={compatibleCars}
           editingCar={editingCompatibleCar}
         />
+
+        {/* Діалог відсутніх номерів */}
+        <Dialog
+          open={missingNumbersDialog || loadingMissingNumbers}
+          onClose={(event, reason) => {
+            // Закриваємо тільки по кнопці X або кнопці Закрити, не по кліку поза вікном
+            if (reason === 'backdropClick' || reason === 'escapeKeyDown') {
+              return;
+            }
+            if (!loadingMissingNumbers) {
+              handleCloseMissingNumbersDialog();
+            }
+          }}
+          maxWidth="lg"
+          fullWidth
+        >
+          <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            {loadingMissingNumbers ? 'Завантаження відсутніх номерів...' : `Відсутні номери запчастин (${missingNumbers.length})`}
+            <IconButton 
+              onClick={handleCloseMissingNumbersDialog} 
+              size="small" 
+              disabled={loadingMissingNumbers}
+            >
+              <CloseIcon />
+            </IconButton>
+          </DialogTitle>
+          <DialogContent>
+            {loadingMissingNumbers ? (
+              <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', py: 4 }}>
+                <CircularProgress />
+                <Typography variant="body1" sx={{ ml: 2 }}>
+                  Завантаження даних...
+                </Typography>
+              </Box>
+            ) : missingNumbers.length === 0 ? (
+              <Box sx={{ textAlign: 'center', py: 4 }}>
+                <Typography variant="h6" color="success.main">
+                  Всі номери запчастин вже є в OE базі!
+                </Typography>
+              </Box>
+            ) : (
+              <>
+                {/* Перемикач вкладок */}
+                <Box sx={{ mb: 2, display: 'flex', gap: 1 }}>
+                  <Button
+                    variant={activeTab === 'inStock' ? 'contained' : 'outlined'}
+                    onClick={() => handleTabChange('inStock')}
+                    size="small"
+                  >
+                    У наявності ({inStockCount})
+                  </Button>
+                  <Button
+                    variant={activeTab === 'outOfStock' ? 'contained' : 'outlined'}
+                    onClick={() => handleTabChange('outOfStock')}
+                    size="small"
+                  >
+                    Немає у наявності ({outOfStockCount})
+                  </Button>
+                </Box>
+
+                <CatalogDataTable
+                  parts={filteredMissingNumbers as unknown as Part[]}
+                  totalCount={filteredMissingNumbers.length}
+                  isLoading={false}
+                  page={0}
+                  columns={missingNumbersColumns}
+                  isEditMode={false}
+                  filters={{} as Filters}
+                  activeFilter={null}
+                  setActiveFilter={() => {}}
+                  setActiveCell={() => {}}
+                  activeCell={null}
+                  renderFilterComponent={() => <></>}
+                  renderCell={renderMissingNumberCell}
+                  handleRowClick={() => {}}
+                  onVisibleRangeChange={() => {}}
+                  scrollContainerRef={missingNumbersScrollRef}
+                  height="60vh"
+                  columnWidthsStorageKey="missingNumbersColumnWidths"
+                  enableColumnResizing={false}
+                  showFilters={false}
+                />
+              </>
+            )}
+          </DialogContent>
+        </Dialog>
+
+        {/* Діалог підтвердження додавання запчастини */}
+        <Dialog
+          open={addPartConfirmDialog}
+          onClose={() => setAddPartConfirmDialog(false)}
+          maxWidth="sm"
+          fullWidth
+        >
+          <DialogTitle>Додати запчастину?</DialogTitle>
+          <DialogContent>
+            <Typography variant="body1" sx={{ mb: 2 }}>
+              Ви хочете додати запчастину з номером:
+            </Typography>
+            <Typography variant="h6" sx={{ fontFamily: 'monospace', mb: 2, color: 'primary.main' }}>
+              {selectedMissingPart?.manufacturerNumber}
+            </Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setAddPartConfirmDialog(false)} startIcon={<CancelIcon />}>
+              Скасувати
+            </Button>
+            <Button onClick={handleConfirmAddPart} variant="contained" startIcon={<AddIcon />}>
+              Додати запчастину
+            </Button>
+          </DialogActions>
+        </Dialog>
       </Container>
     </Box>
   );

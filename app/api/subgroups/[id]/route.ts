@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../../lib/mongodb';
 import Subgroup from '../../models/Subgroup';
 import PartReference from '../../models/PartReference';
+import PartNameDirectory from '../../models/PartNameDirectory';
 
 export async function PUT(
   request: NextRequest,
@@ -69,48 +70,35 @@ export async function PUT(
       { new: true, runValidators: true }
     );
     
-    // Каскадне оновлення назв в part-references, якщо назви змінилися
-    if (updatedSubgroup && (oldNameUA !== body.nameUA || oldNameRU !== body.nameRU)) {
-      // Оновлюємо записи де category співпадає з oldNameUA або oldNameRU
-      // І group співпадає з oldCategory (група, до якої належить підгрупа)
-      const updateResult = await PartReference.updateMany(
-        {
-          $and: [
-            {
-              $or: [
-                { category: oldNameUA },
-                { category: oldNameRU }
-              ]
-            },
-            { group: oldCategory }
-          ]
-        },
-        { $set: { category: body.nameUA } }
-      );
-      
-      console.log(`🔄 Оновлено ${updateResult.modifiedCount} записів в part-references при зміні підгрупи з "${oldNameUA}/${oldNameRU}" на "${body.nameUA}/${body.nameRU}" в групі "${oldCategory}"`);
-    }
-    
-    // Каскадне оновлення групи в part-references, якщо змінилася група підгрупи
-    if (updatedSubgroup && oldCategory !== body.category) {
-      // Оновлюємо записи де category співпадає з oldNameUA або oldNameRU
-      // Змінюємо group з oldCategory на body.category
-      const updateResult = await PartReference.updateMany(
-        {
-          $and: [
-            {
-              $or: [
-                { category: oldNameUA },
-                { category: oldNameRU }
-              ]
-            },
-            { group: oldCategory }
-          ]
-        },
-        { $set: { group: body.category } }
-      );
-      
-      console.log(`🔄 Оновлено ${updateResult.modifiedCount} записів в part-references при зміні групи підгрупи з "${oldCategory}" на "${body.category}"`);
+    // Каскадне оновлення назв в part-references та part-names-directory,
+    // якщо назви підгрупи або її група змінилися
+    const nameChanged = oldNameUA !== body.nameUA || oldNameRU !== body.nameRU;
+    const groupChanged = oldCategory !== body.category;
+
+    if (updatedSubgroup && (nameChanged || groupChanged)) {
+      // В PartReference.category зберігається назва підгрупи, у PartReference.group — назва групи
+      const setFields: Record<string, string> = {};
+      if (nameChanged) setFields.category = body.nameUA;
+      if (groupChanged) setFields.group = body.category;
+
+      const filter = {
+        $and: [
+          {
+            $or: [
+              { category: oldNameUA },
+              { category: oldNameRU }
+            ]
+          },
+          { group: oldCategory }
+        ]
+      };
+
+      const partRefResult = await PartReference.updateMany(filter, { $set: setFields });
+      console.log(`🔄 Оновлено ${partRefResult.modifiedCount} записів в part-references при зміні підгрупи з "${oldNameUA}/${oldNameRU}" на "${body.nameUA}/${body.nameRU}" в групі "${oldCategory}"`);
+
+      // В PartNameDirectory.category зберігається назва підгрупи, у PartNameDirectory.group — назва групи
+      const partNameResult = await PartNameDirectory.updateMany(filter, { $set: setFields });
+      console.log(`🔄 Оновлено ${partNameResult.modifiedCount} записів в part-names при зміні підгрупи з "${oldNameUA}/${oldNameRU}" на "${body.nameUA}/${body.nameRU}" в групі "${oldCategory}"`);
     }
     
     return NextResponse.json(updatedSubgroup);

@@ -22,12 +22,17 @@ export async function GET(request: NextRequest) {
     const filters: any = {};
     
     if (search) {
-      filters.$or = [
-        { nameUA: { $regex: search, $options: 'i' } },
-        { nameRU: { $regex: search, $options: 'i' } },
-        { alternativeNameUA: { $regex: search, $options: 'i' } },
-        { alternativeNameRU: { $regex: search, $options: 'i' } }
-      ];
+      // Кожне слово запиту має знайтись в одному з полів (порядок слів не важливий)
+      const tokens = search.trim().split(/\s+/).filter(Boolean);
+      const searchFields = ['nameUA', 'nameRU', 'alternativeNameUA', 'alternativeNameRU'];
+      filters.$and = tokens.map(token => {
+        const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return {
+          $or: searchFields.map(field => ({
+            [field]: { $regex: escaped, $options: 'i' }
+          }))
+        };
+      });
     }
     
     if (category) {

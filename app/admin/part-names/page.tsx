@@ -7,6 +7,7 @@ import { Swiper, SwiperSlide } from 'swiper/react';
 import 'swiper/css';
 import Papa from 'papaparse';
 import { parseCSVLineSmart, parseCSVLineSmartWithMerge, parseCSVAlternative } from '../../lib/csv-parser';
+import { filterOptionsByTokens } from '../../lib/search-utils';
 import {
   Box,
   Container,
@@ -1512,6 +1513,7 @@ const PartNamesPage = () => {
                     options={['', ...sortedGroupsForFilter]}
                     value={selectedGroup}
                     onChange={handleGroupFilterChange}
+                    filterOptions={(options, { inputValue }) => filterOptionsByTokens(options, inputValue)}
                     renderInput={(params) => (
                       <TextField 
                         {...params} 
@@ -1536,6 +1538,7 @@ const PartNamesPage = () => {
                     options={['', ...sortedSubgroupsForFilter]}
                     value={selectedCategory}
                     onChange={handleCategoryFilterChange}
+                    filterOptions={(options, { inputValue }) => filterOptionsByTokens(options, inputValue)}
                     renderInput={(params) => (
                       <TextField 
                         {...params} 
@@ -1870,6 +1873,7 @@ const PartNamesPage = () => {
                   onChange={(event, newValue) => {
                     handleGroupChange(newValue || '');
                   }}
+                  filterOptions={(options, { inputValue }) => filterOptionsByTokens(options, inputValue)}
                   ListboxProps={{
                     onScroll: (event) => {
                       const { target } = event;
@@ -1911,6 +1915,7 @@ const PartNamesPage = () => {
                     handleCategoryChange(newValue || '');
                   }}
                   disabled={!formData.group}
+                  filterOptions={(options, { inputValue }) => filterOptionsByTokens(options, inputValue)}
                   ListboxProps={{
                     onScroll: (event) => {
                       const { target } = event;
@@ -1969,6 +1974,7 @@ const PartNamesPage = () => {
                   ]}
                   value={formData.mountingSide ? formData.mountingSide.split('; ').filter(Boolean) : []}
                   onChange={handleMountingSideChange}
+                  filterOptions={(options, { inputValue }) => filterOptionsByTokens(options, inputValue)}
                   renderInput={(params) => (
                     <TextField {...params} label="Сторона монтажу" />
                   )}

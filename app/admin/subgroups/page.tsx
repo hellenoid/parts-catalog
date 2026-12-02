@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import 'swiper/css';
 import { parseCSVLineSmart } from '../../lib/csv-parser';
+import { filterOptionsByTokens } from '../../lib/search-utils';
 import { useNotificationContext } from '../../contexts/NotificationContext';
 import {
   Box,
@@ -314,7 +315,7 @@ const CategoriesPage = () => {
         setOpen(false);
         setEditingGroup(null);
         resetForm();
-        fetchSubgroups();
+        fetchSubgroups(1, true);
       } else {
         let errorMessage = 'Помилка збереження підгрупи';
         try {
@@ -345,7 +346,7 @@ const CategoriesPage = () => {
           
           if (response.ok) {
             setSnackbar({ open: true, message: 'Підгрупу видалено успішно', severity: 'success' });
-            fetchSubgroups();
+            fetchSubgroups(1, true);
           } else {
             throw new Error('Failed to delete');
           }
@@ -412,7 +413,7 @@ const CategoriesPage = () => {
             message: `База очищена. Експортовано ${data.exportedCount || groups.length} підгруп`, 
             severity: 'success' 
           });
-          fetchSubgroups();
+          fetchSubgroups(1, true);
         } else {
           setSnackbar({ 
             open: true, 
@@ -604,7 +605,7 @@ const CategoriesPage = () => {
             message: `Імпортовано ${importedGroups.length} підгруп`,
             severity: 'success'
           });
-          fetchSubgroups();
+          fetchSubgroups(1, true);
         } else {
           throw new Error('Помилка імпорту');
         }
@@ -1287,9 +1288,10 @@ const CategoriesPage = () => {
                 value={groupsList.find(group => group.nameUA === formData.category) || null}
                 onChange={(_, newValue: Group | null) => setFormData({ ...formData, category: newValue?.nameUA || '' })}
                 filterOptions={(options: Group[], { inputValue }) => {
-                  return options.filter(option =>
-                    option.nameUA.toLowerCase().includes(inputValue.toLowerCase()) ||
-                    option.nameRU.toLowerCase().includes(inputValue.toLowerCase())
+                  return filterOptionsByTokens(
+                    options,
+                    inputValue,
+                    (option) => `${fixEncoding(option.nameUA)} ${fixEncoding(option.nameRU)}`
                   );
                 }}
                 renderInput={(params) => (
