@@ -20,7 +20,7 @@ export async function GET(request: Request) {
     const catalogParts = await Part.aggregate([
       {
         $match: {
-          manufacturerNumber: { $exists: true, $ne: null, $ne: '' }
+          manufacturerNumber: { $exists: true, $nin: [null, ''] }
         }
       },
       {
@@ -37,7 +37,7 @@ export async function GET(request: Request) {
     const partReferences = await PartReference.aggregate([
       {
         $match: {
-          partNumber: { $exists: true, $ne: null, $ne: '' }
+          partNumber: { $exists: true, $nin: [null, ''] }
         }
       },
       {
