@@ -69,6 +69,7 @@ export async function PUT(
       alternativeNameRU?: boolean;
       category?: boolean;
       group?: boolean;
+      mountingSide?: boolean;
     } = {};
     const syncPromises = [];
     
@@ -116,6 +117,23 @@ export async function PUT(
         syncPartReferencesGroup(oldPartName.group, body.group, oldPartName)
       );
     }
+
+    // Каскадне оновлення сторони монтажу (mountingSide)
+    // Виконується послідовно до синхронізації назв, поки в part-references
+    // ще зберігаються старі назви для пошуку пов'язаних записів
+    let mountingSideSyncResult: {
+      fieldName: string;
+      matchedCount: number;
+      modifiedCount: number;
+    } | null = null;
+    if (oldPartName.mountingSide !== body.mountingSide) {
+      changedFields.mountingSide = true;
+      try {
+        mountingSideSyncResult = await syncPartReferencesMountingSide(oldPartName, body.mountingSide || '');
+      } catch (syncError) {
+        console.error('Error syncing mountingSide:', syncError);
+      }
+    }
     
     // Виконуємо синхронізацію з OE базою
     let syncResults: Array<{
@@ -123,9 +141,12 @@ export async function PUT(
       matchedCount: number;
       modifiedCount: number;
     }> = [];
+    if (mountingSideSyncResult) {
+      syncResults.push(mountingSideSyncResult);
+    }
     if (syncPromises.length > 0) {
       try {
-        syncResults = await Promise.all(syncPromises);
+        syncResults.push(...await Promise.all(syncPromises));
         console.log('Sync results:', syncResults);
       } catch (syncError) {
         console.error('Error syncing part references:', syncError);
@@ -257,6 +278,46 @@ async function syncPartReferencesGroup(oldGroup: string, newGroup: string, oldPa
     
   } catch (error) {
     console.error(`Error syncing group:`, error);
+    throw error;
+  }
+}
+
+// Функція для синхронізації сторони монтажу (mountingSide) з OE базою
+async function syncPartReferencesMountingSide(oldPartName: any, newMountingSide: string) {
+  try {
+    await connect();
+
+    // Шукаємо записи за старими назвами довідника (усі 4 поля назв)
+    const nameConditions = [
+      { nameUA: oldPartName.nameUA },
+      { nameRU: oldPartName.nameRU },
+      { alternativeNameUA: oldPartName.alternativeNameUA },
+      { alternativeNameRU: oldPartName.alternativeNameRU }
+    ].filter(condition => Object.values(condition)[0]);
+
+    if (nameConditions.length === 0) {
+      return {
+        fieldName: 'mountingSide',
+        matchedCount: 0,
+        modifiedCount: 0
+      };
+    }
+
+    const result = await PartReference.updateMany(
+      { $or: nameConditions },
+      { $set: { mountingSide: newMountingSide, updatedAt: new Date() } }
+    );
+
+    console.log(`🔄 Оновлено ${result.modifiedCount} записів в part-references при зміні сторони монтажу на "${newMountingSide}" для назви "${oldPartName.nameUA}"`);
+
+    return {
+      fieldName: 'mountingSide',
+      matchedCount: result.matchedCount,
+      modifiedCount: result.modifiedCount
+    };
+
+  } catch (error) {
+    console.error(`Error syncing mountingSide:`, error);
     throw error;
   }
 }
