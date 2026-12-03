@@ -20,6 +20,8 @@ import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import IconButton from "@mui/material/IconButton";
 import { LoginButton } from "../components/buttons";
 import { useTheme } from "../contexts/ThemeContext";
+import { getAccessibleToolKeys } from "../lib/tools-permissions";
+import { canViewShipments } from "../lib/shipments-permissions";
 
 export const dynamic = 'force-dynamic';
 
@@ -45,15 +47,19 @@ function LoginForm() {
       { path: '/incoming', permission: 'incoming' },
       { path: '/shipments', permission: 'shipmentsView' },
       { path: '/admin', permission: 'admin' },
-      { path: '/settings', permission: 'settings' },
+      { path: '/settings', permission: 'tools', checkAccess: (p: any) => getAccessibleToolKeys(p).length > 0 },
       { path: '/telegram', permission: 'telegram' },
       { path: '/profile', permission: 'profile' },
     ];
 
     for (const route of routeOrder) {
-      // Спеціальна обробка для shipments - перевіряємо shipmentsView або shipments
       if (route.permission === 'shipmentsView') {
-        if (permissions?.shipmentsView || permissions?.shipments) {
+        if (canViewShipments(permissions)) {
+          return route.path;
+        }
+      } else if (route.checkAccess) {
+        // Для /settings використовуємо спеціальну перевірку доступу до інструментів
+        if (route.checkAccess(permissions)) {
           return route.path;
         }
       } else if (permissions?.[route.permission]) {
@@ -86,8 +92,14 @@ function LoginForm() {
           // Якщо користувач вже авторизований, перенаправляємо на першу доступну сторінку
           const availableRoute = getFirstAvailableRoute(userPermissions);
           
-          // Перевіряємо, чи є returnUrl в sessionStorage
-          const savedReturnUrl = typeof window !== 'undefined' ? sessionStorage.getItem('loginReturnUrl') : null;
+          // returnUrl з query має пріоритет (settings редіректить сюди до запису в sessionStorage)
+          const queryReturnUrl = searchParams.get('returnUrl');
+          if (queryReturnUrl && typeof window !== 'undefined') {
+            sessionStorage.setItem('loginReturnUrl', queryReturnUrl);
+          }
+          const savedReturnUrl = typeof window !== 'undefined'
+            ? (queryReturnUrl || sessionStorage.getItem('loginReturnUrl'))
+            : null;
           
           // Мапінг маршрутів до дозволів для перевірки доступу
           const routePermissions: { [key: string]: string } = {
@@ -99,7 +111,7 @@ function LoginForm() {
             '/admin': 'admin',
             '/profile': 'profile',
             '/telegram': 'telegram',
-            '/settings': 'settings',
+            '/settings': 'tools',
           };
           
           let urlToRedirect = availableRoute;
@@ -114,7 +126,13 @@ function LoginForm() {
               if (returnPath.startsWith(route)) {
                 // Спеціальна обробка для shipments - перевіряємо shipmentsView або shipments
                 if (permission === 'shipmentsView') {
-                  if (userPermissions.shipmentsView || userPermissions.shipments) {
+                  if (canViewShipments(userPermissions)) {
+                    hasAccess = true;
+                    break;
+                  }
+                } else if (permission === 'tools') {
+                  // Для /settings перевіряємо доступ до інструментів
+                  if (getAccessibleToolKeys(userPermissions).length > 0) {
                     hasAccess = true;
                     break;
                   }
@@ -143,7 +161,13 @@ function LoginForm() {
                 if (lastPath.startsWith(route)) {
                   // Спеціальна обробка для shipments - перевіряємо shipmentsView або shipments
                   if (permission === 'shipmentsView') {
-                    if (userPermissions.shipmentsView || userPermissions.shipments) {
+                    if (canViewShipments(userPermissions)) {
+                      hasAccess = true;
+                      break;
+                    }
+                  } else if (permission === 'tools') {
+                    // Для /settings перевіряємо доступ до інструментів
+                    if (getAccessibleToolKeys(userPermissions).length > 0) {
                       hasAccess = true;
                       break;
                     }
@@ -173,7 +197,7 @@ function LoginForm() {
     };
     
     checkAuthAndRedirect();
-  }, [mounted, router]);
+  }, [mounted, router, searchParams]);
   
   // Зберігаємо returnUrl в sessionStorage при завантаженні сторінки login
   // Це дозволяє використовувати returnUrl для поточного користувача, але він очиститься при закритті вкладки
@@ -273,7 +297,7 @@ function LoginForm() {
           '/admin': 'admin',
           '/profile': 'profile',
           '/telegram': 'telegram',
-          '/settings': 'settings',
+          '/settings': 'tools',
         };
         
         // Отримуємо returnUrl з sessionStorage (якщо він є)
@@ -297,7 +321,13 @@ function LoginForm() {
             if (returnPath.startsWith(route)) {
               // Спеціальна обробка для shipments - перевіряємо shipmentsView або shipments
               if (permission === 'shipmentsView') {
-                if (userPermissions.shipmentsView || userPermissions.shipments) {
+                if (canViewShipments(userPermissions)) {
+                  hasAccess = true;
+                  break;
+                }
+              } else if (permission === 'tools') {
+                // Для /settings перевіряємо доступ до інструментів
+                if (getAccessibleToolKeys(userPermissions).length > 0) {
                   hasAccess = true;
                   break;
                 }
@@ -325,7 +355,13 @@ function LoginForm() {
             if (lastPath.startsWith(route)) {
               // Спеціальна обробка для shipments - перевіряємо shipmentsView або shipments
               if (permission === 'shipmentsView') {
-                if (userPermissions.shipmentsView || userPermissions.shipments) {
+                if (canViewShipments(userPermissions)) {
+                  hasAccess = true;
+                  break;
+                }
+              } else if (permission === 'tools') {
+                // Для /settings перевіряємо доступ до інструментів
+                if (getAccessibleToolKeys(userPermissions).length > 0) {
                   hasAccess = true;
                   break;
                 }

@@ -42,8 +42,9 @@ export async function GET(request: NextRequest) {
       // У разі помилки використовуємо permissions з токена
     }
 
+    const { canViewShipments } = await import('@/app/lib/shipments-permissions');
     // Перевіряємо дозволи на перегляд відправлень
-    const hasViewPermission = freshPermissions?.shipmentsView || freshPermissions?.shipments;
+    const hasViewPermission = canViewShipments(freshPermissions);
 
     // Перевіряємо чи користувач може бачити всі відправки
     // Явно встановлений scope 'own' обмежує навіть admin; якщо scope не задано — працює fallback за роллю
@@ -564,8 +565,9 @@ export async function PATCH(request: NextRequest) {
       // У разі помилки використовуємо permissions з токена
     }
 
-    const hasEditPermission = freshPermissions?.shipmentsEdit || freshPermissions?.shipments;
-    const hasViewPermission = freshPermissions?.shipmentsView || freshPermissions?.shipments;
+    const { canViewShipments, canEditShipments } = await import('@/app/lib/shipments-permissions');
+    const hasEditPermission = canEditShipments(freshPermissions);
+    const hasViewPermission = canViewShipments(freshPermissions);
 
     // Перевіряємо чи користувач може бачити всі відправки
     const viewScope = freshPermissions?.shipmentsViewScope;

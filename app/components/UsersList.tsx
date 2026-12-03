@@ -37,6 +37,7 @@ import ConfirmDialog from './ConfirmDialog';
 import InputAdornment from '@mui/material/InputAdornment';
 import { UserPermissions } from '@/app/types';
 import { TOOL_CATEGORIES, ALL_TOOL_KEYS, ToolKey } from '@/app/lib/tools-permissions';
+import { syncShipmentsLegacyFlag } from '@/app/lib/shipments-permissions';
 import { useNotificationContext } from '../contexts/NotificationContext';
 import { formatDate } from '../lib/date-utils';
 
@@ -347,13 +348,17 @@ export default function UsersList() {
       
       const url = editingUser ? `/api/users/${editingUser._id}` : '/api/users';
       const method = editingUser ? 'PUT' : 'POST';
+      const payload = {
+        ...formData,
+        permissions: syncShipmentsLegacyFlag({ ...formData.permissions })
+      };
       
       const response = await fetch(url, {
         method,
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(formData),
+        body: JSON.stringify(payload),
       });
       
 
@@ -506,13 +511,14 @@ export default function UsersList() {
     nextAccess[toolKey] = checked;
 
     const allUnchecked = ALL_TOOL_KEYS.every((key) => nextAccess[key] !== true);
+    const anyChecked = ALL_TOOL_KEYS.some((key) => nextAccess[key] === true);
 
     setFormData({
       ...formData,
       permissions: {
         ...permissions,
         toolsAccess: nextAccess,
-        tools: allUnchecked ? false : permissions.tools
+        tools: anyChecked ? true : permissions.tools
       } as any
     });
   };
@@ -640,7 +646,7 @@ export default function UsersList() {
                      {user.permissions.reports === true && <Chip label="Звіти" size="small" variant="outlined" />}
                      {(user.permissions as any).tools === true && <Chip label="Інструменти" size="small" variant="outlined" />}
                      {(user.permissions as any).incoming === true && <Chip label="Надходження" size="small" variant="outlined" />}
-                     {(user.permissions as any).shipments === true && <Chip label="Відправки" size="small" variant="outlined" />}
+                     {((user.permissions as any).shipments || (user.permissions as any).shipmentsView || (user.permissions as any).shipmentsEdit) ? <Chip label="Відправки" size="small" variant="outlined" /> : null}
                      {(user.permissions as any).sales === true || (user.permissions as any).salesView === true || (user.permissions as any).salesEdit === true ? <Chip label="Продажі" size="small" variant="outlined" /> : null}
                    </Box>
                    <Box sx={{ display: 'flex', gap: 0.5, mt: 0.5 }}>
@@ -707,7 +713,7 @@ export default function UsersList() {
                          {user.permissions.reports === true && <Chip label="Звіти" size="small" variant="outlined" />}
                          {(user.permissions as any).tools === true && <Chip label="Інструменти" size="small" variant="outlined" />}
                          {(user.permissions as any).incoming === true && <Chip label="Надходження" size="small" variant="outlined" />}
-                         {(user.permissions as any).shipments === true && <Chip label="Відправки" size="small" variant="outlined" />}
+                         {((user.permissions as any).shipments || (user.permissions as any).shipmentsView || (user.permissions as any).shipmentsEdit) ? <Chip label="Відправки" size="small" variant="outlined" /> : null}
                          {(user.permissions as any).sales === true || (user.permissions as any).salesView === true || (user.permissions as any).salesEdit === true ? <Chip label="Продажі" size="small" variant="outlined" /> : null}
                        </Box>
                     </Box>
@@ -960,13 +966,15 @@ export default function UsersList() {
                         checked={formData.permissions.shipmentsView ?? false}
                         onChange={(e) => {
                           const checked = e.target.checked;
+                          const nextView = checked;
+                          const nextEdit = checked ? false : formData.permissions.shipmentsEdit;
                           setFormData({
                             ...formData,
-                            permissions: { 
-                              ...formData.permissions, 
-                              shipmentsView: checked,
-                              shipmentsEdit: checked ? false : formData.permissions.shipmentsEdit // Вимкнути редагування, якщо включено перегляд
-                            }
+                            permissions: syncShipmentsLegacyFlag({
+                              ...formData.permissions,
+                              shipmentsView: nextView,
+                              shipmentsEdit: nextEdit
+                            })
                           });
                         }}
                       />
@@ -979,13 +987,15 @@ export default function UsersList() {
                         checked={formData.permissions.shipmentsEdit ?? false}
                         onChange={(e) => {
                           const checked = e.target.checked;
+                          const nextEdit = checked;
+                          const nextView = checked ? false : formData.permissions.shipmentsView;
                           setFormData({
                             ...formData,
-                            permissions: { 
-                              ...formData.permissions, 
-                              shipmentsEdit: checked,
-                              shipmentsView: checked ? false : formData.permissions.shipmentsView // Вимкнути перегляд, якщо включено редагування
-                            }
+                            permissions: syncShipmentsLegacyFlag({
+                              ...formData.permissions,
+                              shipmentsEdit: nextEdit,
+                              shipmentsView: nextView
+                            })
                           });
                         }}
                       />
@@ -1157,7 +1167,11 @@ export default function UsersList() {
                           checked={formData.permissions.tools ?? false}
                           onChange={(e) => setFormData({
                             ...formData,
-                            permissions: { ...formData.permissions, tools: e.target.checked }
+                            permissions: {
+                              ...formData.permissions,
+                              tools: e.target.checked,
+                              toolsAccess: e.target.checked ? formData.permissions.toolsAccess : null
+                            }
                           })}
                         />
                       }

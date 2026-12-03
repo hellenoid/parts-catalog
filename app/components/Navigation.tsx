@@ -48,6 +48,8 @@ import { LogoutButton } from './buttons';
 import { ThemeToggle } from './ThemeToggle';
 import { useImportContext } from '../contexts/ImportContext';
 import { useNotificationContext } from '../contexts/NotificationContext';
+import { getAccessibleToolKeys } from '../lib/tools-permissions';
+import { canViewShipments } from '../lib/shipments-permissions';
 
 const mainNavItems = [
   { text: 'Запчастини', href: '/catalog', icon: <BuildIcon /> },
@@ -476,7 +478,7 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
           )}
           
           {/* Відправки - активний пункт меню */}
-          {(userPermissions?.shipmentsView || userPermissions?.shipmentsEdit || userPermissions?.shipments) && (
+          {canViewShipments(userPermissions) && (
             <ListItem key="shipments" disablePadding>
               <Link href="/shipments"  style={{ textDecoration: 'none', color: 'inherit', width: '100%' }} onClick={(e) => handleNavigation('/shipments', e)}>
                 <ListItemButton selected={pathname === '/shipments' || pathname.startsWith('/shipments/')}>
@@ -527,8 +529,8 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
             </ListItem>
           )}
           
-          {/* Інструменти - тільки з дозволом tools */}
-          {userPermissions?.tools && (
+          {/* Інструменти - якщо є доступ хоча б до одного інструмента */}
+          {getAccessibleToolKeys(userPermissions).length > 0 && (
             <ListItem key="tools" disablePadding>
               <Link href="/settings"  style={{ textDecoration: 'none', color: 'inherit', width: '100%' }} onClick={(e) => handleNavigation('/settings', e)}>
                 <ListItemButton selected={pathname === '/settings'}>

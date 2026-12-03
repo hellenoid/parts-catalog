@@ -6,7 +6,28 @@ const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
 // Публічні маршрути, які не потребують автентифікації
 const publicRoutes = ['/login', '/api', '/_next', '/favicon.ico'];
 
-// Мапінг маршрутів до дозволів
+// Сторінки інструментів (не вимагають permissions.admin)
+const TOOL_ROUTES: { path: string; tool: string }[] = [
+  { path: '/admin/part-references', tool: 'partReferences' },
+  { path: '/admin/part-names', tool: 'partNames' },
+  { path: '/admin/currency-rates', tool: 'currencyRates' },
+  { path: '/admin/avtopro-links', tool: 'avtoproLinks' },
+  { path: '/admin/translations', tool: 'translations' },
+  { path: '/admin/groups', tool: 'groups' },
+  { path: '/admin/subgroups', tool: 'subgroups' },
+  { path: '/admin/brand-models', tool: 'brandModels' },
+  { path: '/admin/years', tool: 'years' },
+  { path: '/admin/site-sections', tool: 'siteSections' },
+  { path: '/admin/export-config', tool: 'exportConfig' },
+  { path: '/admin/xml-export-config', tool: 'xmlExportConfig' },
+  { path: '/admin/marketplace-templates', tool: 'marketplaceTemplates' },
+  { path: '/settings/payroll', tool: 'payroll' },
+  { path: '/settings/advertising-expenses', tool: 'advertisingExpenses' },
+  { path: '/auctions', tool: 'auctions' },
+];
+
+// Мапінг звичайних маршрутів до дозволів
+// /settings — хаб «Інструменти» (дозвіл tools, НЕ settings)
 const routePermissions: { [key: string]: string } = {
   '/catalog': 'catalog',
   '/donors': 'carsDonors',
@@ -17,13 +38,41 @@ const routePermissions: { [key: string]: string } = {
   '/admin': 'admin',
   '/profile': 'profile',
   '/telegram': 'telegram',
-  '/settings': 'settings',
+  '/settings': 'tools',
   '/user': 'profile',
 };
 
-// Функція для знаходження першої доступної сторінки на основі дозволів
+function canViewShipments(permissions: any): boolean {
+  return !!(permissions?.shipmentsView || permissions?.shipmentsEdit || permissions?.shipments);
+}
+
+function canViewSales(permissions: any): boolean {
+  return !!(permissions?.salesView || permissions?.salesEdit || permissions?.sales);
+}
+
+function canAccessTools(permissions: any): boolean {
+  if (!permissions?.tools) return false;
+  const access = permissions.toolsAccess;
+  if (access === null || access === undefined) return true;
+  if (typeof access === 'object' && Object.keys(access).length === 0) return true;
+  return Object.values(access).some((v) => v === true);
+}
+
+function hasToolAccess(permissions: any, tool: string): boolean {
+  if (!permissions?.tools) return false;
+  const access = permissions.toolsAccess;
+  if (access === null || access === undefined) return true;
+  if (typeof access === 'object' && Object.keys(access).length === 0) return true;
+  return access[tool] === true;
+}
+
+function findToolRoute(pathname: string): { path: string; tool: string } | null {
+  // Довші шляхи першими (payroll під /settings)
+  const sorted = [...TOOL_ROUTES].sort((a, b) => b.path.length - a.path.length);
+  return sorted.find((r) => pathname === r.path || pathname.startsWith(r.path + '/')) ?? null;
+}
+
 function getFirstAvailableRoute(permissions: any): string {
-  // Пріоритетний порядок маршрутів
   const routeOrder = [
     { path: '/catalog', permission: 'catalog' },
     { path: '/donors', permission: 'carsDonors' },
@@ -32,41 +81,41 @@ function getFirstAvailableRoute(permissions: any): string {
     { path: '/shipments', permission: 'shipmentsView' },
     { path: '/sales', permission: 'salesView' },
     { path: '/admin', permission: 'admin' },
-    { path: '/settings', permission: 'settings' },
+    { path: '/settings', permission: 'tools' },
     { path: '/telegram', permission: 'telegram' },
     { path: '/profile', permission: 'profile' },
   ];
 
   for (const route of routeOrder) {
-    if (permissions?.[route.permission]) {
+    if (route.permission === 'shipmentsView') {
+      if (canViewShipments(permissions)) return route.path;
+    } else if (route.permission === 'salesView') {
+      if (canViewSales(permissions)) return route.path;
+    } else if (route.permission === 'tools') {
+      if (canAccessTools(permissions)) return route.path;
+    } else if (permissions?.[route.permission]) {
       return route.path;
     }
   }
 
-  // Якщо немає жодного дозволу, повертаємо профіль (завжди доступний)
   return '/profile';
 }
 
-// Маршрути, які заборонені для адмінів
 const adminForbiddenRoutes = ['/profile'];
 
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  
-  // Перевіряємо, чи це публічний маршрут
-  const isPublicRoute = publicRoutes.some(route => pathname.startsWith(route));
-  
+
+  const isPublicRoute = publicRoutes.some((route) => pathname.startsWith(route));
   if (isPublicRoute) {
     return NextResponse.next();
   }
 
-  // Захищаємо всі інші маршрути
   const token = req.cookies.get('token')?.value;
 
   if (!token) {
     const loginUrl = req.nextUrl.clone();
     loginUrl.pathname = '/login';
-    // Зберігаємо поточний URL для повернення після входу
     loginUrl.searchParams.set('returnUrl', pathname + (req.nextUrl.search || ''));
     return NextResponse.redirect(loginUrl);
   }
@@ -74,82 +123,76 @@ export async function proxy(req: NextRequest) {
   try {
     const secret = new TextEncoder().encode(JWT_SECRET);
     const { payload } = await jwtVerify(token, secret);
-    
-    // Використовуємо дозволи з токена
-    // Токен оновлюється при логіні через /api/users/login
-    // Якщо дозволи змінилися, потрібно вийти і увійти знову
+
     const userPermissions = payload.permissions as any;
     const userRole = payload.role as string;
-    
-    // Перевіряємо, чи адмін намагається зайти на заборонені маршрути
-    // Супер-адміністратор має доступ до профілю
-    if (userPermissions?.admin && userRole !== 'superadmin' && adminForbiddenRoutes.includes(pathname)) {
-      // Адміни не можуть заходити на профіль - перенаправляємо на адмін-панель
+
+    if (
+      userPermissions?.admin &&
+      userRole !== 'superadmin' &&
+      adminForbiddenRoutes.includes(pathname)
+    ) {
       const adminUrl = req.nextUrl.clone();
       adminUrl.pathname = '/admin';
       return NextResponse.redirect(adminUrl);
     }
-    
-    // Перевіряємо дозволи для конкретного маршруту
-    // Спочатку перевіряємо точний збіг, потім перевіряємо префікси
+
+    // 1) Сторінки інструментів — достатньо tools + toolsAccess[tool]
+    const toolRoute = findToolRoute(pathname);
+    if (toolRoute) {
+      if (!hasToolAccess(userPermissions, toolRoute.tool)) {
+        const redirectUrl = req.nextUrl.clone();
+        redirectUrl.pathname = canAccessTools(userPermissions)
+          ? '/settings'
+          : getFirstAvailableRoute(userPermissions);
+        return NextResponse.redirect(redirectUrl);
+      }
+      return NextResponse.next();
+    }
+
+    // 2) Звичайні маршрути
     let requiredPermission = routePermissions[pathname];
-    
-    // Якщо точного збігу немає, перевіряємо префікси (для вкладених маршрутів)
+
     if (!requiredPermission) {
-      for (const [route, permission] of Object.entries(routePermissions)) {
-        if (pathname.startsWith(route)) {
+      // Префікси: довші спочатку, щоб /settings не перебивав інші
+      const routes = Object.entries(routePermissions).sort((a, b) => b[0].length - a[0].length);
+      for (const [route, permission] of routes) {
+        if (pathname === route || pathname.startsWith(route + '/')) {
           requiredPermission = permission;
           break;
         }
       }
     }
-    
+
     if (requiredPermission && payload.permissions) {
-      // Спеціальна обробка для shipments - перевіряємо shipmentsView або shipments
+      let hasAccess = true;
+
       if (requiredPermission === 'shipmentsView') {
-        if (!userPermissions.shipmentsView && !userPermissions.shipments) {
-          const availableRoute = getFirstAvailableRoute(userPermissions);
-          const redirectUrl = req.nextUrl.clone();
-          redirectUrl.pathname = availableRoute;
-          return NextResponse.redirect(redirectUrl);
-        }
+        hasAccess = canViewShipments(userPermissions);
       } else if (requiredPermission === 'salesView') {
-        // Спеціальна обробка для sales - перевіряємо salesView або sales
-        if (!userPermissions.salesView && !userPermissions.sales) {
-          const availableRoute = getFirstAvailableRoute(userPermissions);
-          const redirectUrl = req.nextUrl.clone();
-          redirectUrl.pathname = availableRoute;
-          return NextResponse.redirect(redirectUrl);
-        }
-      } else if (!userPermissions[requiredPermission]) {
-        // Якщо у користувача немає дозволу, знаходимо першу доступну сторінку
-        const availableRoute = getFirstAvailableRoute(userPermissions);
+        hasAccess = canViewSales(userPermissions);
+      } else if (requiredPermission === 'tools') {
+        hasAccess = canAccessTools(userPermissions);
+      } else {
+        hasAccess = !!userPermissions[requiredPermission];
+      }
+
+      if (!hasAccess) {
         const redirectUrl = req.nextUrl.clone();
-        redirectUrl.pathname = availableRoute;
+        redirectUrl.pathname = getFirstAvailableRoute(userPermissions);
         return NextResponse.redirect(redirectUrl);
       }
     }
-    
+
     return NextResponse.next();
-  } catch (e) {
+  } catch {
     const loginUrl = req.nextUrl.clone();
     loginUrl.pathname = '/login';
-    // Зберігаємо поточний URL для повернення після входу
     loginUrl.searchParams.set('returnUrl', pathname + (req.nextUrl.search || ''));
     return NextResponse.redirect(loginUrl);
   }
 }
 
 export const config = {
-  matcher: [
-    /*
-     * Match all request paths except for the ones starting with:
-     * - api (API routes)
-     * - _next/static (static files)
-     * - _next/image (image optimization files)
-     * - favicon.ico (favicon file)
-     * - login (login page)
-     */
-    '/((?!api|_next/static|_next/image|favicon.ico|login).*)',
-  ],
+  matcher: ['/((?!api|_next/static|_next/image|favicon.ico|login).*)'],
 };

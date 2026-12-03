@@ -50,94 +50,82 @@ export async function GET(req: NextRequest) {
       }
     }
     
-    // Якщо користувач знайдений, перевіряємо та виправляємо permissions
+    // Якщо користувач знайдений — лише доповнюємо відсутні ключі, без overwrite ролі admin
     if (user) {
-      
-      // Перевіряємо, чи є всі необхідні поля permissions
-      const requiredPermissions = [
-        'catalog', 'catalogEdit', 'carsDonors', 'carsRestored', 'createRestored',
-        'admin', 'users', 'reports', 'settings', 'tools', 'toolsAccess', 'profile', 'manageRoles',
-        'telegram', 'incoming', 'incomingEdit', 'shipments', 'shipmentsView',
-        'shipmentsEdit', 'sales', 'salesView', 'salesEdit'
-      ];
+      const { syncShipmentsLegacyFlag } = await import('@/app/lib/shipments-permissions');
+      const permissionDefaults: Record<string, boolean | string | null> = {
+        catalog: true,
+        catalogEdit: false,
+        carsDonors: true,
+        carsDonorsEdit: false,
+        carsRestored: true,
+        createRestored: false,
+        admin: false,
+        users: false,
+        reports: false,
+        settings: false,
+        tools: false,
+        toolsAccess: null,
+        profile: true,
+        manageRoles: false,
+        telegram: false,
+        incoming: false,
+        incomingEdit: false,
+        shipments: false,
+        shipmentsView: false,
+        shipmentsEdit: false,
+        shipmentsViewScope: 'all',
+        sales: false,
+        salesView: false,
+        salesEdit: false
+      };
+
+      const current = { ...(user.permissions?.toObject?.() ?? user.permissions ?? {}) };
       let needsUpdate = false;
-      
-      // Перевіряємо, чи існує permissions об'єкт
-      if (!user.permissions) {
+
+      for (const [key, defaultValue] of Object.entries(permissionDefaults)) {
+        if (current[key] === undefined) {
+          current[key] = defaultValue;
+          needsUpdate = true;
+        }
+      }
+
+      const synced = syncShipmentsLegacyFlag(current);
+      if (synced.shipments !== current.shipments) {
+        Object.assign(current, synced);
         needsUpdate = true;
-      } else {
-        for (const perm of requiredPermissions) {
-          if (user.permissions[perm as keyof typeof user.permissions] === undefined) {
+      }
+
+      if (user.role === 'superadmin' || user.role === 'super-admin') {
+        const superDefaults = {
+          catalogEdit: true,
+          createRestored: true,
+          admin: true,
+          users: true,
+          reports: true,
+          settings: true,
+          tools: true,
+          manageRoles: true,
+          telegram: true,
+          incoming: true,
+          incomingEdit: true,
+          shipments: true,
+          shipmentsView: true,
+          shipmentsEdit: true,
+          sales: true,
+          salesView: true,
+          salesEdit: true
+        };
+        for (const [key, value] of Object.entries(superDefaults)) {
+          if (current[key] !== value) {
+            current[key] = value;
             needsUpdate = true;
           }
         }
       }
-      
-      // Якщо потрібно оновити permissions
+
       if (needsUpdate) {
-        
-        // Встановлюємо значення за замовчуванням
-        const defaultPermissions = {
-          catalog: user.permissions?.catalog ?? true,
-          catalogEdit: user.permissions?.catalogEdit ?? false,
-          carsDonors: user.permissions?.carsDonors ?? true,
-          carsRestored: user.permissions?.carsRestored ?? true,
-          createRestored: user.permissions?.createRestored ?? false,
-          admin: user.permissions?.admin ?? false,
-          users: user.permissions?.users ?? false,
-          reports: user.permissions?.reports ?? false,
-          settings: user.permissions?.settings ?? false,
-          tools: user.permissions?.tools ?? false,
-          toolsAccess: user.permissions?.toolsAccess ?? null,
-          profile: user.permissions?.profile ?? true,
-          manageRoles: user.permissions?.manageRoles ?? false,
-          telegram: user.permissions?.telegram ?? false,
-          incoming: user.permissions?.incoming ?? false,
-          incomingEdit: user.permissions?.incomingEdit ?? false,
-          shipments: user.permissions?.shipments ?? false,
-          shipmentsView: user.permissions?.shipmentsView ?? false,
-          shipmentsEdit: user.permissions?.shipmentsEdit ?? false,
-          sales: user.permissions?.sales ?? false,
-          salesView: user.permissions?.salesView ?? false,
-          salesEdit: user.permissions?.salesEdit ?? false
-        };
-        
-        // Для супер-адмінів встановлюємо додаткові дозволи
-        if (user.role === 'superadmin') {
-          defaultPermissions.catalogEdit = true;
-          defaultPermissions.createRestored = true;
-          defaultPermissions.admin = true;
-          defaultPermissions.users = true;
-          defaultPermissions.reports = true;
-          defaultPermissions.settings = true;
-          defaultPermissions.tools = true;
-          defaultPermissions.manageRoles = true;
-          defaultPermissions.telegram = true;
-          defaultPermissions.incoming = true;
-          defaultPermissions.incomingEdit = true;
-          defaultPermissions.shipments = true;
-          defaultPermissions.shipmentsView = true;
-          defaultPermissions.shipmentsEdit = true;
-        } else if (user.role === 'admin') {
-          defaultPermissions.catalogEdit = true;
-          defaultPermissions.createRestored = true;
-          defaultPermissions.admin = true;
-          defaultPermissions.users = true;
-          defaultPermissions.reports = true;
-          defaultPermissions.tools = true;
-          defaultPermissions.telegram = true;
-          defaultPermissions.incoming = true;
-          defaultPermissions.incomingEdit = true;
-          defaultPermissions.shipments = true;
-          defaultPermissions.shipmentsView = true;
-          defaultPermissions.shipmentsEdit = true;
-          defaultPermissions.sales = true;
-          defaultPermissions.salesView = true;
-          defaultPermissions.salesEdit = true;
-        }
-        
-        // Оновлюємо користувача
-        user.permissions = defaultPermissions;
+        user.permissions = current;
         await user.save();
       }
     }

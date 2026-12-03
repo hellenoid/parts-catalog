@@ -77,6 +77,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useNotificationContext } from '../contexts/NotificationContext';
 import ScrollToTop from '../components/ScrollToTop';
 import { formatDate, formatDateTime } from '../lib/date-utils';
+import { canViewShipments } from '../lib/shipments-permissions';
 
 interface Sender {
   _id: string;
@@ -458,7 +459,7 @@ export default function ShipmentsPage() {
         })
         .then(data => {
           if (!data) return; // Якщо було перенаправлення, виходимо
-          if (data.user?.permissions?.shipmentsView || data.user?.permissions?.shipmentsEdit || data.user?.permissions?.shipments) {
+          if (canViewShipments(data.user?.permissions)) {
             setUserPermissions(data.user?.permissions);
             // loadSenders() та loadShipments() викликаються в окремих useEffect
           } else {

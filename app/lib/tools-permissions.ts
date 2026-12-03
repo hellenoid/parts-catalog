@@ -103,7 +103,8 @@ export function hasToolAccess(
   }
 
   const access = permissions.toolsAccess;
-  if (access === null || access === undefined) {
+  // Порожній об'єкт {} трактую як null — доступ до всіх інструментів
+  if (access === null || access === undefined || (typeof access === 'object' && Object.keys(access).length === 0)) {
     return true;
   }
 
@@ -119,7 +120,8 @@ export function getAccessibleToolKeys(
   }
 
   const access = permissions.toolsAccess;
-  if (access === null || access === undefined) {
+  // Порожній об'єкт {} трактую як null — доступ до всіх інструментів
+  if (access === null || access === undefined || (typeof access === 'object' && Object.keys(access).length === 0)) {
     return ALL_TOOL_KEYS;
   }
 

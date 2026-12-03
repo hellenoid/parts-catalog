@@ -65,6 +65,7 @@ export async function POST(request: NextRequest) {
     }
 
     const hashedPassword = await bcrypt.hash(password, 12);
+    const { syncShipmentsLegacyFlag } = await import('@/app/lib/shipments-permissions');
 
     // Створюємо об'єкт користувача, додаючи email тільки якщо він не порожній
     const userData: any = {
@@ -72,29 +73,32 @@ export async function POST(request: NextRequest) {
       phone,
       password: hashedPassword,
       role: role || 'admin',
-      permissions: permissions || {
-        catalog: true,
-        catalogEdit: false,
-        carsDonors: true,
-        carsRestored: true,
-        createRestored: false,
-        admin: false,
-        users: false,
-        reports: false,
-        settings: false,
-        tools: false,
-        profile: true,
-        manageRoles: false,
-        telegram: false,
-        incoming: false,
-        incomingEdit: false,
-        shipments: false,
-        shipmentsView: false,
-        shipmentsEdit: false,
-        sales: false,
-        salesView: false,
-        salesEdit: false
-      },
+      permissions: syncShipmentsLegacyFlag(
+        permissions || {
+          catalog: true,
+          catalogEdit: false,
+          carsDonors: true,
+          carsRestored: true,
+          createRestored: false,
+          admin: false,
+          users: false,
+          reports: false,
+          settings: false,
+          tools: false,
+          profile: true,
+          manageRoles: false,
+          telegram: false,
+          incoming: false,
+          incomingEdit: false,
+          shipments: false,
+          shipmentsView: false,
+          shipmentsEdit: false,
+          sales: false,
+          salesView: false,
+          salesEdit: false,
+          toolsAccess: null
+        }
+      ),
       active: true
     };
 

@@ -12,6 +12,8 @@ import {
 } from "@mui/material";
 import PhoneIphoneIcon from "@mui/icons-material/PhoneIphone";
 import LockIcon from "@mui/icons-material/Lock";
+import { canViewShipments } from "./lib/shipments-permissions";
+import { getAccessibleToolKeys } from "./lib/tools-permissions";
 
 export default function LoginPage() {
   // Встановлюємо заголовок сторінки
@@ -35,15 +37,18 @@ export default function LoginPage() {
       { path: '/incoming', permission: 'incoming' },
       { path: '/shipments', permission: 'shipmentsView' },
       { path: '/admin', permission: 'admin' },
-      { path: '/settings', permission: 'settings' },
+      { path: '/settings', permission: 'tools', checkAccess: (p: any) => getAccessibleToolKeys(p).length > 0 },
       { path: '/telegram', permission: 'telegram' },
       { path: '/profile', permission: 'profile' },
     ];
 
     for (const route of routeOrder) {
-      // Спеціальна обробка для shipments - перевіряємо shipmentsView або shipments
       if (route.permission === 'shipmentsView') {
-        if (permissions?.shipmentsView || permissions?.shipments) {
+        if (canViewShipments(permissions)) {
+          return route.path;
+        }
+      } else if ((route as any).checkAccess) {
+        if ((route as any).checkAccess(permissions)) {
           return route.path;
         }
       } else if (permissions?.[route.permission]) {
@@ -88,7 +93,7 @@ export default function LoginPage() {
             '/admin': 'admin',
             '/profile': 'profile',
             '/telegram': 'telegram',
-            '/settings': 'settings',
+            '/settings': 'tools',
           };
 
           let urlToRedirect = availableRoute;
@@ -101,9 +106,13 @@ export default function LoginPage() {
             let hasAccess = false;
             for (const [route, permission] of Object.entries(routePermissions)) {
               if (lastPath.startsWith(route)) {
-                // Спеціальна обробка для shipments - перевіряємо shipmentsView або shipments
                 if (permission === 'shipmentsView') {
-                  if (userPermissions.shipmentsView || userPermissions.shipments) {
+                  if (canViewShipments(userPermissions)) {
+                    hasAccess = true;
+                    break;
+                  }
+                } else if (permission === 'tools') {
+                  if (getAccessibleToolKeys(userPermissions).length > 0) {
                     hasAccess = true;
                     break;
                   }
@@ -183,7 +192,7 @@ export default function LoginPage() {
           '/admin': 'admin',
           '/profile': 'profile',
           '/telegram': 'telegram',
-          '/settings': 'settings',
+          '/settings': 'tools',
         };
         
         let urlToRedirect = availableRoute;
@@ -196,9 +205,13 @@ export default function LoginPage() {
           let hasAccess = false;
           for (const [route, permission] of Object.entries(routePermissions)) {
             if (lastPath.startsWith(route)) {
-              // Спеціальна обробка для shipments - перевіряємо shipmentsView або shipments
               if (permission === 'shipmentsView') {
-                if (userPermissions.shipmentsView || userPermissions.shipments) {
+                if (canViewShipments(userPermissions)) {
+                  hasAccess = true;
+                  break;
+                }
+              } else if (permission === 'tools') {
+                if (getAccessibleToolKeys(userPermissions).length > 0) {
                   hasAccess = true;
                   break;
                 }

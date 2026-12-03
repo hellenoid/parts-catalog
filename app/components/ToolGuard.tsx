@@ -25,11 +25,6 @@ export default function ToolGuard({ tool, children }: ToolGuardProps) {
   const [status, setStatus] = useState<'loading' | 'allowed' | 'denied'>('loading');
 
   useEffect(() => {
-    const redirectToLogin = () => {
-      const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
-      router.push(`/login?returnUrl=${returnUrl}`);
-    };
-
     const checkPermission = async () => {
       try {
         const response = await fetch('/api/users/verify', {
@@ -37,8 +32,14 @@ export default function ToolGuard({ tool, children }: ToolGuardProps) {
           credentials: 'include'
         });
 
+        if (response.status === 401) {
+          const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
+          router.replace(`/login?returnUrl=${returnUrl}`);
+          return;
+        }
+
         if (!response.ok) {
-          redirectToLogin();
+          setStatus('denied');
           return;
         }
 
@@ -49,7 +50,7 @@ export default function ToolGuard({ tool, children }: ToolGuardProps) {
           setStatus('denied');
         }
       } catch {
-        redirectToLogin();
+        setStatus('denied');
       }
     };
 
@@ -70,8 +71,22 @@ export default function ToolGuard({ tool, children }: ToolGuardProps) {
     return (
       <Container maxWidth="xl">
         <Box sx={{ py: 8, textAlign: 'center' }}>
-          <Typography variant="h6" color="error">
+          <Typography variant="h6" color="error" sx={{ mb: 2 }}>
             У вас немає дозволу на доступ до цього розділу
+          </Typography>
+          <Typography
+            component="button"
+            onClick={() => router.replace('/settings')}
+            sx={{
+              border: 'none',
+              background: 'none',
+              color: 'primary.main',
+              cursor: 'pointer',
+              textDecoration: 'underline',
+              font: 'inherit'
+            }}
+          >
+            Повернутися до інструментів
           </Typography>
         </Box>
       </Container>

@@ -15,6 +15,10 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
+    const { syncShipmentsLegacyFlag } = await import('@/app/lib/shipments-permissions');
+    if (body.permissions) {
+      body.permissions = syncShipmentsLegacyFlag(body.permissions);
+    }
     await connectToDatabase();
     
     const role = new Role(body);

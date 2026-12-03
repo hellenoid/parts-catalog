@@ -76,23 +76,27 @@ const ToolsPage = () => {
           credentials: 'include',
         });
 
+        if (response.status === 401) {
+          const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
+          router.replace(`/login?returnUrl=${returnUrl}`);
+          return;
+        }
+
         if (!response.ok) throw new Error('Failed to verify user');
 
         const data = await response.json();
-        setUserPermissions(data.user.permissions);
+        const permissions = data.user?.permissions ?? null;
+        setUserPermissions(permissions);
 
-        // Перевіряємо дозвіл на доступ до інструментів
-        if (!data.user.permissions?.tools) {
-          const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
-          router.push(`/login?returnUrl=${returnUrl}`);
+        // Немає доступу до інструментів — на каталог, НЕ на login (інакше виглядає як «сторінка не відкривається»)
+        const allowedToolKeys = getAccessibleToolKeys(permissions);
+        if (allowedToolKeys.length === 0) {
+          router.replace('/catalog');
           return;
         }
       } catch (err) {
         console.error('Error fetching user permissions:', err);
         setError('Не вдалося перевірити дозволи. Спробуйте оновити сторінку.');
-        const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
-        router.push(`/login?returnUrl=${returnUrl}`);
-        return;
       } finally {
         setLoading(false);
       }
@@ -150,7 +154,8 @@ const ToolsPage = () => {
   }
 
   // Якщо немає дозволу, не показуємо контент
-  if (!userPermissions?.tools) {
+  const allowedToolKeys = getAccessibleToolKeys(userPermissions);
+  if (allowedToolKeys.length === 0) {
     return (
       <Container maxWidth="xl">
         <Box sx={{ py: 3, textAlign: 'center' }}>
@@ -167,9 +172,9 @@ const ToolsPage = () => {
   };
 
   // Фільтруємо вкладки та інструменти за індивідуальними дозволами toolsAccess
-  const allowedToolKeys = new Set(getAccessibleToolKeys(userPermissions));
+  const allowedToolKeysSet = new Set(allowedToolKeys);
   const visibleTabs = TOOL_CATEGORIES.filter((category) =>
-    category.tools.some((tool) => allowedToolKeys.has(tool.key))
+    category.tools.some((tool) => allowedToolKeysSet.has(tool.key))
   );
   const safeActiveTab = Math.min(activeTab, Math.max(visibleTabs.length - 1, 0));
   const activeTabKey = visibleTabs[safeActiveTab]?.key;

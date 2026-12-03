@@ -8,6 +8,10 @@ export async function PUT(
 ) {
   try {
     const body = await req.json();
+    const { syncShipmentsLegacyFlag } = await import('@/app/lib/shipments-permissions');
+    if (body.permissions) {
+      body.permissions = syncShipmentsLegacyFlag(body.permissions);
+    }
     await connectToDatabase();
     const resolvedParams = await params;
     const id = resolvedParams.id;

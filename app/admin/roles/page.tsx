@@ -28,6 +28,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import SecurityIcon from '@mui/icons-material/Security';
 import { TOOL_CATEGORIES, ALL_TOOL_KEYS, ToolKey } from '@/app/lib/tools-permissions';
+import { syncShipmentsLegacyFlag } from '@/app/lib/shipments-permissions';
 
 interface Role {
   _id: string;
@@ -204,11 +205,15 @@ export default function RolesPage() {
     try {
       const url = editingRole ? `/api/roles/${editingRole._id}` : '/api/roles';
       const method = editingRole ? 'PUT' : 'POST';
+      const payload = {
+        ...formData,
+        permissions: syncShipmentsLegacyFlag({ ...formData.permissions })
+      };
 
       const response = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData)
+        body: JSON.stringify(payload)
       });
 
       if (response.ok) {
@@ -224,13 +229,25 @@ export default function RolesPage() {
   };
 
   const handlePermissionChange = (permission: Exclude<keyof typeof defaultPermissions, 'toolsAccess'>) => {
-    setFormData(prev => ({
-      ...prev,
-      permissions: {
+    setFormData(prev => {
+      const nextPermissions = {
         ...prev.permissions,
         [permission]: !prev.permissions[permission]
+      };
+
+      // View/Edit відправок взаємовиключні, legacy shipments тримаємо в синхроні
+      if (permission === 'shipmentsView' && nextPermissions.shipmentsView) {
+        nextPermissions.shipmentsEdit = false;
       }
-    }));
+      if (permission === 'shipmentsEdit' && nextPermissions.shipmentsEdit) {
+        nextPermissions.shipmentsView = false;
+      }
+
+      return {
+        ...prev,
+        permissions: syncShipmentsLegacyFlag(nextPermissions)
+      };
+    });
   };
 
   const isToolChecked = (toolKey: ToolKey): boolean => {
@@ -250,13 +267,14 @@ export default function RolesPage() {
     nextAccess[toolKey] = checked;
 
     const allUnchecked = ALL_TOOL_KEYS.every((key) => nextAccess[key] !== true);
+    const anyChecked = ALL_TOOL_KEYS.some((key) => nextAccess[key] === true);
 
     setFormData(prev => ({
       ...prev,
       permissions: {
         ...prev.permissions,
         toolsAccess: nextAccess,
-        tools: allUnchecked ? false : prev.permissions.tools
+        tools: anyChecked ? true : prev.permissions.tools
       }
     }));
   };

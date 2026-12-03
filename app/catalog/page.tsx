@@ -1770,13 +1770,15 @@ const CatalogPageContent = () => {
                   { path: '/restored', permission: 'carsRestored' },
                   { path: '/incoming', permission: 'incoming' },
                   { path: '/admin', permission: 'admin' },
-                  { path: '/settings', permission: 'settings' },
+                  { path: '/settings', permission: 'tools' },
                   { path: '/telegram', permission: 'telegram' },
                   { path: '/profile', permission: 'profile' },
                 ];
 
                 for (const route of routeOrder) {
-                  if (permissions?.[route.permission]) {
+                  if (route.permission === 'tools') {
+                    if (permissions?.tools) return route.path;
+                  } else if (permissions?.[route.permission]) {
                     return route.path;
                   }
                 }

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from './auth';
 import { hasToolAccess, ToolKey, ToolsPermissions } from '@/app/lib/tools-permissions';
+import { connectToDatabase } from './mongodb';
+import User from '@/app/api/models/User';
 
 interface PermissionsPayload extends ToolsPermissions {}
 
@@ -20,7 +22,20 @@ export async function requireToolsPermission(
     return NextResponse.json({ error: 'Невалідний токен' }, { status: 401 });
   }
 
-  const permissions = payload.permissions as PermissionsPayload | undefined;
+  // Актуальні permissions з БД (JWT може містити застарілий знімок після зміни прав)
+  let permissions = payload.permissions as PermissionsPayload | undefined;
+  try {
+    const userId = (payload as any).userId || (payload as any)._id || (payload as any).id;
+    if (userId) {
+      await connectToDatabase();
+      const dbUser = await User.findById(userId).select('permissions').lean();
+      if (dbUser?.permissions) {
+        permissions = dbUser.permissions as PermissionsPayload;
+      }
+    }
+  } catch {
+    // fallback на JWT
+  }
 
   const allowed = tool
     ? hasToolAccess(permissions, tool)

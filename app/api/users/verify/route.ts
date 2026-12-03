@@ -1,9 +1,70 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { jwtVerify } from 'jose';
+import { jwtVerify, SignJWT } from 'jose';
 import { connectToDatabase } from '@/app/api/lib/mongodb';
 import User from '@/app/api/models/User';
+import { syncShipmentsLegacyFlag } from '@/app/lib/shipments-permissions';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
+
+const PERMISSION_DEFAULTS: Record<string, boolean | string | null> = {
+  catalog: true,
+  catalogEdit: false,
+  carsDonors: true,
+  carsDonorsEdit: false,
+  carsRestored: true,
+  createRestored: false,
+  admin: false,
+  users: false,
+  reports: false,
+  settings: false,
+  tools: false,
+  toolsAccess: null,
+  profile: true,
+  manageRoles: false,
+  telegram: false,
+  incoming: false,
+  incomingEdit: false,
+  shipments: false,
+  shipmentsView: false,
+  shipmentsEdit: false,
+  shipmentsViewScope: 'all',
+  sales: false,
+  salesView: false,
+  salesEdit: false
+};
+
+function applySuperadminDefaults(permissions: Record<string, any>) {
+  return {
+    ...permissions,
+    catalogEdit: true,
+    carsDonorsEdit: true,
+    createRestored: true,
+    admin: true,
+    users: true,
+    reports: true,
+    settings: true,
+    tools: true,
+    manageRoles: true,
+    telegram: true,
+    incoming: true,
+    incomingEdit: true,
+    shipments: true,
+    shipmentsView: true,
+    shipmentsEdit: true,
+    shipmentsViewScope: 'all',
+    sales: true,
+    salesView: true,
+    salesEdit: true
+  };
+}
+
+function permissionsChanged(a: any, b: any): boolean {
+  try {
+    return JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
+  } catch {
+    return true;
+  }
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -15,117 +76,111 @@ export async function GET(req: NextRequest) {
 
     const secret = new TextEncoder().encode(JWT_SECRET);
     const { payload } = await jwtVerify(token, secret);
-    
-    // Завжди отримуємо актуальні дозволи з бази даних
-    
+
     let user = null;
+    let plainPermissions: any = payload.permissions;
+    let plainRole = payload.role as string;
+
     try {
       await connectToDatabase();
-      user = await User.findById(payload.userId).select('permissions role');
-      if (user && user.permissions) {
-        // Перевіряємо та виправляємо permissions
-        const requiredPermissions = [
-          'catalog', 'catalogEdit', 'carsDonors', 'carsDonorsEdit', 'carsRestored', 'createRestored',
-          'admin', 'users', 'reports', 'settings', 'tools', 'toolsAccess', 'profile', 'manageRoles',
-          'telegram', 'incoming', 'incomingEdit', 'shipments', 'shipmentsView',
-          'shipmentsEdit', 'shipmentsViewScope', 'sales', 'salesView', 'salesEdit'
-        ];
+      user = await User.findById(payload.userId).select('permissions role name phone');
+      if (user) {
+        const userPermissions: any = user.permissions;
+        const current: Record<string, any> = { ...(userPermissions?.toObject?.() ?? userPermissions ?? {}) };
         let needsUpdate = false;
-        
-        for (const perm of requiredPermissions) {
-          if (user.permissions[perm as keyof typeof user.permissions] === undefined) {
+
+        // Лише додаємо відсутні ключі — НЕ перезаписуємо існуючі значення
+        for (const [key, defaultValue] of Object.entries(PERMISSION_DEFAULTS)) {
+          if (current[key] === undefined) {
+            current[key] = defaultValue;
             needsUpdate = true;
           }
         }
-        
-        if (needsUpdate) {
-          
-          const defaultPermissions = {
-            catalog: user.permissions.catalog ?? true,
-            catalogEdit: user.permissions.catalogEdit ?? false,
-            carsDonors: user.permissions.carsDonors ?? true,
-            carsDonorsEdit: user.permissions.carsDonorsEdit ?? false,
-            carsRestored: user.permissions.carsRestored ?? true,
-            createRestored: user.permissions.createRestored ?? false,
-            admin: user.permissions.admin ?? false,
-            users: user.permissions.users ?? false,
-            reports: user.permissions.reports ?? false,
-            settings: user.permissions.settings ?? false,
-            tools: user.permissions.tools ?? false,
-            toolsAccess: user.permissions.toolsAccess ?? null,
-            profile: user.permissions.profile ?? true,
-            manageRoles: user.permissions.manageRoles ?? false,
-            telegram: user.permissions.telegram ?? false,
-            incoming: user.permissions.incoming ?? false,
-            incomingEdit: user.permissions.incomingEdit ?? false,
-            shipments: user.permissions.shipments ?? false,
-            shipmentsView: user.permissions.shipmentsView ?? false,
-            shipmentsEdit: user.permissions.shipmentsEdit ?? false,
-            shipmentsViewScope: user.permissions.shipmentsViewScope ?? 'all',
-            sales: user.permissions.sales ?? false,
-            salesView: user.permissions.salesView ?? false,
-            salesEdit: user.permissions.salesEdit ?? false
-          };
-          
-          if (user.role === 'superadmin' || user.role === 'super-admin') {
-            defaultPermissions.catalogEdit = true;
-            defaultPermissions.createRestored = true;
-            defaultPermissions.admin = true;
-            defaultPermissions.users = true;
-            defaultPermissions.reports = true;
-            defaultPermissions.settings = true;
-            defaultPermissions.tools = true;
-            defaultPermissions.manageRoles = true;
-            defaultPermissions.telegram = true;
-            defaultPermissions.incoming = true;
-            defaultPermissions.incomingEdit = true;
-            defaultPermissions.shipments = true;
-            defaultPermissions.shipmentsView = true;
-            defaultPermissions.shipmentsEdit = true;
-            defaultPermissions.shipmentsViewScope = 'all';
-          } else if (user.role === 'admin') {
-            defaultPermissions.catalogEdit = true;
-            defaultPermissions.carsDonorsEdit = true;
-            defaultPermissions.createRestored = true;
-            defaultPermissions.admin = true;
-            defaultPermissions.users = true;
-            defaultPermissions.reports = true;
-            defaultPermissions.tools = true;
-            defaultPermissions.telegram = true;
-            defaultPermissions.incoming = true;
-            defaultPermissions.incomingEdit = true;
-            defaultPermissions.shipments = true;
-            defaultPermissions.shipmentsView = true;
-            defaultPermissions.shipmentsEdit = true;
-            defaultPermissions.shipmentsViewScope = 'all';
-            defaultPermissions.sales = true;
-            defaultPermissions.salesView = true;
-            defaultPermissions.salesEdit = true;
+
+        // toolsAccess з хоча б одним true при tools=false → увімкнути tools
+        if (current.toolsAccess && typeof current.toolsAccess === 'object') {
+          const hasAnyToolAccess = Object.values(current.toolsAccess).some((v) => v === true);
+          if (hasAnyToolAccess && !current.tools) {
+            current.tools = true;
+            needsUpdate = true;
           }
-          
-          user.permissions = defaultPermissions;
+        }
+
+        // Синхронізація orphaned legacy-прапорця shipments
+        const synced = syncShipmentsLegacyFlag(current);
+        if (synced.shipments !== current.shipments) {
+          Object.assign(current, synced);
+          needsUpdate = true;
+        }
+
+        // Повний доступ лише для superadmin
+        if (user.role === 'superadmin' || user.role === 'super-admin') {
+          const withSuper = applySuperadminDefaults(current) as Record<string, any>;
+          const changed = Object.keys(withSuper).some((k) => withSuper[k] !== current[k]);
+          if (changed) {
+            Object.assign(current, withSuper);
+            needsUpdate = true;
+          }
+        }
+
+        if (needsUpdate) {
+          user.permissions = current as typeof user.permissions;
+          user.markModified('permissions');
+          user.markModified('permissions.toolsAccess');
           await user.save();
         }
-        
-        payload.permissions = user.permissions;
+
+        plainPermissions = userPermissions?.toObject?.() ?? userPermissions ?? plainPermissions;
+        plainRole = user.role;
       }
-    } catch (error) {
+    } catch {
+      // fallback на permissions з токена
     }
 
-    const finalPermissions = user?.permissions || payload.permissions;
-    
-    return NextResponse.json({ 
-      authenticated: true, 
+    const response = NextResponse.json({
+      authenticated: true,
       user: {
         userId: payload.userId,
         phone: payload.phone,
         name: payload.name,
-        role: payload.role,
-        permissions: finalPermissions,
+        role: plainRole || payload.role,
+        permissions: plainPermissions,
       }
     });
 
-  } catch (error) {
+    // Оновлюємо JWT, якщо дозволи/роль у БД відрізняються від знімка в токені
+    // Інакше proxy.ts блокує /settings за застарілим JWT (tools=false тощо)
+    if (
+      user &&
+      (permissionsChanged(payload.permissions, plainPermissions) || payload.role !== plainRole)
+    ) {
+      const exp = typeof payload.exp === 'number' ? payload.exp : null;
+      const now = Math.floor(Date.now() / 1000);
+      const remainingSec = exp ? Math.max(exp - now, 60) : 60 * 60 * 24;
+
+      const freshToken = await new SignJWT({
+        userId: payload.userId,
+        phone: payload.phone,
+        name: payload.name,
+        role: plainRole,
+        permissions: plainPermissions,
+      })
+        .setProtectedHeader({ alg: 'HS256' })
+        .setIssuedAt()
+        .setExpirationTime(now + remainingSec)
+        .sign(secret);
+
+      response.cookies.set('token', freshToken, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV !== 'development',
+        sameSite: 'lax',
+        path: '/',
+        maxAge: remainingSec,
+      });
+    }
+
+    return response;
+  } catch {
     return NextResponse.json({ error: 'Недійсний токен' }, { status: 401 });
   }
 }

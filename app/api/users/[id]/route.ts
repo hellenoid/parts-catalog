@@ -58,19 +58,24 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'Номер телефону не можна змінити (зверніться до адміністратора)' }, { status: 400 });
     }
 
-    // Об'єднуємо передані permissions з поточними, щоб зберегти всі поля
-    // Важливо: currentUser.permissions вже є звичайним об'єктом
-    const currentPermissions = currentUser.permissions || {};
-    
-    const mergedPermissions = permissions ? {
-      ...currentPermissions,
-      ...permissions
-    } : currentPermissions;
+    // Об'єднуємо передані permissions з поточними (plain object — інакше spread mongoose subdoc дає {})
+    const { syncShipmentsLegacyFlag } = await import('@/app/lib/shipments-permissions');
+    const currentPermissions =
+      currentUser.permissions?.toObject?.() ??
+      (currentUser.permissions ? { ...currentUser.permissions } : {});
+
+    const mergedPermissions = syncShipmentsLegacyFlag(
+      permissions
+        ? { ...currentPermissions, ...permissions }
+        : currentPermissions
+    );
 
     const updateData: any = {
       name,
       phone: currentUser.phone, // Використовуємо поточний телефон, не дозволяємо змінювати
-      role: role || 'admin'
+      role: role || 'admin',
+      // Цілісний об'єкт permissions — надійніше для Mixed toolsAccess
+      permissions: mergedPermissions
     };
 
     // Якщо вказано новий пароль, хешуємо його
@@ -81,14 +86,6 @@ export async function PUT(request: Request) {
 
     // Обробка email: якщо порожній - видаляємо поле, якщо не порожній - встановлюємо
     const updateQuery: any = { $set: updateData };
-    
-    // Оновлюємо permissions окремо, щоб переконатися, що всі поля зберігаються
-    // Використовуємо mergedPermissions, щоб зберегти всі поля, включаючи ті, що не були змінені
-    Object.keys(mergedPermissions).forEach(key => {
-      const value = mergedPermissions[key];
-      // Явно встановлюємо значення, навіть якщо воно false
-      updateQuery.$set[`permissions.${key}`] = value === undefined ? false : value;
-    });
     
     if (normalizedEmail) {
       updateQuery.$set.email = normalizedEmail;
