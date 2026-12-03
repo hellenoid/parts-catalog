@@ -1,10 +1,15 @@
-const CACHE_NAME = 'catalog-at-v2';
-const urlsToCache = ['/', '/manifest.webmanifest', '/icon-192x192.png', '/icon-512x512.png'];
+const CACHE_NAME = 'catalog-at-v3';
+const STATIC_ASSETS = [
+  '/manifest.webmanifest',
+  '/icon-192x192.png',
+  '/icon-512x512.png',
+  '/favicon.ico',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(urlsToCache);
+      return cache.addAll(STATIC_ASSETS);
     })
   );
   self.skipWaiting();
@@ -26,35 +31,56 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
+  const { request } = event;
+  const url = new URL(request.url);
 
-  // Не кешуємо API запити - завжди завантажуємо з мережі
-  if (url.pathname.startsWith('/api/')) {
-    event.respondWith(fetch(event.request));
+  // Пропускаємо не-GET запити без втручання
+  if (request.method !== 'GET') {
     return;
   }
 
-  // Для статичних ресурсів використовуємо стратегію Cache First
+  // API запити завжди з мережі
+  if (url.pathname.startsWith('/api/')) {
+    event.respondWith(fetch(request));
+    return;
+  }
+
+  // Кешуємо лише імутабельні статики: /_next/static (хешовані чанки),
+  // іконки та manifest. HTML-сторінки НЕ кешуємо — інакше після деплою
+  // користувачі отримують застарілий HTML з посиланнями на видалені чанки.
+  const isStaticAsset =
+    url.pathname.startsWith('/_next/static/') ||
+    STATIC_ASSETS.includes(url.pathname);
+
+  if (!isStaticAsset) {
+    // Все інше (HTML, навігація, динамічні ресурси) — напряму з мережі
+    event.respondWith(fetch(request));
+    return;
+  }
+
+  // Cache First для статики з фоновим оновленням
   event.respondWith(
-    caches.match(event.request).then((response) => {
+    caches.match(request).then((response) => {
       if (response) {
-        // Перевіряємо актуальність кешу у фоновому режимі
-        fetch(event.request).then((networkResponse) => {
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, networkResponse);
-          });
+        fetch(request).then((networkResponse) => {
+          if (networkResponse && networkResponse.ok) {
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(request, networkResponse);
+            });
+          }
         }).catch(() => {
           // Ігноруємо помилки мережі при оновленні кешу
         });
         return response;
       }
-      return fetch(event.request).then((response) => {
-        // Clone the response before caching
-        const responseToCache = response.clone();
-        caches.open(CACHE_NAME).then((cache) => {
-          cache.put(event.request, responseToCache);
-        });
-        return response;
+      return fetch(request).then((networkResponse) => {
+        if (networkResponse && networkResponse.ok) {
+          const responseToCache = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => {
+            cache.put(request, responseToCache);
+          });
+        }
+        return networkResponse;
       });
     })
   );
