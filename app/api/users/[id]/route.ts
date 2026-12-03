@@ -60,9 +60,7 @@ export async function PUT(request: Request) {
 
     // Об'єднуємо передані permissions з поточними (plain object — інакше spread mongoose subdoc дає {})
     const { syncShipmentsLegacyFlag } = await import('@/app/lib/shipments-permissions');
-    const currentPermissions =
-      currentUser.permissions?.toObject?.() ??
-      (currentUser.permissions ? { ...currentUser.permissions } : {});
+    const currentPermissions = currentUser.permissions || {};
 
     const mergedPermissions = syncShipmentsLegacyFlag(
       permissions

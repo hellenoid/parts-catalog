@@ -7,21 +7,45 @@
 import connectToDatabase from '../app/api/lib/mongodb';
 import User from '../app/api/models/User';
 import Role from '../app/api/models/Role';
-import { syncShipmentsLegacyFlag } from '../app/lib/shipments-permissions';
+import {
+  syncShipmentsLegacyFlag,
+  type ShipmentsPermissions,
+} from '../app/lib/shipments-permissions';
 
-async function syncCollection(Model: typeof User | typeof Role, label: string) {
-  const docs = await Model.find({});
+type PermissionsMap = ShipmentsPermissions & Record<string, unknown>;
+
+interface SyncableDocument {
+  _id: unknown;
+  name?: string;
+  displayName?: string;
+  set(path: string, value: unknown): unknown;
+  toObject(): unknown;
+  save(): Promise<unknown>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+async function syncCollection<TDocument extends SyncableDocument>(
+  docs: TDocument[],
+  label: string
+) {
   let updated = 0;
 
   for (const doc of docs) {
-    if (!doc.permissions) continue;
-    const current = doc.permissions.toObject?.() ?? { ...doc.permissions };
+    const plainDoc = doc.toObject() as { permissions?: unknown };
+    const permissions = isRecord(plainDoc.permissions) ? plainDoc.permissions : {};
+    const current = { ...permissions } as PermissionsMap;
     const synced = syncShipmentsLegacyFlag(current);
+
     if (synced.shipments !== current.shipments) {
-      doc.permissions.shipments = synced.shipments;
+      doc.set('permissions', synced);
       await doc.save();
       updated += 1;
-      console.log(`✅ ${label}: ${doc.name || doc.displayName || doc._id} → shipments=${synced.shipments}`);
+      console.log(
+        `✅ ${label}: ${doc.name || doc.displayName || String(doc._id)} → shipments=${synced.shipments}`
+      );
     }
   }
 
@@ -32,8 +56,8 @@ async function main() {
   try {
     await connectToDatabase();
     console.log('Підключено до бази даних');
-    await syncCollection(User as any, 'User');
-    await syncCollection(Role as any, 'Role');
+    await syncCollection(await User.find({}), 'User');
+    await syncCollection(await Role.find({}), 'Role');
     console.log('Міграція завершена');
     process.exit(0);
   } catch (error) {
