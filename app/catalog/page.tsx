@@ -5818,22 +5818,23 @@ const CatalogPageContent = () => {
                 )}
               </Grid>
               <Grid item xs={12} md={6}>
-                <Box sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2" color="text.secondary">
-                    Номер товару
-                  </Typography>
-                  <Typography variant="body1">
-                    <Box component="span" sx={{ color: 'error.main', fontWeight: 'bold', mr: 1 }}>#</Box>
-                    <Box 
-                      component="span" 
-                      sx={{ 
-                        color: 'error.main', 
-                        fontWeight: 'bold',
-                        cursor: 'pointer',
-                        '&:hover': {
-                          color: 'error.dark'
-                        }
-                      }}
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 2 }}>
+                  <Box sx={{ flex: 1 }}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      Номер товару
+                    </Typography>
+                    <Typography variant="body1">
+                      <Box component="span" sx={{ color: 'error.main', fontWeight: 'bold', mr: 1 }}>#</Box>
+                      <Box 
+                        component="span" 
+                        sx={{ 
+                          color: 'error.main', 
+                          fontWeight: 'bold',
+                          cursor: 'pointer',
+                          '&:hover': {
+                            color: 'error.dark'
+                          }
+                        }}
                         onClick={async () => {
                           try {
                             await navigator.clipboard.writeText(selectedPart.itemNumber);
@@ -5849,10 +5850,43 @@ const CatalogPageContent = () => {
                             showNotification('Номер товару скопійовано!', 'success');
                           }
                         }}
-                    >
-                      {selectedPart.itemNumber}
+                      >
+                        {selectedPart.itemNumber}
+                      </Box>
+                    </Typography>
+                  </Box>
+                  {/* Чіпи праворуч зверху */}
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, alignItems: 'flex-end', ml: 2 }}>
+                    <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <Chip 
+                        label={`$${selectedPart.price}`}
+                        color="success"
+                        size="medium"
+                        sx={{ fontSize: '0.9rem', height: '32px', fontWeight: 600 }}
+                      />
+                      <GrnPrice price={selectedPart.price} rate={rate} size="large" />
+                      <AvtoproLinkChip link={selectedPart.avtoproLink} />
                     </Box>
-                  </Typography>
+                    <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', alignItems: 'center' }}>
+                      {selectedPart.condition && (
+                        <Chip 
+                          label={selectedPart.condition}
+                          color="secondary"
+                          size="medium"
+                          sx={{ fontSize: '0.85rem', height: '30px' }}
+                        />
+                      )}
+                      {selectedPart.supply && (
+                        <Chip 
+                          label={selectedPart.supply}
+                          variant="outlined"
+                          size="medium"
+                          sx={{ fontSize: '0.85rem', height: '30px' }}
+                        />
+                      )}
+                    </Box>
+                  </Box>
+                </Box>
                   {selectedPart.manufacturerNumber && (
                     <Box sx={{ mt: 2 }}>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
@@ -5932,7 +5966,6 @@ const CatalogPageContent = () => {
                       </Typography>
                     </Box>
                   )}
-                </Box>
                 
                 {/* Автомобіль - додати кузов після моделі */}
                 {(selectedPart.brand || selectedPart.model || selectedPart.body || selectedPart.year) && (
@@ -6144,34 +6177,6 @@ const CatalogPageContent = () => {
                     )}
                   </Box>
                 )}
-                <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center', mt: 3 }}>
-                  <Chip 
-                    label={`$${selectedPart.price}`}
-                    color="success"
-                    size="small"
-                    sx={{ fontSize: '0.7rem', height: '20px' }}
-                  />
-                  <GrnPrice price={selectedPart.price} rate={rate} size="small" />
-                  <AvtoproLinkChip link={selectedPart.avtoproLink} />
-                </Box>
-                <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
-                  {selectedPart.condition && (
-                    <Chip 
-                      label={selectedPart.condition}
-                      color="secondary"
-                      size="small"
-                      sx={{ fontSize: '0.7rem', height: '20px' }}
-                    />
-                  )}
-                  {selectedPart.supply && (
-                    <Chip 
-                      label={selectedPart.supply}
-                      variant="outlined"
-                      size="small"
-                      sx={{ fontSize: '0.7rem', height: '20px' }}
-                    />
-                  )}
-                </Box>
                 {selectedPart.hasOeCompatibility && (
                   <Box sx={{ mt: 1 }}>
                     <Chip
@@ -6999,7 +7004,7 @@ const CatalogPageContent = () => {
   };
 
   // Додаю компонент для гривневої ціни
-  function GrnPrice({ price, rate, size }: { price: number; rate: number | null; size: 'small' | 'medium' }) {
+  function GrnPrice({ price, rate, size }: { price: number; rate: number | null; size: 'small' | 'medium' | 'large' }) {
     if (!rate) return null;
     const grn = Math.ceil((rate + 0.5) * price / 10) * 10;
     return (
@@ -7007,7 +7012,11 @@ const CatalogPageContent = () => {
         label={`${grn} грн`}
         color="primary"
         size={size}
-        sx={{ fontSize: '0.7rem', height: '20px' }}
+        sx={{ 
+          fontSize: size === 'large' ? '0.9rem' : '0.7rem', 
+          height: size === 'large' ? '32px' : '20px',
+          fontWeight: size === 'large' ? 600 : 'normal'
+        }}
       />
     );
   }
