@@ -5855,37 +5855,39 @@ const CatalogPageContent = () => {
                       </Box>
                     </Typography>
                   </Box>
-                  {/* Чіпи праворуч зверху */}
-                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, alignItems: 'flex-end', ml: 2 }}>
-                    <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <Chip 
-                        label={`$${selectedPart.price}`}
-                        color="success"
-                        size="medium"
-                        sx={{ fontSize: '0.9rem', height: '32px', fontWeight: 600 }}
-                      />
-                      <GrnPrice price={selectedPart.price} rate={rate} size="large" />
-                      <AvtoproLinkChip link={selectedPart.avtoproLink} />
-                    </Box>
-                    <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', alignItems: 'center' }}>
-                      {selectedPart.condition && (
+                  {/* Чіпи праворуч зверху - тільки для десктопу */}
+                  {!isMobile && (
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, alignItems: 'flex-end', ml: 2 }}>
+                      <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', alignItems: 'center' }}>
                         <Chip 
-                          label={selectedPart.condition}
-                          color="secondary"
+                          label={`$${selectedPart.price}`}
+                          color="success"
                           size="medium"
-                          sx={{ fontSize: '0.85rem', height: '30px' }}
+                          sx={{ fontSize: '0.9rem', height: '32px', fontWeight: 600 }}
                         />
-                      )}
-                      {selectedPart.supply && (
-                        <Chip 
-                          label={selectedPart.supply}
-                          variant="outlined"
-                          size="medium"
-                          sx={{ fontSize: '0.85rem', height: '30px' }}
-                        />
-                      )}
+                        <GrnPrice price={selectedPart.price} rate={rate} size="large" />
+                        <AvtoproLinkChip link={selectedPart.avtoproLink} />
+                      </Box>
+                      <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', alignItems: 'center' }}>
+                        {selectedPart.condition && (
+                          <Chip 
+                            label={selectedPart.condition}
+                            color="secondary"
+                            size="medium"
+                            sx={{ fontSize: '0.85rem', height: '30px' }}
+                          />
+                        )}
+                        {selectedPart.supply && (
+                          <Chip 
+                            label={selectedPart.supply}
+                            variant="outlined"
+                            size="medium"
+                            sx={{ fontSize: '0.85rem', height: '30px' }}
+                          />
+                        )}
+                      </Box>
                     </Box>
-                  </Box>
+                  )}
                 </Box>
                   {selectedPart.manufacturerNumber && (
                     <Box sx={{ mt: 2 }}>
@@ -6176,6 +6178,39 @@ const CatalogPageContent = () => {
                       </Box>
                     )}
                   </Box>
+                )}
+                {/* Чіпи для мобільної версії */}
+                {isMobile && (
+                  <>
+                    <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center', mt: 3 }}>
+                      <Chip 
+                        label={`$${selectedPart.price}`}
+                        color="success"
+                        size="small"
+                        sx={{ fontSize: '0.7rem', height: '20px' }}
+                      />
+                      <GrnPrice price={selectedPart.price} rate={rate} size="small" />
+                      <AvtoproLinkChip link={selectedPart.avtoproLink} />
+                    </Box>
+                    <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center', mt: 1 }}>
+                      {selectedPart.condition && (
+                        <Chip 
+                          label={selectedPart.condition}
+                          color="secondary"
+                          size="small"
+                          sx={{ fontSize: '0.7rem', height: '20px' }}
+                        />
+                      )}
+                      {selectedPart.supply && (
+                        <Chip 
+                          label={selectedPart.supply}
+                          variant="outlined"
+                          size="small"
+                          sx={{ fontSize: '0.7rem', height: '20px' }}
+                        />
+                      )}
+                    </Box>
+                  </>
                 )}
                 {selectedPart.hasOeCompatibility && (
                   <Box sx={{ mt: 1 }}>
