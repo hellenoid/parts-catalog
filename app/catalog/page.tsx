@@ -7007,15 +7007,16 @@ const CatalogPageContent = () => {
   function GrnPrice({ price, rate, size }: { price: number; rate: number | null; size: 'small' | 'medium' | 'large' }) {
     if (!rate) return null;
     const grn = Math.ceil((rate + 0.5) * price / 10) * 10;
+    const isLarge = size === 'large';
     return (
       <Chip
         label={`${grn} грн`}
         color="primary"
-        size={size}
+        size={isLarge ? 'medium' : size}
         sx={{ 
-          fontSize: size === 'large' ? '0.9rem' : '0.7rem', 
-          height: size === 'large' ? '32px' : '20px',
-          fontWeight: size === 'large' ? 600 : 'normal'
+          fontSize: isLarge ? '0.9rem' : '0.7rem', 
+          height: isLarge ? '32px' : '20px',
+          fontWeight: isLarge ? 600 : 'normal'
         }}
       />
     );
