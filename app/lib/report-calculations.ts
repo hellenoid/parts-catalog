@@ -1,6 +1,6 @@
 import Sale from '../api/models/Sale';
 import User from '../api/models/User';
-import { sumExtraAndPercentPartsFromItems } from '../../lib/sales-calculations';
+import { calculateSum1, calculateSum2, sumExtraAndPercentPartsFromItems } from '../../lib/sales-calculations';
 
 interface ReportData {
   userId: string;
@@ -98,6 +98,13 @@ export async function calculateUserReportData(
         const { extraSum, percentSum } = sumExtraAndPercentPartsFromItems(lineItems as any);
         extra += extraSum;
         percentPartsFromWebsiteSplitSales += percentSum;
+
+        // Додаємо суми продажів (#1 та #2) до профілю відповідального,
+        // щоб "Продано на суму" відображало й суми з угод «Сайт»
+        lineItems.forEach((item: any) => {
+          sum1 += calculateSum1(item);
+          sum2 += calculateSum2(item);
+        });
         // Додаємо відсотки з Сайт замовлень до загальних відсотків для коректного відображення в профілі
         // Розподіляємо пропорційно між percent1Amount та percent2Amount на основі sum1 та sum2
         const totalSum = sum1 + sum2;
