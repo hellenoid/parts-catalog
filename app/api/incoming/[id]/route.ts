@@ -26,7 +26,7 @@ export async function GET(
       return NextResponse.json({ error: 'Немає прав доступу' }, { status: 403 });
     }
 
-    const incoming = getIncomingById(id);
+    const incoming = await getIncomingById(id);
     return NextResponse.json({
       success: true,
       data: incoming
@@ -70,7 +70,7 @@ export async function PUT(
     if (status) updates.status = status;
     if (parts) updates.parts = parts;
 
-    const updatedIncoming = updateIncoming(id, updates);
+    const updatedIncoming = await updateIncoming(id, updates);
     if (!updatedIncoming) {
       return NextResponse.json(
         { error: 'Надходження не знайдено' },
@@ -112,7 +112,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'Немає прав доступу' }, { status: 403 });
     }
 
-    const success = deleteIncoming(id);
+    const success = await deleteIncoming(id);
     if (!success) {
       return NextResponse.json(
         { error: 'Надходження не знайдено' },

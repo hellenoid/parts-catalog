@@ -31,7 +31,8 @@ import {
   CheckCircle as CheckCircleIcon,
   Inventory as InventoryIcon,
   Save as SaveIcon,
-  Cancel as CancelIcon
+  Cancel as CancelIcon,
+  Restore as RestoreIcon
 } from '@mui/icons-material';
 import { useAuth } from '../../../hooks/useAuth';
 import { Incoming, IncomingPart } from '../../../types';
@@ -446,6 +447,62 @@ export default function EditDraftPage() {
     }
   };
 
+  const changeStatus = async (status: 'draft' | 'cancelled', redirectTo: string) => {
+    if (!incoming) return;
+
+    try {
+      const response = await fetch(`/api/incoming/${incoming.id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify({ status }),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        setIncoming(data.data);
+        router.push(redirectTo);
+      } else {
+        const errorData = await response.json();
+        setAlertDialog({
+          open: true,
+          title: 'Помилка',
+          message: 'Помилка оновлення статусу: ' + errorData.error,
+          type: 'error'
+        });
+      }
+    } catch (error) {
+      setAlertDialog({
+        open: true,
+        title: 'Помилка',
+        message: 'Помилка оновлення статусу',
+        type: 'error'
+      });
+    } finally {
+      setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
+    }
+  };
+
+  const handleCancelIncoming = () => {
+    setConfirmDialog({
+      open: true,
+      title: 'Скасування надходження',
+      message: 'Ви впевнені, що хочете скасувати це надходження? Його можна буде відновити зі сторінки "Скасовані".',
+      type: 'warning',
+      loading: false,
+      onConfirm: async () => {
+        setConfirmDialog(prev => ({ ...prev, loading: true }));
+        await changeStatus('cancelled', '/incoming/cancelled');
+      }
+    });
+  };
+
+  const handleRestoreIncoming = () => {
+    changeStatus('draft', '/incoming/drafts');
+  };
+
   if (isLoading || loading) {
     return (
       <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
@@ -527,26 +584,62 @@ export default function EditDraftPage() {
                 </IconButton>
               </Box>
               
-              <IconButton
-                onClick={handleCompleteIncoming}
-                disabled={incoming.parts.length === 0}
-                sx={{
-                  backgroundColor: 'success.main',
-                  color: 'white',
-                  '&:hover': {
-                    backgroundColor: 'success.dark',
-                  },
-                  '&:disabled': {
-                    backgroundColor: 'action.disabled',
-                    color: 'action.disabled',
-                  },
-                  width: 48,
-                  height: 48,
-                }}
-                title="Провести документ"
-              >
-                <CheckCircleIcon />
-              </IconButton>
+              <Box sx={{ display: 'flex', gap: 1 }}>
+                {incoming.status === 'cancelled' && (
+                  <IconButton
+                    onClick={handleRestoreIncoming}
+                    sx={{
+                      backgroundColor: 'warning.main',
+                      color: 'white',
+                      '&:hover': {
+                        backgroundColor: 'warning.dark',
+                      },
+                      width: 48,
+                      height: 48,
+                    }}
+                    title="Відновити в чернетки"
+                  >
+                    <RestoreIcon />
+                  </IconButton>
+                )}
+                {incoming.status !== 'completed' && incoming.status !== 'cancelled' && (
+                  <IconButton
+                    onClick={handleCancelIncoming}
+                    sx={{
+                      backgroundColor: 'error.main',
+                      color: 'white',
+                      '&:hover': {
+                        backgroundColor: 'error.dark',
+                      },
+                      width: 48,
+                      height: 48,
+                    }}
+                    title="Скасувати надходження"
+                  >
+                    <CancelIcon />
+                  </IconButton>
+                )}
+                <IconButton
+                  onClick={handleCompleteIncoming}
+                  disabled={incoming.parts.length === 0 || incoming.status !== 'draft'}
+                  sx={{
+                    backgroundColor: 'success.main',
+                    color: 'white',
+                    '&:hover': {
+                      backgroundColor: 'success.dark',
+                    },
+                    '&:disabled': {
+                      backgroundColor: 'action.disabled',
+                      color: 'action.disabled',
+                    },
+                    width: 48,
+                    height: 48,
+                  }}
+                  title="Провести документ"
+                >
+                  <CheckCircleIcon />
+                </IconButton>
+              </Box>
             </Box>
           )}
         </Box>

@@ -65,7 +65,7 @@ export interface Incoming {
   id: string;
   name: string;
   number: number;
-  status: 'draft' | 'completed';
+  status: 'draft' | 'completed' | 'cancelled';
   comment?: string;
   parts: IncomingPart[];
   createdAt: Date;

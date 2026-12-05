@@ -1,8 +1,9 @@
 // Спільний модуль для зберігання даних надходжень
-// Використовуємо файлове зберігання для синхронізації між процесами
+// Використовуємо MongoDB, як і решта застосунку
 
-import fs from 'fs';
-import path from 'path';
+import { Types } from 'mongoose';
+import connectDB from '../lib/mongodb';
+import Incoming from '../models/Incoming';
 
 export interface IncomingData {
   id: string;
@@ -16,101 +17,67 @@ export interface IncomingData {
   createdBy: string;
 }
 
-const DATA_FILE = path.join(process.cwd(), 'data', 'incoming.json');
+const toPlain = (doc: any): IncomingData => ({
+  id: doc._id.toString(),
+  name: doc.name,
+  number: doc.number,
+  status: doc.status,
+  comment: doc.comment || undefined,
+  parts: doc.parts || [],
+  createdBy: doc.createdBy,
+  createdAt: doc.createdAt,
+  updatedAt: doc.updatedAt
+});
 
-// Створюємо папку data якщо не існує
-const ensureDataDir = () => {
-  const dataDir = path.dirname(DATA_FILE);
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
-  }
+export const getIncomings = async (status?: string): Promise<IncomingData[]> => {
+  await connectDB();
+  const query = status ? { status } : {};
+  const docs = await Incoming.find(query).sort({ number: 1 }).lean();
+  return docs.map(toPlain);
 };
 
-// Читаємо дані з файлу
-const readData = (): IncomingData[] => {
-  try {
-    ensureDataDir();
-    if (fs.existsSync(DATA_FILE)) {
-      const data = fs.readFileSync(DATA_FILE, 'utf8');
-      const parsed = JSON.parse(data);
-      // Конвертуємо дати з рядків назад в Date об'єкти
-      return parsed.map((item: any) => ({
-        ...item,
-        createdAt: new Date(item.createdAt),
-        updatedAt: new Date(item.updatedAt)
-      }));
-    }
-  } catch (error) {
-    // Помилка читання даних
-  }
-  return [];
-};
-
-// Записуємо дані в файл
-const writeData = (data: IncomingData[]) => {
-  try {
-    ensureDataDir();
-    fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
-  } catch (error) {
-    // Помилка запису даних
-  }
-};
-
-export const getIncomings = (status?: string): IncomingData[] => {
-  const data = readData();
-  if (status) {
-    return data.filter(incoming => incoming.status === status);
-  }
-  return data;
-};
-
-export const getIncomingById = (id: string): IncomingData | undefined => {
-  const data = readData();
-  const incoming = data.find(incoming => incoming.id === id);
-  return incoming;
-};
-
-export const createIncoming = (data: Omit<IncomingData, 'id' | 'number' | 'createdAt' | 'updatedAt'>): IncomingData => {
-  const existingData = readData();
-  const newIncoming: IncomingData = {
-    ...data,
-    id: Date.now().toString(),
-    number: existingData.length + 1,
-    createdAt: new Date(),
-    updatedAt: new Date()
-  };
-  
-  const updatedData = [...existingData, newIncoming];
-  writeData(updatedData);
-  
-  return newIncoming;
-};
-
-export const updateIncoming = (id: string, updates: Partial<IncomingData>): IncomingData | null => {
-  const data = readData();
-  const index = data.findIndex(incoming => incoming.id === id);
-  if (index === -1) {
+export const getIncomingById = async (id: string): Promise<IncomingData | null> => {
+  if (!Types.ObjectId.isValid(id)) {
     return null;
   }
-  
-  data[index] = {
-    ...data[index],
-    ...updates,
-    updatedAt: new Date()
-  };
-  
-  writeData(data);
-  return data[index];
+  await connectDB();
+  const doc = await Incoming.findById(id).lean();
+  return doc ? toPlain(doc) : null;
 };
 
-export const deleteIncoming = (id: string): boolean => {
-  const data = readData();
-  const index = data.findIndex(incoming => incoming.id === id);
-  if (index === -1) {
+export const createIncoming = async (data: Omit<IncomingData, 'id' | 'number' | 'createdAt' | 'updatedAt'>): Promise<IncomingData> => {
+  await connectDB();
+  const count = await Incoming.countDocuments();
+  const doc = await Incoming.create({
+    name: data.name,
+    number: count + 1,
+    status: data.status,
+    comment: data.comment,
+    parts: data.parts || [],
+    createdBy: data.createdBy
+  });
+  return toPlain(doc.toObject());
+};
+
+export const updateIncoming = async (id: string, updates: Partial<IncomingData>): Promise<IncomingData | null> => {
+  if (!Types.ObjectId.isValid(id)) {
+    return null;
+  }
+  await connectDB();
+  const { id: _id, createdAt, updatedAt, ...safeUpdates } = updates as any;
+  const doc = await Incoming.findByIdAndUpdate(
+    id,
+    { $set: safeUpdates },
+    { new: true, runValidators: true }
+  ).lean();
+  return doc ? toPlain(doc) : null;
+};
+
+export const deleteIncoming = async (id: string): Promise<boolean> => {
+  if (!Types.ObjectId.isValid(id)) {
     return false;
   }
-  
-  data.splice(index, 1);
-  writeData(data);
-  return true;
+  await connectDB();
+  const result = await Incoming.findByIdAndDelete(id);
+  return !!result;
 };

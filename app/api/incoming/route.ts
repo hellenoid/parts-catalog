@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status');
 
-    const incomings = getIncomings(status || undefined);
+    const incomings = await getIncomings(status || undefined);
 
     return NextResponse.json({
       success: true,
@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Створюємо нове надходження
-    const newIncoming = createIncoming({
+    const newIncoming = await createIncoming({
       name: name.trim(),
       status: 'draft',
       comment: comment?.trim() || undefined,
