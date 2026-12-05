@@ -813,6 +813,11 @@ export default function EditDraftPage() {
                           <Typography variant="body2" color="text.secondary">
                             Ціна: ${part.price || 0}
                           </Typography>
+                          {part.donorNumber && (
+                            <Typography variant="body2" color="text.secondary">
+                              Донор: {part.donorNumber}
+                            </Typography>
+                          )}
                         </Box>
                       </Box>
                       

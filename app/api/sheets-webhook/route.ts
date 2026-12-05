@@ -46,8 +46,8 @@ async function updateDatabase(parts: any[]) {
     await client.connect();
     const db = client.db('parts-catalog');
 
-    // Оновлюємо запчастини
-    await db.collection('parts').deleteMany({});
+    // Оновлюємо запчастини (товари надходжень і PRT- позиції не чіпаємо)
+    await db.collection('parts').deleteMany({ itemNumber: { $not: /^(IN-|PRT-)/ } });
     if (parts.length > 0) {
       await db.collection('parts').insertMany(parts);
     }

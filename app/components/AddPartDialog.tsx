@@ -61,9 +61,10 @@ export default function AddPartDialog({
     category: '',
     group: '',
     paintCode: '',
+    donorNumber: '',
     condition: 'used' as 'used' | 'new',
     quantity: 1,
-    price: 0,
+    price: '',
     description: '',
     notes: '',
     images: [] as string[] // Додаємо масив зображень
@@ -72,6 +73,7 @@ export default function AddPartDialog({
   // Стан для камери
   const [cameraOpen, setCameraOpen] = useState(false);
   const [uploadingImages, setUploadingImages] = useState(false);
+  const [donorOptions, setDonorOptions] = useState<Array<{ value: string; label: string }>>([]);
 
   // Очищення форми при закритті або заповнення при редагуванні
   useEffect(() => {
@@ -88,9 +90,10 @@ export default function AddPartDialog({
         category: '',
         group: '',
         paintCode: '',
+        donorNumber: '',
         condition: 'used' as 'used' | 'new',
         quantity: 1,
-        price: 0,
+        price: '',
         description: '',
         notes: '',
         images: []
@@ -115,9 +118,10 @@ export default function AddPartDialog({
         category: initialData.category || '',
         group: initialData.group || '',
         paintCode: initialData.paintCode || '',
+        donorNumber: (initialData as any).donorNumber || '',
         condition: initialData.condition || 'used',
         quantity: initialData.quantity,
-        price: initialData.price || 0,
+        price: initialData.price != null ? String(initialData.price) : '',
         description: initialData.description || '',
         notes: initialData.notes || '',
         images: (initialData as any).images || []
@@ -131,6 +135,27 @@ export default function AddPartDialog({
       setFieldsLocked(false);
     }
   }, [open, initialData]);
+
+  // Завантаження списку номерів донорів при відкритті діалогу
+  useEffect(() => {
+    if (!open) return;
+
+    const loadDonors = async () => {
+      try {
+        const response = await fetch('/api/donors/numbers', {
+          credentials: 'include'
+        });
+        if (response.ok) {
+          const data = await response.json();
+          setDonorOptions(data.data || []);
+        }
+      } catch (error) {
+        console.error('Помилка завантаження списку донорів:', error);
+      }
+    };
+
+    loadDonors();
+  }, [open]);
 
   // Пошук в OE базі
   const searchOEParts = async (query: string) => {
@@ -242,13 +267,47 @@ export default function AddPartDialog({
     }));
   };
 
+  // Стиснення зображення перед завантаженням (макс. 1920px, JPEG)
+  const compressImage = async (file: File, maxSize = 1920, quality = 0.85): Promise<File> => {
+    return new Promise((resolve) => {
+      const img = new Image();
+      const objectUrl = URL.createObjectURL(file);
+
+      img.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(file);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => {
+          resolve(blob ? new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : file);
+        }, 'image/jpeg', quality);
+      };
+
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(file);
+      };
+
+      img.src = objectUrl;
+    });
+  };
+
   // Обробка фотографування
   const handleCapture = async (file: File, dataUrl: string) => {
+    const compressedFile = await compressImage(file);
+
     setUploadingImages(true);
     try {
       // Завантажуємо зображення на сервер
       const uploadFormData = new FormData();
-      uploadFormData.append('image', file);
+      uploadFormData.append('image', compressedFile);
 
       const response = await fetch('/api/upload/image', {
         method: 'POST',
@@ -269,11 +328,15 @@ export default function AddPartDialog({
       }));
     } catch (error) {
       console.error('Помилка завантаження зображення:', error);
-      // Якщо завантаження не вдалося, використовуємо base64
-      setFormData(prev => ({
-        ...prev,
-        images: [...prev.images, dataUrl]
-      }));
+      // Якщо завантаження не вдалося, використовуємо base64 стиснутого файлу
+      const reader = new FileReader();
+      reader.onload = () => {
+        setFormData(prev => ({
+          ...prev,
+          images: [...prev.images, reader.result as string]
+        }));
+      };
+      reader.readAsDataURL(compressedFile);
     } finally {
       setUploadingImages(false);
     }
@@ -289,16 +352,13 @@ export default function AddPartDialog({
 
   // Додавання запчастини
   const handleAdd = () => {
-    // Для нових запчастин ціна повинна бути більше 0, для редагування може бути 0
-    const isNewPart = !initialData;
-    const priceValid = isNewPart ? formData.price > 0 : formData.price >= 0;
-    
-    if (!formData.partNumber.trim() || !formData.name.trim() || !priceValid || !formData.condition) {
+    if (!formData.partNumber.trim() || !formData.name.trim() || !formData.condition) {
       return;
     }
 
     const partData = {
       ...formData,
+      price: formData.price.trim() === '' ? 0 : parseFloat(formData.price) || 0,
       crossNumbers: formData.crossNumbers.filter(num => num.trim())
     };
 
@@ -420,7 +480,7 @@ export default function AddPartDialog({
                 />
               </Grid>
               
-              <Grid item xs={6}>
+              <Grid item xs={12} sm={6}>
                 <TextField
                   label="Каталожний номер"
                   value={formData.catalogNumber}
@@ -430,7 +490,7 @@ export default function AddPartDialog({
                 />
               </Grid>
               
-              <Grid item xs={6}>
+              <Grid item xs={12} sm={6}>
                 <TextField
                   label="Сторона монтажу"
                   value={formData.mountingSide}
@@ -440,7 +500,7 @@ export default function AddPartDialog({
                 />
               </Grid>
               
-              <Grid item xs={6}>
+              <Grid item xs={12} sm={6}>
                 <TextField
                   label="Код двигуна"
                   value={formData.engineCode}
@@ -450,7 +510,7 @@ export default function AddPartDialog({
                 />
               </Grid>
               
-              <Grid item xs={6}>
+              <Grid item xs={12} sm={6}>
                 <TextField
                   label="Код коробки передач"
                   value={formData.gearboxCode}
@@ -460,7 +520,7 @@ export default function AddPartDialog({
                 />
               </Grid>
               
-              <Grid item xs={6}>
+              <Grid item xs={12} sm={6}>
                 <TextField
                   label="Група"
                   value={formData.group}
@@ -470,7 +530,7 @@ export default function AddPartDialog({
                 />
               </Grid>
               
-              <Grid item xs={6}>
+              <Grid item xs={12} sm={6}>
                 <TextField
                   label="Підгрупа"
                   value={formData.category}
@@ -501,7 +561,7 @@ export default function AddPartDialog({
               Основні параметри
             </Typography>
             <Grid container spacing={2}>
-              <Grid item xs={6}>
+              <Grid item xs={12} sm={6}>
                 <TextField
                   label="Кількість"
                   type="number"
@@ -515,14 +575,13 @@ export default function AddPartDialog({
                 />
               </Grid>
               
-              <Grid item xs={6}>
+              <Grid item xs={12} sm={6}>
                 <TextField
                   label="Ціна ($)"
                   type="number"
                   value={formData.price}
-                  onChange={(e) => handleFieldChange('price', parseFloat(e.target.value) || 0)}
+                  onChange={(e) => handleFieldChange('price', e.target.value)}
                   fullWidth
-                  required={!initialData}
                   inputProps={{
                     min: 0,
                     step: 0.01
@@ -530,7 +589,7 @@ export default function AddPartDialog({
                 />
               </Grid>
               
-              <Grid item xs={6}>
+              <Grid item xs={12} sm={6}>
                 <FormControl fullWidth required>
                   <InputLabel>Стан</InputLabel>
                   <Select
@@ -554,12 +613,49 @@ export default function AddPartDialog({
               Додаткові поля
             </Typography>
             <Grid container spacing={2}>
-              <Grid item xs={6}>
+              <Grid item xs={12} sm={6}>
                 <TextField
                   label="Код фарби"
                   value={formData.paintCode}
                   onChange={(e) => handleFieldChange('paintCode', e.target.value)}
                   fullWidth
+                />
+              </Grid>
+
+              <Grid item xs={12} sm={6}>
+                <Autocomplete
+                  freeSolo
+                  options={donorOptions}
+                  value={formData.donorNumber}
+                  onChange={(_, newValue) => {
+                    if (typeof newValue === 'string') {
+                      handleFieldChange('donorNumber', newValue);
+                    } else {
+                      handleFieldChange('donorNumber', newValue?.value || '');
+                    }
+                  }}
+                  onInputChange={(_, newInputValue) => {
+                    handleFieldChange('donorNumber', newInputValue);
+                  }}
+                  getOptionLabel={(option) => (typeof option === 'string' ? option : option.value)}
+                  isOptionEqualToValue={(option, value) => {
+                    const optionValue = typeof option === 'string' ? option : option.value;
+                    const val = typeof value === 'string' ? value : value?.value || '';
+                    return optionValue === val;
+                  }}
+                  renderOption={(props, option) => (
+                    <li {...props} key={option.value}>
+                      <Typography variant="body2">{option.label}</Typography>
+                    </li>
+                  )}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label="Номер донора"
+                      placeholder="Оберіть донора зі списку (необов'язково)"
+                      fullWidth
+                    />
+                  )}
                 />
               </Grid>
               
@@ -669,9 +765,7 @@ export default function AddPartDialog({
           onClick={handleAdd}
           variant="contained"
           disabled={(() => {
-            const isNewPart = !initialData;
-            const priceValid = isNewPart ? formData.price > 0 : formData.price >= 0;
-            return !formData.partNumber.trim() || !formData.name.trim() || !priceValid || !formData.condition;
+            return !formData.partNumber.trim() || !formData.name.trim() || !formData.condition;
           })()}
           startIcon={<AddIcon />}
         >

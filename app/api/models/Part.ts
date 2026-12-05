@@ -84,6 +84,10 @@ const partSchema = new mongoose.Schema({
       min: [0, 'Кількість не може бути від\'ємною']
     }
   },
+  incomingId: {
+    type: String,
+    trim: true
+  },
   createdAt: { 
     type: Date,
     default: Date.now
@@ -108,6 +112,7 @@ partSchema.index({ normalizedCrossNumbers: 1 });
 partSchema.index({ donorNumber: 1 });
 partSchema.index({ condition: 1 });
 partSchema.index({ supply: 1 });
+partSchema.index({ incomingId: 1 });
 partSchema.index({ price: 1 });
 // Індекс для швидкого сортування по даті зміни ціни
 partSchema.index({ priceChangedAt: -1 });

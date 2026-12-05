@@ -302,15 +302,13 @@ export async function GET(request: Request) {
       const value = searchParams.get('itemNumber');
       if (value) {
         // Розбиваємо на масив значень, якщо є коми
-        const values = value.split(',').map(v => v.trim().replace(/\D/g, '')).filter(v => v);
-        if (values.length > 1) {
-          // Якщо кілька значень, використовуємо $in
-          itemNumberCondition = { itemNumber: { $in: values } };
-        } else {
-          // Одне значення - як раніше
-          const normalizedValue = values[0] || value.replace(/\D/g, '');
-          itemNumberCondition = { itemNumber: normalizedValue };
-        }
+        // До кожного числового номера додаємо відповідник з префіксом PRT-
+        // (товари, створені вручну або через надходження)
+        const values = value.split(',')
+          .map(v => v.trim().replace(/\D/g, ''))
+          .filter(v => v)
+          .flatMap(v => [v, new RegExp(`^PRT-${v}$`, 'i')]);
+        itemNumberCondition = { itemNumber: { $in: values } };
       }
     }
 

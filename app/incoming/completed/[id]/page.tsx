@@ -23,8 +23,16 @@ import {
   ArrowBack as ArrowBackIcon,
   Publish as PublishIcon,
   CheckCircle as CheckCircleIcon,
-  Inventory as InventoryIcon
+  Inventory as InventoryIcon,
+  Undo as UndoIcon
 } from '@mui/icons-material';
+import {
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogContentText,
+  DialogActions
+} from '@mui/material';
 import { useAuth } from '../../../hooks/useAuth';
 import { Incoming } from '../../../types';
 import { useNotificationContext } from '../../../contexts/NotificationContext';
@@ -39,6 +47,9 @@ export default function ViewCompletedPage() {
   const [userPermissions, setUserPermissions] = useState<any>(null);
   const [incoming, setIncoming] = useState<Incoming | null>(null);
   const [loading, setLoading] = useState(true);
+  const [revertDialogOpen, setRevertDialogOpen] = useState(false);
+  const [revertLoading, setRevertLoading] = useState(false);
+  const [revertProblems, setRevertProblems] = useState<string[]>([]);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -108,6 +119,34 @@ export default function ViewCompletedPage() {
     showNotification(`Надходження "${incoming.name}" буде додано до каталогу. Ця функція буде реалізована пізніше.`, 'info');
   };
 
+  const handleRevertToDraft = async () => {
+    if (!incoming) return;
+    setRevertLoading(true);
+    setRevertProblems([]);
+    try {
+      const response = await fetch(`/api/incoming/${incomingId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ status: 'draft' }),
+      });
+      const data = await response.json();
+
+      if (response.ok) {
+        setRevertDialogOpen(false);
+        showNotification('Надходження повернуто в чернетки', 'success');
+        router.push(`/incoming/drafts/${incomingId}`);
+      } else {
+        setRevertProblems(data.problems || [data.error || 'Помилка повернення в чернетки']);
+      }
+    } catch (error) {
+      console.error('Помилка повернення в чернетки:', error);
+      setRevertProblems(['Внутрішня помилка сервера']);
+    } finally {
+      setRevertLoading(false);
+    }
+  };
+
   if (isLoading || loading) {
     return (
       <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
@@ -153,15 +192,28 @@ export default function ViewCompletedPage() {
             </Typography>
           </Box>
         </Box>
-        <Button
-          variant="contained"
-          color="primary"
-          startIcon={<PublishIcon />}
-          onClick={handlePublishToCatalog}
-          disabled={incoming.parts.length === 0}
-        >
-          Додати до каталогу
-        </Button>
+        <Box sx={{ display: 'flex', gap: 1 }}>
+          <Button
+            variant="outlined"
+            color="warning"
+            startIcon={<UndoIcon />}
+            onClick={() => {
+              setRevertProblems([]);
+              setRevertDialogOpen(true);
+            }}
+          >
+            Повернути в чернетки
+          </Button>
+          <Button
+            variant="contained"
+            color="primary"
+            startIcon={<PublishIcon />}
+            onClick={handlePublishToCatalog}
+            disabled={incoming.parts.length === 0}
+          >
+            Додати до каталогу
+          </Button>
+        </Box>
       </Box>
 
       {/* Коментар */}
@@ -290,6 +342,11 @@ export default function ViewCompletedPage() {
                                 Сума: ${part.price * part.quantity}
                               </Typography>
                             )}
+                            {part.donorNumber && (
+                              <Typography variant="body2">
+                                Донор: {part.donorNumber}
+                              </Typography>
+                            )}
                           </Box>
                           {part.notes && (
                             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
@@ -307,6 +364,41 @@ export default function ViewCompletedPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Діалог повернення в чернетки */}
+      <Dialog open={revertDialogOpen} onClose={() => !revertLoading && setRevertDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Повернути надходження в чернетки?</DialogTitle>
+        <DialogContent>
+          <DialogContentText sx={{ mb: 2 }}>
+            Кількість товарів буде зменшена на кількість з цього надходження.
+            Операція можлива лише якщо всі товари ще є в каталозі та не продані.
+          </DialogContentText>
+          {revertProblems.length > 0 && (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              <Typography variant="body2" sx={{ fontWeight: 'bold', mb: 1 }}>
+                Неможливо повернути — проблеми:
+              </Typography>
+              {revertProblems.map((problem, i) => (
+                <Typography key={i} variant="body2">• {problem}</Typography>
+              ))}
+            </Alert>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRevertDialogOpen(false)} disabled={revertLoading}>
+            Скасувати
+          </Button>
+          <Button
+            onClick={handleRevertToDraft}
+            color="warning"
+            variant="contained"
+            disabled={revertLoading}
+            startIcon={revertLoading ? <CircularProgress size={16} /> : <UndoIcon />}
+          >
+            {revertLoading ? 'Повернення...' : 'Повернути'}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Інформаційне повідомлення */}
       <Alert severity="success" sx={{ mt: 3 }}>

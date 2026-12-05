@@ -86,6 +86,7 @@ export interface IncomingPart {
   subgroup?: string; // Підгрупа (автоматично з OE)
   group?: string; // Група (автоматично з OE)
   paintCode?: string; // Код фарби (ручне заповнення)
+  donorNumber?: string; // Номер донора (для обліку)
   condition?: 'used' | 'new'; // Стан запчастини (Б/В або Нова)
   quantity: number;
   price?: number;

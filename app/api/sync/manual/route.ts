@@ -208,7 +208,7 @@ async function fetchTranslationsFromDb(db: any): Promise<Record<string, string>>
 }
 
 // Функція для синхронізації колекції з callback для прогресу (оптимізована як sync-from-sheets.ts)
-async function syncCollection(db: any, collectionName: string, newData: any[], identifierKey: string, onProgress?: (processed: number, total: number) => void) {
+async function syncCollection(db: any, collectionName: string, newData: any[], identifierKey: string, onProgress?: (processed: number, total: number) => void, preserveQuery?: any) {
   const startTime = Date.now();
   console.log('[SYNC] syncCollection почалася, колекція:', collectionName, 'записів:', newData.length);
 
@@ -233,6 +233,12 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
   const newMap = new Map<string, any>(
     uniqueNewData.map((item: any) => [item[identifierKey], item])
   );
+
+  let preservedIds = new Set<string>();
+  if (preserveQuery) {
+    const preserved = await collection.find(preserveQuery).project({ _id: 1 }).toArray();
+    preservedIds = new Set(preserved.map((d: any) => String(d._id)));
+  }
 
   const toInsert: any[] = [];
   const toUpdate: { _id: any; data: any }[] = [];
@@ -260,7 +266,9 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
 
   for (const [id, currentItem] of currentMap.entries()) {
     if (!newMap.has(id)) {
-      toDelete.push((currentItem as any)._id);
+      if (!preservedIds.has(String((currentItem as any)._id))) {
+        toDelete.push((currentItem as any)._id);
+      }
     }
   }
 
@@ -299,7 +307,9 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
   if (uniqueNewData.length > 0) {
     const cleanupStart = Date.now();
     const newIds = uniqueNewData.map((item: any) => item[identifierKey]);
-    await collection.deleteMany({ [identifierKey]: { $nin: newIds } });
+    const deleteFilter: any = { [identifierKey]: { $nin: newIds } };
+    if (preserveQuery) deleteFilter.$nor = [preserveQuery];
+    await collection.deleteMany(deleteFilter);
     console.log('[SYNC] Видалено всі зайві записи з', collectionName, 'за', (Date.now() - cleanupStart) / 1000, 'сек');
   }
 
@@ -495,7 +505,7 @@ export async function POST(request: NextRequest) {
               lastProgressUpdate = processed;
               sendEvent({ type: 'syncing', message: 'Синхронізація...', total: total, processed: processed });
             }
-          });
+          }, { $or: [{ incomingId: { $exists: true, $nin: [null, ''] } }, { itemNumber: /^(IN-|PRT-)/ }] });
 
           if (aborted) {
             console.log('[SYNC] Клієнт відключився');

@@ -1,6 +1,13 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
+import { v2 as cloudinary } from 'cloudinary';
 import { verifyToken } from '../../lib/auth';
+
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+});
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -10,7 +17,7 @@ export async function POST(request: Request) {
     // Перевірка авторизації
     const cookieStore = await cookies();
     const token = cookieStore.get('token')?.value;
-    
+
     if (!token) {
       return NextResponse.json({ error: 'Неавторизовано' }, { status: 401 });
     }
@@ -39,26 +46,39 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Розмір файлу перевищує 10MB' }, { status: 400 });
     }
 
-    // Конвертуємо файл в base64 для зберігання (тимчасово)
-    // Пізніше можна інтегрувати Cloudinary
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
-    const base64 = buffer.toString('base64');
-    const dataUrl = `data:${file.type};base64,${base64}`;
 
-    // Генеруємо унікальне ім'я файлу
     const timestamp = Date.now();
     const randomString = Math.random().toString(36).substring(2, 15);
     const fileExtension = file.name.split('.').pop() || 'jpg';
-    const fileName = `part-${timestamp}-${randomString}.${fileExtension}`;
+    const publicId = `part-${timestamp}-${randomString}`;
 
-    // Тимчасово повертаємо base64 URL
-    // Пізніше тут буде завантаження на Cloudinary
+    // Завантаження в Cloudinary
+    const result = await new Promise((resolve, reject) => {
+      cloudinary.uploader.upload_stream(
+        {
+          public_id: publicId,
+          folder: 'parts/incoming',
+          resource_type: 'image',
+          quality: 'auto:good',
+          fetch_format: 'auto',
+        },
+        (error, result) => {
+          if (error) {
+            reject(error);
+          } else {
+            resolve(result);
+          }
+        }
+      ).end(buffer);
+    });
+
     return NextResponse.json({
       success: true,
-      url: dataUrl, // Тимчасово base64, пізніше буде Cloudinary URL
-      fileName,
-      size: file.size,
+      url: (result as any).secure_url,
+      fileName: `${publicId}.${fileExtension}`,
+      size: (result as any).bytes,
       type: file.type,
     });
   } catch (error: any) {
@@ -69,4 +89,3 @@ export async function POST(request: Request) {
     );
   }
 }
-

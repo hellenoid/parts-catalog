@@ -118,12 +118,19 @@ async function syncCollection<T extends { [key: string]: any }>(
   client: MongoClient,
   collectionName: string,
   newData: T[],
-  identifierKey: keyof T
+  identifierKey: keyof T,
+  preserveQuery?: Filter<T>
 ) {
   logger.info(`--- Starting sync for collection: ${collectionName} ---`);
   const collection = client.db('parts-catalog').collection<T>(collectionName);
   const currentData = await collection.find({}).toArray();
   logger.info(`Found ${currentData.length} items in DB collection.`);
+
+  let preservedIds = new Set<string>();
+  if (preserveQuery) {
+    const preserved = await collection.find(preserveQuery).project({ _id: 1 }).toArray();
+    preservedIds = new Set(preserved.map(d => String(d._id)));
+  }
 
   const currentMap = new Map(currentData.map(item => [item[identifierKey as string], item]));
   const newMap = new Map(newData.map(item => [item[identifierKey as string], item]));
@@ -145,7 +152,7 @@ async function syncCollection<T extends { [key: string]: any }>(
   }
 
   for (const [id, currentItem] of currentMap.entries()) {
-    if (!newMap.has(id)) {
+    if (!newMap.has(id) && !preservedIds.has(String(currentItem._id))) {
       toDelete.push(currentItem._id as ObjectId);
     }
   }
@@ -171,7 +178,11 @@ async function syncCollection<T extends { [key: string]: any }>(
 
   // Після вставки/оновлення видаляємо всі зайві записи
   const newIds = newData.map(item => item[identifierKey]);
-  await collection.deleteMany({ [identifierKey]: { $nin: newIds } } as Filter<T>);
+  const deleteFilter: Filter<T> = { [identifierKey]: { $nin: newIds } } as Filter<T>;
+  if (preserveQuery) {
+    (deleteFilter as any).$nor = [preserveQuery];
+  }
+  await collection.deleteMany(deleteFilter);
   logger.info(`Видалено всі зайві записи з ${collectionName}.`);
 
   logger.info(`--- Sync finished for collection: ${collectionName}. ---`);
@@ -347,7 +358,8 @@ async function main() {
       if ('availabilityReserved' in p) delete p.availabilityReserved;
       if ('availabilityExpected' in p) delete p.availabilityExpected;
     });
-    await syncCollection(client, 'parts', partsDataWithAvailability, 'itemNumber');
+    await syncCollection(client, 'parts', partsDataWithAvailability, 'itemNumber',
+      { $or: [{ incomingId: { $exists: true, $nin: [null, ''] } }, { itemNumber: /^(IN-|PRT-)/ }] } as Filter<Part>);
 
     const carsData = await fetchCsvFromUrl<Car>(SHEETS_URL_CARS!, carsMapping, carsNumericFields, carsArrayFields);
     const carsDataProcessed = carsData.filter(c => c.donorNumber).map(car => {
