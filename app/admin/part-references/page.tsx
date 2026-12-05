@@ -39,6 +39,7 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
+  DialogContentText,
   IconButton,
   Autocomplete,
   FormControl,
@@ -186,6 +187,8 @@ const PartReferencesPage = () => {
   const [cleanupDialog, setCleanupDialog] = useState(false);
   const [viewDialog, setViewDialog] = useState(false);
   const [viewPart, setViewPart] = useState<PartReference | null>(null);
+  const [closeWarningDialog, setCloseWarningDialog] = useState(false);
+  const formSnapshotRef = useRef<string | null>(null);
   const [brandModels, setBrandModels] = useState<string[]>([]);
   const [years, setYears] = useState<string[]>([]);
   const [siteSections, setSiteSections] = useState<string[]>([]);
@@ -569,7 +572,7 @@ const PartReferencesPage = () => {
       }
     }
 
-    setFormData({
+    const newFormData = {
       partNumber: part.partNumber || '',
       crossNumbers: normalizedCrossNumbers,
       crossNumbersString: normalizedCrossNumbers.join(', '),
@@ -593,7 +596,9 @@ const PartReferencesPage = () => {
       additionalInfoUA: part?.additionalInfoUA || '',
       additionalInfoRU: part?.additionalInfoRU || '',
       images: part?.images || []
-    });
+    };
+    setFormData(newFormData);
+    formSnapshotRef.current = buildFormSnapshot(newFormData, existingCars);
 
     // Знаходимо пов'язані запчастини з повним збігом крос-номерів
     const linked = findLinkedParts(part);
@@ -751,11 +756,38 @@ const PartReferencesPage = () => {
     }
   };
 
+  // Серіалізація стану форми для порівняння незбережених змін
+  const buildFormSnapshot = (fd: unknown, cars: unknown) =>
+    JSON.stringify({ formData: fd, compatibleCars: cars });
+
+  const isEditFormDirty = () =>
+    formSnapshotRef.current !== null &&
+    formSnapshotRef.current !== buildFormSnapshot(formData, compatibleCars);
+
+  const performCloseEditDialog = () => {
+    setOpen(false);
+    setLinkedParts([]);
+    formSnapshotRef.current = null;
+  };
+
+  const handleRequestCloseEditDialog = () => {
+    if (isEditFormDirty()) {
+      setCloseWarningDialog(true);
+      return;
+    }
+    performCloseEditDialog();
+  };
+
+  const handleConfirmCloseWithoutSave = () => {
+    setCloseWarningDialog(false);
+    performCloseEditDialog();
+  };
+
   const handleOpen = () => {
-    resetForm();
+    const emptyForm = resetForm();
+    formSnapshotRef.current = buildFormSnapshot(emptyForm, []);
     setEditingPart(null);
     setLinkedParts([]);
-    setCompatibleCars([]); // Очищуємо сумісні автомобілі для нової запчастини
     setOpen(true);
   };
 
@@ -823,17 +855,18 @@ const PartReferencesPage = () => {
       await new Promise(resolve => setTimeout(resolve, 100));
       
       // Тепер готуємо форму та відкриваємо діалог додавання
-      resetForm();
+      const emptyForm = resetForm();
       setEditingPart(null);
       setLinkedParts([]);
-      setCompatibleCars([]);
-      
+
       // Заповнюємо тільки поле partNumber номером виробника
-      setFormData(prev => ({
-        ...prev,
+      const filledForm = {
+        ...emptyForm,
         partNumber: selectedMissingPart.manufacturerNumber
-      }));
-      
+      };
+      setFormData(filledForm);
+      formSnapshotRef.current = buildFormSnapshot(filledForm, []);
+
       // Відкриваємо діалог додавання
       setOpen(true);
     }
@@ -1555,6 +1588,7 @@ const PartReferencesPage = () => {
         setOpen(false);
         setEditingPart(null);
         setLinkedParts([]);
+        formSnapshotRef.current = null;
         resetForm();
         // Перезавантажуємо дані з урахуванням поточних фільтрів
         fetchPartReferences();
@@ -1596,8 +1630,8 @@ const PartReferencesPage = () => {
   };
 
   // Скидання форми
-  const resetForm = () => {
-    setFormData({
+  const resetForm = (): typeof formData => {
+    const emptyFormData: typeof formData = {
       partNumber: '',
       crossNumbers: [] as string[],
       crossNumbersString: '',
@@ -1621,11 +1655,13 @@ const PartReferencesPage = () => {
       additionalInfoUA: '',
       additionalInfoRU: '',
       images: []
-    });
+    };
+    setFormData(emptyFormData);
     // Очищаємо також стани вводу
     setBrandInputValue('');
     setCompatibleCars([]);
     setEditingCompatibleCar(null);
+    return emptyFormData;
   };
 
   // Функції для роботи з сумісними автомобілями
@@ -3120,9 +3156,26 @@ const PartReferencesPage = () => {
         </Box>
 
         {/* Діалог редагування */}
-        <Dialog open={open} onClose={() => { setOpen(false); setLinkedParts([]); }} maxWidth="lg" fullWidth>
-          <DialogTitle>
+        <Dialog
+          open={open}
+          onClose={(_, reason) => {
+            // Клік поза вікном (backdropClick) не закриває діалог
+            if (reason === 'escapeKeyDown') {
+              handleRequestCloseEditDialog();
+            }
+          }}
+          maxWidth="lg"
+          fullWidth
+        >
+          <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             {editingPart ? 'Редагувати запчастину' : 'Додати запчастину'}
+            <IconButton
+              onClick={handleRequestCloseEditDialog}
+              size="small"
+              sx={{ color: 'text.secondary' }}
+            >
+              <CloseIcon />
+            </IconButton>
           </DialogTitle>
           <DialogContent>
             {editingPart && linkedParts.length > 1 && (
@@ -3710,7 +3763,7 @@ const PartReferencesPage = () => {
             </Grid>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setOpen(false)} startIcon={<CancelIcon />}>
+            <Button onClick={handleRequestCloseEditDialog} startIcon={<CancelIcon />}>
               Скасувати
             </Button>
             <Button 
@@ -3720,6 +3773,29 @@ const PartReferencesPage = () => {
               disabled={saving}
             >
               {saving ? 'Збереження...' : 'Зберегти'}
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Діалог попередження при закритті з незбереженими змінами */}
+        <Dialog open={closeWarningDialog} onClose={() => setCloseWarningDialog(false)}>
+          <DialogTitle>Є незбережені зміни</DialogTitle>
+          <DialogContent>
+            <DialogContentText>
+              У вас є незбережені зміни. Ви впевнені, що хочете закрити вікно без збереження?
+            </DialogContentText>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setCloseWarningDialog(false)} startIcon={<CancelIcon />}>
+              Відмінити
+            </Button>
+            <Button
+              onClick={handleConfirmCloseWithoutSave}
+              variant="contained"
+              color="error"
+              startIcon={<CloseIcon />}
+            >
+              Закрити без збереження
             </Button>
           </DialogActions>
         </Dialog>
