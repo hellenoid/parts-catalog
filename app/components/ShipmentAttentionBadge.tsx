@@ -311,7 +311,7 @@ export default function ShipmentAttentionBadge() {
             Відправки, що потребують уваги
           </Typography>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-            Відмова від отримання або наближення платного зберігання
+            Відмова або наближення платного зберігання
           </Typography>
           <Divider sx={{ mb: 1 }} />
           <List dense disablePadding sx={{ overflow: 'auto' }}>
