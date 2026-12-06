@@ -29,6 +29,8 @@ import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import CloseIcon from '@mui/icons-material/Close';
 import InfoIcon from '@mui/icons-material/Info';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import TelegramIcon from '@mui/icons-material/Telegram';
+import ViberIcon from './ViberIcon';
 import { useNotificationContext } from '../contexts/NotificationContext';
 
 interface AttentionShipment {
@@ -233,14 +235,42 @@ export default function ShipmentAttentionBadge() {
     }
   };
 
+  const normalizePhone = (phone: string) => `+${phone.replace(/\s/g, '').replace(/^\+/, '')}`;
+
   const handleCopyPhone = async (phone: string) => {
-    const normalized = `+${phone.replace(/\s/g, '').replace(/^\+/, '')}`;
+    const normalized = normalizePhone(phone);
     try {
       await navigator.clipboard.writeText(normalized);
       showNotification(`Номер ${normalized} скопійовано`, 'success');
     } catch (error) {
       showNotification('Не вдалося скопіювати номер', 'error');
     }
+  };
+
+  const renderMessengerButtons = (phone: string, iconSize: number = 16) => {
+    const normalized = normalizePhone(phone);
+    return (
+      <>
+        <IconButton
+          size="small"
+          component="a"
+          href={`viber://chat?number=${encodeURIComponent(normalized)}`}
+          title="Viber"
+          sx={{ p: 0.25 }}
+        >
+          <ViberIcon sx={{ fontSize: iconSize }} />
+        </IconButton>
+        <IconButton
+          size="small"
+          component="a"
+          href={`tg://resolve?phone=${encodeURIComponent(normalized)}`}
+          title="Telegram"
+          sx={{ p: 0.25 }}
+        >
+          <TelegramIcon sx={{ fontSize: iconSize }} />
+        </IconButton>
+      </>
+    );
   };
 
   const handleOrderNumberClick = async (orderNumber: string) => {
@@ -380,6 +410,7 @@ export default function ShipmentAttentionBadge() {
                           >
                             <ContentCopyIcon sx={{ fontSize: 14 }} />
                           </IconButton>
+                          {renderMessengerButtons(shipment.recipientPhone!)}
                         </Typography>
                       )}
                       <Typography variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>
@@ -520,6 +551,7 @@ export default function ShipmentAttentionBadge() {
                         >
                           <ContentCopyIcon sx={{ fontSize: 16 }} />
                         </IconButton>
+                        {renderMessengerButtons(shipmentDetails.recipientPhone!)}
                       </Box>
                     ) : '-'}
                   </Typography>
