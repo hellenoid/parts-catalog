@@ -394,7 +394,7 @@ export default function ShipmentAttentionBadge() {
                         </Typography>
                       )}
                       {shipment.recipientPhone && (
-                        <Typography variant="caption" component="span" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        <Typography variant="caption" component="div" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                           <Box
                             component="a"
                             href={`tel:+${shipment.recipientPhone.replace(/\s/g, '').replace(/^\+/, '')}`}
@@ -533,7 +533,7 @@ export default function ShipmentAttentionBadge() {
                 </Box>
                 <Box>
                   <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Телефон</Typography>
-                  <Typography variant="body2">
+                  <Typography variant="body2" component="div">
                     {shipmentDetails.recipientPhone ? (
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                         <Box

@@ -69,6 +69,8 @@ import {
   KeyboardReturn as KeyboardReturnIcon,
   Undo as UndoIcon,
   Phone as PhoneIcon,
+  ContentCopy as ContentCopyIcon,
+  Telegram as TelegramIcon,
   Assessment as ReportIcon,
   ExpandMore as ExpandMoreIcon,
   ExpandLess as ExpandLessIcon,
@@ -76,6 +78,7 @@ import {
 import { useAuth } from '../hooks/useAuth';
 import { useNotificationContext } from '../contexts/NotificationContext';
 import ScrollToTop from '../components/ScrollToTop';
+import ViberIcon from '../components/ViberIcon';
 import { formatDate, formatDateTime } from '../lib/date-utils';
 import { canViewShipments } from '../lib/shipments-permissions';
 
@@ -3422,6 +3425,55 @@ export default function ShipmentsPage() {
     }
   };
 
+  // Нормалізація телефону до формату +XXXXXXXXXXX
+  const normalizePhone = (phone: string): string => {
+    return `+${phone.replace(/\s/g, '').replace(/^\+/, '')}`;
+  };
+
+  // Копіювання номера телефону
+  const handleCopyPhone = async (phone: string) => {
+    const normalized = normalizePhone(phone);
+    try {
+      await navigator.clipboard.writeText(normalized);
+      showNotification(`Номер ${normalized} скопійовано`, 'success');
+    } catch (error) {
+      const textArea = document.createElement('textarea');
+      textArea.value = normalized;
+      document.body.appendChild(textArea);
+      textArea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textArea);
+      showNotification(`Номер ${normalized} скопійовано`, 'success');
+    }
+  };
+
+  // Іконки Viber / Telegram для номера телефону
+  const renderPhoneMessengerButtons = (phone: string, iconSize: number = 18) => {
+    const normalized = normalizePhone(phone);
+    return (
+      <>
+        <IconButton
+          size="small"
+          component="a"
+          href={`viber://chat?number=${encodeURIComponent(normalized)}`}
+          title="Viber"
+          sx={{ p: 0.25 }}
+        >
+          <ViberIcon sx={{ fontSize: iconSize }} />
+        </IconButton>
+        <IconButton
+          size="small"
+          component="a"
+          href={`tg://resolve?phone=${encodeURIComponent(normalized)}`}
+          title="Telegram"
+          sx={{ p: 0.25 }}
+        >
+          <TelegramIcon sx={{ fontSize: iconSize }} />
+        </IconButton>
+      </>
+    );
+  };
+
   // Функція для отримання дати відправлення (така ж логіка, як у роздільниках)
   const getShipmentDate = (shipment: Shipment): Date | null => {
     if (shipment.dateCreated && shipment.dateCreated !== null) {
@@ -4386,18 +4438,32 @@ export default function ShipmentsPage() {
 
                             {/* Телефон */}
                             {shipment.recipientPhone && (
-                              <Typography variant="body2" sx={{ mb: 1 }}>
+                              <Typography variant="body2" component="div" sx={{ mb: 1 }}>
                                 <strong>Телефон:</strong>{' '}
-                                <Box
-                                  component="a"
-                                  href={`tel:+${shipment.recipientPhone.replace(/\s/g, '').replace(/^\+/, '')}`}
-                                  onClick={(e) => e.stopPropagation()}
-                                  sx={{
-                                    color: 'inherit',
-                                    textDecoration: 'none'
-                                  }}
-                                >
-                                  {formatPhoneNumber(shipment.recipientPhone)}
+                                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>
+                                  <Box
+                                    component="a"
+                                    href={`tel:+${shipment.recipientPhone.replace(/\s/g, '').replace(/^\+/, '')}`}
+                                    onClick={(e) => e.stopPropagation()}
+                                    sx={{
+                                      color: 'inherit',
+                                      textDecoration: 'none'
+                                    }}
+                                  >
+                                    {formatPhoneNumber(shipment.recipientPhone)}
+                                  </Box>
+                                  <IconButton
+                                    size="small"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleCopyPhone(shipment.recipientPhone!);
+                                    }}
+                                    title="Скопіювати номер телефону"
+                                    sx={{ p: 0.25 }}
+                                  >
+                                    <ContentCopyIcon sx={{ fontSize: 16 }} />
+                                  </IconButton>
+                                  {renderPhoneMessengerButtons(shipment.recipientPhone!, 16)}
                                 </Box>
                               </Typography>
                             )}
@@ -4981,17 +5047,28 @@ export default function ShipmentsPage() {
                         {selectedShipment.recipientFullName || '-'}
                       </Typography>
                       {selectedShipment.recipientPhone && (
-                        <Box
-                          component="a"
-                          href={`tel:+${selectedShipment.recipientPhone.replace(/\s/g, '').replace(/^\+/, '')}`}
-                          onClick={(e) => e.stopPropagation()}
-                          sx={{
-                            color: 'inherit',
-                            textDecoration: 'none',
-                            fontSize: '0.875rem'
-                          }}
-                        >
-                          {formatPhoneNumber(selectedShipment.recipientPhone)}
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                          <Box
+                            component="a"
+                            href={`tel:+${selectedShipment.recipientPhone.replace(/\s/g, '').replace(/^\+/, '')}`}
+                            onClick={(e) => e.stopPropagation()}
+                            sx={{
+                              color: 'inherit',
+                              textDecoration: 'none',
+                              fontSize: '0.875rem'
+                            }}
+                          >
+                            {formatPhoneNumber(selectedShipment.recipientPhone)}
+                          </Box>
+                          <IconButton
+                            size="small"
+                            onClick={() => handleCopyPhone(selectedShipment.recipientPhone!)}
+                            title="Скопіювати номер телефону"
+                            sx={{ p: 0.25 }}
+                          >
+                            <ContentCopyIcon sx={{ fontSize: 16 }} />
+                          </IconButton>
+                          {renderPhoneMessengerButtons(selectedShipment.recipientPhone!, 16)}
                         </Box>
                       )}
                     </Box>
