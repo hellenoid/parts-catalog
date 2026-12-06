@@ -5,7 +5,7 @@ import Shipment from '@/app/api/models/Shipment';
 import Sale from '@/app/api/models/Sale';
 import User from '@/app/api/models/User';
 
-const PAID_STORAGE_WARN_DAYS = 3;
+const PAID_STORAGE_WARN_DAYS = 2;
 
 interface AttentionShipment {
   _id: string;

@@ -477,7 +477,7 @@ export default function ShipmentAttentionBadge() {
                       {shipment.reasons.includes('paidStorage') && shipment.daysUntilPaidStorage !== null && (
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 0.5 }}>
                           <Typography variant="caption" color="text.secondary">
-                            Платне зберігання через
+                            {shipment.daysUntilPaidStorage < 0 ? 'Платне зберігання' : 'Платне зберігання через'}
                           </Typography>
                           <Chip
                             label={
