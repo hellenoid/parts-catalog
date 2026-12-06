@@ -16,6 +16,8 @@ import {
   Dialog,
   DialogTitle,
   DialogContent,
+  DialogActions,
+  Button,
   IconButton,
   CircularProgress,
   Table,
@@ -30,6 +32,9 @@ import CloseIcon from '@mui/icons-material/Close';
 import InfoIcon from '@mui/icons-material/Info';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import TelegramIcon from '@mui/icons-material/Telegram';
+import SyncIcon from '@mui/icons-material/Sync';
+import ImportExportIcon from '@mui/icons-material/ImportExport';
+import { formatDate } from '../lib/date-utils';
 import ViberIcon from './ViberIcon';
 import { useNotificationContext } from '../contexts/NotificationContext';
 
@@ -89,8 +94,24 @@ function formatPaidStorageText(days: number | null): string {
   return `Платне зберігання через ${days} дн.`;
 }
 
+// Форматування чисел з пробілами — як на сторінці /shipments
 function formatNumber(value: number): string {
-  return value.toLocaleString('uk-UA', { maximumFractionDigits: 2 });
+  return value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
+// Форматування номера ЕН у формат XX XXXX XXXX XXXX — як на сторінці /shipments
+function formatDocumentNumber(docNumber: string): string {
+  if (!docNumber) return '';
+  const cleaned = docNumber.replace(/\D/g, '');
+  if (cleaned.length <= 2) {
+    return cleaned;
+  } else if (cleaned.length <= 6) {
+    return `${cleaned.slice(0, 2)} ${cleaned.slice(2)}`;
+  } else if (cleaned.length <= 10) {
+    return `${cleaned.slice(0, 2)} ${cleaned.slice(2, 6)} ${cleaned.slice(6)}`;
+  } else {
+    return `${cleaned.slice(0, 2)} ${cleaned.slice(2, 6)} ${cleaned.slice(6, 10)} ${cleaned.slice(10, 14)}`;
+  }
 }
 
 function formatPhoneNumber(phone: string): string {
@@ -131,13 +152,6 @@ function getStatusColor(statusCode?: number, status?: string): 'error' | 'warnin
   return 'default';
 }
 
-function formatDate(value?: string | null): string {
-  if (!value) return '-';
-  const date = new Date(value);
-  if (isNaN(date.getTime())) return '-';
-  return date.toLocaleDateString('uk-UA');
-}
-
 export default function ShipmentAttentionBadge() {
   const pathname = usePathname();
   const { showNotification } = useNotificationContext();
@@ -158,6 +172,8 @@ export default function ShipmentAttentionBadge() {
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [shipmentDetails, setShipmentDetails] = useState<ShipmentDetails | null>(null);
+  const [syncingDetails, setSyncingDetails] = useState(false);
+  const [newShipmentStatus, setNewShipmentStatus] = useState<{ status: string; statusCode: number } | null>(null);
 
   const fetchAttentionShipments = useCallback(async () => {
     try {
@@ -213,16 +229,44 @@ export default function ShipmentAttentionBadge() {
     }
   };
 
+  const fetchNewShipmentStatus = async (docNumber: string) => {
+    try {
+      const params = new URLSearchParams({
+        documentNumber: docNumber,
+        includeAll: 'true',
+        limit: '10',
+      });
+      const response = await fetch(`/api/shipments?${params}`, { credentials: 'include' });
+      if (response.ok) {
+        const data = await response.json();
+        const found = (data.shipments || []).find(
+          (s: any) => s.documentNumber === docNumber
+        );
+        if (found) {
+          setNewShipmentStatus({ status: found.status, statusCode: found.statusCode });
+          return;
+        }
+      }
+    } catch (error) {
+      // Індикатор просто не відображатиметься
+    }
+    setNewShipmentStatus(null);
+  };
+
   const handleShipmentInfoClick = async (shipmentId: string) => {
     setDetailsDialogOpen(true);
     setDetailsLoading(true);
     setShipmentDetails(null);
+    setNewShipmentStatus(null);
 
     try {
       const response = await fetch(`/api/shipments/${shipmentId}`, { credentials: 'include' });
       if (response.ok) {
         const data = await response.json();
         setShipmentDetails(data);
+        if (data.lastCreatedOnTheBasisNumber) {
+          fetchNewShipmentStatus(data.lastCreatedOnTheBasisNumber);
+        }
       } else {
         setDetailsDialogOpen(false);
         showNotification('Не вдалося завантажити інформацію про відправку', 'error');
@@ -232,6 +276,47 @@ export default function ShipmentAttentionBadge() {
       showNotification('Помилка завантаження інформації про відправку', 'error');
     } finally {
       setDetailsLoading(false);
+    }
+  };
+
+  // Синхронізація даних відправки — як «Оновити дані» на сторінці /shipments
+  const handleSyncDetailsShipment = async () => {
+    if (!shipmentDetails || syncingDetails) return;
+    const senderId = shipmentDetails.senderId;
+    if (!senderId) {
+      showNotification('Не вдалося визначити відправника', 'error');
+      return;
+    }
+
+    setSyncingDetails(true);
+    try {
+      const response = await fetch('/api/np-shipments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ senderId, documentNumbers: [shipmentDetails.documentNumber] })
+      });
+
+      if (response.ok) {
+        await response.json();
+        await new Promise(resolve => setTimeout(resolve, 500));
+
+        const updateResponse = await fetch(`/api/shipments/${shipmentDetails._id}?includeAll=true`, { credentials: 'include' });
+        if (updateResponse.ok) {
+          const updated = await updateResponse.json();
+          setShipmentDetails(updated);
+          if (updated.lastCreatedOnTheBasisNumber) {
+            fetchNewShipmentStatus(updated.lastCreatedOnTheBasisNumber);
+          }
+          showNotification(`Відправку оновлено: ${updated.status}`, 'success');
+          fetchAttentionShipments();
+        }
+      } else {
+        showNotification('Помилка синхронізації відправки', 'error');
+      }
+    } catch (error) {
+      showNotification('Помилка синхронізації відправки', 'error');
+    } finally {
+      setSyncingDetails(false);
     }
   };
 
@@ -334,6 +419,7 @@ export default function ShipmentAttentionBadge() {
         onClose={() => setAnchorEl(null)}
         anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
         transformOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        disableScrollLock
         slotProps={{ paper: { sx: { maxWidth: 420, maxHeight: 420 } } }}
       >
         <Box sx={{ p: 2, minWidth: 320 }}>
@@ -348,6 +434,7 @@ export default function ShipmentAttentionBadge() {
             {shipments.map((shipment) => (
               <ListItem key={shipment._id} sx={{ borderRadius: 1, mb: 0.5 }}>
                 <ListItemText
+                  secondaryTypographyProps={{ component: 'div' }}
                   primary={
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                       <Typography
@@ -355,12 +442,11 @@ export default function ShipmentAttentionBadge() {
                         sx={{
                           fontWeight: 600,
                           cursor: 'pointer',
-                          '&:hover': { textDecoration: 'underline' },
                         }}
                         onClick={() => handleCopyDocumentNumber(shipment.documentNumber)}
                         title="Натисніть, щоб скопіювати"
                       >
-                        {shipment.documentNumber}
+                        {formatDocumentNumber(shipment.documentNumber)}
                       </Typography>
                       <IconButton
                         size="small"
@@ -373,21 +459,25 @@ export default function ShipmentAttentionBadge() {
                       >
                         <InfoIcon fontSize="small" />
                       </IconButton>
-                      {shipment.reasons.includes('refusal') && (
-                        <Chip label="Відмова" size="small" color="error" sx={{ height: 20, fontSize: '0.7rem' }} />
-                      )}
-                      {shipment.reasons.includes('paidStorage') && (
-                        <Chip
-                          label={formatPaidStorageText(shipment.daysUntilPaidStorage)}
-                          size="small"
-                          color={shipment.daysUntilPaidStorage !== null && shipment.daysUntilPaidStorage <= 0 ? 'error' : 'warning'}
-                          sx={{ height: 20, fontSize: '0.7rem' }}
-                        />
-                      )}
                     </Box>
                   }
                   secondary={
                     <>
+                      {(shipment.reasons.includes('refusal') || shipment.reasons.includes('paidStorage')) && (
+                        <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mb: 0.5 }}>
+                          {shipment.reasons.includes('refusal') && (
+                            <Chip label="Відмова" size="small" color="error" sx={{ height: 20, fontSize: '0.7rem' }} />
+                          )}
+                          {shipment.reasons.includes('paidStorage') && (
+                            <Chip
+                              label={formatPaidStorageText(shipment.daysUntilPaidStorage)}
+                              size="small"
+                              color={shipment.daysUntilPaidStorage !== null && shipment.daysUntilPaidStorage <= 0 ? 'error' : 'warning'}
+                              sx={{ height: 20, fontSize: '0.7rem' }}
+                            />
+                          )}
+                        </Box>
+                      )}
                       {shipment.recipientFullName && (
                         <Typography variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>
                           {shipment.recipientFullName}
@@ -398,7 +488,7 @@ export default function ShipmentAttentionBadge() {
                           <Box
                             component="a"
                             href={`tel:+${shipment.recipientPhone.replace(/\s/g, '').replace(/^\+/, '')}`}
-                            sx={{ color: 'primary.main', textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+                            sx={{ color: 'primary.main', textDecoration: 'none' }}
                           >
                             {formatPhoneNumber(shipment.recipientPhone)}
                           </Box>
@@ -430,7 +520,6 @@ export default function ShipmentAttentionBadge() {
                               sx={{
                                 color: 'primary.main',
                                 cursor: 'pointer',
-                                '&:hover': { textDecoration: 'underline' },
                               }}
                             >
                               {orderNumber}
@@ -448,191 +537,343 @@ export default function ShipmentAttentionBadge() {
         </Box>
       </Popover>
 
-      {/* Діалог детальної інформації про відправку */}
+      {/* Діалог детальної інформації про відправку — ідентичний /shipments */}
       <Dialog
         open={detailsDialogOpen}
-        onClose={() => setDetailsDialogOpen(false)}
+        onClose={(event, reason) => {
+          if (reason === 'backdropClick') {
+            return;
+          }
+          setDetailsDialogOpen(false);
+        }}
         maxWidth="md"
-        fullWidth
+        PaperProps={{
+          sx: {
+            width: { xs: '95vw', sm: '700px' },
+            maxWidth: { xs: '95vw', sm: '800px' },
+            borderRadius: 2,
+            boxShadow: '0 8px 32px rgba(0, 0, 0, 0.12)',
+            mx: { xs: 2, sm: 'auto' }
+          }
+        }}
       >
         <DialogTitle sx={{
-          pb: 1,
-          borderBottom: '1px solid',
-          borderColor: 'divider',
           display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center'
+          flexDirection: 'column',
+          gap: 1.5,
+          pb: 2,
+          borderBottom: '1px solid',
+          borderColor: 'divider'
         }}>
-          <Typography variant="h6" component="div">
-            Детальніше
-          </Typography>
-          <IconButton
-            size="small"
-            onClick={() => setDetailsDialogOpen(false)}
-            sx={{ bgcolor: 'action.disabledBackground', '&:hover': { bgcolor: 'action.hover' } }}
-          >
-            <CloseIcon />
-          </IconButton>
-        </DialogTitle>
-        <DialogContent sx={{ p: 3 }}>
-          {detailsLoading ? (
-            <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
-              <CircularProgress size={32} />
-            </Box>
-          ) : shipmentDetails ? (
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+            <Typography variant="h5" component="div" sx={{ fontWeight: 600 }}>
+              Детальніше
+            </Typography>
+            <IconButton
+              size="small"
+              onClick={() => setDetailsDialogOpen(false)}
+              sx={{
+                bgcolor: 'action.disabledBackground',
+                '&:hover': { bgcolor: 'action.hover' }
+              }}
+            >
+              <CloseIcon />
+            </IconButton>
+          </Box>
+          {shipmentDetails && (
             <Box>
-              {/* Заголовок з номером та статусом */}
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Typography
                   variant="h6"
-                  sx={{ fontWeight: 600, cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}
+                  sx={{ fontWeight: 500, cursor: 'pointer' }}
                   onClick={() => handleCopyDocumentNumber(shipmentDetails.documentNumber)}
-                  title="Натисніть, щоб скопіювати"
                 >
-                  {shipmentDetails.documentNumber}
+                  {formatDocumentNumber(shipmentDetails.documentNumber)}
                 </Typography>
-                <Chip
-                  label={shipmentDetails.status}
-                  color={getStatusColor(shipmentDetails.statusCode, shipmentDetails.status)}
-                  size="small"
+                <Box
+                  sx={{
+                    width: 12,
+                    height: 12,
+                    borderRadius: '50%',
+                    bgcolor: (theme) => {
+                      const statusColor = getStatusColor(shipmentDetails.statusCode, shipmentDetails.status);
+                      if (statusColor === 'error') return theme.palette.error.main;
+                      if (statusColor === 'warning') return theme.palette.warning.main;
+                      if (statusColor === 'success') return theme.palette.success.main;
+                      if (statusColor === 'info') return theme.palette.info.main;
+                      return theme.palette.grey[500];
+                    }
+                  }}
                 />
               </Box>
 
-              {/* Нова накладна (для відмови) */}
-              {shipmentDetails.status?.toLowerCase().includes('відмова') && shipmentDetails.lastCreatedOnTheBasisNumber && (
-                <Typography variant="body2" sx={{ mb: 1 }}>
-                  <strong>Нова накладна:</strong>{' '}
-                  <Box
-                    component="span"
-                    sx={{ cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}
+              {/* Нова накладка (тільки для "Відмова від отримання") */}
+              {shipmentDetails.status && shipmentDetails.status.toLowerCase().includes('відмова від отримання') && shipmentDetails.lastCreatedOnTheBasisNumber && (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
+                  <ImportExportIcon fontSize="small" sx={{ color: 'text.secondary' }} />
+                  <Typography
+                    variant="body2"
+                    sx={{ cursor: 'pointer', color: 'inherit' }}
                     onClick={() => handleCopyDocumentNumber(shipmentDetails.lastCreatedOnTheBasisNumber!)}
                   >
-                    {shipmentDetails.lastCreatedOnTheBasisNumber}
-                  </Box>
-                </Typography>
-              )}
-
-              <Box sx={{
-                display: 'grid',
-                gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-                gap: 2
-              }}>
-                <Box>
-                  <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Дата створення</Typography>
-                  <Typography variant="body2">
-                    {formatDate(shipmentDetails.dateCreated || shipmentDetails.createdAt)}
+                    {formatDocumentNumber(shipmentDetails.lastCreatedOnTheBasisNumber)}
                   </Typography>
-                </Box>
-                <Box>
-                  <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Відправник</Typography>
-                  <Typography variant="body2">{shipmentDetails.senderName || '-'}</Typography>
-                </Box>
-                <Box>
-                  <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Отримувач</Typography>
-                  <Typography variant="body2">{shipmentDetails.recipientFullName || '-'}</Typography>
-                </Box>
-                <Box>
-                  <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Телефон</Typography>
-                  <Typography variant="body2" component="div">
-                    {shipmentDetails.recipientPhone ? (
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                        <Box
-                          component="a"
-                          href={`tel:+${shipmentDetails.recipientPhone.replace(/\s/g, '').replace(/^\+/, '')}`}
-                          sx={{ color: 'primary.main', textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
-                        >
-                          {formatPhoneNumber(shipmentDetails.recipientPhone)}
-                        </Box>
-                        <IconButton
-                          size="small"
-                          onClick={() => handleCopyPhone(shipmentDetails.recipientPhone!)}
-                          title="Скопіювати номер телефону"
-                          sx={{ p: 0.25 }}
-                        >
-                          <ContentCopyIcon sx={{ fontSize: 16 }} />
-                        </IconButton>
-                        {renderMessengerButtons(shipmentDetails.recipientPhone!)}
-                      </Box>
-                    ) : '-'}
-                  </Typography>
-                </Box>
-                <Box>
-                  <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Місто та відділення</Typography>
-                  <Typography variant="body2">
-                    {shipmentDetails.cityRecipient || '-'}
-                    {shipmentDetails.warehouseRecipientNumber ? `, ${shipmentDetails.warehouseRecipientNumber}` : ''}
-                  </Typography>
-                </Box>
-                {shipmentDetails.announcedPrice !== undefined && shipmentDetails.announcedPrice !== null && (
-                  <Box>
-                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Оголошена вартість</Typography>
-                    <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                      {formatNumber(shipmentDetails.announcedPrice)} грн
-                    </Typography>
-                  </Box>
-                )}
-                {(shipmentDetails.documentCost || shipmentDetails.cost) ? (
-                  <Box>
-                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Вартість доставки</Typography>
-                    <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                      {formatNumber(shipmentDetails.documentCost ?? shipmentDetails.cost ?? 0)} грн
-                    </Typography>
-                  </Box>
-                ) : null}
-                <Box>
-                  <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Дата отримання</Typography>
-                  <Typography variant="body2">{formatDate(shipmentDetails.recipientDateTime)}</Typography>
-                </Box>
-                <Box>
-                  <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Платне зберігання з</Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                    {formatDate(shipmentDetails.datePayedKeeping)}
-                  </Typography>
-                </Box>
-                {shipmentDetails.dateReturnCargo && (
-                  <Box>
-                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Дата повернення вантажу</Typography>
-                    <Typography variant="body2">{formatDate(shipmentDetails.dateReturnCargo)}</Typography>
-                  </Box>
-                )}
-                {shipmentDetails.responsibleUser && (
-                  <Box>
-                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Відповідальний</Typography>
-                    <Typography variant="body2">{shipmentDetails.responsibleUser.name}</Typography>
-                  </Box>
-                )}
-              </Box>
-
-              {/* Замовлення */}
-              {shipmentDetails.orderNumbers && shipmentDetails.orderNumbers.length > 0 && (
-                <Box sx={{ mt: 3 }}>
-                  <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
-                    Замовлення:
-                  </Typography>
-                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-                    {shipmentDetails.orderNumbers.map((orderNumber) => (
-                      <Box
-                        key={orderNumber}
-                        component="span"
-                        onClick={() => {
-                          setDetailsDialogOpen(false);
-                          handleOrderNumberClick(orderNumber);
-                        }}
-                        sx={{
-                          color: 'primary.main',
-                          cursor: 'pointer',
-                          '&:hover': { textDecoration: 'underline' },
-                        }}
-                      >
-                        {orderNumber}
-                      </Box>
-                    ))}
-                  </Box>
+                  <Box
+                    sx={{
+                      width: 10,
+                      height: 10,
+                      borderRadius: '50%',
+                      bgcolor: (theme) => {
+                        const statusColor = newShipmentStatus
+                          ? getStatusColor(newShipmentStatus.statusCode, newShipmentStatus.status)
+                          : 'default';
+                        if (statusColor === 'error') return theme.palette.error.main;
+                        if (statusColor === 'warning') return theme.palette.warning.main;
+                        if (statusColor === 'success') return theme.palette.success.main;
+                        if (statusColor === 'info') return theme.palette.info.main;
+                        return theme.palette.grey[400];
+                      },
+                      flexShrink: 0
+                    }}
+                  />
                 </Box>
               )}
             </Box>
+          )}
+        </DialogTitle>
+        <DialogContent sx={{ pt: 3, pb: 3, px: { xs: 2, sm: 3 } }}>
+          {detailsLoading ? (
+            <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+              <CircularProgress />
+            </Box>
+          ) : shipmentDetails ? (
+            <Box>
+              {/* Основна інформація */}
+              <Box sx={{ mb: 3 }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 2, color: 'primary.main' }}>
+                  Основна інформація
+                </Typography>
+                <Box sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                  gap: 2
+                }}>
+                  {/* Статус */}
+                  <Box>
+                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                      Статус
+                    </Typography>
+                    <Chip
+                      label={shipmentDetails.status}
+                      color={getStatusColor(shipmentDetails.statusCode, shipmentDetails.status)}
+                      size="small"
+                    />
+                  </Box>
+
+                  {/* Дата створення */}
+                  <Box>
+                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                      Дата створення
+                    </Typography>
+                    <Typography variant="body2">
+                      {shipmentDetails.dateCreated && shipmentDetails.dateCreated !== null
+                        ? formatDate(shipmentDetails.dateCreated)
+                        : shipmentDetails.createdAt
+                          ? formatDate(shipmentDetails.createdAt)
+                          : '-'}
+                    </Typography>
+                  </Box>
+
+                  {/* Оголошена вартість */}
+                  {shipmentDetails.announcedPrice !== undefined && shipmentDetails.announcedPrice !== null && (
+                    <Box>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                        Оголошена вартість
+                      </Typography>
+                      <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                        <span
+                          data-original-value={shipmentDetails.announcedPrice}
+                          onCopy={(e) => {
+                            const originalValue = e.currentTarget.getAttribute('data-original-value');
+                            if (originalValue) {
+                              e.clipboardData.setData('text/plain', `${originalValue} грн`);
+                              e.preventDefault();
+                            }
+                          }}
+                        >
+                          {formatNumber(shipmentDetails.announcedPrice)} грн
+                        </span>
+                      </Typography>
+                    </Box>
+                  )}
+
+                  {/* Грошовий переказ */}
+                  <Box>
+                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                      Грошовий переказ
+                    </Typography>
+                    <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                      <span
+                        data-original-value={
+                          shipmentDetails.redeliverySum !== undefined && shipmentDetails.redeliverySum !== null && shipmentDetails.redeliverySum !== 0
+                            ? shipmentDetails.redeliverySum
+                            : shipmentDetails.afterpaymentOnGoodsCost !== undefined && shipmentDetails.afterpaymentOnGoodsCost !== null && shipmentDetails.afterpaymentOnGoodsCost !== 0
+                              ? shipmentDetails.afterpaymentOnGoodsCost
+                              : 0
+                        }
+                        onCopy={(e) => {
+                          const originalValue = e.currentTarget.getAttribute('data-original-value');
+                          if (originalValue) {
+                            e.clipboardData.setData('text/plain', `${originalValue} грн`);
+                            e.preventDefault();
+                          }
+                        }}
+                      >
+                        {shipmentDetails.redeliverySum !== undefined && shipmentDetails.redeliverySum !== null && shipmentDetails.redeliverySum !== 0
+                          ? `${formatNumber(shipmentDetails.redeliverySum)} грн`
+                          : shipmentDetails.afterpaymentOnGoodsCost !== undefined && shipmentDetails.afterpaymentOnGoodsCost !== null && shipmentDetails.afterpaymentOnGoodsCost !== 0
+                            ? `${formatNumber(shipmentDetails.afterpaymentOnGoodsCost)} грн`
+                            : '0 грн'}
+                      </span>
+                    </Typography>
+                  </Box>
+
+                  {/* Вартість доставки */}
+                  <Box>
+                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                      Вартість доставки
+                    </Typography>
+                    <Typography variant="body2">
+                      {shipmentDetails.documentCost !== undefined && shipmentDetails.documentCost !== null ? (
+                        <span
+                          data-original-value={shipmentDetails.documentCost}
+                          onCopy={(e) => {
+                            const originalValue = e.currentTarget.getAttribute('data-original-value');
+                            if (originalValue) {
+                              e.clipboardData.setData('text/plain', `${originalValue} грн`);
+                              e.preventDefault();
+                            }
+                          }}
+                        >
+                          {formatNumber(shipmentDetails.documentCost)} грн
+                        </span>
+                      ) : '0 грн'}
+                    </Typography>
+                  </Box>
+
+                  {/* Платне зберігання з */}
+                  {shipmentDetails.datePayedKeeping && (
+                    <Box>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                        Платне зберігання з
+                      </Typography>
+                      <Typography variant="body2">
+                        {formatDate(shipmentDetails.datePayedKeeping)}
+                      </Typography>
+                    </Box>
+                  )}
+                </Box>
+              </Box>
+
+              {/* Інформація про отримувача та відправника */}
+              <Box sx={{ mb: 3 }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 2, color: 'primary.main' }}>
+                  Інформація про отримувача та відправника
+                </Typography>
+                <Box sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                  gap: { xs: 2, sm: 3 }
+                }}>
+                  {/* Отримувач */}
+                  <Box>
+                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                      Отримувач
+                    </Typography>
+                    <Box sx={{ bgcolor: 'action.disabledBackground', p: 1.5, borderRadius: 1 }}>
+                      <Typography variant="body2" sx={{ mb: 0.5 }}>
+                        {shipmentDetails.recipientFullName || '-'}
+                      </Typography>
+                      {shipmentDetails.recipientPhone && (
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                          <Box
+                            component="a"
+                            href={`tel:+${shipmentDetails.recipientPhone.replace(/\s/g, '').replace(/^\+/, '')}`}
+                            onClick={(e) => e.stopPropagation()}
+                            sx={{
+                              color: 'inherit',
+                              textDecoration: 'none',
+                              fontSize: '0.875rem'
+                            }}
+                          >
+                            {formatPhoneNumber(shipmentDetails.recipientPhone)}
+                          </Box>
+                          <IconButton
+                            size="small"
+                            onClick={() => handleCopyPhone(shipmentDetails.recipientPhone!)}
+                            title="Скопіювати номер телефону"
+                            sx={{ p: 0.25 }}
+                          >
+                            <ContentCopyIcon sx={{ fontSize: 16 }} />
+                          </IconButton>
+                          {renderMessengerButtons(shipmentDetails.recipientPhone!, 16)}
+                        </Box>
+                      )}
+                    </Box>
+                  </Box>
+
+                  {/* Відправник */}
+                  <Box>
+                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                      Відправник
+                    </Typography>
+                    <Box sx={{ bgcolor: 'action.disabledBackground', p: 1.5, borderRadius: 1 }}>
+                      <Typography variant="body2" sx={{ mb: 0.5 }}>
+                        {shipmentDetails.senderName || '-'}
+                      </Typography>
+                      {shipmentDetails.senderAddress && (
+                        <Typography variant="body2" color="text.secondary">
+                          {shipmentDetails.senderAddress}
+                        </Typography>
+                      )}
+                    </Box>
+                  </Box>
+                </Box>
+
+                {/* Місце доставки */}
+                {shipmentDetails.recipientAddress && (
+                  <Box sx={{ mt: 2 }}>
+                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                      Місце доставки
+                    </Typography>
+                    <Box sx={{ bgcolor: 'action.disabledBackground', p: 1.5, borderRadius: 1 }}>
+                      <Typography variant="body2">
+                        {shipmentDetails.recipientAddress}
+                      </Typography>
+                    </Box>
+                  </Box>
+                )}
+              </Box>
+            </Box>
           ) : null}
         </DialogContent>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: 3, pt: 0 }}>
+          {shipmentDetails && (
+            <Button
+              onClick={handleSyncDetailsShipment}
+              variant="outlined"
+              startIcon={syncingDetails ? <CircularProgress size={16} /> : <SyncIcon />}
+              disabled={syncingDetails}
+              sx={{
+                minWidth: { xs: '100%', sm: 120 },
+                py: { xs: 1.5, sm: 1 },
+                width: { xs: '100%', sm: 'auto' }
+              }}
+            >
+              {syncingDetails ? 'Оновлення...' : 'Оновити дані'}
+            </Button>
+          )}
+        </DialogActions>
       </Dialog>
 
       {/* Діалог товарів замовлення */}

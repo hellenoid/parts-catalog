@@ -16,7 +16,43 @@ export async function GET(
     const { id } = await params;
     const { searchParams } = new URL(request.url);
     const includeAll = searchParams.get('includeAll') === 'true';
-    
+
+    // Перевірка авторизації та прав доступу
+    const token = request.cookies.get('token')?.value;
+    if (!token) {
+      return NextResponse.json({ error: 'Неавторизовано' }, { status: 401 });
+    }
+
+    const { verifyToken } = await import('@/app/api/lib/auth');
+    const decoded = await verifyToken(token);
+    if (!decoded) {
+      return NextResponse.json({ error: 'Невалідний токен' }, { status: 401 });
+    }
+
+    const currentUserId = decoded.userId || decoded._id;
+
+    // Завантажуємо актуальні role/permissions з БД, бо JWT містить застарілий знімок
+    let userRole = decoded.role;
+    let freshPermissions: any = decoded.permissions;
+    try {
+      const dbUser = await User.findById(currentUserId).select('role permissions').lean();
+      if (dbUser) {
+        userRole = dbUser.role;
+        freshPermissions = dbUser.permissions;
+      }
+    } catch (e) {
+      // У разі помилки використовуємо permissions з токена
+    }
+
+    const { canViewShipments } = await import('@/app/lib/shipments-permissions');
+    const hasShipmentsView = canViewShipments(freshPermissions);
+    // Користувачі з доступом до /sales бачать відправки, прив'язані до замовлень
+    const hasSalesPermission = !!(
+      freshPermissions?.sales ||
+      freshPermissions?.salesView ||
+      freshPermissions?.salesEdit
+    );
+
     let shipment;
     if (includeAll) {
       // Шукаємо серед всіх відправлень (включаючи архівні)
@@ -35,7 +71,53 @@ export async function GET(
         { status: 404 }
       );
     }
-    
+
+    // Перевірка доступу: права на відправки (з урахуванням scope) або
+    // доступ до /sales для відправок, прив'язаних до замовлень
+    const viewScope = freshPermissions?.shipmentsViewScope;
+    const canViewAllShipments =
+      userRole === 'super-admin' ||
+      userRole === 'superadmin' ||
+      viewScope === 'all' ||
+      (viewScope == null && userRole === 'admin');
+
+    let hasAccess = false;
+
+    if (hasShipmentsView) {
+      if (canViewAllShipments) {
+        hasAccess = true;
+      } else {
+        // Scope 'own': відправка має бути в invoiceIds замовлень користувача
+        const shipmentIdStr = shipment._id.toString();
+        const userSales = await Sale.find({
+          responsibleUserId: currentUserId
+        } as any).select('invoiceIds').lean();
+
+        const allowedShipmentIds = new Set<string>();
+        userSales.forEach((s: any) => {
+          if (s.invoiceIds && Array.isArray(s.invoiceIds)) {
+            s.invoiceIds.forEach((invoiceId: any) => {
+              allowedShipmentIds.add(invoiceId?.toString?.() || String(invoiceId));
+            });
+          }
+        });
+
+        hasAccess = allowedShipmentIds.has(shipmentIdStr) || allowedShipmentIds.has(String(shipment._id));
+      }
+    }
+
+    if (!hasAccess && hasSalesPermission) {
+      const shipmentIdStr = shipment._id.toString();
+      const linkedSale = await Sale.findOne({
+        invoiceIds: { $in: [shipmentIdStr, shipment._id] }
+      }).select('_id').lean();
+      hasAccess = !!linkedSale;
+    }
+
+    if (!hasAccess) {
+      return NextResponse.json({ error: 'Доступ до цієї відправки заборонено' }, { status: 403 });
+    }
+
     // Додаємо інформацію про замовлення та відповідального користувача
     const shipmentIdStr = shipment._id.toString();
     
