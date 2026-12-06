@@ -28,6 +28,7 @@ import LocalShippingIcon from '@mui/icons-material/LocalShipping';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import CloseIcon from '@mui/icons-material/Close';
 import InfoIcon from '@mui/icons-material/Info';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { useNotificationContext } from '../contexts/NotificationContext';
 
 interface AttentionShipment {
@@ -232,6 +233,16 @@ export default function ShipmentAttentionBadge() {
     }
   };
 
+  const handleCopyPhone = async (phone: string) => {
+    const normalized = `+${phone.replace(/\s/g, '').replace(/^\+/, '')}`;
+    try {
+      await navigator.clipboard.writeText(normalized);
+      showNotification(`Номер ${normalized} скопійовано`, 'success');
+    } catch (error) {
+      showNotification('Не вдалося скопіювати номер', 'error');
+    }
+  };
+
   const handleOrderNumberClick = async (orderNumber: string) => {
     setAnchorEl(null);
     setSelectedOrderNumber(orderNumber);
@@ -353,7 +364,7 @@ export default function ShipmentAttentionBadge() {
                         </Typography>
                       )}
                       {shipment.recipientPhone && (
-                        <Typography variant="caption" component="span" sx={{ display: 'block' }}>
+                        <Typography variant="caption" component="span" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                           <Box
                             component="a"
                             href={`tel:+${shipment.recipientPhone.replace(/\s/g, '').replace(/^\+/, '')}`}
@@ -361,6 +372,14 @@ export default function ShipmentAttentionBadge() {
                           >
                             {formatPhoneNumber(shipment.recipientPhone)}
                           </Box>
+                          <IconButton
+                            size="small"
+                            onClick={() => handleCopyPhone(shipment.recipientPhone!)}
+                            title="Скопіювати номер телефону"
+                            sx={{ p: 0.25 }}
+                          >
+                            <ContentCopyIcon sx={{ fontSize: 14 }} />
+                          </IconButton>
                         </Typography>
                       )}
                       <Typography variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>
@@ -485,12 +504,22 @@ export default function ShipmentAttentionBadge() {
                   <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Телефон</Typography>
                   <Typography variant="body2">
                     {shipmentDetails.recipientPhone ? (
-                      <Box
-                        component="a"
-                        href={`tel:+${shipmentDetails.recipientPhone.replace(/\s/g, '').replace(/^\+/, '')}`}
-                        sx={{ color: 'primary.main', textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
-                      >
-                        {formatPhoneNumber(shipmentDetails.recipientPhone)}
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        <Box
+                          component="a"
+                          href={`tel:+${shipmentDetails.recipientPhone.replace(/\s/g, '').replace(/^\+/, '')}`}
+                          sx={{ color: 'primary.main', textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+                        >
+                          {formatPhoneNumber(shipmentDetails.recipientPhone)}
+                        </Box>
+                        <IconButton
+                          size="small"
+                          onClick={() => handleCopyPhone(shipmentDetails.recipientPhone!)}
+                          title="Скопіювати номер телефону"
+                          sx={{ p: 0.25 }}
+                        >
+                          <ContentCopyIcon sx={{ fontSize: 16 }} />
+                        </IconButton>
                       </Box>
                     ) : '-'}
                   </Typography>
