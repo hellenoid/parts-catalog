@@ -463,19 +463,35 @@ export default function ShipmentAttentionBadge() {
                   }
                   secondary={
                     <>
-                      {(shipment.reasons.includes('refusal') || shipment.reasons.includes('paidStorage')) && (
-                        <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mb: 0.5 }}>
-                          {shipment.reasons.includes('refusal') && (
-                            <Chip label="Відмова" size="small" color="error" sx={{ height: 20, fontSize: '0.7rem' }} />
-                          )}
-                          {shipment.reasons.includes('paidStorage') && (
-                            <Chip
-                              label={formatPaidStorageText(shipment.daysUntilPaidStorage)}
-                              size="small"
-                              color={shipment.daysUntilPaidStorage !== null && shipment.daysUntilPaidStorage <= 0 ? 'error' : 'warning'}
-                              sx={{ height: 20, fontSize: '0.7rem' }}
-                            />
-                          )}
+                      <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center', mb: 0.5 }}>
+                        <Chip
+                          label={shipment.status}
+                          size="small"
+                          color={getStatusColor(undefined, shipment.status)}
+                          sx={{ height: 20, fontSize: '0.7rem' }}
+                        />
+                        {shipment.reasons.includes('refusal') && (
+                          <Chip label="Відмова" size="small" color="error" sx={{ height: 20, fontSize: '0.7rem' }} />
+                        )}
+                      </Box>
+                      {shipment.reasons.includes('paidStorage') && shipment.daysUntilPaidStorage !== null && (
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 0.5 }}>
+                          <Typography variant="caption" color="text.secondary">
+                            Платне зберігання через
+                          </Typography>
+                          <Chip
+                            label={
+                              shipment.daysUntilPaidStorage < 0
+                                ? `${Math.abs(shipment.daysUntilPaidStorage)} дн.`
+                                : shipment.daysUntilPaidStorage === 0
+                                  ? 'сьогодні'
+                                  : `${shipment.daysUntilPaidStorage} дн.`
+                            }
+                            size="small"
+                            color={shipment.daysUntilPaidStorage <= 0 ? 'error' : 'warning'}
+                            title={formatPaidStorageText(shipment.daysUntilPaidStorage)}
+                            sx={{ height: 20, fontSize: '0.7rem' }}
+                          />
                         </Box>
                       )}
                       {shipment.recipientFullName && (
@@ -503,9 +519,6 @@ export default function ShipmentAttentionBadge() {
                           {renderMessengerButtons(shipment.recipientPhone!)}
                         </Typography>
                       )}
-                      <Typography variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>
-                        {shipment.status}
-                      </Typography>
                       {shipment.orderNumbers.length > 0 && (
                         <Typography variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>
                           Замовлення:{' '}
