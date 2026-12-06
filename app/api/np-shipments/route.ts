@@ -1252,7 +1252,6 @@ export async function POST(request: NextRequest) {
       const phoneNumber = sender.phoneNumber || '';
       const BATCH_SIZE = 100;
       const DELAY_BETWEEN_BATCHES = 500;
-      let senderNeedsSave = false;
 
       for (let batchStart = 0; batchStart < numbersToSync.length; batchStart += BATCH_SIZE) {
         const batch = numbersToSync.slice(batchStart, batchStart + BATCH_SIZE);
@@ -1310,29 +1309,12 @@ export async function POST(request: NextRequest) {
 
           if (trackingData.success && trackingData.data && trackingData.data.length > 0) {
             for (const trackingDoc of trackingData.data) {
-              const docNumber = trackingDoc.Number || trackingDoc.DocumentNumber || trackingDoc.IntDocNumber || '';
               const status = trackingDoc.Status || trackingDoc.StatusName || '';
               const isNotFound = status.includes('Номер не знайдено') || status.includes('не знайдено');
 
               if (isNotFound) {
-                if (docNumber) {
-                  const existingShipment = await Shipment.findOne({
-                    documentNumber: docNumber,
-                    isArchived: { $ne: true }
-                  });
-                  if (existingShipment) {
-                    existingShipment.isArchived = true;
-                    existingShipment.isActual = false;
-                    await existingShipment.save();
-                  }
-                  if (!sender.excludedDocumentNumbers) {
-                    sender.excludedDocumentNumbers = [];
-                  }
-                  if (!sender.excludedDocumentNumbers.includes(docNumber)) {
-                    sender.excludedDocumentNumbers.push(docNumber);
-                    senderNeedsSave = true;
-                  }
-                }
+                // Не архівуємо автоматично: "не знайдено" може бути тимчасовою
+                // помилкою API, а відправка може мати активний статус
                 continue;
               }
 
@@ -1346,10 +1328,6 @@ export async function POST(request: NextRequest) {
         if (batchStart + BATCH_SIZE < numbersToSync.length) {
           await new Promise(resolve => setTimeout(resolve, DELAY_BETWEEN_BATCHES));
         }
-      }
-
-      if (senderNeedsSave) {
-        await sender.save();
       }
 
       return await processShipments(allShipments, sender);

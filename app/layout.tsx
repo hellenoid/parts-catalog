@@ -1,6 +1,7 @@
 import type { Viewport } from 'next';
 import { Providers } from './providers';
 import Navigation from './components/Navigation';
+import ShipmentAttentionBadge from './components/ShipmentAttentionBadge';
 import ServiceWorkerRegister from './components/ServiceWorkerRegister';
 import { headers } from 'next/headers';
 import './globals.css';
@@ -49,6 +50,7 @@ export default function RootLayout({
           <Navigation>
             {children}
           </Navigation>
+          <ShipmentAttentionBadge />
           <ServiceWorkerRegister />
         </Providers>
       </body>

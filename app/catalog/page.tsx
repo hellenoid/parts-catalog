@@ -1468,6 +1468,20 @@ const CatalogPageContent = () => {
     return new Set(['list_1']);
   });
 
+  // Повідомляємо глобальні віджети (іконка відправок, що потребують уваги)
+  // про видимість плаваючої кнопки відмічених запчастин, щоб уникнути накладання
+  useEffect(() => {
+    const totalSelectedCount = ['list_1', 'list_2', 'list_3'].reduce((sum, listId) => {
+      const group = partGroups[listId];
+      return sum + (group ? group.parts.size : 0);
+    }, 0);
+    const visible = isMobile && totalSelectedCount > 0;
+    window.dispatchEvent(new CustomEvent('catalog-parts-fab-visibility', { detail: { visible } }));
+    return () => {
+      window.dispatchEvent(new CustomEvent('catalog-parts-fab-visibility', { detail: { visible: false } }));
+    };
+  }, [partGroups, isMobile]);
+
   // Стейти для синхронізації
   const [syncSettingsOpen, setSyncSettingsOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
