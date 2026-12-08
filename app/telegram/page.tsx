@@ -34,6 +34,7 @@ import Tooltip from '@mui/material/Tooltip';
 import ContentPasteSearchIcon from '@mui/icons-material/ContentPasteSearch';
 import CloseIcon from '@mui/icons-material/Close';
 import ContentPasteIcon from '@mui/icons-material/ContentPaste';
+import stopwordsJson from '../lib/stopwords.json';
 
 type PriceType = "usd" | "uah";
 
@@ -140,10 +141,7 @@ async function getStopwordsSet() {
   if (stopwordsLoadingPromise) return stopwordsLoadingPromise;
   stopwordsLoadingPromise = (async () => {
     try {
-      const res = await fetch('/lib/stopwords.json');
-      if (!res.ok) throw new Error('Failed to load stopwords');
-      const arr = await res.json();
-      stopwordsSet = new Set((arr || []).map((w: string) => w.toLowerCase()));
+      stopwordsSet = new Set((stopwordsJson || []).map((w: string) => w.toLowerCase()));
       return stopwordsSet;
     } catch (err) {
       console.error('Error loading stopwords:', err);

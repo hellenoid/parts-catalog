@@ -52,6 +52,8 @@ export interface IPartReference extends Document {
   // Метадані
   createdAt: Date;
   updatedAt: Date;
+  createdBy?: string; // ID користувача, який вніс запис
+  createdByName?: string; // Ім'я користувача, який вніс запис
 }
 
 const PartReferenceSchema = new Schema<IPartReference>({
@@ -181,7 +183,15 @@ const PartReferenceSchema = new Schema<IPartReference>({
       type: Boolean,
       default: false
     }
-  }]
+  }],
+  createdBy: {
+    type: String,
+    trim: true
+  },
+  createdByName: {
+    type: String,
+    trim: true
+  }
 }, {
   timestamps: true,
   strict: false // Дозволяємо динамічні поля для сумісності

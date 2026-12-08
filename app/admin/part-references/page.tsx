@@ -11,7 +11,6 @@ import { useImageUpload } from '../../../hooks/useImageUpload';
 import ImageGallery, { ExistingImage, ImageGallery as ImageGalleryComponent } from '../../../components/ImageGallery';
 import CompatibleCarsModal, { CompatibleCar } from '../../../components/CompatibleCarsModal';
 import ImageModal from '../../../components/ImageModal';
-import VirtualizedTable from '../../components/VirtualizedTable';
 import ToolGuard from '../../components/ToolGuard';
 import CatalogDataTable, { type CatalogColumn } from '../../components/CatalogDataTable';
 import type { Filters, Part } from '../../catalog/page';
@@ -147,6 +146,16 @@ interface MissingNumberItem {
   inStock: boolean;
 }
 
+interface ReportItem {
+  _id: string;
+  partNumber: string;
+  nameUA?: string;
+  nameRU?: string;
+  createdAt: string;
+  createdBy?: string;
+  createdByName?: string;
+}
+
 const PartReferencesPage = () => {
   const { showNotification } = useNotificationContext();
   
@@ -189,6 +198,22 @@ const PartReferencesPage = () => {
   const [viewPart, setViewPart] = useState<PartReference | null>(null);
   const [closeWarningDialog, setCloseWarningDialog] = useState(false);
   const formSnapshotRef = useRef<string | null>(null);
+
+  // Стан для діалогу звіту по внесених номерах
+  const [reportDialog, setReportDialog] = useState(false);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportItems, setReportItems] = useState<(ReportItem | null)[]>([]);
+  const [reportTotal, setReportTotal] = useState(0);
+  const [reportSummaryTotal, setReportSummaryTotal] = useState(0);
+  const [reportByUser, setReportByUser] = useState<Array<{ userId: string; userName: string; count: number }>>([]);
+  const [reportUserFilter, setReportUserFilter] = useState('');
+  const [reportDateFrom, setReportDateFrom] = useState('');
+  const [reportDateTo, setReportDateTo] = useState('');
+  const [reportSearch, setReportSearch] = useState('');
+  const [reportSearchApplied, setReportSearchApplied] = useState('');
+  const reportScrollRef = useRef<HTMLDivElement | null>(null);
+  const reportLoadedPagesRef = useRef<Set<number>>(new Set());
+  const reportSeqRef = useRef(0);
   const [partNumberCheck, setPartNumberCheck] = useState<{
     status: 'idle' | 'checking' | 'exists' | 'free';
     message: string;
@@ -270,54 +295,9 @@ const PartReferencesPage = () => {
 
   // Стан для віртуальної таблиці
   const [totalCount, setTotalCount] = useState(0);
-  const [currentPage, setCurrentPage] = useState(0);
   const [itemsPerPage] = useState(20);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
-  
-  // Стан для ширини стовпців
-  const [columnWidths, setColumnWidths] = useState<{[key: string]: number}>({
-    select: 40,
-    partNumber: 100,
-    crossNumbers: 200,
-    nameUA: 200,
-    nameRU: 200,
-    category: 80,
-    group: 80,
-    brand: 80,
-    carModel: 80,
-    year: 80,
-    siteSection: 80,
-    mountingSide: 80,
-    actions: 30
-  });
-  
-  // Функція для зміни ширини стовпців
-  const handleColumnResize = (column: string, newWidth: number) => {
-    const maxWidthMap: Record<string, number> = {
-      select: 40,
-      partNumber: 100,
-      crossNumbers: 200,
-      nameUA: 200,
-      group: 80,
-      category: 80,
-      carModel: 80,
-      actions: 30
-    };
-    
-    const maxWidth = maxWidthMap[column] || 500; // Максимальна ширина для кожної колонки
-    
-    const newWidths = {
-      ...columnWidths,
-      [column]: Math.max(80, Math.min(maxWidth, newWidth)) // Мінімум 80px
-    };
-    
-    setColumnWidths(newWidths);
-    
-    // Зберігаємо в localStorage
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('part-references-column-widths', JSON.stringify(newWidths));
-    }
-  };
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
 
   // Функція скасування імпорту
   const handleCancelImport = () => {
@@ -325,19 +305,6 @@ const PartReferencesPage = () => {
     importCancelledRef.current = true;
     setImportProgress({ current: 0, total: 0, message: 'Скасування імпорту...' });
   };
-
-  // Завантажуємо збережені ширини стовпців після гідратації
-  useEffect(() => {
-    const saved = localStorage.getItem('part-references-column-widths');
-    if (saved) {
-      try {
-        const savedWidths = JSON.parse(saved);
-        setColumnWidths(savedWidths);
-      } catch (e) {
-        // Silent fail for localStorage parsing errors
-      }
-    }
-  }, []);
 
   // Функція нормалізації номерів запчастин (прибирає дефіси для порівняння)
   const normalizePartNumber = (partNumber: string): string => {
@@ -579,14 +546,37 @@ const PartReferencesPage = () => {
     }
   };
 
+  // Довантаження сторінок основної таблиці при скролі (віртуалізація CatalogDataTable)
+  // Звичайна функція (не useCallback), щоб завжди мати актуальне замикання fetchPartReferences з поточними фільтрами
+  const handleTableVisibleRange = (startIndex: number, stopIndex: number) => {
+    const startPage = Math.floor(startIndex / itemsPerPage);
+    const stopPage = Math.floor(stopIndex / itemsPerPage);
+
+    // Завантажуємо сторінки, які ще не завантажені
+    for (let p = Math.max(0, startPage - 1); p <= Math.min(stopPage + 1, Math.floor(totalCount / itemsPerPage)); p++) {
+      const pageStart = p * itemsPerPage;
+      const pageEnd = Math.min((p + 1) * itemsPerPage, totalCount);
+
+      // Перевіряємо чи сторінка вже завантажена (усі комірки діапазону заповнені)
+      const isPageLoaded = pageEnd <= partReferences.filter(part => part != null).length &&
+        partReferences.slice(pageStart, pageEnd).every(part => part !== null && part !== undefined);
+
+      if (!isPageLoaded) {
+        fetchPartReferences(p, true).catch(() => {
+          // Помилка завантаження сторінки
+        });
+      }
+    }
+  };
+
   // Визначення колонок для віртуальної таблиці
-  const columns = useMemo(() => [
+  const columns = useMemo<CatalogColumn[]>(() => [
     { field: 'select', label: '', minWidth: 40 },
     { field: 'partNumber', label: 'Номер на запчастині', minWidth: 80 },
     { field: 'crossNumbers', label: 'Крос-номери', minWidth: 100 },
     { field: 'nameUA', label: 'Назва UA', minWidth: 200 },
-    { field: 'group', label: 'Підгрупа', minWidth: 100 },
-    { field: 'category', label: 'Група', minWidth: 100 },
+    { field: 'group', label: 'Група', minWidth: 100 },
+    { field: 'category', label: 'Підгрупа', minWidth: 100 },
     { field: 'brandModel', label: 'Марка та модель', minWidth: 150 },
     { field: 'actions', label: 'Дії', minWidth: 40 }
   ], []);
@@ -1065,13 +1055,6 @@ const PartReferencesPage = () => {
     }
   };
 
-  // Зберігаємо ширину стовпців у localStorage при зміні
-  useEffect(() => {
-    if (typeof window !== 'undefined' && Object.keys(columnWidths).length > 0) {
-      localStorage.setItem('part-references-column-widths', JSON.stringify(columnWidths));
-    }
-  }, [columnWidths]);
-
   // Функція рендерингу комірки
   const renderCell = useCallback((part: PartReference | null, column: { field: string; label: string; minWidth: number }, colIndex: number, index: number) => {
     if (!part) {
@@ -1290,12 +1273,63 @@ const PartReferencesPage = () => {
     // Можна додати логіку для обробки кліку на рядок
   }, []);
 
-  // Функція для обробки кліку на номер
-  const handleNumberClick = useCallback((value: string, field: string) => {
-    return (e: React.MouseEvent) => {
-      e.stopPropagation();
-      // Можна додати логіку для обробки кліку на номер
-    };
+  // Адаптери для CatalogDataTable (він працює з типом Part з /catalog)
+  const emptyCatalogFilters = useMemo(() => ({}) as Filters, []);
+
+  const renderCatalogCell = useCallback((
+    part: Part | null,
+    column: CatalogColumn,
+    colIndex: number,
+    index: number
+  ) => renderCell(part as unknown as PartReference | null, column, colIndex, index), [renderCell]);
+
+  const handleCatalogRowClick = useCallback((part: Part) => {
+    handleRowClick(part as unknown as PartReference);
+  }, [handleRowClick]);
+
+  // Колонки та рендер комірок для діалогу звіту
+  // Опції фільтра "Хто вніс" (userId '' → 'none' для записів без автора)
+  const reportUserOptions = useMemo(() =>
+    reportByUser.map(u => ({
+      userId: u.userId || 'none',
+      label: `${u.userName} (${u.count})`
+    })),
+  [reportByUser]);
+
+  const reportColumns = useMemo<CatalogColumn[]>(() => [
+    { field: 'createdAt', label: 'Дата', minWidth: 150 },
+    { field: 'partNumber', label: 'Номер', minWidth: 130 },
+    { field: 'name', label: 'Назва', minWidth: 220 },
+    { field: 'createdByName', label: 'Хто вніс', minWidth: 120 },
+  ], []);
+
+  const renderReportCell = useCallback((
+    part: Part | null,
+    column: CatalogColumn,
+  ) => {
+    const item = part as unknown as ReportItem | null;
+    if (!item) return <Skeleton animation="wave" />;
+
+    switch (column.field) {
+      case 'createdAt':
+        return (
+          <Typography variant="body2">
+            {item.createdAt ? new Date(item.createdAt).toLocaleString('uk-UA') : '-'}
+          </Typography>
+        );
+      case 'partNumber':
+        return (
+          <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
+            {item.partNumber}
+          </Typography>
+        );
+      case 'name':
+        return <Typography variant="body2">{item.nameUA || item.nameRU || '-'}</Typography>;
+      case 'createdByName':
+        return <Typography variant="body2">{item.createdByName || 'Невідомо'}</Typography>;
+      default:
+        return null;
+    }
   }, []);
 
   const fetchPartNames = async () => {
@@ -1320,6 +1354,104 @@ const PartReferencesPage = () => {
       console.error('Error fetching part names directory:', error);
     }
   };
+
+  // Розмір сторінки для лінивої пагінації звіту (як у /catalog)
+  const reportItemsPerPage = 50;
+
+  // Завантаження однієї сторінки звіту та злиття у sparse-масив для віртуалізації
+  const fetchReportPage = useCallback(async (page: number) => {
+    const seq = reportSeqRef.current;
+    const params = new URLSearchParams({
+      page: page.toString(),
+      limit: reportItemsPerPage.toString()
+    });
+    if (reportUserFilter) params.append('userId', reportUserFilter);
+    if (reportDateFrom) params.append('dateFrom', reportDateFrom);
+    if (reportDateTo) params.append('dateTo', reportDateTo);
+    if (reportSearchApplied) params.append('search', reportSearchApplied);
+
+    const response = await fetch(`/api/part-references/report?${params}`, { cache: 'no-store' });
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+    const data = await response.json();
+
+    // Ігноруємо застарілу відповідь, якщо фільтри вже змінилися
+    if (seq !== reportSeqRef.current) return;
+
+    setReportSummaryTotal(data.summaryTotal || 0);
+    setReportByUser(data.byUser || []);
+
+    const items: ReportItem[] = data.items || [];
+    const total: number = data.totalCount || 0;
+    const startIndex = page * reportItemsPerPage;
+
+    setReportItems(prev => {
+      const rows: (ReportItem | null)[] = new Array(total).fill(null);
+      const copyLength = Math.min(prev.length, total);
+      for (let i = 0; i < copyLength; i++) {
+        rows[i] = prev[i];
+      }
+      items.forEach((item, idx) => {
+        const rowIndex = startIndex + idx;
+        if (rowIndex < total) {
+          rows[rowIndex] = item;
+        }
+      });
+      return rows;
+    });
+    setReportTotal(total);
+  }, [reportUserFilter, reportDateFrom, reportDateTo, reportSearchApplied]);
+
+  // Скидання звіту та завантаження першої сторінки при відкритті/зміні фільтрів
+  const resetReport = useCallback(() => {
+    reportSeqRef.current += 1;
+    reportLoadedPagesRef.current.clear();
+    setReportItems([]);
+    setReportTotal(0);
+    setReportSummaryTotal(0);
+    setReportByUser([]);
+    setReportLoading(true);
+    reportLoadedPagesRef.current.add(0);
+    fetchReportPage(0)
+      .catch((error) => {
+        console.error('Error fetching report:', error);
+        reportLoadedPagesRef.current.delete(0);
+        showNotification('Помилка завантаження звіту', 'error');
+      })
+      .finally(() => {
+        setReportLoading(false);
+      });
+  }, [fetchReportPage, showNotification]);
+
+  // Довантаження сторінок при скролі віртуальної таблиці
+  const handleReportVisibleRange = useCallback((startIndex: number, stopIndex: number) => {
+    const startPage = Math.floor(startIndex / reportItemsPerPage);
+    const stopPage = Math.floor(stopIndex / reportItemsPerPage);
+    for (let p = Math.max(0, startPage - 1); p <= Math.min(stopPage + 1, Math.floor(reportTotal / reportItemsPerPage)); p++) {
+      if (!reportLoadedPagesRef.current.has(p)) {
+        reportLoadedPagesRef.current.add(p);
+        fetchReportPage(p).catch(() => {
+          reportLoadedPagesRef.current.delete(p);
+        });
+      }
+    }
+  }, [fetchReportPage, reportTotal]);
+
+  // Debounce для текстового пошуку у звіті
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setReportSearchApplied(reportSearch.trim());
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [reportSearch]);
+
+  // Завантажуємо звіт при відкритті діалогу та зміні фільтрів
+  useEffect(() => {
+    if (reportDialog) {
+      resetReport();
+    }
+  }, [reportDialog, resetReport]);
 
   // Завантаження марок та моделей
   const fetchBrandModels = async () => {
@@ -2722,6 +2854,26 @@ const PartReferencesPage = () => {
               </Tooltip>
             )}
             
+            {/* Кнопка звіту */}
+            <Tooltip title="Звіт по внесених номерах">
+              <IconButton
+                sx={{
+                  backgroundColor: 'info.main',
+                  color: 'white',
+                  '&:hover': {
+                    backgroundColor: 'info.dark',
+                    transform: 'scale(1.05)'
+                  },
+                  transition: 'all 0.2s ease-in-out',
+                  width: 48,
+                  height: 48
+                }}
+                onClick={() => setReportDialog(true)}
+              >
+                <ListAltIcon />
+              </IconButton>
+            </Tooltip>
+
             <IconButton
               sx={{ 
                 backgroundColor: 'error.main',
@@ -2865,386 +3017,27 @@ const PartReferencesPage = () => {
 
         {/* Таблиця */}
         <Paper sx={ADMIN_PAGE_CONFIG.paperStyles}>
-          <TableContainer 
-            sx={{ 
-              maxHeight: 'calc(100vh - 300px)',
-              '&::-webkit-scrollbar': {
-                width: '8px',
-              },
-              '&::-webkit-scrollbar-track': {
-                background: '#f1f1f1',
-              },
-              '&::-webkit-scrollbar-thumb': {
-                background: '#c1c1c1',
-                borderRadius: '4px',
-              },
-              '&::-webkit-scrollbar-thumb:hover': {
-                background: '#a8a8a8',
-              }
-            }}
-          >
-            <Table stickyHeader sx={{ tableLayout: 'fixed' }} key={JSON.stringify(columnWidths)}>
-              <TableHead>
-                <TableRow sx={{ 
-                  height: '48px',
-                  '& .MuiTableCell-root': {
-                    padding: '8px 16px',
-                    fontWeight: 'bold',
-                    backgroundColor: 'background.paper',
-                    borderBottom: '1px solid',
-                    borderBottomColor: 'divider',
-                    position: 'sticky',
-                    top: 0,
-                    zIndex: 1
-                  }
-                }}>
-                  <TableCell sx={{ 
-                    width: 40,
-                    minWidth: 40,
-                    maxWidth: 40,
-                    padding: '8px 8px',
-                    position: 'relative'
-                  }}>
-                    <Checkbox
-                      checked={selectedPartIds.size === partReferences.filter(p => p != null).length && partReferences.filter(p => p != null).length > 0}
-                      indeterminate={selectedPartIds.size > 0 && selectedPartIds.size < partReferences.filter(p => p != null).length}
-                      onChange={handleSelectAll}
-                      size="small"
-                      sx={{ padding: '4px' }}
-                    />
-                  </TableCell>
-                  <TableCell sx={{ 
-                    width: columnWidths.partNumber, 
-                    minWidth: 40, 
-                    maxWidth: 100,
-                    padding: '8px 16px',
-                    position: 'relative'
-                  }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span>Номер на запчастині</span>
-                      <Box
-                        sx={{
-                          width: '4px',
-                          height: '20px',
-                          backgroundColor: 'grey.300',
-                          cursor: 'col-resize',
-                          '&:hover': { backgroundColor: 'primary.main' },
-                          position: 'absolute',
-                          right: '8px',
-                          top: '50%',
-                          transform: 'translateY(-50%)',
-                          zIndex: 2
-                        }}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          const startX = e.clientX;
-                          const startWidth = columnWidths.partNumber;
-                          
-                          const handleMouseMove = (e: MouseEvent) => {
-                            const newWidth = startWidth + (e.clientX - startX);
-                            handleColumnResize('partNumber', newWidth);
-                          };
-                          
-                          const handleMouseUp = () => {
-                            document.removeEventListener('mousemove', handleMouseMove);
-                            document.removeEventListener('mouseup', handleMouseUp);
-                          };
-                          
-                          document.addEventListener('mousemove', handleMouseMove);
-                          document.addEventListener('mouseup', handleMouseUp);
-                        }}
-                      />
-                    </Box>
-                  </TableCell>
-                  <TableCell sx={{ 
-                    width: columnWidths.crossNumbers, 
-                    minWidth: 40, 
-                    maxWidth: 200,
-                    padding: '8px 16px',
-                    position: 'relative'
-                  }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span>Крос-номери</span>
-                      <Box
-                        sx={{
-                          width: '4px',
-                          height: '20px',
-                          backgroundColor: 'grey.300',
-                          cursor: 'col-resize',
-                          '&:hover': { backgroundColor: 'primary.main' },
-                          position: 'absolute',
-                          right: '8px',
-                          top: '50%',
-                          transform: 'translateY(-50%)',
-                          zIndex: 2
-                        }}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          const startX = e.clientX;
-                          const startWidth = columnWidths.crossNumbers;
-                          
-                          const handleMouseMove = (e: MouseEvent) => {
-                            const newWidth = startWidth + (e.clientX - startX);
-                            handleColumnResize('crossNumbers', newWidth);
-                          };
-                          
-                          const handleMouseUp = () => {
-                            document.removeEventListener('mousemove', handleMouseMove);
-                            document.removeEventListener('mouseup', handleMouseUp);
-                          };
-                          
-                          document.addEventListener('mousemove', handleMouseMove);
-                          document.addEventListener('mouseup', handleMouseUp);
-                        }}
-                      />
-                    </Box>
-                  </TableCell>
-                  <TableCell sx={{ 
-                    width: columnWidths.nameUA, 
-                    maxWidth: 200,
-                    padding: '8px 16px',
-                    position: 'relative'
-                  }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span>Назва UA</span>
-                      <Box
-                        sx={{
-                          width: '4px',
-                          height: '20px',
-                          backgroundColor: 'grey.300',
-                          cursor: 'col-resize',
-                          '&:hover': { backgroundColor: 'primary.main' },
-                          position: 'absolute',
-                          right: '8px',
-                          top: '50%',
-                          transform: 'translateY(-50%)',
-                          zIndex: 2
-                        }}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          const startX = e.clientX;
-                          const startWidth = columnWidths.nameUA;
-                          
-                          const handleMouseMove = (e: MouseEvent) => {
-                            const newWidth = startWidth + (e.clientX - startX);
-                            handleColumnResize('nameUA', newWidth);
-                          };
-                          
-                          const handleMouseUp = () => {
-                            document.removeEventListener('mousemove', handleMouseMove);
-                            document.removeEventListener('mouseup', handleMouseUp);
-                          };
-                          
-                          document.addEventListener('mousemove', handleMouseMove);
-                          document.addEventListener('mouseup', handleMouseUp);
-                        }}
-                      />
-                    </Box>
-                  </TableCell>
-                  <TableCell sx={{ 
-                    width: columnWidths.group, 
-                    maxWidth: 80,
-                    padding: '8px 16px',
-                    position: 'relative'
-                  }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span>Група</span>
-                      <Box
-                        sx={{
-                          width: '4px',
-                          height: '20px',
-                          backgroundColor: 'grey.300',
-                          cursor: 'col-resize',
-                          '&:hover': { backgroundColor: 'primary.main' },
-                          position: 'absolute',
-                          right: '8px',
-                          top: '50%',
-                          transform: 'translateY(-50%)',
-                          zIndex: 2
-                        }}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          const startX = e.clientX;
-                          const startWidth = columnWidths.group;
-                          
-                          const handleMouseMove = (e: MouseEvent) => {
-                            const newWidth = startWidth + (e.clientX - startX);
-                            handleColumnResize('group', newWidth);
-                          };
-                          
-                          const handleMouseUp = () => {
-                            document.removeEventListener('mousemove', handleMouseMove);
-                            document.removeEventListener('mouseup', handleMouseUp);
-                          };
-                          
-                          document.addEventListener('mousemove', handleMouseMove);
-                          document.addEventListener('mouseup', handleMouseUp);
-                        }}
-                      />
-                    </Box>
-                  </TableCell>
-                  <TableCell sx={{ 
-                    width: columnWidths.category, 
-                    maxWidth: 80,
-                    padding: '8px 16px',
-                    position: 'relative'
-                  }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span>Підгрупа</span>
-                      <Box
-                        sx={{
-                          width: '4px',
-                          height: '20px',
-                          backgroundColor: 'grey.300',
-                          cursor: 'col-resize',
-                          '&:hover': { backgroundColor: 'primary.main' },
-                          position: 'absolute',
-                          right: '8px',
-                          top: '50%',
-                          transform: 'translateY(-50%)',
-                          zIndex: 2
-                        }}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          const startX = e.clientX;
-                          const startWidth = columnWidths.category;
-                          
-                          const handleMouseMove = (e: MouseEvent) => {
-                            const newWidth = startWidth + (e.clientX - startX);
-                            handleColumnResize('category', newWidth);
-                          };
-                          
-                          const handleMouseUp = () => {
-                            document.removeEventListener('mousemove', handleMouseMove);
-                            document.removeEventListener('mouseup', handleMouseUp);
-                          };
-                          
-                          document.addEventListener('mousemove', handleMouseMove);
-                          document.addEventListener('mouseup', handleMouseUp);
-                        }}
-                      />
-                    </Box>
-                  </TableCell>
-                  <TableCell sx={{ 
-                    width: columnWidths.carModel, 
-                    maxWidth: 80,
-                    padding: '8px 16px',
-                    position: 'relative'
-                  }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span>Марка та модель</span>
-                      <Box
-                        sx={{
-                          width: '4px',
-                          height: '20px',
-                          backgroundColor: 'grey.300',
-                          cursor: 'col-resize',
-                          '&:hover': { backgroundColor: 'primary.main' },
-                          position: 'absolute',
-                          right: '8px',
-                          top: '50%',
-                          transform: 'translateY(-50%)',
-                          zIndex: 2
-                        }}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          const startX = e.clientX;
-                          const startWidth = columnWidths.carModel;
-                          
-                          const handleMouseMove = (e: MouseEvent) => {
-                            const newWidth = startWidth + (e.clientX - startX);
-                            handleColumnResize('carModel', newWidth);
-                          };
-                          
-                          const handleMouseUp = () => {
-                            document.removeEventListener('mousemove', handleMouseMove);
-                            document.removeEventListener('mouseup', handleMouseUp);
-                          };
-                          
-                          document.addEventListener('mousemove', handleMouseMove);
-                          document.addEventListener('mouseup', handleMouseUp);
-                        }}
-                      />
-                    </Box>
-                  </TableCell>
-                  <TableCell align="right" sx={{ 
-                    width: columnWidths.actions, 
-                    maxWidth: 30,
-                    padding: '8px 16px'
-                  }}>
-                    <span>Дії</span>
-                  </TableCell>
-                </TableRow>
-              </TableHead>
-              {loading && partReferences.length === 0 ? (
-                <TableBody>
-                  <TableRow>
-                    <TableCell colSpan={columns.length} sx={{ textAlign: 'center', py: 4 }}>
-                      <CircularProgress />
-                    </TableCell>
-                  </TableRow>
-                </TableBody>
-              ) : totalCount > 0 ? (
-                <VirtualizedTable
-                  items={partReferences}
-                  totalCount={totalCount}
-                  itemHeight={53}
-                  containerHeight={typeof window !== 'undefined' ? window.innerHeight - 300 : 600}
-                  columns={columns}
-                  isSimpleView={false}
-                  isEditMode={false}
-                  isLoading={loading}
-                  localChanges={{}}
-                  activeCell={null}
-                  activeCellValue=""
-                  setActiveCell={() => {}}
-                  setActiveCellValue={() => {}}
-                  setLocalChanges={() => {}}
-                  savePartField={async () => {}}
-                  handleRowClick={handleRowClick}
-                  handleNumberClick={handleNumberClick}
-                  columnWidths={columnWidths}
-                  onColumnResize={handleColumnResize}
-                  renderCell={renderCell}
-                  onLoadRange={(startIndex: number, stopIndex: number) => {
-                    const itemsPerPage = 20;
-                    const startPage = Math.floor(startIndex / itemsPerPage);
-                    const stopPage = Math.floor(stopIndex / itemsPerPage);
-                    
-                    // Завантажуємо сторінки, які ще не завантажені
-                    for (let p = Math.max(0, startPage - 1); p <= Math.min(stopPage + 1, Math.floor(totalCount / itemsPerPage)); p++) {
-                      const pageStart = p * itemsPerPage;
-                      const pageEnd = Math.min((p + 1) * itemsPerPage, totalCount);
-                      
-                      // Перевіряємо чи сторінка вже завантажена
-                      const isPageLoaded = pageEnd <= partReferences.filter(p => p != null).length && 
-                        partReferences.slice(pageStart, pageEnd).every(part => part !== null && part !== undefined);
-                      
-                      if (!isPageLoaded) {
-                        // Викликаємо fetchPartReferences для завантаження сторінки
-                        fetchPartReferences(p, true).catch(() => {
-                          // Помилка завантаження сторінки
-                        });
-                      }
-                    }
-                  }}
-                  itemsPerPage={20}
-                />
-              ) : (
-                <TableBody>
-                  <TableRow>
-                    <TableCell colSpan={columns.length} sx={{ textAlign: 'center', py: 4 }}>
-                      <Typography variant="body1" color="text.secondary">
-                        {searchTerm || selectedCategory || selectedBrand || selectedSubgroup
-                          ? 'Запчастини не знайдено' 
-                          : 'Немає даних'}
-                      </Typography>
-                    </TableCell>
-                  </TableRow>
-                </TableBody>
-              )}
-            </Table>
-          </TableContainer>
+          <CatalogDataTable
+            parts={partReferences as unknown as Part[]}
+            totalCount={totalCount}
+            isLoading={loading}
+            page={0}
+            columns={columns}
+            isEditMode={false}
+            filters={emptyCatalogFilters}
+            activeFilter={null}
+            setActiveFilter={() => {}}
+            setActiveCell={() => {}}
+            activeCell={null}
+            renderFilterComponent={() => <></>}
+            renderCell={renderCatalogCell}
+            handleRowClick={handleCatalogRowClick}
+            onVisibleRangeChange={handleTableVisibleRange}
+            scrollContainerRef={tableScrollRef}
+            height="calc(100vh - 300px)"
+            columnWidthsStorageKey="partReferencesColumnWidths"
+            showFilters={false}
+          />
         </Paper>
         </Box>
 
@@ -3648,7 +3441,7 @@ const PartReferencesPage = () => {
                     borderRadius: 2,
                     maxHeight: 300
                   }}>
-                    <Table stickyHeader sx={{ tableLayout: 'fixed' }} key={JSON.stringify(columnWidths)}>
+                    <Table stickyHeader sx={{ tableLayout: 'fixed' }}>
                       <TableHead>
                         <TableRow>
                           <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '20px' }}>Рік</TableCell>
@@ -4958,6 +4751,121 @@ const PartReferencesPage = () => {
               Додати запчастину
             </Button>
           </DialogActions>
+        </Dialog>
+
+        {/* Діалог звіту по внесених номерах */}
+        <Dialog
+          open={reportDialog}
+          onClose={() => setReportDialog(false)}
+          maxWidth="lg"
+          fullWidth
+        >
+          <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            Звіт по внесених номерах
+            <IconButton onClick={() => setReportDialog(false)} size="small" sx={{ color: 'text.secondary' }}>
+              <CloseIcon />
+            </IconButton>
+          </DialogTitle>
+          <DialogContent>
+            {/* Зведення */}
+            <Box sx={{ mb: 2 }}>
+              <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                Всього внесено номерів: <strong>{reportSummaryTotal}</strong>
+              </Typography>
+            </Box>
+
+            {/* Фільтри звіту */}
+            <Grid container spacing={2} sx={{ mb: 2 }} alignItems="center">
+              <Grid item xs={12} md={2}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  type="date"
+                  label="Дата від"
+                  value={reportDateFrom}
+                  onChange={(e) => setReportDateFrom(e.target.value)}
+                  InputLabelProps={{ shrink: true }}
+                />
+              </Grid>
+              <Grid item xs={12} md={2}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  type="date"
+                  label="Дата до"
+                  value={reportDateTo}
+                  onChange={(e) => setReportDateTo(e.target.value)}
+                  InputLabelProps={{ shrink: true }}
+                />
+              </Grid>
+              <Grid item xs={12} md={3}>
+                <Autocomplete
+                  size="small"
+                  options={reportUserOptions}
+                  getOptionLabel={(option) => option.label}
+                  isOptionEqualToValue={(option, value) => option.userId === value.userId}
+                  value={reportUserOptions.find(o => o.userId === reportUserFilter) || null}
+                  onChange={(_, newValue) => setReportUserFilter(newValue?.userId || '')}
+                  renderInput={(params) => <TextField {...params} label="Хто вніс" />}
+                />
+              </Grid>
+              <Grid item xs={12} md={3}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  label="Пошук (номер або назва)"
+                  value={reportSearch}
+                  onChange={(e) => setReportSearch(e.target.value)}
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <SearchIcon />
+                      </InputAdornment>
+                    ),
+                  }}
+                />
+              </Grid>
+              <Grid item xs={12} md={2}>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  fullWidth
+                  onClick={() => {
+                    setReportUserFilter('');
+                    setReportDateFrom('');
+                    setReportDateTo('');
+                    setReportSearch('');
+                  }}
+                >
+                  Скинути
+                </Button>
+              </Grid>
+            </Grid>
+
+            {/* Таблиця звіту (віртуалізація як у /catalog) */}
+            <CatalogDataTable
+              parts={reportItems as unknown as Part[]}
+              totalCount={reportTotal}
+              isLoading={reportLoading}
+              page={0}
+              columns={reportColumns}
+              isEditMode={false}
+              filters={emptyCatalogFilters}
+              activeFilter={null}
+              setActiveFilter={() => {}}
+              setActiveCell={() => {}}
+              activeCell={null}
+              renderFilterComponent={() => <></>}
+              renderCell={renderReportCell}
+              handleRowClick={() => {}}
+              onVisibleRangeChange={handleReportVisibleRange}
+              scrollContainerRef={reportScrollRef}
+              height="55vh"
+              columnWidthsStorageKey="partReferencesReportColumnWidths"
+              enableColumnResizing={false}
+              showFilters={false}
+            />
+          </DialogContent>
         </Dialog>
       </Container>
     </Box>

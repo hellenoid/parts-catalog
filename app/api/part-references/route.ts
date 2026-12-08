@@ -3,6 +3,7 @@ import connect from '../lib/mongodb';
 import PartReference from '../models/PartReference';
 import PartNameDirectory from '../models/PartNameDirectory';
 import { findPartReferenceByNumber, findPartNumberConflict } from '../lib/part-reference-enrichment';
+import { verifyToken } from '../lib/auth';
 
 interface ImageData {
   url: string;
@@ -296,7 +297,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (!filledData.images) {
       filledData.images = [];
     }
-    
+
+    // Фіксуємо, хто вніс запис (для звіту)
+    const token = request.cookies.get('token')?.value;
+    if (token) {
+      const payload = await verifyToken(token);
+      if (payload) {
+        filledData.createdBy = (payload as any).userId || '';
+        filledData.createdByName = (payload as any).name || '';
+      }
+    }
+
     const partReference = new PartReference(filledData);
     await partReference.save();
     
