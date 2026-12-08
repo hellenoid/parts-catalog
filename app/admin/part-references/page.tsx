@@ -215,6 +215,7 @@ const PartReferencesPage = () => {
   // Стан для модального вікна відсутніх номерів
   const [missingNumbersDialog, setMissingNumbersDialog] = useState(false);
   const [missingNumbers, setMissingNumbers] = useState<MissingNumberItem[]>([]);
+  const [missingNumbersSearch, setMissingNumbersSearch] = useState('');
   const [loadingMissingNumbers, setLoadingMissingNumbers] = useState(false);
   const [activeTab, setActiveTab] = useState<'inStock' | 'outOfStock'>('inStock');
   const [addPartConfirmDialog, setAddPartConfirmDialog] = useState(false);
@@ -231,8 +232,14 @@ const PartReferencesPage = () => {
 
   // Мемоізовані фільтровані дані для вкладок (використовуємо готові масиви)
   const filteredMissingNumbers = useMemo(() => {
-    return activeTab === 'inStock' ? inStockNumbers : outOfStockNumbers;
-  }, [activeTab, inStockNumbers, outOfStockNumbers]);
+    const tabItems = activeTab === 'inStock' ? inStockNumbers : outOfStockNumbers;
+    const query = missingNumbersSearch.trim().toLowerCase();
+    if (!query) return tabItems;
+    return tabItems.filter(item =>
+      (item.nameUa ?? '').toLowerCase().includes(query) ||
+      (item.nameRu ?? '').toLowerCase().includes(query)
+    );
+  }, [activeTab, inStockNumbers, outOfStockNumbers, missingNumbersSearch]);
 
   // Мемоізовані лічильники для вкладок
   const inStockCount = useMemo(() => {
@@ -891,6 +898,7 @@ const PartReferencesPage = () => {
   const handleCloseMissingNumbersDialog = () => {
     setMissingNumbersDialog(false);
     setMissingNumbers([]);
+    setMissingNumbersSearch('');
     setActiveTab('inStock');
     setAddPartConfirmDialog(false);
     setSelectedMissingPart(null);
@@ -4860,6 +4868,23 @@ const PartReferencesPage = () => {
               </Box>
             ) : (
               <>
+                {/* Пошук за назвою */}
+                <TextField
+                  fullWidth
+                  size="small"
+                  placeholder="Пошук за назвою..."
+                  value={missingNumbersSearch}
+                  onChange={(e) => setMissingNumbersSearch(e.target.value)}
+                  sx={{ mb: 2 }}
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <SearchIcon />
+                      </InputAdornment>
+                    ),
+                  }}
+                />
+
                 {/* Перемикач вкладок */}
                 <Box sx={{ mb: 2, display: 'flex', gap: 1 }}>
                   <Button
