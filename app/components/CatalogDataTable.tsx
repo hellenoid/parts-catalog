@@ -26,7 +26,7 @@ import {
 } from '@tanstack/react-table';
 import type { Filters, FilterField, Part } from '../catalog/page';
 
-const ROW_HEIGHT = 40;
+const ROW_HEIGHT = 56;
 const OVERSCAN = 10;
 const COLUMN_WIDTHS_STORAGE_KEY = 'catalogColumnWidths';
 
@@ -289,6 +289,8 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
 
     return (
       <TableRow
+        ref={rowVirtualizer.measureElement}
+        data-index={rowIndex}
         key={`row-${part?._id ?? `loading-${rowIndex}`}-${rowIndex}`}
         style={rowStyle}
         hover={true}

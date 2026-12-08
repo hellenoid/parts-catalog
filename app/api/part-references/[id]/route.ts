@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import PartReference from '../../models/PartReference';
 import PartNameDirectory from '../../models/PartNameDirectory';
+import { findPartNumberConflict } from '../../lib/part-reference-enrichment';
 
 // Функція для автоматичного заповнення відсутніх даних
 async function autoFillMissingData(partData: any) {
@@ -80,22 +81,17 @@ export async function PUT(
     const body = await request.json();
     console.log('API PUT received data for ID:', id, JSON.stringify(body, null, 2));
     
-    // Функція нормалізації номерів запчастин
-    const normalizePartNumber = (partNumber: string): string => {
-      return partNumber.replace(/-/g, '').toUpperCase();
-    };
-    
     // Перевіряємо унікальність номера запчастини (якщо він змінюється)
+    // Порівнюємо лише з полем partNumber інших записів, щоб не блокувати
+    // редагування пов'язаних запчастин, номери яких перетинаються в crossNumbers
     if (body.partNumber) {
-      const normalizedPartNumber = normalizePartNumber(body.partNumber);
-      const existingPart = await PartReference.findOne({
-        _id: { $ne: id },
-        partNumber: { $regex: new RegExp(`^${normalizedPartNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }
+      const conflict = await findPartNumberConflict(body.partNumber, {
+        excludeIds: [id],
       });
-      
-      if (existingPart) {
+
+      if (conflict) {
         return NextResponse.json(
-          { error: `Номер запчастини "${body.partNumber}" вже існує (${existingPart.partNumber})` },
+          { error: `Номер запчастини "${body.partNumber}" вже існує (${conflict.part.partNumber})` },
           { status: 400 }
         );
       }

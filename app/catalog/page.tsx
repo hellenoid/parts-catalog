@@ -5899,6 +5899,16 @@ const CatalogPageContent = () => {
                             sx={{ fontSize: '0.85rem', height: '30px' }}
                           />
                         )}
+                        {selectedPart.hasOeCompatibility && (
+                          <Chip
+                            label="Сумісність"
+                            onClick={() => fetchPartReference(selectedPart.manufacturerNumber)}
+                            clickable
+                            size="medium"
+                            color="error"
+                            sx={{ fontSize: '0.85rem', height: '30px' }}
+                          />
+                        )}
                       </Box>
                     </Box>
                   )}
@@ -6226,7 +6236,7 @@ const CatalogPageContent = () => {
                     </Box>
                   </>
                 )}
-                {selectedPart.hasOeCompatibility && (
+                {isMobile && selectedPart.hasOeCompatibility && (
                   <Box sx={{ mt: 1 }}>
                     <Chip
                       label="Сумісність"

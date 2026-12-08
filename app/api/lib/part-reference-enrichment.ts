@@ -17,7 +17,7 @@ export function normalizePartNumber(num: string): string {
   return num.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 }
 
-function buildFlexibleNumberRegex(normalized: string): RegExp {
+export function buildFlexibleNumberRegex(normalized: string): RegExp {
   const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(escaped.split('').join('[-\\s]*'), 'i');
 }
@@ -213,6 +213,66 @@ export async function findPartReferenceByNumber(partNumber: string) {
   );
 
   return crossNumberMatch || null;
+}
+
+export interface PartNumberConflict {
+  part: {
+    _id: unknown;
+    partNumber?: string;
+    crossNumbers?: unknown;
+  };
+  location: 'partNumber' | 'crossNumbers';
+}
+
+// Шукає існуючу запчастину, у якої partNumber збігається з переданим номером
+// (з урахуванням дефісів/пробілів та регістру). Опційно перевіряє також crossNumbers.
+export async function findPartNumberConflict(
+  partNumber: string,
+  options: { excludeIds?: string[]; includeCrossNumbers?: boolean } = {}
+): Promise<PartNumberConflict | null> {
+  const normalized = normalizePartNumber(partNumber);
+  if (!normalized) return null;
+
+  const regex = buildFlexibleNumberRegex(normalized);
+  const filter: Record<string, unknown> = {};
+  if (options.excludeIds && options.excludeIds.length > 0) {
+    filter._id = { $nin: options.excludeIds };
+  }
+
+  const orConditions: Record<string, unknown>[] = [{ partNumber: regex }];
+  if (options.includeCrossNumbers) {
+    orConditions.push({ crossNumbers: regex });
+  }
+
+  const candidates = await PartReference.find(filter)
+    .or(orConditions)
+    .limit(50)
+    .lean();
+
+  for (const candidate of candidates) {
+    const candidatePartNumber = normalizePartNumber(
+      (candidate as { partNumber?: string }).partNumber || ''
+    );
+    if (candidatePartNumber === normalized) {
+      return { part: candidate as PartNumberConflict['part'], location: 'partNumber' };
+    }
+
+    if (options.includeCrossNumbers) {
+      const crossNumbers = (candidate as { crossNumbers?: unknown }).crossNumbers;
+      if (
+        Array.isArray(crossNumbers) &&
+        crossNumbers.some(
+          (crossNumber) =>
+            typeof crossNumber === 'string' &&
+            normalizePartNumber(crossNumber) === normalized
+        )
+      ) {
+        return { part: candidate as PartNumberConflict['part'], location: 'crossNumbers' };
+      }
+    }
+  }
+
+  return null;
 }
 
 export async function enrichPartWithOeNames<T extends PartNumberLookupSource & {

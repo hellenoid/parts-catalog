@@ -189,6 +189,11 @@ const PartReferencesPage = () => {
   const [viewPart, setViewPart] = useState<PartReference | null>(null);
   const [closeWarningDialog, setCloseWarningDialog] = useState(false);
   const formSnapshotRef = useRef<string | null>(null);
+  const [partNumberCheck, setPartNumberCheck] = useState<{
+    status: 'idle' | 'checking' | 'exists' | 'free';
+    message: string;
+  }>({ status: 'idle', message: '' });
+  const partNumberCheckRef = useRef(0);
   const [brandModels, setBrandModels] = useState<string[]>([]);
   const [years, setYears] = useState<string[]>([]);
   const [siteSections, setSiteSections] = useState<string[]>([]);
@@ -426,6 +431,50 @@ const PartReferencesPage = () => {
     partNameUA?: string;
     partNumber?: string;
   } | null>(null);
+
+  // Жива перевірка номера запчастини на дублікат (з дебаунсом)
+  useEffect(() => {
+    const value = formData.partNumber.trim();
+    if (!open || !value) {
+      setPartNumberCheck({ status: 'idle', message: '' });
+      return;
+    }
+
+    const requestId = ++partNumberCheckRef.current;
+    setPartNumberCheck({ status: 'checking', message: '' });
+
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({
+          partNumber: value,
+          duplicateCheck: 'true'
+        });
+        if (editingPart?._id) {
+          params.append('excludeId', editingPart._id);
+        }
+
+        const response = await fetch(`/api/part-references?${params}`);
+        const data = await response.json();
+
+        if (requestId !== partNumberCheckRef.current) return;
+
+        if (data.conflict) {
+          setPartNumberCheck({
+            status: 'exists',
+            message: 'Номер вже існує'
+          });
+        } else {
+          setPartNumberCheck({ status: 'free', message: '' });
+        }
+      } catch {
+        if (requestId === partNumberCheckRef.current) {
+          setPartNumberCheck({ status: 'idle', message: '' });
+        }
+      }
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [formData.partNumber, editingPart?._id, open]);
 
   // Обробка вибору з галереї існуючих зображень
   const handleGallerySelect = (selectedImages: any[]) => {
@@ -741,11 +790,15 @@ const PartReferencesPage = () => {
     }
 
     // Створюємо нові запчастини для доданих крос-номерів
+    // Виключаємо пов'язані запчастини з перевірки дублікатів, бо новий номер
+    // вже є в їхніх crossNumbers після PUT-оновлення вище
+    const duplicateCheckExcludeIds = linkedParts.map(p => p._id);
     for (const newNumber of addedNumbers) {
       const copyData = {
         ...dataToSave,
         partNumber: newNumber,
-        crossNumbers: newCrossNumbers
+        crossNumbers: newCrossNumbers,
+        duplicateCheckExcludeIds
       };
 
       await fetch('/api/part-references', {
@@ -1235,7 +1288,7 @@ const PartReferencesPage = () => {
 
   const fetchPartNames = async () => {
     try {
-      const response = await fetch('/api/part-names');
+      const response = await fetch('/api/part-names', { cache: 'no-store' });
       const data = await response.json();
       setPartNames(data.names || []);
     } catch (error) {
@@ -1245,7 +1298,7 @@ const PartReferencesPage = () => {
 
   const fetchPartNamesDirectory = async () => {
     try {
-      const response = await fetch('/api/part-names');
+      const response = await fetch('/api/part-names', { cache: 'no-store' });
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
@@ -1388,6 +1441,27 @@ const PartReferencesPage = () => {
     }
   }, [partReferences.filter(p => p != null).length, loading, hasLoadedOnce]);
 
+  // Оновлюємо список назв запчастин при поверненні фокусу на вкладку
+  // (назви могли бути додані/змінені на сторінці /admin/part-names в іншій вкладці)
+  useEffect(() => {
+    const refreshPartNames = () => {
+      if (open) {
+        fetchPartNamesDirectory();
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshPartNames();
+      }
+    };
+    window.addEventListener('focus', refreshPartNames);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('focus', refreshPartNames);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [open]);
+
   // Робимо функції глобальними для доступу з хедера
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -1421,6 +1495,12 @@ const PartReferencesPage = () => {
       // Перевіряємо тільки наявність номера запчастини
       if (!formData.partNumber.trim()) {
         showNotification('Номер запчастини є обов\'язковим полем', 'error');
+        return;
+      }
+
+      // Якщо жива перевірка вже виявила дублікат - не відправляємо запит
+      if (partNumberCheck.status === 'exists') {
+        showNotification(partNumberCheck.message, 'error');
         return;
       }
 
@@ -3198,7 +3278,14 @@ const PartReferencesPage = () => {
                   label="Номер на запчастині"
                   value={formData.partNumber}
                   onChange={handlePartNumberChange}
-                  helperText="Тільки цифри, латинські букви та дефіс"
+                  error={partNumberCheck.status === 'exists'}
+                  helperText={
+                    partNumberCheck.status === 'exists'
+                      ? partNumberCheck.message
+                      : partNumberCheck.status === 'checking'
+                        ? 'Перевірка номера...'
+                        : 'Тільки цифри, латинські букви та дефіс'
+                  }
                 />
               </Grid>
               <Grid item xs={12}>
@@ -3214,6 +3301,7 @@ const PartReferencesPage = () => {
                 <Autocomplete
                   freeSolo
                   options={partNameOptions}
+                  onOpen={fetchPartNamesDirectory}
                   value={formData.nameUA}
                   inputValue={nameUASearch}
                   onInputChange={(_, newInputValue) => setNameUASearch(newInputValue)}
@@ -3970,44 +4058,20 @@ const PartReferencesPage = () => {
         </Dialog>
 
         {/* Модальне вікно для перегляду запчастини */}
-        <Dialog 
-          open={viewDialog} 
-          onClose={() => setViewDialog(false)} 
-          maxWidth="lg" 
+        <Dialog
+          open={viewDialog}
+          onClose={() => setViewDialog(false)}
+          maxWidth="lg"
           fullWidth
-          PaperProps={{
-            sx: {
-              borderRadius: 2,
-              boxShadow: '0 8px 32px rgba(0,0,0,0.12)',
-              margin: { xs: 1, sm: 2 }, // Зменшені відступи з боків
-              maxHeight: '90vh', // Максимальна висота
-              width: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 32px)' }, // Ширина з урахуванням відступів
-              maxWidth: { xs: 'none', sm: '1000px' } // Максимальна ширина для великих екранів
-            }
-          }}
         >
-          <DialogTitle sx={{ 
-            pb: 1, 
-            display: 'flex', 
-            justifyContent: 'space-between', 
-            alignItems: 'center',
-            background: 'linear-gradient(135deg, #1976d2 0%, #1565c0 100%)',
-            color: 'white',
-            position: 'relative'
-          }}>
-            <Typography variant="h5" component="div" sx={{ fontWeight: 600 }}>
-              Перегляд
-            </Typography>
+          <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            Перегляд
             <IconButton
               onClick={() => setViewDialog(false)}
-              sx={{ 
-                color: 'white',
-                '&:hover': { 
-                  backgroundColor: 'rgba(255,255,255,0.1)' 
-                }
-              }}
+              size="small"
+              sx={{ color: 'text.secondary' }}
             >
-              <CancelIcon />
+              <CloseIcon />
             </IconButton>
           </DialogTitle>
           <DialogContent sx={{ p: 0 }}>
@@ -4338,24 +4402,6 @@ const PartReferencesPage = () => {
                       </Typography>
                       <Typography variant="body1" sx={{ fontWeight: 500 }}>
                         {viewPart.transmissionCode || '-'}
-                      </Typography>
-                    </Box>
-                  </Grid>
-
-                  {/* Сумісні автомобілі */}
-                  <Grid item xs={12}>
-                    <Box sx={{ 
-                      p: 2, 
-                      borderRadius: 2, 
-                      bgcolor: 'grey.50',
-                      border: '1px solid',
-                      borderColor: 'action.hover'
-                    }}>
-                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
-                        Сумісні автомобілі
-                      </Typography>
-                      <Typography variant="body1" sx={{ fontWeight: 500, whiteSpace: 'pre-line' }}>
-                        {(viewPart as any).compatibleCars || '-'}
                       </Typography>
                     </Box>
                   </Grid>

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import connect from '../lib/mongodb';
 import PartReference from '../models/PartReference';
 import PartNameDirectory from '../models/PartNameDirectory';
-import { findPartReferenceByNumber } from '../lib/part-reference-enrichment';
+import { findPartReferenceByNumber, findPartNumberConflict } from '../lib/part-reference-enrichment';
 
 interface ImageData {
   url: string;
@@ -53,6 +53,25 @@ export async function GET(request: NextRequest) {
     const category = searchParams.get('category') || '';
     const brand = searchParams.get('brand') || '';
     const subgroup = searchParams.get('subgroup') || '';
+    const duplicateCheck = searchParams.get('duplicateCheck') === 'true';
+    const excludeId = searchParams.get('excludeId') || '';
+
+    // Легка перевірка дублікатів для живої валідації в діалозі
+    if (duplicateCheck && partNumber) {
+      const conflict = await findPartNumberConflict(partNumber, {
+        excludeIds: excludeId ? [excludeId] : [],
+        includeCrossNumbers: true,
+      });
+
+      return NextResponse.json({
+        conflict: conflict
+          ? {
+              partNumber: conflict.part.partNumber || '',
+              location: conflict.location,
+            }
+          : null,
+      });
+    }
 
     if (partNumber) {
       const match = await findPartReferenceByNumber(partNumber);
@@ -242,20 +261,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     
     // Якщо це не копія, перевіряємо унікальність номера запчастини
     if (!body.isCopy) {
-      // Функція нормалізації номерів запчастин
-      const normalizePartNumber = (partNumber: string): string => {
-        return partNumber.replace(/-/g, '').toUpperCase();
-      };
-      
-      // Перевіряємо унікальність номера запчастини
-      const normalizedPartNumber: string = normalizePartNumber(body.partNumber);
-      const existingPart: any = await PartReference.findOne({
-        partNumber: { $regex: new RegExp(`^${normalizedPartNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }
+      const excludeIds = Array.isArray(body.duplicateCheckExcludeIds)
+        ? body.duplicateCheckExcludeIds.filter((id: unknown) => typeof id === 'string')
+        : [];
+      const conflict = await findPartNumberConflict(body.partNumber, {
+        excludeIds,
+        includeCrossNumbers: true,
       });
-      
-      if (existingPart) {
+
+      if (conflict) {
+        const location =
+          conflict.location === 'partNumber'
+            ? `як основний номер (${conflict.part.partNumber})`
+            : `в крос-номерах запчастини ${conflict.part.partNumber}`;
         return NextResponse.json(
-          { error: `Номер запчастини "${body.partNumber}" вже існує (${existingPart.partNumber})` },
+          { error: `Номер запчастини "${body.partNumber}" вже існує ${location}` },
           { status: 400 }
         );
       }
