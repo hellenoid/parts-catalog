@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import Group from '../../models/Group';
 import PartReference from '../../models/PartReference';
+import PartNameDirectory from '../../models/PartNameDirectory';
+import Subgroup from '../../models/Subgroup';
 
 export async function GET(
   request: NextRequest,
@@ -111,6 +113,21 @@ export async function PUT(
       );
       
       console.log(`🔄 Оновлено ${updateResult.modifiedCount} записів в part-references при зміні групи з "${oldNameUA}/${oldNameRU}" на "${body.nameUA}/${body.nameRU}"`);
+
+      // Каскадне оновлення назв у довідниках підгруп та найменувань запчастин
+      const oldNamesFilter = { $in: [oldNameUA, oldNameRU] };
+
+      const subgroupResult = await Subgroup.updateMany(
+        { category: oldNamesFilter },
+        { $set: { category: body.nameUA } }
+      );
+
+      const partNameResult = await PartNameDirectory.updateMany(
+        { group: oldNamesFilter },
+        { $set: { group: body.nameUA } }
+      );
+
+      console.log(`🔄 Оновлено ${subgroupResult.modifiedCount} підгруп та ${partNameResult.modifiedCount} найменувань при зміні групи`);
     }
     
     return NextResponse.json(group);

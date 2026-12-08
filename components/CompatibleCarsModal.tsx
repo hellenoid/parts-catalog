@@ -382,22 +382,21 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
               </Typography>
             </Box>
           ) : (
-            <Box sx={{ 
+            <TableContainer sx={{
               border: '1px solid',
               borderColor: 'grey.300',
               borderRadius: 2,
-              maxHeight: 400,
-              overflowY: 'auto'
+              maxHeight: 400
             }}>
               <Table sx={{ minWidth: 800 }} stickyHeader>
                 <TableHead>
                   <TableRow>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'action.disabledBackground', width: '40px' }}>Рік</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'action.disabledBackground', width: '80px' }}>Марка</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'action.disabledBackground', width: '120px' }}>Модель</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'action.disabledBackground', width: '260px' }}>Комплектація</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'action.disabledBackground', width: '260px' }}>Двигун</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'action.disabledBackground', width: '40px' }}>Дії</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.200', width: '40px' }}>Рік</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.200', width: '80px' }}>Марка</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.200', width: '120px' }}>Модель</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.200', width: '260px' }}>Комплектація</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.200', width: '260px' }}>Двигун</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.200', width: '40px' }}>Дії</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -437,7 +436,7 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
                   ))}
                 </TableBody>
               </Table>
-            </Box>
+            </TableContainer>
           )}
         </Box>
       </DialogContent>

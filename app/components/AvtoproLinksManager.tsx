@@ -35,6 +35,7 @@ interface AvtoproLink {
   _id: string;
   partNumber: string;
   name?: string;
+  nameSource?: string;
   manufacturer?: string;
   url: string;
 }
@@ -81,6 +82,9 @@ const COLUMN_WIDTHS: Record<string, number> = {
 const noop = () => {};
 const noopAsync = async () => {};
 const handleNumberClick = () => () => {};
+// Значення, яке ніколи не збіжиться з реальним вмістом поля —
+// використовується, щоб позначити «ручне» значення, яке не можна перезаписувати
+const MANUAL_FIELD_SENTINEL = '\u0000';
 
 function normalizeAvtoproUrl(value: string): string | null {
   const trimmedValue = value.trim();
@@ -136,7 +140,10 @@ const AvtoproLinksManager: React.FC = () => {
   const [rowHeight, setRowHeight] = useState(ITEM_HEIGHT);
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
-  const autoFilledUrlRef = useRef('');
+  const autoFilledPreviewKeyRef = useRef('');
+  const autoFilledPartNumberRef = useRef('');
+  const autoFilledNameRef = useRef('');
+  const autoFilledManufacturerRef = useRef('');
   const loadedPagesRef = useRef<Set<number>>(new Set());
   const loadingPagesRef = useRef<Map<number, number>>(new Map());
   const requestIdRef = useRef(0);
@@ -193,21 +200,24 @@ const AvtoproLinksManager: React.FC = () => {
     }
 
     const normalizedUrl = normalizeAvtoproUrl(form.url);
-    if (!normalizedUrl || autoFilledUrlRef.current === normalizedUrl) {
-      return;
-    }
-
-    const needsName = !form.name.trim();
-    const needsManufacturer = !form.manufacturer.trim();
-    if (!needsName && !needsManufacturer) {
-      return;
-    }
-
     const partNumber = form.partNumber.trim();
+    if (!normalizedUrl && !partNumber) {
+      return;
+    }
+
+    // Ключ враховує і URL, і номер — зміна будь-якого з них запускає новий запит
+    const previewKey = `${normalizedUrl ?? ''}|${partNumber}`;
+    if (autoFilledPreviewKeyRef.current === previewKey) {
+      return;
+    }
+
     const timer = setTimeout(async () => {
       setAutoFilling(true);
       try {
-        const params = new URLSearchParams({ url: normalizedUrl });
+        const params = new URLSearchParams();
+        if (normalizedUrl) {
+          params.set('url', normalizedUrl);
+        }
         if (partNumber) {
           params.set('partNumber', partNumber);
         }
@@ -219,12 +229,39 @@ const AvtoproLinksManager: React.FC = () => {
           return;
         }
 
-        const data = (await response.json()) as { name?: string; manufacturer?: string };
-        autoFilledUrlRef.current = normalizedUrl;
+        const data = (await response.json()) as {
+          name?: string;
+          manufacturer?: string;
+          partNumber?: string;
+        };
+        autoFilledPreviewKeyRef.current = previewKey;
+        const previousAutoPartNumber = autoFilledPartNumberRef.current;
+        const previousAutoName = autoFilledNameRef.current;
+        const previousAutoManufacturer = autoFilledManufacturerRef.current;
+        const nextPartNumber = data.partNumber || '';
+        const nextName = data.name || '';
+        const nextManufacturer = data.manufacturer || '';
+        autoFilledPartNumberRef.current = nextPartNumber;
+        autoFilledNameRef.current = nextName;
+        autoFilledManufacturerRef.current = nextManufacturer;
         setForm((previousForm) => ({
           ...previousForm,
-          name: previousForm.name.trim() ? previousForm.name : data.name || '',
-          manufacturer: previousForm.manufacturer.trim() ? previousForm.manufacturer : data.manufacturer || ''
+          // Оновлюємо лише порожні поля або значення, які були автозаповнені
+          // раніше — вручну введені дані не перезаписуємо
+          partNumber:
+            !previousForm.partNumber.trim() ||
+            previousForm.partNumber === previousAutoPartNumber
+              ? nextPartNumber
+              : previousForm.partNumber,
+          name:
+            !previousForm.name.trim() || previousForm.name === previousAutoName
+              ? nextName
+              : previousForm.name,
+          manufacturer:
+            !previousForm.manufacturer.trim() ||
+            previousForm.manufacturer === previousAutoManufacturer
+              ? nextManufacturer
+              : previousForm.manufacturer
         }));
       } catch {
         // Preview is best-effort; the save request resolves missing fields anyway
@@ -405,7 +442,10 @@ const AvtoproLinksManager: React.FC = () => {
     setFormError(null);
     setPartNumberError(null);
     setPartNumberChecking(false);
-    autoFilledUrlRef.current = '';
+    autoFilledPreviewKeyRef.current = '';
+    autoFilledPartNumberRef.current = '';
+    autoFilledNameRef.current = '';
+    autoFilledManufacturerRef.current = '';
     setDialogOpen(true);
   }, []);
 
@@ -420,7 +460,15 @@ const AvtoproLinksManager: React.FC = () => {
     setFormError(null);
     setPartNumberError(null);
     setPartNumberChecking(false);
-    autoFilledUrlRef.current = '';
+    autoFilledPreviewKeyRef.current = '';
+    // Номер у діалозі редагування вважаємо ручним — preview його не чіпає
+    autoFilledPartNumberRef.current = MANUAL_FIELD_SENTINEL;
+    // Назву з nameSource 'manual' вважаємо ручною — preview її не перезапише.
+    // Виробник завжди оновлюється з preview, бо він залежить від URL.
+    autoFilledNameRef.current = link.nameSource === 'manual'
+      ? MANUAL_FIELD_SENTINEL
+      : link.name || '';
+    autoFilledManufacturerRef.current = link.manufacturer || '';
     setDialogOpen(true);
   }, []);
 
@@ -432,6 +480,10 @@ const AvtoproLinksManager: React.FC = () => {
     setPartNumberError(null);
     setPartNumberChecking(false);
     setSaving(false);
+    autoFilledPreviewKeyRef.current = '';
+    autoFilledPartNumberRef.current = '';
+    autoFilledNameRef.current = '';
+    autoFilledManufacturerRef.current = '';
   }, []);
 
   const closeViewDialog = useCallback(() => {

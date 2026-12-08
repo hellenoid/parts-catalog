@@ -110,18 +110,28 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       ? !providedManufacturer
       : linkDataChanged && !link.manufacturer;
 
-    const details = shouldResolveName || shouldResolveManufacturer
+    // Назва першочергово береться з довідника part-references
+    const oeName = shouldResolveName && !providedName
+      ? await resolveOePartName(partNumber)
+      : '';
+
+    const details = (shouldResolveName && !oeName) || shouldResolveManufacturer
       ? await resolveAvtoproPartDetails(partNumber, resolvedUrl)
       : { name: '', manufacturer: '' };
 
     let name = link.name;
+    let nameSource = link.nameSource || '';
     if (hasNameField) {
-      name = providedName
-        || details.name
-        || slugName
-        || await resolveOePartName(partNumber);
+      if (providedName) {
+        name = providedName;
+        nameSource = 'manual';
+      } else {
+        name = oeName || details.name || slugName;
+        nameSource = oeName ? 'oe' : name ? 'avtopro' : '';
+      }
     } else if (linkDataChanged && !link.name) {
-      name = details.name || slugName || await resolveOePartName(partNumber);
+      name = oeName || details.name || slugName;
+      nameSource = oeName ? 'oe' : name ? 'avtopro' : '';
     }
 
     let manufacturer = link.manufacturer || '';
@@ -134,6 +144,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     link.partNumber = partNumber;
     link.normalizedPartNumber = normalizedPartNumber;
     link.name = name;
+    link.nameSource = nameSource;
     link.manufacturer = manufacturer;
     link.url = resolvedUrl;
 

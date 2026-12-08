@@ -55,12 +55,13 @@ export async function GET(request: NextRequest) {
     const subgroup = searchParams.get('subgroup') || '';
     const duplicateCheck = searchParams.get('duplicateCheck') === 'true';
     const excludeId = searchParams.get('excludeId') || '';
+    const includeCrossNumbers = searchParams.get('includeCrossNumbers') !== 'false';
 
     // Легка перевірка дублікатів для живої валідації в діалозі
     if (duplicateCheck && partNumber) {
       const conflict = await findPartNumberConflict(partNumber, {
         excludeIds: excludeId ? [excludeId] : [],
-        includeCrossNumbers: true,
+        includeCrossNumbers,
       });
 
       return NextResponse.json({

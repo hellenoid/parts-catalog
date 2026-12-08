@@ -458,6 +458,9 @@ const PartReferencesPage = () => {
         });
         if (editingPart?._id) {
           params.append('excludeId', editingPart._id);
+          // При редагуванні перевіряємо дублікат лише по полю partNumber,
+          // щоб не блокувати збереження через перетин з crossNumbers пов'язаних записів
+          params.append('includeCrossNumbers', 'false');
         }
 
         const response = await fetch(`/api/part-references?${params}`);
@@ -1535,12 +1538,16 @@ const PartReferencesPage = () => {
       const normalizedPartNumber = normalizePartNumber(formData.partNumber);
       
       // Отримуємо всі існуючі номери (основні + крос-номери) для повної перевірки
+      // При редагуванні виключаємо поточну запчастину та її крос-номери,
+      // щоб не блокувати збереження через перетин номерів у пов'язаних записах
       const allExistingNumbers = new Set<string>();
-      partReferences.filter(p => p != null).forEach(p => {
-        // Додаємо основний номер (нормалізований)
-        allExistingNumbers.add(normalizePartNumber(p.partNumber));
-        // Додаємо всі крос-номери (нормалізовані)
-        if (p.crossNumbers) {
+      partReferences
+        .filter(p => p != null && p._id !== editingPart?._id)
+        .forEach(p => {
+          // Додаємо основний номер (нормалізований)
+          allExistingNumbers.add(normalizePartNumber(p.partNumber));
+          // Додаємо всі крос-номери (нормалізовані) - тільки при додаванні нової запчастини
+          if (!editingPart && p.crossNumbers) {
           let crossNumbersToCheck: string[] = [];
           if (Array.isArray(p.crossNumbers)) {
             crossNumbersToCheck = p.crossNumbers;
@@ -3656,21 +3663,20 @@ const PartReferencesPage = () => {
                 
                 {/* Таблиця сумісних автомобілів */}
                 {compatibleCars.length > 0 && (
-                  <Box sx={{ 
+                  <TableContainer sx={{
                     border: '1px solid',
                     borderColor: 'grey.300',
                     borderRadius: 2,
-                    maxHeight: 300,
-                    overflowY: 'auto'
+                    maxHeight: 300
                   }}>
                     <Table stickyHeader sx={{ tableLayout: 'fixed' }} key={JSON.stringify(columnWidths)}>
                       <TableHead>
                         <TableRow>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'action.disabledBackground', width: '20px' }}>Рік</TableCell>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'action.disabledBackground', width: '40px' }}>Марка</TableCell>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'action.disabledBackground', width: '110px' }}>Модель</TableCell>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'action.disabledBackground', width: '280px' }}>Комплектація</TableCell>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'action.disabledBackground', width: '250px' }}>Двигун</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '20px' }}>Рік</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '40px' }}>Марка</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '110px' }}>Модель</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '280px' }}>Комплектація</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '250px' }}>Двигун</TableCell>
                         </TableRow>
                       </TableHead>
                       <TableBody>
@@ -3692,7 +3698,7 @@ const PartReferencesPage = () => {
                         ))}
                       </TableBody>
                     </Table>
-                  </Box>
+                  </TableContainer>
                 )}
                 
                 {compatibleCars.length === 0 && (

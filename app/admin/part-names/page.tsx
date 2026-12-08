@@ -443,7 +443,7 @@ const PartNamesPage = () => {
       params.append('page', pageNum.toString());
       params.append('limit', '1000'); // Великий ліміт для модальних вікон
       
-      const response = await fetch(`/api/groups?${params}`);
+      const response = await fetch(`/api/groups?${params}`, { cache: 'no-store' });
       const data = await response.json();
       
       // Сортуємо за sequenceNumber
@@ -479,7 +479,7 @@ const PartNamesPage = () => {
         params.append('category', categoryFilter);
       }
       
-      const response = await fetch(`/api/subgroups?${params}`);
+      const response = await fetch(`/api/subgroups?${params}`, { cache: 'no-store' });
       const data = await response.json();
       
       // Сортуємо за назвою (оскільки немає sequenceNumber)
@@ -516,6 +516,29 @@ const PartNamesPage = () => {
     fetchGroups(1, true);
     fetchSubgroups(1, true);
   }, []);
+
+  // Оновлюємо списки груп та підгруп при поверненні фокусу на вкладку
+  // (вони могли бути додані на /admin/groups чи /admin/subgroups в іншій вкладці)
+  useEffect(() => {
+    const refreshDirectories = () => {
+      if (open) {
+        fetchGroups(1, true);
+        fetchSubgroups(1, true);
+        fetchPartNames();
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshDirectories();
+      }
+    };
+    window.addEventListener('focus', refreshDirectories);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('focus', refreshDirectories);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [open, fetchPartNames]);
 
   // Завантаження дозволів користувача
   useEffect(() => {
@@ -1645,6 +1668,7 @@ const PartNamesPage = () => {
                 <Autocomplete
                   fullWidth
                   options={groupOptions}
+                  onOpen={() => fetchGroups(1, true)}
                   value={formData.group}
                   onChange={(event, newValue) => {
                     handleGroupChange(newValue || '');
@@ -1686,6 +1710,7 @@ const PartNamesPage = () => {
                 <Autocomplete
                   fullWidth
                   options={subgroupOptions}
+                  onOpen={() => fetchSubgroups(1, true)}
                   value={formData.category}
                   onChange={(event, newValue) => {
                     handleCategoryChange(newValue || '');

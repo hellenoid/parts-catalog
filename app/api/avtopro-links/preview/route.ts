@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import connect from '../../lib/mongodb';
 import { requireToolsPermission } from '../../lib/require-tools-permission';
 import {
   extractManufacturerFromAvtoproUrl,
   extractNameFromAvtoproUrl,
+  extractPartNumberFromAvtoproUrl,
   normalizeAvtoproUrl,
   resolveAvtoproPartDetails,
   resolveOePartName
@@ -13,19 +15,28 @@ export async function GET(request: NextRequest) {
   if (authError) return authError;
 
   try {
-    const { searchParams } = new URL(request.url);
-    const partNumber = searchParams.get('partNumber')?.trim() || '';
-    const url = normalizeAvtoproUrl(searchParams.get('url')?.trim() || '');
+    await connect();
 
-    if (!url) {
-      return NextResponse.json({ error: 'Вкажіть коректне посилання на avtopro.ua' }, { status: 400 });
+    const { searchParams } = new URL(request.url);
+    const providedPartNumber = searchParams.get('partNumber')?.trim() || '';
+    const url = normalizeAvtoproUrl(searchParams.get('url')?.trim() || '');
+    const extractedPartNumber = url ? extractPartNumberFromAvtoproUrl(url) : '';
+    const partNumber = providedPartNumber || extractedPartNumber;
+
+    if (!url && !partNumber) {
+      return NextResponse.json(
+        { error: 'Вкажіть номер на запчастині або посилання на avtopro.ua' },
+        { status: 400 }
+      );
     }
 
-    const slugManufacturer = extractManufacturerFromAvtoproUrl(url, partNumber);
-    const details = await resolveAvtoproPartDetails(partNumber, url);
+    const slugManufacturer = url ? extractManufacturerFromAvtoproUrl(url, partNumber) : '';
+    const details = url
+      ? await resolveAvtoproPartDetails(partNumber, url)
+      : { name: '', manufacturer: '' };
 
     // Only use URL-extracted name if it's not just the manufacturer
-    const urlExtractedName = extractNameFromAvtoproUrl(url, partNumber);
+    const urlExtractedName = url ? extractNameFromAvtoproUrl(url, partNumber) : '';
     const manufacturerToCheck = details.manufacturer || slugManufacturer;
 
     // Common manufacturer names that should not be used as product names
@@ -49,11 +60,13 @@ export async function GET(request: NextRequest) {
 
     const isValidUrlName = urlExtractedName && !looksLikeManufacturer;
 
-    const name = details.name || (isValidUrlName ? urlExtractedName : '') || (partNumber ? await resolveOePartName(partNumber) : '');
+    // Назва першочергово береться з довідника part-references
+    const oeName = partNumber ? await resolveOePartName(partNumber) : '';
+    const name = oeName || details.name || (isValidUrlName ? urlExtractedName : '');
     const manufacturer = details.manufacturer || slugManufacturer;
 
     return NextResponse.json(
-      { name, manufacturer },
+      { name, manufacturer, partNumber },
       {
         headers: {
           'Cache-Control': 'no-store, no-cache, must-revalidate',

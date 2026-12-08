@@ -258,7 +258,7 @@ const GroupsPage = () => {
         setOpen(false);
         setEditingGroup(null);
         resetForm();
-        fetchGroups();
+        fetchGroups(1, true);
       } else {
         let errorMessage = 'Помилка збереження групи';
         try {
@@ -291,7 +291,7 @@ const GroupsPage = () => {
           
           if (response.ok) {
             showNotification('Групу видалено успішно', 'success');
-            fetchGroups();
+            fetchGroups(1, true);
           } else {
             throw new Error('Failed to delete');
           }
@@ -501,7 +501,7 @@ const GroupsPage = () => {
           });
           
           showNotification(`Імпортовано ${importedCategories.length} груп`, 'success');
-          fetchGroups();
+          fetchGroups(1, true);
         } else {
           throw new Error('Помилка імпорту');
         }
@@ -536,7 +536,7 @@ const GroupsPage = () => {
         
         if (response.ok) {
           showNotification(`База очищена. Експортовано ${groups.length} груп`, 'success');
-          fetchGroups();
+          fetchGroups(1, true);
         } else {
           throw new Error(data.error || 'Failed to cleanup');
         }
@@ -583,14 +583,14 @@ const GroupsPage = () => {
       await Promise.all(updatePromises);
       
       // Перезавантажуємо дані з сервера для синхронізації
-      await fetchGroups();
+      await fetchGroups(1, true);
       
       showNotification('Порядок груп оновлено!', 'success');
     } catch (error) {
       console.error('Error updating group order:', error);
       showNotification('Помилка оновлення порядку груп', 'error');
       // Повертаємо оригінальний порядок при помилці
-      fetchGroups();
+      fetchGroups(1, true);
     }
   };
 
