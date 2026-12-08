@@ -1374,6 +1374,21 @@ const PartReferencesPage = () => {
   };
 
   // Завантаження груп
+  // Дедуплікація назв з урахуванням регістру та зайвих пробілів
+  const dedupeNames = (names: Array<string | undefined | null>): string[] => {
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const raw of names) {
+      const name = (raw ?? '').replace(/\s+/g, ' ').trim();
+      const key = name.toLowerCase();
+      if (name && !seen.has(key)) {
+        seen.add(key);
+        result.push(name);
+      }
+    }
+    return result;
+  };
+
   const fetchGroups = async () => {
     try {
       const response = await fetch('/api/groups');
@@ -1381,7 +1396,9 @@ const PartReferencesPage = () => {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
       const data = await response.json();
-      const groupNames = data.groups?.map((group: any) => group.nameUA) || [];
+      const groupNames = dedupeNames(
+        ((data.groups ?? []) as Array<{ nameUA?: string }>).map(group => group.nameUA)
+      );
       setGroups(groupNames.sort());
     } catch (error) {
       console.error('Error fetching groups:', error);
@@ -1398,7 +1415,9 @@ const PartReferencesPage = () => {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
       const data = await response.json();
-      const subgroupNames = data.subgroups?.map((subgroup: any) => subgroup.nameUA) || [];
+      const subgroupNames = dedupeNames(
+        ((data.subgroups ?? []) as Array<{ nameUA?: string }>).map(subgroup => subgroup.nameUA)
+      );
       setSubgroups(subgroupNames.sort());
     } catch (error) {
       console.error('Error fetching subgroups:', error);
@@ -2799,26 +2818,9 @@ const PartReferencesPage = () => {
                       label="Група"
                     >
                       <MenuItem value="Всі групи">Всі групи</MenuItem>
-                      {groups.map(group => (
-                        <MenuItem key={group} value={group}>
+                      {groups.map((group, index) => (
+                        <MenuItem key={`${group}-${index}`} value={group}>
                           {group}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
-                </Grid>
-                <Grid item xs={12} md={3}>
-                  <FormControl fullWidth size="small">
-                    <InputLabel>Марка</InputLabel>
-                    <Select
-                      value={selectedBrand}
-                      onChange={(e) => setSelectedBrand(e.target.value)}
-                      label="Марка"
-                    >
-                      <MenuItem value="">Всі марки</MenuItem>
-                      {brands.map(brand => (
-                        <MenuItem key={brand} value={brand}>
-                          {brand}
                         </MenuItem>
                       ))}
                     </Select>
@@ -2833,9 +2835,26 @@ const PartReferencesPage = () => {
                       label="Підгрупа"
                     >
                       <MenuItem value="Всі підгрупи">Всі підгрупи</MenuItem>
-                      {subgroups.map(subgroup => (
-                        <MenuItem key={subgroup} value={subgroup}>
+                      {subgroups.map((subgroup, index) => (
+                        <MenuItem key={`${subgroup}-${index}`} value={subgroup}>
                           {subgroup}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12} md={3}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>Марка</InputLabel>
+                    <Select
+                      value={selectedBrand}
+                      onChange={(e) => setSelectedBrand(e.target.value)}
+                      label="Марка"
+                    >
+                      <MenuItem value="">Всі марки</MenuItem>
+                      {brands.map((brand, index) => (
+                        <MenuItem key={`${brand}-${index}`} value={brand}>
+                          {brand}
                         </MenuItem>
                       ))}
                     </Select>
