@@ -1203,15 +1203,14 @@ export async function POST(request: NextRequest) {
       // Якщо кількість переданих номерів дорівнює кількості всіх номерів відправника, це повна синхронізація
       isFullSync = numbersToSync.length === allSenderNumbers.length && 
                    numbersToSync.every(num => allSenderNumbers.includes(num));
-    } else if (sender.documentNumbers && sender.documentNumbers.length > 0) {
-      // Виключаємо номери зі списку excluded
+    } else {
+      // Базовий список — усі ЕН відправника мінус excluded
       const excluded = sender.excludedDocumentNumbers || [];
       const excludedSet = new Set(excluded);
+      const baseNumbers = (sender.documentNumbers || []).filter((num: string) => !excludedSet.has(num));
 
-      // Базовий список — усі ЕН відправника мінус excluded
-      const baseNumbers = sender.documentNumbers.filter((num: string) => !excludedSet.has(num));
-
-      // Активні (неархівовані) відправки цього відправника завжди синхронізуємо
+      // Активні (неархівовані) відправки цього відправника завжди синхронізуємо,
+      // навіть якщо їх номерів немає в sender.documentNumbers
       const activeShipments = await Shipment.find({
         senderId: sender._id,
         isArchived: { $ne: true },
@@ -1287,10 +1286,13 @@ export async function POST(request: NextRequest) {
 
           let trackingData = JSON.parse(trackingText);
 
-          // Rate limiting — чекаємо і повторюємо батч
-          if (!trackingData.success && trackingData.errorCodes?.includes('20000401501')) {
+          // Rate limiting — повторюємо батч до 3 разів із зростаючою паузою
+          for (let attempt = 0; attempt < 3; attempt++) {
+            if (trackingData.success || !trackingData.errorCodes?.includes('20000401501')) {
+              break;
+            }
             const waitTime = trackingData.info?.find((i: string) => i.includes('after'))?.match(/(\d+)\s*seconds?/i)?.[1] || '2';
-            const waitSeconds = parseInt(waitTime) + 1;
+            const waitSeconds = parseInt(waitTime) + 1 + attempt;
             await new Promise(resolve => setTimeout(resolve, waitSeconds * 1000));
 
             trackingRes = await fetch('https://api.novaposhta.ua/v2.0/json/', {

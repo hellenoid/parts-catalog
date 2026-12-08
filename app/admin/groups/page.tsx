@@ -581,10 +581,7 @@ const GroupsPage = () => {
       );
 
       await Promise.all(updatePromises);
-      
-      // Перезавантажуємо дані з сервера для синхронізації
-      await fetchGroups(1, true);
-      
+
       showNotification('Порядок груп оновлено!', 'success');
     } catch (error) {
       console.error('Error updating group order:', error);

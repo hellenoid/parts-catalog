@@ -3680,7 +3680,7 @@ export default function ShipmentsPage() {
                       }
 
                       await new Promise(resolve => setTimeout(resolve, 500));
-                      await refreshLoadedShipmentsStatuses();
+                      await refreshLoadedShipmentsStatuses().catch(() => {});
 
                       setPage(0);
                       setHasMore(true);

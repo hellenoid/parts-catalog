@@ -530,9 +530,10 @@ const PartReferencesPage = () => {
       params.append('page', page.toString());
       params.append('limit', itemsPerPage.toString());
       if (searchTerm) params.append('search', searchTerm);
-      if (selectedCategory) params.append('category', selectedCategory);
+      // Поле group в БД = "Група", поле category = "Підгрупа"
+      if (selectedCategory) params.append('subgroup', selectedCategory);
       if (selectedBrand) params.append('brand', selectedBrand);
-      if (selectedSubgroup) params.append('subgroup', selectedSubgroup);
+      if (selectedSubgroup) params.append('category', selectedSubgroup);
       
       const response = await fetch(`/api/part-references?${params}`);
       
@@ -1399,10 +1400,12 @@ const PartReferencesPage = () => {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
       const data = await response.json();
-      const groupNames = dedupeNames(
-        ((data.groups ?? []) as Array<{ nameUA?: string }>).map(group => group.nameUA)
-      );
-      setGroups(groupNames.sort());
+      // Сортуємо за sequenceNumber - порядок як на сторінці /admin/groups
+      const sortedGroups = ((data.groups ?? []) as Array<{ nameUA?: string; sequenceNumber?: number }>)
+        .slice()
+        .sort((a, b) => (a.sequenceNumber ?? 0) - (b.sequenceNumber ?? 0));
+      const groupNames = dedupeNames(sortedGroups.map(group => group.nameUA));
+      setGroups(groupNames);
     } catch (error) {
       console.error('Error fetching groups:', error);
       // Встановлюємо порожній масив при помилці
@@ -2817,55 +2820,31 @@ const PartReferencesPage = () => {
                   />
                 </Grid>
                 <Grid item xs={12} md={3}>
-                  <FormControl fullWidth size="small">
-                    <InputLabel>Група</InputLabel>
-                    <Select
-                      value={selectedCategory}
-                      onChange={(e) => setSelectedCategory(e.target.value)}
-                      label="Група"
-                    >
-                      <MenuItem value="Всі групи">Всі групи</MenuItem>
-                      {groups.map((group, index) => (
-                        <MenuItem key={`${group}-${index}`} value={group}>
-                          {group}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
+                  <Autocomplete
+                    size="small"
+                    options={groups}
+                    value={selectedCategory || null}
+                    onChange={(_, newValue) => setSelectedCategory(newValue || '')}
+                    renderInput={(params) => <TextField {...params} label="Група" />}
+                  />
                 </Grid>
                 <Grid item xs={12} md={3}>
-                  <FormControl fullWidth size="small">
-                    <InputLabel>Підгрупа</InputLabel>
-                    <Select
-                      value={selectedSubgroup}
-                      onChange={(e) => setSelectedSubgroup(e.target.value)}
-                      label="Підгрупа"
-                    >
-                      <MenuItem value="Всі підгрупи">Всі підгрупи</MenuItem>
-                      {subgroups.map((subgroup, index) => (
-                        <MenuItem key={`${subgroup}-${index}`} value={subgroup}>
-                          {subgroup}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
+                  <Autocomplete
+                    size="small"
+                    options={subgroups}
+                    value={selectedSubgroup || null}
+                    onChange={(_, newValue) => setSelectedSubgroup(newValue || '')}
+                    renderInput={(params) => <TextField {...params} label="Підгрупа" />}
+                  />
                 </Grid>
                 <Grid item xs={12} md={3}>
-                  <FormControl fullWidth size="small">
-                    <InputLabel>Марка</InputLabel>
-                    <Select
-                      value={selectedBrand}
-                      onChange={(e) => setSelectedBrand(e.target.value)}
-                      label="Марка"
-                    >
-                      <MenuItem value="">Всі марки</MenuItem>
-                      {brands.map((brand, index) => (
-                        <MenuItem key={`${brand}-${index}`} value={brand}>
-                          {brand}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
+                  <Autocomplete
+                    size="small"
+                    options={brands}
+                    value={selectedBrand || null}
+                    onChange={(_, newValue) => setSelectedBrand(newValue || '')}
+                    renderInput={(params) => <TextField {...params} label="Марка" />}
+                  />
                 </Grid>
                 <Grid item xs={12} md={2}>
                   <Button
