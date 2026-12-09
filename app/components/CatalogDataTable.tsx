@@ -24,7 +24,7 @@ import {
   getCoreRowModel,
   useReactTable,
 } from '@tanstack/react-table';
-import type { Filters, FilterField, Part } from '../catalog/page';
+import type { Filters, FilterField, Part } from '../catalog/page-client';
 
 const ROW_HEIGHT = 56;
 const OVERSCAN = 10;

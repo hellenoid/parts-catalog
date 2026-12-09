@@ -7,7 +7,10 @@ import { headers } from 'next/headers';
 import './globals.css';
 
 export const metadata = {
-  title: 'Каталог AT',
+  title: {
+    template: '%s - Каталог AT',
+    default: 'Каталог AT',
+  },
   description: 'Каталог запчастин та автомобілів',
   manifest: '/manifest.webmanifest',
   appleWebApp: {

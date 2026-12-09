@@ -17,7 +17,7 @@ import {
 import { Close as CloseIcon, Search as SearchIcon } from '@mui/icons-material';
 import { useNotificationContext } from '../contexts/NotificationContext';
 import CatalogDataTable, { type CatalogColumn } from './CatalogDataTable';
-import type { Filters, Part } from '../catalog/page';
+import type { Filters, Part } from '../catalog/page-client';
 
 const REPORT_ITEMS_PER_PAGE = 50;
 
