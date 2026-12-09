@@ -1843,7 +1843,10 @@ function XmlExportConfigPage() {
                 control={
                   <Checkbox
                     checked={skipZeroPrice}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSkipZeroPrice(e.target.checked)}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                      setSkipZeroPrice(e.target.checked);
+                      if (e.target.checked) setSkipUnpricedOeDuplicates(false);
+                    }}
                     size="small"
                   />
                 }
@@ -1856,10 +1859,11 @@ function XmlExportConfigPage() {
                   <Checkbox
                     checked={skipUnpricedOeDuplicates}
                     onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSkipUnpricedOeDuplicates(e.target.checked)}
+                    disabled={skipZeroPrice}
                     size="small"
                   />
                 }
-                label="Пропускати товари без ціни, якщо за OE-номером є товар з ціною"
+                label="Пропускати товари з ціною 0, якщо за OE-номером є товар з ціною"
                 sx={{ display: 'flex', alignItems: 'center' }}
               />
             </Box>
