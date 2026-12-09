@@ -713,6 +713,14 @@ async function loadOePartsMapCached(
 
 
 
+/** Порядок як у /catalog: новіші товари першими (createdAt desc), при рівності — за _id. */
+function comparePartsByCreatedAtDesc(a: any, b: any): number {
+  const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+  const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+  if (bTime !== aTime) return bTime - aTime;
+  return String(b._id).localeCompare(String(a._id));
+}
+
 /** Швидка вибірка для прев'ю: останні N документів, потім той самий sort що в повному експорті. */
 async function fetchPartsLimited(
   db: Db,
@@ -732,12 +740,7 @@ async function fetchPartsLimited(
   );
   throwIfAborted(signal);
 
-  docs.sort((a, b) => {
-    const aNum = parseInt(String(a.itemNumber || a.catalogNumber || '0'), 10) || 0;
-    const bNum = parseInt(String(b.itemNumber || b.catalogNumber || '0'), 10) || 0;
-    if (bNum !== aNum) return bNum - aNum;
-    return String(b._id).localeCompare(String(a._id));
-  });
+  docs.sort(comparePartsByCreatedAtDesc);
 
   let result = docs.slice(0, limit);
   if (config.onlyInStock) {
@@ -821,13 +824,8 @@ async function fetchPartsParallel(
 
   throwIfAborted(signal);
   const parts = batches.flat();
-  // Нові товари зверху (як у старому експорті / зручно перевіряти)
-  parts.sort((a, b) => {
-    const aNum = parseInt(String(a.itemNumber || a.catalogNumber || '0'), 10) || 0;
-    const bNum = parseInt(String(b.itemNumber || b.catalogNumber || '0'), 10) || 0;
-    if (bNum !== aNum) return bNum - aNum;
-    return String(b._id).localeCompare(String(a._id));
-  });
+  // Нові товари зверху — той самий порядок, що в /catalog (createdAt desc)
+  parts.sort(comparePartsByCreatedAtDesc);
   return parts;
 }
 
@@ -1263,6 +1261,7 @@ export async function generateXmlExport(
 
     projection.itemNumber = 1;
     projection.catalogNumber = 1;
+    projection.createdAt = 1;
 
     const previewLimit = limit && limit > 0 && limit <= 2000 ? limit : null;
 

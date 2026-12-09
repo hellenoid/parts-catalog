@@ -95,13 +95,15 @@ export async function generateXmlStream(
 
       console.log(`[xml-stream] Starting generation for ${totalItems} items, OE map size: ${oePartsMap.size}`);
 
-      // Створюємо курсор для streaming без сортування (природний порядок MongoDB)
-      // Це запобігає помилкам пам'яті для великих каталогів
-      const cursor = db.collection(partsCollection).find(filter, {
-        projection,
-        batchSize: BATCH_SIZE,
-        maxTimeMS: 600000, // 10 хвилин максимальний час виконання курсора
-      });
+      // Сортування за createdAt (новіші першими) — той самий порядок, що в /catalog.
+      // Використовує індекс createdAt_-1, тому не потребує сортування в пам'яті.
+      const cursor = db.collection(partsCollection)
+        .find(filter, {
+          projection,
+          batchSize: BATCH_SIZE,
+          maxTimeMS: 600000, // 10 хвилин максимальний час виконання курсора
+        })
+        .sort({ createdAt: -1 });
 
       let processed = 0;
       let buffer = '';
