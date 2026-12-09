@@ -217,6 +217,7 @@ async function generateXmlForConfig(
       totalItems: metadata.totalItems,
       onlyInStock: config.onlyInStock || false,
       skipZeroPrice: config.skipZeroPrice || false,
+      skipUnpricedOeDuplicates: config.skipUnpricedOeDuplicates || false,
     });
 
     // 10 хвилин timeout для завантаження великих файлів

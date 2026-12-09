@@ -2,7 +2,12 @@ import type { Db, Document, FindCursor } from 'mongodb';
 import { ObjectId } from 'mongodb';
 import { Readable } from 'stream';
 import { connectToDatabase } from './mongodb';
-import type { FieldMapping, XmlExportConfigLike } from './xml-export-generator';
+import {
+  getPricedOeKeys,
+  isUnpricedOeDuplicate,
+  type FieldMapping,
+  type XmlExportConfigLike,
+} from './xml-export-generator';
 
 /**
  * Streaming XML Generator
@@ -58,6 +63,11 @@ export async function generateXmlStream(
   throwIfAborted(signal);
   const partsCollection = sample ? 'parts' : 'partreferences';
 
+  // Множина OE-номерів, для яких є товар з ціною — для пропуску безціночних дублікатів
+  const skipUnpricedOe = Boolean(config.skipUnpricedOeDuplicates);
+  const pricedOeKeys = skipUnpricedOe ? await getPricedOeKeys(db, partsCollection) : null;
+  throwIfAborted(signal);
+
   // Будуємо query фільтри
   const filter: Document = {};
   if (config.onlyInStock) {
@@ -111,6 +121,10 @@ export async function generateXmlStream(
 
       for await (const part of cursor) {
         throwIfAborted(signal);
+
+        if (pricedOeKeys && isUnpricedOeDuplicate(part, pricedOeKeys)) {
+          continue;
+        }
 
         // Генеруємо XML для одного товара
         const xmlChunk = renderPartXml(part, oePartsMap, fieldMappings, itemElement);

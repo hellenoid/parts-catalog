@@ -207,6 +207,7 @@ interface XmlExportConfig {
   fieldMappings: FieldMapping[];
   onlyInStock?: boolean; // Тільки товари в наявності (availability.free > 0)
   skipZeroPrice?: boolean; // Пропускати товари з ціною 0
+  skipUnpricedOeDuplicates?: boolean; // Пропускати товари без ціни, якщо за OE є товар з ціною
   createdAt?: string;
   updatedAt?: string;
   fromTemplate?: string; // ID шаблону, з якого створено конфігурацію
@@ -263,6 +264,7 @@ function XmlExportConfigPage() {
   const [fieldMappings, setFieldMappings] = useState<FieldMapping[]>([]);
   const [onlyInStock, setOnlyInStock] = useState(false);
   const [skipZeroPrice, setSkipZeroPrice] = useState(false);
+  const [skipUnpricedOeDuplicates, setSkipUnpricedOeDuplicates] = useState(false);
   const [showXmlPreview, setShowXmlPreview] = useState(false);
   
   // Посилання
@@ -567,6 +569,7 @@ function XmlExportConfigPage() {
       setFieldMappings(config.fieldMappings || []);
       setOnlyInStock(config.onlyInStock || false);
       setSkipZeroPrice(config.skipZeroPrice || false);
+      setSkipUnpricedOeDuplicates(config.skipUnpricedOeDuplicates || false);
     } else {
       setEditingConfig(null);
       setFromTemplateId(null);
@@ -577,6 +580,7 @@ function XmlExportConfigPage() {
       setFieldMappings([]);
       setOnlyInStock(false);
       setSkipZeroPrice(false);
+      setSkipUnpricedOeDuplicates(false);
     }
     setOpenDialog(true);
   };
@@ -592,6 +596,7 @@ function XmlExportConfigPage() {
     setFieldMappings([]);
     setOnlyInStock(false);
     setSkipZeroPrice(false);
+    setSkipUnpricedOeDuplicates(false);
   };
 
   const handleSaveConfig = async () => {
@@ -635,6 +640,7 @@ function XmlExportConfigPage() {
         fieldMappings,
         onlyInStock,
         skipZeroPrice,
+        skipUnpricedOeDuplicates,
         fromTemplate: fromTemplateId || undefined
       };
 
@@ -1842,6 +1848,18 @@ function XmlExportConfigPage() {
                   />
                 }
                 label="Пропускати товари з ціною 0"
+                sx={{ display: 'flex', alignItems: 'center' }}
+              />
+
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={skipUnpricedOeDuplicates}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSkipUnpricedOeDuplicates(e.target.checked)}
+                    size="small"
+                  />
+                }
+                label="Пропускати товари без ціни, якщо за OE-номером є товар з ціною"
                 sx={{ display: 'flex', alignItems: 'center' }}
               />
             </Box>

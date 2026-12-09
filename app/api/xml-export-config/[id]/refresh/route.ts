@@ -253,6 +253,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
         totalItems: metadata.totalItems,
         onlyInStock: config.onlyInStock || false,
         skipZeroPrice: config.skipZeroPrice || false,
+        skipUnpricedOeDuplicates: config.skipUnpricedOeDuplicates || false,
       });
       console.log(`[xml-refresh] Stored in Blob: ${stored.url}, size: ${stored.size} bytes`);
     } catch (error) {

@@ -34,6 +34,8 @@ export interface XmlExportConfigLike {
   fieldMappings?: FieldMapping[];
   onlyInStock?: boolean;
   skipZeroPrice?: boolean;
+  /** Пропускати товари з ціною 0, якщо за тим самим manufacturerNumber є товар з ціною */
+  skipUnpricedOeDuplicates?: boolean;
   updatedAt?: Date | string;
 }
 
@@ -713,6 +715,36 @@ async function loadOePartsMapCached(
 
 
 
+/** Нормалізація OE-номера для порівняння (тільки літери/цифри, uppercase). */
+export function normalizeOeNumber(value: unknown): string {
+  return typeof value === 'string' ? value.replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '';
+}
+
+/**
+ * Множина нормалізованих manufacturerNumber, для яких існує хоч один товар з ціною > 0.
+ * Використовується для пропуску безціночних дублікатів за OE.
+ */
+export async function getPricedOeKeys(db: Db, collectionName: string): Promise<Set<string>> {
+  const values = await db.collection(collectionName).distinct('manufacturerNumber', {
+    price: { $gt: 0 },
+    manufacturerNumber: { $exists: true, $nin: [null, ''] },
+  });
+  const keys = new Set<string>();
+  for (const value of values) {
+    const key = normalizeOeNumber(value);
+    if (key) keys.add(key);
+  }
+  return keys;
+}
+
+/** true, якщо товар без ціни і його OE вже представлений товаром з ціною. */
+export function isUnpricedOeDuplicate(part: any, pricedOeKeys: Set<string>): boolean {
+  if (!pricedOeKeys.size) return false;
+  if ((part?.price ?? 0) > 0) return false;
+  const key = normalizeOeNumber(part?.manufacturerNumber ?? part?.normalizedManufacturerNumber);
+  return !!key && pricedOeKeys.has(key);
+}
+
 /** Порядок як у /catalog: новіші товари першими (createdAt desc), при рівності — за _id. */
 function comparePartsByCreatedAtDesc(a: any, b: any): number {
   const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
@@ -749,6 +781,10 @@ async function fetchPartsLimited(
   if (config.skipZeroPrice) {
     result = result.filter((part) => part.price > 0);
   }
+  if (config.skipUnpricedOeDuplicates) {
+    const pricedOeKeys = await getPricedOeKeys(db, collectionName);
+    result = result.filter((part) => !isUnpricedOeDuplicate(part, pricedOeKeys));
+  }
   return result;
 }
 
@@ -775,6 +811,7 @@ async function fetchPartsParallel(
   projection: Document,
   onlyInStock: boolean = false,
   skipZeroPrice: boolean = false,
+  skipUnpricedOeDuplicates: boolean = false,
   signal?: AbortSignal
 ): Promise<any[]> {
   throwIfAborted(signal);
@@ -823,7 +860,11 @@ async function fetchPartsParallel(
   }
 
   throwIfAborted(signal);
-  const parts = batches.flat();
+  let parts = batches.flat();
+  if (skipUnpricedOeDuplicates) {
+    const pricedOeKeys = await getPricedOeKeys(db, collectionName);
+    parts = parts.filter((part) => !isUnpricedOeDuplicate(part, pricedOeKeys));
+  }
   // Нові товари зверху — той самий порядок, що в /catalog (createdAt desc)
   parts.sort(comparePartsByCreatedAtDesc);
   return parts;
@@ -877,6 +918,7 @@ export function buildCacheKey(config: XmlExportConfigLike): string {
     fieldMappings: config.fieldMappings,
     onlyInStock: config.onlyInStock || false,
     skipZeroPrice: config.skipZeroPrice || false,
+    skipUnpricedOeDuplicates: config.skipUnpricedOeDuplicates || false,
   });
   const key = createHash('sha1').update(payload).digest('hex');
   console.log(`[cache-key] config=${configId} updatedAt=${updated} key=${key.slice(0, 8)}...`);
@@ -1292,6 +1334,7 @@ export async function generateXmlExport(
         projection,
         config.onlyInStock || false,
         config.skipZeroPrice || false,
+        config.skipUnpricedOeDuplicates || false,
         signal
       );
       throwIfAborted(signal);

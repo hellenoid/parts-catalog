@@ -357,6 +357,7 @@ async function runGenerationInBackground(
           totalItems: metadata.totalItems,
           onlyInStock: config.onlyInStock || false,
           skipZeroPrice: config.skipZeroPrice || false,
+          skipUnpricedOeDuplicates: config.skipUnpricedOeDuplicates || false,
         });
         const configDuration = Date.now() - configStartTime;
         console.log(`[xml-feed-gen-manual-bg] Generated ${configName}: ${stored.size} bytes, ${metadata.totalItems} items, duration: ${configDuration}ms, url: ${stored.url}`);

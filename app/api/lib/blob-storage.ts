@@ -36,6 +36,7 @@ export interface BlobMetadata {
   size: number;
   onlyInStock?: boolean;
   skipZeroPrice?: boolean;
+  skipUnpricedOeDuplicates?: boolean;
 }
 
 export interface StoredXmlFile {
@@ -69,7 +70,7 @@ export async function storeXmlFile(
   configId: string,
   configName: string,
   xmlContent: string | Readable,
-  metadata: Partial<BlobMetadata> & { onlyInStock?: boolean; skipZeroPrice?: boolean }
+  metadata: Partial<BlobMetadata> & { onlyInStock?: boolean; skipZeroPrice?: boolean; skipUnpricedOeDuplicates?: boolean }
 ): Promise<StoredXmlFile> {
   const pathname = getBlobPathname(configId, configName);
 
@@ -82,6 +83,7 @@ export async function storeXmlFile(
     size: typeof xmlContent === 'string' ? Buffer.byteLength(xmlContent) : 0,
     onlyInStock: metadata.onlyInStock || false,
     skipZeroPrice: metadata.skipZeroPrice || false,
+    skipUnpricedOeDuplicates: metadata.skipUnpricedOeDuplicates || false,
     ...metadata,
   };
 

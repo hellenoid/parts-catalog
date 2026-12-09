@@ -102,6 +102,7 @@ async function generateXmlOnDemand(db: any, configId: string, configName: string
       totalItems: metadata.totalItems,
       onlyInStock: config.onlyInStock || false,
       skipZeroPrice: config.skipZeroPrice || false,
+      skipUnpricedOeDuplicates: config.skipUnpricedOeDuplicates || false,
     });
 
     const jobDuration = Date.now() - jobStartTime;
@@ -306,10 +307,14 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
     // Перевіряємо, чи збігаються налаштування фільтрів
     const configOnlyInStock = Boolean(config.onlyInStock);
     const configSkipZeroPrice = Boolean(config.skipZeroPrice);
+    const configSkipUnpricedOe = Boolean(config.skipUnpricedOeDuplicates);
     const metadataOnlyInStock = Boolean(blobResult.metadata.onlyInStock);
     const metadataSkipZeroPrice = Boolean(blobResult.metadata.skipZeroPrice);
+    const metadataSkipUnpricedOe = Boolean(blobResult.metadata.skipUnpricedOeDuplicates);
 
-    const filtersChanged = configOnlyInStock !== metadataOnlyInStock || configSkipZeroPrice !== metadataSkipZeroPrice;
+    const filtersChanged = configOnlyInStock !== metadataOnlyInStock
+      || configSkipZeroPrice !== metadataSkipZeroPrice
+      || configSkipUnpricedOe !== metadataSkipUnpricedOe;
 
     console.log(`[public-feed] Filter comparison: configOnlyInStock=${configOnlyInStock}, metadataOnlyInStock=${metadataOnlyInStock}, configSkipZeroPrice=${configSkipZeroPrice}, metadataSkipZeroPrice=${metadataSkipZeroPrice}, filtersChanged=${filtersChanged}`);
 
