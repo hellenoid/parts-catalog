@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../lib/mongodb';
 import BrandModel from '../models/BrandModel';
+import { getRequestAuthor } from '../lib/report-author';
 
 export async function GET(request: NextRequest) {
   try {
@@ -99,7 +100,7 @@ export async function POST(request: NextRequest) {
       body.sequenceNumber = maxOrder ? maxOrder.sequenceNumber + 1 : 1;
     }
     
-    const brandModel = new BrandModel(body);
+    const brandModel = new BrandModel({ ...body, ...(await getRequestAuthor(request)) });
     await brandModel.save();
     
     return NextResponse.json(brandModel, { status: 201 });

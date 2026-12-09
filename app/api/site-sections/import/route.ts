@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import SiteSection from '../../models/SiteSection';
+import { getRequestAuthor } from '../../lib/report-author';
 
 export async function POST(request: NextRequest) {
   try {
     await connect();
     
     const { siteSections } = await request.json();
+    const author = await getRequestAuthor(request);
     
     if (!siteSections || !Array.isArray(siteSections)) {
       return NextResponse.json({ error: 'Невірний формат даних' }, { status: 400 });
@@ -32,7 +34,7 @@ export async function POST(request: NextRequest) {
           successCount++;
         } else {
           // Створюємо новий запис
-          const newSiteSection = new SiteSection(siteSectionData);
+          const newSiteSection = new SiteSection({ ...siteSectionData, ...author });
           await newSiteSection.save();
           successCount++;
         }

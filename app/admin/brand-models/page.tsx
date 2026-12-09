@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { parseCSVLineSmart } from '../../lib/csv-parser';
 import { useNotificationContext } from '../../contexts/NotificationContext';
@@ -38,7 +38,8 @@ import {
   Card,
   CardContent,
   LinearProgress,
-  Tooltip
+  Tooltip,
+  Skeleton,
 } from '@mui/material';
 import {
   Add as AddIcon,
@@ -61,6 +62,8 @@ import {
   CalendarToday as CalendarIcon,
   Folder as FolderIcon
 } from '@mui/icons-material';
+import ReportDialog from '../../components/ReportDialog';
+import type { CatalogColumn } from '../../components/CatalogDataTable';
 
 interface BrandModel {
   _id: string;
@@ -70,6 +73,8 @@ interface BrandModel {
   description?: string;
   isActive: boolean;
   sequenceNumber: number;
+  createdBy?: string;
+  createdByName?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -82,6 +87,41 @@ const BrandModelsPage = () => {
   
   const router = useRouter();
   const { showNotification } = useNotificationContext();
+
+  // Стан та колонки для діалогу звіту (ReportDialog)
+  const [reportDialog, setReportDialog] = useState(false);
+
+  const reportColumns = useMemo<CatalogColumn[]>(() => [
+    { field: 'createdAt', label: 'Дата', minWidth: 150 },
+    { field: 'name', label: 'Назва', minWidth: 200 },
+    { field: 'type', label: 'Тип', minWidth: 120 },
+    { field: 'createdByName', label: 'Хто вніс', minWidth: 120 },
+  ], []);
+
+  const renderReportCell = useCallback((
+    item: BrandModel | null,
+    column: CatalogColumn,
+  ) => {
+    if (!item) return <Skeleton animation="wave" />;
+    switch (column.field) {
+      case 'createdAt':
+        return (
+          <Typography variant="body2">
+            {item.createdAt ? new Date(item.createdAt).toLocaleString('uk-UA') : '-'}
+          </Typography>
+        );
+      case 'createdByName':
+        return <Typography variant="body2">{item.createdByName || 'Невідомо'}</Typography>;
+      case 'name':
+        return <Typography variant="body2">{item.name || '-'}</Typography>;
+      case 'type':
+        return <Typography variant="body2">{item.type === 'brand' ? 'Марка' : 'Модель'}</Typography>;
+      default:
+        return null;
+    }
+  }, []);
+
+
   const [userPermissions, setUserPermissions] = useState<any>(null);
   const [permissionsLoading, setPermissionsLoading] = useState(true);
   const [brandModels, setBrandModels] = useState<BrandModel[]>([]);
@@ -796,6 +836,24 @@ const BrandModelsPage = () => {
               gap: 1,
               justifyContent: 'flex-end'
             }}>
+              <Tooltip title="Звіт">
+                <IconButton
+                  sx={{
+                    backgroundColor: 'info.main',
+                    color: 'white',
+                    '&:hover': {
+                      backgroundColor: 'info.dark',
+                      transform: 'scale(1.05)'
+                    },
+                    transition: 'all 0.2s ease-in-out',
+                    width: 48,
+                    height: 48
+                  }}
+                  onClick={() => setReportDialog(true)}
+                >
+                  <ListAltIcon />
+                </IconButton>
+              </Tooltip>
               <IconButton
                 sx={{ 
                   backgroundColor: 'error.main',
@@ -1177,6 +1235,19 @@ const BrandModelsPage = () => {
               </Button>
             </DialogActions>
           </Dialog>
+        {/* Діалог звіту */}
+        <ReportDialog
+          open={reportDialog}
+          onClose={() => setReportDialog(false)}
+          apiPath="/api/brand-models/report"
+          title="Звіт по марках та моделях"
+          summaryLabel="Всього внесено записів"
+          columns={reportColumns}
+          renderCell={renderReportCell}
+          searchPlaceholder="Пошук (назва)"
+          columnWidthsStorageKey="brandModelsReportColumnWidths"
+        />
+
         </Box>
       </Container>
     </>

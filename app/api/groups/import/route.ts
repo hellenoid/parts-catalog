@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import Group from '../../models/Group';
+import { getRequestAuthor } from '../../lib/report-author';
 
 export async function POST(request: NextRequest) {
   try {
@@ -8,6 +9,7 @@ export async function POST(request: NextRequest) {
     
     const body = await request.json();
     const { groups } = body;
+    const author = await getRequestAuthor(request);
     
     if (!groups || !Array.isArray(groups)) {
       return NextResponse.json(
@@ -35,7 +37,7 @@ export async function POST(request: NextRequest) {
           continue;
         }
         
-        const group = new Group(groupData);
+        const group = new Group({ ...groupData, ...author });
         await group.save();
         
         importedCount++;

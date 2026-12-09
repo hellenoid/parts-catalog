@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import Subgroup from '../models/Subgroup';
+import { getRequestAuthor } from '../lib/report-author';
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
@@ -104,7 +105,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
     
-    const subgroup = new Subgroup(body);
+    const subgroup = new Subgroup({ ...body, ...(await getRequestAuthor(request)) });
     await subgroup.save();
     
     return NextResponse.json(subgroup, { status: 201 });

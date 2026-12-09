@@ -13,6 +13,7 @@ import CompatibleCarsModal, { CompatibleCar } from '../../../components/Compatib
 import ImageModal from '../../../components/ImageModal';
 import ToolGuard from '../../components/ToolGuard';
 import CatalogDataTable, { type CatalogColumn } from '../../components/CatalogDataTable';
+import ReportDialog from '../../components/ReportDialog';
 import type { Filters, Part } from '../../catalog/page';
 
 // Динамічний імпорт HTML редактора
@@ -201,19 +202,6 @@ const PartReferencesPage = () => {
 
   // Стан для діалогу звіту по внесених номерах
   const [reportDialog, setReportDialog] = useState(false);
-  const [reportLoading, setReportLoading] = useState(false);
-  const [reportItems, setReportItems] = useState<(ReportItem | null)[]>([]);
-  const [reportTotal, setReportTotal] = useState(0);
-  const [reportSummaryTotal, setReportSummaryTotal] = useState(0);
-  const [reportByUser, setReportByUser] = useState<Array<{ userId: string; userName: string; count: number }>>([]);
-  const [reportUserFilter, setReportUserFilter] = useState('');
-  const [reportDateFrom, setReportDateFrom] = useState('');
-  const [reportDateTo, setReportDateTo] = useState('');
-  const [reportSearch, setReportSearch] = useState('');
-  const [reportSearchApplied, setReportSearchApplied] = useState('');
-  const reportScrollRef = useRef<HTMLDivElement | null>(null);
-  const reportLoadedPagesRef = useRef<Set<number>>(new Set());
-  const reportSeqRef = useRef(0);
   const [partNumberCheck, setPartNumberCheck] = useState<{
     status: 'idle' | 'checking' | 'exists' | 'free';
     message: string;
@@ -381,6 +369,7 @@ const PartReferencesPage = () => {
     editingPart?._id || 'new',
     {
       maxImages: 5,
+      currentImages: formData.images,
       onImagesChange: (newImages) => {
         setFormData(prev => ({ ...prev, images: newImages }));
       }
@@ -1287,15 +1276,7 @@ const PartReferencesPage = () => {
     handleRowClick(part as unknown as PartReference);
   }, [handleRowClick]);
 
-  // Колонки та рендер комірок для діалогу звіту
-  // Опції фільтра "Хто вніс" (userId '' → 'none' для записів без автора)
-  const reportUserOptions = useMemo(() =>
-    reportByUser.map(u => ({
-      userId: u.userId || 'none',
-      label: `${u.userName} (${u.count})`
-    })),
-  [reportByUser]);
-
+  // Колонки та рендер комірок для діалогу звіту (ReportDialog)
   const reportColumns = useMemo<CatalogColumn[]>(() => [
     { field: 'createdAt', label: 'Дата', minWidth: 150 },
     { field: 'partNumber', label: 'Номер', minWidth: 130 },
@@ -1304,10 +1285,9 @@ const PartReferencesPage = () => {
   ], []);
 
   const renderReportCell = useCallback((
-    part: Part | null,
+    item: ReportItem | null,
     column: CatalogColumn,
   ) => {
-    const item = part as unknown as ReportItem | null;
     if (!item) return <Skeleton animation="wave" />;
 
     switch (column.field) {
@@ -1354,104 +1334,6 @@ const PartReferencesPage = () => {
       console.error('Error fetching part names directory:', error);
     }
   };
-
-  // Розмір сторінки для лінивої пагінації звіту (як у /catalog)
-  const reportItemsPerPage = 50;
-
-  // Завантаження однієї сторінки звіту та злиття у sparse-масив для віртуалізації
-  const fetchReportPage = useCallback(async (page: number) => {
-    const seq = reportSeqRef.current;
-    const params = new URLSearchParams({
-      page: page.toString(),
-      limit: reportItemsPerPage.toString()
-    });
-    if (reportUserFilter) params.append('userId', reportUserFilter);
-    if (reportDateFrom) params.append('dateFrom', reportDateFrom);
-    if (reportDateTo) params.append('dateTo', reportDateTo);
-    if (reportSearchApplied) params.append('search', reportSearchApplied);
-
-    const response = await fetch(`/api/part-references/report?${params}`, { cache: 'no-store' });
-    if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
-    }
-    const data = await response.json();
-
-    // Ігноруємо застарілу відповідь, якщо фільтри вже змінилися
-    if (seq !== reportSeqRef.current) return;
-
-    setReportSummaryTotal(data.summaryTotal || 0);
-    setReportByUser(data.byUser || []);
-
-    const items: ReportItem[] = data.items || [];
-    const total: number = data.totalCount || 0;
-    const startIndex = page * reportItemsPerPage;
-
-    setReportItems(prev => {
-      const rows: (ReportItem | null)[] = new Array(total).fill(null);
-      const copyLength = Math.min(prev.length, total);
-      for (let i = 0; i < copyLength; i++) {
-        rows[i] = prev[i];
-      }
-      items.forEach((item, idx) => {
-        const rowIndex = startIndex + idx;
-        if (rowIndex < total) {
-          rows[rowIndex] = item;
-        }
-      });
-      return rows;
-    });
-    setReportTotal(total);
-  }, [reportUserFilter, reportDateFrom, reportDateTo, reportSearchApplied]);
-
-  // Скидання звіту та завантаження першої сторінки при відкритті/зміні фільтрів
-  const resetReport = useCallback(() => {
-    reportSeqRef.current += 1;
-    reportLoadedPagesRef.current.clear();
-    setReportItems([]);
-    setReportTotal(0);
-    setReportSummaryTotal(0);
-    setReportByUser([]);
-    setReportLoading(true);
-    reportLoadedPagesRef.current.add(0);
-    fetchReportPage(0)
-      .catch((error) => {
-        console.error('Error fetching report:', error);
-        reportLoadedPagesRef.current.delete(0);
-        showNotification('Помилка завантаження звіту', 'error');
-      })
-      .finally(() => {
-        setReportLoading(false);
-      });
-  }, [fetchReportPage, showNotification]);
-
-  // Довантаження сторінок при скролі віртуальної таблиці
-  const handleReportVisibleRange = useCallback((startIndex: number, stopIndex: number) => {
-    const startPage = Math.floor(startIndex / reportItemsPerPage);
-    const stopPage = Math.floor(stopIndex / reportItemsPerPage);
-    for (let p = Math.max(0, startPage - 1); p <= Math.min(stopPage + 1, Math.floor(reportTotal / reportItemsPerPage)); p++) {
-      if (!reportLoadedPagesRef.current.has(p)) {
-        reportLoadedPagesRef.current.add(p);
-        fetchReportPage(p).catch(() => {
-          reportLoadedPagesRef.current.delete(p);
-        });
-      }
-    }
-  }, [fetchReportPage, reportTotal]);
-
-  // Debounce для текстового пошуку у звіті
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setReportSearchApplied(reportSearch.trim());
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [reportSearch]);
-
-  // Завантажуємо звіт при відкритті діалогу та зміні фільтрів
-  useEffect(() => {
-    if (reportDialog) {
-      resetReport();
-    }
-  }, [reportDialog, resetReport]);
 
   // Завантаження марок та моделей
   const fetchBrandModels = async () => {
@@ -3445,10 +3327,10 @@ const PartReferencesPage = () => {
                       <TableHead>
                         <TableRow>
                           <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '20px' }}>Рік</TableCell>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '40px' }}>Марка</TableCell>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '110px' }}>Модель</TableCell>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '280px' }}>Комплектація</TableCell>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '250px' }}>Двигун</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '130px' }}>Марка</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '140px' }}>Модель</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '180px' }}>Комплектація</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '230px' }}>Двигун</TableCell>
                         </TableRow>
                       </TableHead>
                       <TableBody>
@@ -3462,10 +3344,10 @@ const PartReferencesPage = () => {
                             }}
                           >
                             <TableCell sx={{ py: 1 }}>{car.year}</TableCell>
-                            <TableCell sx={{ py: 1 }}>{car.make}</TableCell>
-                            <TableCell sx={{ py: 1 }}>{car.model}</TableCell>
-                            <TableCell sx={{ py: 1 }}>{car.trim || '-'}</TableCell>
-                            <TableCell sx={{ py: 1 }}>{car.engine || '-'}</TableCell>
+                            <TableCell sx={{ py: 1, wordBreak: 'break-word' }} title={car.make}>{car.make}</TableCell>
+                            <TableCell sx={{ py: 1, wordBreak: 'break-word' }} title={car.model}>{car.model}</TableCell>
+                            <TableCell sx={{ py: 1, wordBreak: 'break-word' }} title={car.trim || ''}>{car.trim || '-'}</TableCell>
+                            <TableCell sx={{ py: 1, wordBreak: 'break-word' }} title={car.engine || ''}>{car.engine || '-'}</TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -3663,7 +3545,7 @@ const PartReferencesPage = () => {
               onClick={handleSave} 
               variant="contained" 
               startIcon={saving ? <CircularProgress size={20} color="inherit" /> : <SaveIcon />}
-              disabled={saving}
+              disabled={saving || uploading}
             >
               {saving ? 'Збереження...' : 'Зберегти'}
             </Button>
@@ -4754,119 +4636,17 @@ const PartReferencesPage = () => {
         </Dialog>
 
         {/* Діалог звіту по внесених номерах */}
-        <Dialog
+        <ReportDialog
           open={reportDialog}
           onClose={() => setReportDialog(false)}
-          maxWidth="lg"
-          fullWidth
-        >
-          <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            Звіт по внесених номерах
-            <IconButton onClick={() => setReportDialog(false)} size="small" sx={{ color: 'text.secondary' }}>
-              <CloseIcon />
-            </IconButton>
-          </DialogTitle>
-          <DialogContent>
-            {/* Зведення */}
-            <Box sx={{ mb: 2 }}>
-              <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
-                Всього внесено номерів: <strong>{reportSummaryTotal}</strong>
-              </Typography>
-            </Box>
-
-            {/* Фільтри звіту */}
-            <Grid container spacing={2} sx={{ mb: 2 }} alignItems="center">
-              <Grid item xs={12} md={2}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  type="date"
-                  label="Дата від"
-                  value={reportDateFrom}
-                  onChange={(e) => setReportDateFrom(e.target.value)}
-                  InputLabelProps={{ shrink: true }}
-                />
-              </Grid>
-              <Grid item xs={12} md={2}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  type="date"
-                  label="Дата до"
-                  value={reportDateTo}
-                  onChange={(e) => setReportDateTo(e.target.value)}
-                  InputLabelProps={{ shrink: true }}
-                />
-              </Grid>
-              <Grid item xs={12} md={3}>
-                <Autocomplete
-                  size="small"
-                  options={reportUserOptions}
-                  getOptionLabel={(option) => option.label}
-                  isOptionEqualToValue={(option, value) => option.userId === value.userId}
-                  value={reportUserOptions.find(o => o.userId === reportUserFilter) || null}
-                  onChange={(_, newValue) => setReportUserFilter(newValue?.userId || '')}
-                  renderInput={(params) => <TextField {...params} label="Хто вніс" />}
-                />
-              </Grid>
-              <Grid item xs={12} md={3}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  label="Пошук (номер або назва)"
-                  value={reportSearch}
-                  onChange={(e) => setReportSearch(e.target.value)}
-                  InputProps={{
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <SearchIcon />
-                      </InputAdornment>
-                    ),
-                  }}
-                />
-              </Grid>
-              <Grid item xs={12} md={2}>
-                <Button
-                  variant="outlined"
-                  size="small"
-                  fullWidth
-                  onClick={() => {
-                    setReportUserFilter('');
-                    setReportDateFrom('');
-                    setReportDateTo('');
-                    setReportSearch('');
-                  }}
-                >
-                  Скинути
-                </Button>
-              </Grid>
-            </Grid>
-
-            {/* Таблиця звіту (віртуалізація як у /catalog) */}
-            <CatalogDataTable
-              parts={reportItems as unknown as Part[]}
-              totalCount={reportTotal}
-              isLoading={reportLoading}
-              page={0}
-              columns={reportColumns}
-              isEditMode={false}
-              filters={emptyCatalogFilters}
-              activeFilter={null}
-              setActiveFilter={() => {}}
-              setActiveCell={() => {}}
-              activeCell={null}
-              renderFilterComponent={() => <></>}
-              renderCell={renderReportCell}
-              handleRowClick={() => {}}
-              onVisibleRangeChange={handleReportVisibleRange}
-              scrollContainerRef={reportScrollRef}
-              height="55vh"
-              columnWidthsStorageKey="partReferencesReportColumnWidths"
-              enableColumnResizing={false}
-              showFilters={false}
-            />
-          </DialogContent>
-        </Dialog>
+          apiPath="/api/part-references/report"
+          title="Звіт по внесених номерах"
+          summaryLabel="Всього внесено номерів"
+          columns={reportColumns}
+          renderCell={renderReportCell}
+          searchPlaceholder="Пошук (номер або назва)"
+          columnWidthsStorageKey="partReferencesReportColumnWidths"
+        />
       </Container>
     </Box>
   );

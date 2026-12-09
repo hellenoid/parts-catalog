@@ -1,7 +1,7 @@
 ﻿'use client';
 import ToolsQuickNav from '../../components/ToolsQuickNav';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNotificationContext } from '../../contexts/NotificationContext';
 import ToolGuard from '../../components/ToolGuard';
 import { parseCSVLineSmart } from '../../lib/csv-parser';
@@ -33,7 +33,8 @@ import {
   Toolbar,
   LinearProgress,
   Card,
-  CardContent
+  CardContent,
+  Skeleton,
 } from '@mui/material';
 import { ADMIN_PAGE_CONFIG } from '../../lib/admin-page-config';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
@@ -58,6 +59,8 @@ import {
   CalendarToday as CalendarIcon,
   Folder as FolderIcon
 } from '@mui/icons-material';
+import ReportDialog from '../../components/ReportDialog';
+import type { CatalogColumn } from '../../components/CatalogDataTable';
 
 interface Group {
   _id: string;
@@ -66,6 +69,8 @@ interface Group {
   description: string;
   descriptionHTML?: string;
   sequenceNumber: number;
+  createdBy?: string;
+  createdByName?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -77,6 +82,41 @@ const GroupsPage = () => {
   }, []);
   
   const { showNotification } = useNotificationContext();
+
+  // Стан та колонки для діалогу звіту (ReportDialog)
+  const [reportDialog, setReportDialog] = useState(false);
+
+  const reportColumns = useMemo<CatalogColumn[]>(() => [
+    { field: 'createdAt', label: 'Дата', minWidth: 150 },
+    { field: 'nameUA', label: 'Назва UA', minWidth: 200 },
+    { field: 'nameRU', label: 'Назва RU', minWidth: 200 },
+    { field: 'createdByName', label: 'Хто вніс', minWidth: 120 },
+  ], []);
+
+  const renderReportCell = useCallback((
+    item: Group | null,
+    column: CatalogColumn,
+  ) => {
+    if (!item) return <Skeleton animation="wave" />;
+    switch (column.field) {
+      case 'createdAt':
+        return (
+          <Typography variant="body2">
+            {item.createdAt ? new Date(item.createdAt).toLocaleString('uk-UA') : '-'}
+          </Typography>
+        );
+      case 'createdByName':
+        return <Typography variant="body2">{item.createdByName || 'Невідомо'}</Typography>;
+      case 'nameUA':
+        return <Typography variant="body2">{item.nameUA || '-'}</Typography>;
+      case 'nameRU':
+        return <Typography variant="body2">{item.nameRU || '-'}</Typography>;
+      default:
+        return null;
+    }
+  }, []);
+
+
   const [groups, setGroups] = useState<Group[]>([]);
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -612,6 +652,24 @@ const GroupsPage = () => {
             gap: 1,
             justifyContent: 'flex-end'
           }}>
+            <Tooltip title="Звіт">
+              <IconButton
+                sx={{
+                  backgroundColor: 'info.main',
+                  color: 'white',
+                  '&:hover': {
+                    backgroundColor: 'info.dark',
+                    transform: 'scale(1.05)'
+                  },
+                  transition: 'all 0.2s ease-in-out',
+                  width: 48,
+                  height: 48
+                }}
+                onClick={() => setReportDialog(true)}
+              >
+                <ListAltIcon />
+              </IconButton>
+            </Tooltip>
             <IconButton
               sx={{ 
                 backgroundColor: 'error.main',
@@ -1145,6 +1203,19 @@ const GroupsPage = () => {
           onChange={handleImport}
           style={{ display: 'none' }}
           id="import-file-groups"
+        />
+
+        {/* Діалог звіту */}
+        <ReportDialog
+          open={reportDialog}
+          onClose={() => setReportDialog(false)}
+          apiPath="/api/groups/report"
+          title="Звіт по групах"
+          summaryLabel="Всього внесено груп"
+          columns={reportColumns}
+          renderCell={renderReportCell}
+          searchPlaceholder="Пошук (назва)"
+          columnWidthsStorageKey="groupsReportColumnWidths"
         />
 
         </Box>

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { ObjectId } from 'mongodb';
 import connect from '../lib/mongodb';
 import PartReference from '../models/PartReference';
 import PartNameDirectory from '../models/PartNameDirectory';
@@ -223,6 +224,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         isMain: false
       };
 
+      // Якщо запчастина ще не збережена в БД (наприклад, partId === 'new'),
+      // повертаємо метадані зображення — воно буде збережене разом із запчастиною
+      if (!ObjectId.isValid(partId)) {
+        return NextResponse.json({
+          success: true,
+          image: imageData
+        });
+      }
+
       // Додавання зображення до запчастини
       const part = await PartReference.findById(partId);
       if (!part) {
@@ -381,6 +391,16 @@ export async function DELETE(request: NextRequest) {
 
     const deleteResult = await cloudinary.uploader.destroy(imagePublicId);
 
+    // Якщо запчастина ще не збережена в БД (наприклад, partId === 'new'),
+    // в БД нічого оновлювати — зображення існувало лише в стані форми
+    if (!ObjectId.isValid(partId)) {
+      return NextResponse.json({
+        success: true,
+        deleted: true,
+        cloudinaryResult: deleteResult
+      });
+    }
+
     // Видалення з бази даних
     const part = await PartReference.findById(partId);
     if (!part) {
@@ -429,6 +449,12 @@ export async function PUT(request: NextRequest) {
         { error: 'Missing partId or imageUpdates' },
         { status: 400 }
       );
+    }
+
+    // Якщо запчастина ще не збережена в БД (наприклад, partId === 'new'),
+    // оновлювати нічого — клієнт оновить свій локальний стан сам
+    if (!ObjectId.isValid(partId)) {
+      return NextResponse.json({ success: true });
     }
 
     const part = await PartReference.findById(partId);

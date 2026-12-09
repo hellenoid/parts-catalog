@@ -8,6 +8,8 @@ export interface ISiteSection extends Document {
   cars?: string; // Перелік автомобілів (наприклад: "Audi A3 2014; Audi A3 2015; Audi A3 2016")
   
   // Метадані
+  createdBy?: string; // ID користувача, який вніс запис
+  createdByName?: string; // Ім'я користувача, який вніс запис
   createdAt: Date;
   updatedAt: Date;
 }
@@ -35,6 +37,15 @@ const SiteSectionSchema = new Schema<ISiteSection>({
     type: String,
     trim: true,
     default: ''
+  }
+,
+  createdBy: {
+    type: String,
+    trim: true
+  },
+  createdByName: {
+    type: String,
+    trim: true
   }
 }, {
   timestamps: true

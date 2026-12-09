@@ -1,11 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import PartNameDirectory from '../../models/PartNameDirectory';
+import { verifyToken } from '../../lib/auth';
 
 export async function POST(request: NextRequest) {
   try {
     await connect();
-    
+
+    // Фіксуємо, хто виконав імпорт (для звіту по нових записах)
+    let importedBy = '';
+    let importedByName = '';
+    const token = request.cookies.get('token')?.value;
+    if (token) {
+      const payload = await verifyToken(token);
+      if (payload) {
+        importedBy = (payload as any).userId || '';
+        importedByName = (payload as any).name || '';
+      }
+    }
+
     const body = await request.json();
     const { partNames } = body;
     
@@ -61,7 +74,9 @@ export async function POST(request: NextRequest) {
           // Створюємо новий запис
           const newPartName = new PartNameDirectory({
             ...partName,
-            nameUA: partName.nameUA.trim()
+            nameUA: partName.nameUA.trim(),
+            createdBy: importedBy,
+            createdByName: importedByName
           });
           await newPartName.save();
           console.log(`Created new part name: ${partName.nameUA}`);

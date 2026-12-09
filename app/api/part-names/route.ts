@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../lib/mongodb';
 import PartNameDirectory from '../models/PartNameDirectory';
+import { verifyToken } from '../lib/auth';
 
 export async function GET(request: NextRequest) {
   try {
@@ -107,6 +108,16 @@ export async function POST(request: NextRequest) {
       );
     }
     
+    // Фіксуємо, хто вніс запис (для звіту)
+    const token = request.cookies.get('token')?.value;
+    if (token) {
+      const payload = await verifyToken(token);
+      if (payload) {
+        body.createdBy = (payload as any).userId || '';
+        body.createdByName = (payload as any).name || '';
+      }
+    }
+
     const partName = new PartNameDirectory(body);
     await partName.save();
     

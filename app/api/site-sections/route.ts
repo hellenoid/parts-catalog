@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../lib/mongodb';
 import SiteSection from '../models/SiteSection';
+import { getRequestAuthor } from '../lib/report-author';
 
 export async function GET(request: NextRequest) {
   try {
@@ -86,7 +87,7 @@ export async function POST(request: NextRequest) {
       body.sequenceNumber = maxOrder ? maxOrder.sequenceNumber + 1 : 1;
     }
     
-    const siteSection = new SiteSection(body);
+    const siteSection = new SiteSection({ ...body, ...(await getRequestAuthor(request)) });
     await siteSection.save();
     
     return NextResponse.json(siteSection, { status: 201 });

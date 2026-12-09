@@ -455,7 +455,7 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
                       {meta.field === 'preview' || meta.field === 'availability' || !showFilters ? (
                         <Typography
                           variant="body2"
-                          sx={{ fontWeight: 'normal', whiteSpace: 'nowrap' }}
+                          sx={{ fontWeight: 'bold', fontSize: '1rem', whiteSpace: 'nowrap' }}
                         >
                           {meta.label}
                         </Typography>
@@ -496,7 +496,8 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
                           <Typography
                             variant="body2"
                             sx={{
-                              fontWeight: 'normal',
+                              fontWeight: 'bold',
+                              fontSize: '1rem',
                               cursor: 'pointer',
                               whiteSpace: 'nowrap',
                               overflow: 'hidden',

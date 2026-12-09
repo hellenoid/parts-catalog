@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { parseCSVLineSmart } from '../../lib/csv-parser';
 import { useNotificationContext } from '../../contexts/NotificationContext';
@@ -37,7 +37,8 @@ import {
   Card,
   CardContent,
   LinearProgress,
-  Tooltip
+  Tooltip,
+  Skeleton,
 } from '@mui/material';
 import {
   Add as AddIcon,
@@ -59,6 +60,8 @@ import {
   CalendarToday as CalendarIcon,
   Folder as FolderIcon
 } from '@mui/icons-material';
+import ReportDialog from '../../components/ReportDialog';
+import type { CatalogColumn } from '../../components/CatalogDataTable';
 
 interface Year {
   _id: string;
@@ -66,6 +69,8 @@ interface Year {
   description?: string;
   isActive: boolean;
   sequenceNumber: number;
+  createdBy?: string;
+  createdByName?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -78,6 +83,38 @@ const YearsPage = () => {
   
   const router = useRouter();
   const { showNotification } = useNotificationContext();
+
+  // Стан та колонки для діалогу звіту (ReportDialog)
+  const [reportDialog, setReportDialog] = useState(false);
+
+  const reportColumns = useMemo<CatalogColumn[]>(() => [
+    { field: 'createdAt', label: 'Дата', minWidth: 150 },
+    { field: 'name', label: 'Рік', minWidth: 150 },
+    { field: 'createdByName', label: 'Хто вніс', minWidth: 120 },
+  ], []);
+
+  const renderReportCell = useCallback((
+    item: Year | null,
+    column: CatalogColumn,
+  ) => {
+    if (!item) return <Skeleton animation="wave" />;
+    switch (column.field) {
+      case 'createdAt':
+        return (
+          <Typography variant="body2">
+            {item.createdAt ? new Date(item.createdAt).toLocaleString('uk-UA') : '-'}
+          </Typography>
+        );
+      case 'createdByName':
+        return <Typography variant="body2">{item.createdByName || 'Невідомо'}</Typography>;
+      case 'name':
+        return <Typography variant="body2">{item.name || '-'}</Typography>;
+      default:
+        return null;
+    }
+  }, []);
+
+
   const [userPermissions, setUserPermissions] = useState<any>(null);
   const [permissionsLoading, setPermissionsLoading] = useState(true);
   const [years, setYears] = useState<Year[]>([]);
@@ -747,6 +784,24 @@ const YearsPage = () => {
               gap: 1,
               justifyContent: 'flex-end'
             }}>
+              <Tooltip title="Звіт">
+                <IconButton
+                  sx={{
+                    backgroundColor: 'info.main',
+                    color: 'white',
+                    '&:hover': {
+                      backgroundColor: 'info.dark',
+                      transform: 'scale(1.05)'
+                    },
+                    transition: 'all 0.2s ease-in-out',
+                    width: 48,
+                    height: 48
+                  }}
+                  onClick={() => setReportDialog(true)}
+                >
+                  <ListAltIcon />
+                </IconButton>
+              </Tooltip>
               <IconButton
                 sx={{ 
                   backgroundColor: 'error.main',
@@ -1065,6 +1120,19 @@ const YearsPage = () => {
               </Button>
             </DialogActions>
           </Dialog>
+        {/* Діалог звіту */}
+        <ReportDialog
+          open={reportDialog}
+          onClose={() => setReportDialog(false)}
+          apiPath="/api/years/report"
+          title="Звіт по роках"
+          summaryLabel="Всього внесено років"
+          columns={reportColumns}
+          renderCell={renderReportCell}
+          searchPlaceholder="Пошук (рік)"
+          columnWidthsStorageKey="yearsReportColumnWidths"
+        />
+
         </Box>
       </Container>
     </>

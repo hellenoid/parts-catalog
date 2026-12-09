@@ -7,6 +7,8 @@ export interface IGroup extends Document {
   descriptionHTML?: string; // Опис HTML групи
   sequenceNumber: number; // Порядковий номер для сортування
   orderNumber?: number; // Альтернативний порядковий номер
+  createdBy?: string; // ID користувача, який вніс запис
+  createdByName?: string; // Ім'я користувача, який вніс запис
   createdAt: Date;
   updatedAt: Date;
 }
@@ -38,6 +40,15 @@ const GroupSchema = new Schema<IGroup>({
   orderNumber: {
     type: Number,
     default: 0
+  }
+,
+  createdBy: {
+    type: String,
+    trim: true
+  },
+  createdByName: {
+    type: String,
+    trim: true
   }
 }, {
   timestamps: true,

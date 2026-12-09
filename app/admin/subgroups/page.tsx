@@ -1,7 +1,7 @@
 ﻿'use client';
 import ToolsQuickNav from '../../components/ToolsQuickNav';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { parseCSVLineSmart } from '../../lib/csv-parser';
 import { filterOptionsByTokens } from '../../lib/search-utils';
 import { useNotificationContext } from '../../contexts/NotificationContext';
@@ -39,7 +39,8 @@ import {
   Toolbar,
   Card,
   CardContent,
-  LinearProgress
+  LinearProgress,
+  Skeleton,
 } from '@mui/material';
 import { ADMIN_PAGE_CONFIG } from '../../lib/admin-page-config';
 import {
@@ -63,6 +64,8 @@ import {
   CalendarToday as CalendarIcon,
   Folder as FolderIcon
 } from '@mui/icons-material';
+import ReportDialog from '../../components/ReportDialog';
+import type { CatalogColumn } from '../../components/CatalogDataTable';
 
 interface Group {
   _id: string;
@@ -70,6 +73,8 @@ interface Group {
   nameRU: string;
   description: string;
   category: string;
+  createdBy?: string;
+  createdByName?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -113,6 +118,44 @@ const CategoriesPage = () => {
   }, []);
   
   const { showNotification } = useNotificationContext();
+
+  // Стан та колонки для діалогу звіту (ReportDialog)
+  const [reportDialog, setReportDialog] = useState(false);
+
+  const reportColumns = useMemo<CatalogColumn[]>(() => [
+    { field: 'createdAt', label: 'Дата', minWidth: 150 },
+    { field: 'nameUA', label: 'Назва UA', minWidth: 200 },
+    { field: 'nameRU', label: 'Назва RU', minWidth: 200 },
+    { field: 'category', label: 'Група', minWidth: 150 },
+    { field: 'createdByName', label: 'Хто вніс', minWidth: 120 },
+  ], []);
+
+  const renderReportCell = useCallback((
+    item: Group | null,
+    column: CatalogColumn,
+  ) => {
+    if (!item) return <Skeleton animation="wave" />;
+    switch (column.field) {
+      case 'createdAt':
+        return (
+          <Typography variant="body2">
+            {item.createdAt ? new Date(item.createdAt).toLocaleString('uk-UA') : '-'}
+          </Typography>
+        );
+      case 'createdByName':
+        return <Typography variant="body2">{item.createdByName || 'Невідомо'}</Typography>;
+      case 'nameUA':
+        return <Typography variant="body2">{item.nameUA || '-'}</Typography>;
+      case 'nameRU':
+        return <Typography variant="body2">{item.nameRU || '-'}</Typography>;
+      case 'category':
+        return <Typography variant="body2">{item.category || '-'}</Typography>;
+      default:
+        return null;
+    }
+  }, []);
+
+
   const [groups, setGroups] = useState<Group[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [groupsList, setGroupsList] = useState<Group[]>([]);
@@ -647,6 +690,24 @@ const CategoriesPage = () => {
             gap: 1,
             justifyContent: 'flex-end'
           }}>
+            <Tooltip title="Звіт">
+              <IconButton
+                sx={{
+                  backgroundColor: 'info.main',
+                  color: 'white',
+                  '&:hover': {
+                    backgroundColor: 'info.dark',
+                    transform: 'scale(1.05)'
+                  },
+                  transition: 'all 0.2s ease-in-out',
+                  width: 48,
+                  height: 48
+                }}
+                onClick={() => setReportDialog(true)}
+              >
+                <ListAltIcon />
+              </IconButton>
+            </Tooltip>
             <IconButton
               sx={{ 
                 backgroundColor: 'error.main',
@@ -1248,6 +1309,19 @@ const CategoriesPage = () => {
             {snackbar.message}
           </Alert>
         </Snackbar>
+        {/* Діалог звіту */}
+        <ReportDialog
+          open={reportDialog}
+          onClose={() => setReportDialog(false)}
+          apiPath="/api/subgroups/report"
+          title="Звіт по підгрупах"
+          summaryLabel="Всього внесено підгруп"
+          columns={reportColumns}
+          renderCell={renderReportCell}
+          searchPlaceholder="Пошук (назва)"
+          columnWidthsStorageKey="subgroupsReportColumnWidths"
+        />
+
         </Box>
       </Container>
     </Box>

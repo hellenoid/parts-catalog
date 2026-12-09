@@ -15,6 +15,9 @@ interface ImageData {
 interface UseImageUploadOptions {
   maxImages?: number;
   onImagesChange?: (images: ImageData[]) => void;
+  // Актуальний стан зображень ззовні (наприклад, formData.images) —
+  // використовується як база для merge, щоб не втрачати існуючі зображення
+  currentImages?: ImageData[];
 }
 
 export function useImageUpload(partId: string, options: UseImageUploadOptions = {}) {
@@ -22,7 +25,8 @@ export function useImageUpload(partId: string, options: UseImageUploadOptions = 
   const [error, setError] = useState<string | null>(null);
   const [images, setImages] = useState<ImageData[]>([]);
   
-  const { maxImages = 5, onImagesChange } = options;
+  const { maxImages = 5, onImagesChange, currentImages } = options;
+  const baseImages = currentImages ?? images;
 
   const uploadImages = useCallback(async (files: FileList) => {
     if (!partId) {
@@ -30,7 +34,7 @@ export function useImageUpload(partId: string, options: UseImageUploadOptions = 
       return;
     }
 
-    if (images.length + files.length > maxImages) {
+    if (baseImages.length + files.length > maxImages) {
       setError(`Максимальна кількість зображень: ${maxImages}`);
       return;
     }
@@ -68,8 +72,14 @@ export function useImageUpload(partId: string, options: UseImageUploadOptions = 
       });
 
       const newImages = await Promise.all(uploadPromises);
-      const updatedImages = [...images, ...newImages];
-      
+      const updatedImages = [...baseImages, ...newImages];
+
+      // Якщо немає головного зображення — робимо першим головним
+      // (важливо для нових запчастин, де сервер ще не прив'язав зображення до документа)
+      if (!updatedImages.some(img => img.isMain)) {
+        updatedImages[0].isMain = true;
+      }
+
       setImages(updatedImages);
       onImagesChange?.(updatedImages);
 
@@ -78,7 +88,7 @@ export function useImageUpload(partId: string, options: UseImageUploadOptions = 
     } finally {
       setUploading(false);
     }
-  }, [partId, images, maxImages, onImagesChange]);
+  }, [partId, baseImages, maxImages, onImagesChange]);
 
   const deleteImage = useCallback(async (imagePublicId: string) => {
     if (!partId) {
@@ -100,10 +110,10 @@ export function useImageUpload(partId: string, options: UseImageUploadOptions = 
       const result = await response.json();
       
       if (result.success) {
-        const updatedImages = images.filter(img => img.publicId !== imagePublicId);
-        
+        const updatedImages = baseImages.filter(img => img.publicId !== imagePublicId);
+
         // Якщо видалено головне зображення, робимо перше зображення головним
-        if (images.find(img => img.publicId === imagePublicId)?.isMain && updatedImages.length > 0) {
+        if (baseImages.find(img => img.publicId === imagePublicId)?.isMain && updatedImages.length > 0) {
           updatedImages[0].isMain = true;
         }
         
@@ -114,7 +124,7 @@ export function useImageUpload(partId: string, options: UseImageUploadOptions = 
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Помилка видалення');
     }
-  }, [partId, images, onImagesChange]);
+  }, [partId, baseImages, onImagesChange]);
 
   const setMainImage = useCallback(async (imagePublicId: string) => {
     if (!partId) {
@@ -144,7 +154,7 @@ export function useImageUpload(partId: string, options: UseImageUploadOptions = 
       const result = await response.json();
       
       if (result.success) {
-        const updatedImages = images.map(img => ({
+        const updatedImages = baseImages.map(img => ({
           ...img,
           isMain: img.publicId === imagePublicId
         }));
@@ -156,7 +166,7 @@ export function useImageUpload(partId: string, options: UseImageUploadOptions = 
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Помилка оновлення');
     }
-  }, [partId, images, onImagesChange]);
+  }, [partId, baseImages, onImagesChange]);
 
   const clearError = useCallback(() => {
     setError(null);
@@ -176,6 +186,6 @@ export function useImageUpload(partId: string, options: UseImageUploadOptions = 
     setMainImage,
     clearError,
     setImages: setImagesDirectly,
-    canUploadMore: images.length < maxImages,
+    canUploadMore: baseImages.length < maxImages,
   };
 }

@@ -36,6 +36,7 @@ import {
   CardContent,
   CircularProgress,
   InputAdornment,
+  Skeleton,
   Tooltip,
   Menu,
   AppBar,
@@ -46,6 +47,8 @@ import {
 import { ADMIN_PAGE_CONFIG } from '../../lib/admin-page-config';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import ContextMenu from '../../../components/ui/ContextMenu';
+import ReportDialog from '../../components/ReportDialog';
+import type { CatalogColumn } from '../../components/CatalogDataTable';
 import {
   Add as AddIcon,
   Edit as EditIcon,
@@ -81,6 +84,17 @@ interface PartNameDirectory {
   mountingSide: string;
   createdAt: string;
   updatedAt: string;
+}
+
+interface PartNameReportItem {
+  _id: string;
+  nameUA?: string;
+  nameRU?: string;
+  category?: string;
+  group?: string;
+  createdAt: string;
+  createdBy?: string;
+  createdByName?: string;
 }
 
 // Мемоізований компонент для рядка таблиці
@@ -330,6 +344,9 @@ const PartNamesPage = () => {
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('');
   const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null);
+
+  // Стан для діалогу звіту по внесених найменуваннях
+  const [reportDialog, setReportDialog] = useState(false);
   
   // Стан для діалогу підтвердження
   const [confirmDialog, setConfirmDialog] = useState({
@@ -1179,6 +1196,39 @@ const PartNamesPage = () => {
     });
   }, [fetchPartNames]);
 
+  // Колонки та рендер комірок для діалогу звіту (ReportDialog)
+  const reportColumns = useMemo<CatalogColumn[]>(() => [
+    { field: 'createdAt', label: 'Дата', minWidth: 150 },
+    { field: 'nameUA', label: 'Назва UA', minWidth: 200 },
+    { field: 'nameRU', label: 'Назва RU', minWidth: 200 },
+    { field: 'group', label: 'Група', minWidth: 150 },
+    { field: 'createdByName', label: 'Хто вніс', minWidth: 120 },
+  ], []);
+
+  const renderReportCell = useCallback((
+    item: PartNameReportItem | null,
+    column: CatalogColumn,
+  ) => {
+    if (!item) return <Skeleton animation="wave" />;
+    switch (column.field) {
+      case 'createdAt':
+        return (
+          <Typography variant="body2">
+            {item.createdAt ? new Date(item.createdAt).toLocaleString('uk-UA') : '-'}
+          </Typography>
+        );
+      case 'nameUA':
+        return <Typography variant="body2">{item.nameUA || '-'}</Typography>;
+      case 'nameRU':
+        return <Typography variant="body2">{item.nameRU || '-'}</Typography>;
+      case 'group':
+        return <Typography variant="body2">{item.group || '-'}</Typography>;
+      case 'createdByName':
+        return <Typography variant="body2">{item.createdByName || 'Невідомо'}</Typography>;
+      default:
+        return null;
+    }
+  }, []);
   // Перевірка дозволів
   if (permissionsLoading) {
     return (
@@ -1219,6 +1269,23 @@ const PartNamesPage = () => {
               gap: 1,
               justifyContent: 'flex-end'
             }}>
+              <IconButton
+                sx={{ 
+                  backgroundColor: 'info.main',
+                  color: 'white',
+                  '&:hover': {
+                    backgroundColor: 'info.dark'
+                  },
+                  transition: 'background-color 0.2s ease-in-out',
+                  width: 48,
+                  height: 48
+                }}
+                onClick={() => setReportDialog(true)}
+                title="Звіт по внесених найменуваннях"
+              >
+                <ListAltIcon />
+              </IconButton>
+
               <IconButton
                 sx={{ 
                   backgroundColor: 'error.main',
@@ -1945,6 +2012,18 @@ const PartNamesPage = () => {
           id="import-file-names"
         />
 
+        {/* Діалог звіту по внесених найменуваннях */}
+        <ReportDialog
+          open={reportDialog}
+          onClose={() => setReportDialog(false)}
+          apiPath="/api/part-names/report"
+          title="Звіт по внесених найменуваннях"
+          summaryLabel="Всього внесено найменувань"
+          columns={reportColumns}
+          renderCell={renderReportCell}
+          searchPlaceholder="Пошук (назва)"
+          columnWidthsStorageKey="partNamesReportColumnWidths"
+        />
         {/* Діалог підтвердження */}
         <ConfirmDialog
           open={confirmDialog.open}

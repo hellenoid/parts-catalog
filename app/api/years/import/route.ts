@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import Year from '../../models/Year';
+import { getRequestAuthor } from '../../lib/report-author';
 
 export async function POST(request: NextRequest) {
   try {
     await connect();
     
     const { years } = await request.json();
+    const author = await getRequestAuthor(request);
     
     if (!years || !Array.isArray(years)) {
       return NextResponse.json({ error: 'Невірний формат даних' }, { status: 400 });
@@ -32,7 +34,7 @@ export async function POST(request: NextRequest) {
           successCount++;
         } else {
           // Створюємо новий запис
-          const newYear = new Year(yearData);
+          const newYear = new Year({ ...yearData, ...author });
           await newYear.save();
           successCount++;
         }

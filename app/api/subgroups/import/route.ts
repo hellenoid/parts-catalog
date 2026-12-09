@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import Subgroup from '../../models/Subgroup';
+import { getRequestAuthor } from '../../lib/report-author';
 
 export async function POST(request: NextRequest) {
   try {
@@ -8,6 +9,7 @@ export async function POST(request: NextRequest) {
     
     const body = await request.json();
     const { subgroups } = body;
+    const author = await getRequestAuthor(request);
     
     if (!subgroups || !Array.isArray(subgroups)) {
       return NextResponse.json(
@@ -41,7 +43,8 @@ export async function POST(request: NextRequest) {
           nameRU: subgroupData.nameRU,
           description: subgroupData.description || '',
           category: subgroupData.category || '',
-          sequenceNumber: subgroupData.sequenceNumber || 0
+          sequenceNumber: subgroupData.sequenceNumber || 0,
+          ...author
         });
         
         await subgroup.save();

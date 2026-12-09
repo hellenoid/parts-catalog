@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../lib/mongodb';
 import Year from '../models/Year';
+import { getRequestAuthor } from '../lib/report-author';
 
 export async function GET(request: NextRequest) {
   try {
@@ -58,7 +59,7 @@ export async function POST(request: NextRequest) {
     
     // Перевіряємо, чи це масове додавання (масив) або одиночний запис
     if (Array.isArray(body)) {
-      return await handleBulkCreation(body);
+      return await handleBulkCreation(body, await getRequestAuthor(request));
     }
     
     // Валідація обов'язкових полів для одиночного запису
@@ -99,7 +100,7 @@ export async function POST(request: NextRequest) {
     );
     body.sequenceNumber = maxOrder ? maxOrder.sequenceNumber + 1 : 1;
     
-    const year = new Year(body);
+    const year = new Year({ ...body, ...(await getRequestAuthor(request)) });
     await year.save();
     
     return NextResponse.json(year, { status: 201 });
@@ -121,7 +122,7 @@ export async function POST(request: NextRequest) {
 }
 
 // Функція для обробки масового створення років
-async function handleBulkCreation(yearsData: any[]) {
+async function handleBulkCreation(yearsData: any[], author: { createdBy?: string; createdByName?: string }) {
   try {
     
     // Валідація всіх записів
@@ -170,7 +171,9 @@ async function handleBulkCreation(yearsData: any[]) {
     const yearsToCreate = uniqueYears.map((yearData, index) => ({
       ...yearData,
       sequenceNumber: currentOrder + index + 1,
-      isActive: yearData.isActive !== undefined ? yearData.isActive : true
+      isActive: yearData.isActive !== undefined ? yearData.isActive : true,
+      createdBy: author.createdBy,
+      createdByName: author.createdByName
     }));
     
     

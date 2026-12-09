@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import BrandModel from '../../models/BrandModel';
+import { getRequestAuthor } from '../../lib/report-author';
 
 export async function POST(request: NextRequest) {
   try {
     await connect();
     
     const { brandModels } = await request.json();
+    const author = await getRequestAuthor(request);
     
     if (!brandModels || !Array.isArray(brandModels)) {
       return NextResponse.json({ error: 'Невірний формат даних' }, { status: 400 });
@@ -32,7 +34,7 @@ export async function POST(request: NextRequest) {
           successCount++;
         } else {
           // Створюємо новий запис
-          const newBrandModel = new BrandModel(brandModelData);
+          const newBrandModel = new BrandModel({ ...brandModelData, ...author });
           await newBrandModel.save();
           successCount++;
         }

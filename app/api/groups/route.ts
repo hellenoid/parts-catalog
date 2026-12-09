@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../lib/mongodb';
 import Group from '../models/Group';
+import { getRequestAuthor } from '../lib/report-author';
 
 export async function GET(request: NextRequest) {
   try {
@@ -95,7 +96,7 @@ export async function POST(request: NextRequest) {
       body.sequenceNumber = maxOrder ? maxOrder.sequenceNumber + 1 : 1;
     }
     
-    const group = new Group(body);
+    const group = new Group({ ...body, ...(await getRequestAuthor(request)) });
     await group.save();
     
     return NextResponse.json(group, { status: 201 });

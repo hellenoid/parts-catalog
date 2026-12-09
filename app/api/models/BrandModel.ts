@@ -9,6 +9,8 @@ export interface IBrandModel extends Document {
   sequenceNumber: number; // Порядковий номер для сортування
   
   // Метадані
+  createdBy?: string; // ID користувача, який вніс запис
+  createdByName?: string; // Ім'я користувача, який вніс запис
   createdAt: Date;
   updatedAt: Date;
 }
@@ -40,6 +42,15 @@ const BrandModelSchema = new Schema<IBrandModel>({
     type: Number,
     required: true,
     default: 0
+  }
+,
+  createdBy: {
+    type: String,
+    trim: true
+  },
+  createdByName: {
+    type: String,
+    trim: true
   }
 }, {
   timestamps: true

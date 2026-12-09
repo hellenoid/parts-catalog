@@ -15,6 +15,8 @@ export interface IPartNameDirectory extends Document {
   mountingSide: string; // Сторона монтажу
   
   // Метадані
+  createdBy?: string; // ID користувача, який вніс запис
+  createdByName?: string; // Ім'я користувача, який вніс запис
   createdAt: Date;
   updatedAt: Date;
 }
@@ -49,6 +51,14 @@ const PartNameDirectorySchema = new Schema<IPartNameDirectory>({
     trim: true
   },
   mountingSide: {
+    type: String,
+    trim: true
+  },
+  createdBy: {
+    type: String,
+    trim: true
+  },
+  createdByName: {
     type: String,
     trim: true
   }
