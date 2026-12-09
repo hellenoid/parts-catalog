@@ -682,7 +682,7 @@ const PartNamesPage = () => {
     setConfirmDialog({
       open: true,
       title: 'Очищення бази даних',
-      message: `Ви впевнені, що хочете очистити базу даних? Буде видалено ${partNames.length} найменувань. Дані будуть автоматично експортовані перед видаленням.`,
+      message: `Ви впевнені, що хочете очистити базу даних? Буде видалено ${partNames.length} найменувань, крім тих, що використовуються в номерах запчастин. Дані будуть автоматично експортовані перед видаленням.`,
       type: 'error',
       loading: false,
       onConfirm: async () => {
@@ -698,7 +698,12 @@ const PartNamesPage = () => {
             const data = await response.json();
             
             if (response.ok) {
-              showNotification(`База очищена. Експортовано ${data.exportedCount || partNames.length} найменувань`, 'success');
+              const kept = data.keptCount || 0;
+              showNotification(
+                `База очищена. Експортовано ${data.exportedCount || partNames.length} найменувань` +
+                (kept > 0 ? `. Залишено ${kept} найменувань, що використовуються в номерах` : ''),
+                'success'
+              );
               fetchPartNames();
               setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
             } else {
@@ -1178,13 +1183,15 @@ const PartNamesPage = () => {
         setDeleting(id);
         try {
           const response = await fetch(`/api/part-names/${id}`, { method: 'DELETE' });
+          const data = await response.json().catch(() => ({}));
           
           if (response.ok) {
             showNotification('Запис видалено успішно', 'success');
             fetchPartNames();
             setConfirmDialog(prev => ({ ...prev, open: false, loading: false }));
           } else {
-            throw new Error('Failed to delete');
+            showNotification(data.error || 'Помилка видалення', 'error');
+            setConfirmDialog(prev => ({ ...prev, loading: false }));
           }
         } catch (error) {
           showNotification('Помилка видалення', 'error');

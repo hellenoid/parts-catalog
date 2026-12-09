@@ -169,7 +169,7 @@ export async function DELETE(
     const resolvedParams = await params;
     const id = resolvedParams.id;
     
-    const group = await Group.findByIdAndDelete(id);
+    const group = await Group.findById(id);
     
     if (!group) {
       return NextResponse.json(
@@ -177,6 +177,24 @@ export async function DELETE(
         { status: 404 }
       );
     }
+    
+    // Перевіряємо, чи група використовується в номерах запчастин
+    const names = [group.nameUA, group.nameRU].filter(Boolean);
+    const referencesCount = await PartReference.countDocuments({
+      group: { $in: names }
+    });
+    
+    if (referencesCount > 0) {
+      return NextResponse.json(
+        { 
+          error: `Неможливо видалити групу: вона використовується в ${referencesCount} номерах запчастин`,
+          referencesCount
+        },
+        { status: 409 }
+      );
+    }
+    
+    await Group.findByIdAndDelete(id);
     
     return NextResponse.json({ message: 'Group deleted successfully' });
     

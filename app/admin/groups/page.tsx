@@ -328,12 +328,13 @@ const GroupsPage = () => {
       onConfirm: async () => {
         try {
           const response = await fetch(`/api/groups/${id}`, { method: 'DELETE' });
+          const data = await response.json().catch(() => ({}));
           
           if (response.ok) {
             showNotification('Групу видалено успішно', 'success');
             fetchGroups(1, true);
           } else {
-            throw new Error('Failed to delete');
+            showNotification(data.error || 'Помилка видалення групи', 'error');
           }
         } catch (error) {
           console.error('Error deleting group:', error);
@@ -575,7 +576,12 @@ const GroupsPage = () => {
         const data = await response.json();
         
         if (response.ok) {
-          showNotification(`База очищена. Експортовано ${groups.length} груп`, 'success');
+          const kept = data.results?.groupsKept || 0;
+          showNotification(
+            `База очищена. Експортовано ${groups.length} груп` +
+            (kept > 0 ? `. Залишено ${kept} груп, що використовуються в номерах` : ''),
+            'success'
+          );
           fetchGroups(1, true);
         } else {
           throw new Error(data.error || 'Failed to cleanup');

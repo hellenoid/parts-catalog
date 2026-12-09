@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import mongoose from 'mongoose';
+import PartReference from '../../models/PartReference';
 
 export async function POST(request: NextRequest) {
   try {
@@ -16,6 +17,7 @@ export async function POST(request: NextRequest) {
     const results = {
       categories: 0,
       groups: 0,
+      groupsKept: 0,
       indexesDropped: 0
     };
     
@@ -26,8 +28,20 @@ export async function POST(request: NextRequest) {
     }
     
     try {
-      const groupResult = await db.collection('groups').deleteMany({});
+      // Не видаляємо групи, які використовуються в номерах запчастин
+      const usedGroupNames = (await PartReference.distinct('group')).filter(Boolean);
+      const groupsFilter = usedGroupNames.length > 0
+        ? {
+            $nor: [
+              { nameUA: { $in: usedGroupNames } },
+              { nameRU: { $in: usedGroupNames } }
+            ]
+          }
+        : {};
+      const groupsTotal = await db.collection('groups').countDocuments({});
+      const groupResult = await db.collection('groups').deleteMany(groupsFilter);
       results.groups = groupResult.deletedCount || 0;
+      results.groupsKept = groupsTotal - results.groups;
     } catch (error) {
     }
     

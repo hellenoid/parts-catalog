@@ -138,14 +138,32 @@ export async function DELETE(
     
     const { id } = await params;
     
-    const deletedSubgroup = await Subgroup.findByIdAndDelete(id);
+    const subgroup = await Subgroup.findById(id);
     
-    if (!deletedSubgroup) {
+    if (!subgroup) {
       return NextResponse.json(
         { error: 'Підгрупу не знайдено' },
         { status: 404 }
       );
     }
+    
+    // Перевіряємо, чи підгрупа використовується в номерах запчастин
+    const names = [subgroup.nameUA, subgroup.nameRU].filter(Boolean);
+    const referencesCount = await PartReference.countDocuments({
+      category: { $in: names }
+    });
+    
+    if (referencesCount > 0) {
+      return NextResponse.json(
+        { 
+          error: `Неможливо видалити підгрупу: вона використовується в ${referencesCount} номерах запчастин`,
+          referencesCount
+        },
+        { status: 409 }
+      );
+    }
+    
+    const deletedSubgroup = await Subgroup.findByIdAndDelete(id);
     
     return NextResponse.json({
       message: 'Підгрупу видалено успішно',

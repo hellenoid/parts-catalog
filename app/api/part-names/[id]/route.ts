@@ -332,7 +332,7 @@ export async function DELETE(
     const resolvedParams = await params;
     const id = resolvedParams.id;
     
-    const partName = await PartNameDirectory.findByIdAndDelete(id);
+    const partName = await PartNameDirectory.findById(id);
     
     if (!partName) {
       return NextResponse.json(
@@ -340,6 +340,37 @@ export async function DELETE(
         { status: 404 }
       );
     }
+    
+    // Перевіряємо, чи найменування використовується в номерах запчастин
+    const names = [
+      partName.nameUA,
+      partName.nameRU,
+      partName.alternativeNameUA,
+      partName.alternativeNameRU
+    ].filter(Boolean);
+    
+    const referencesCount = names.length > 0
+      ? await PartReference.countDocuments({
+          $or: [
+            { nameUA: { $in: names } },
+            { nameRU: { $in: names } },
+            { alternativeNameUA: { $in: names } },
+            { alternativeNameRU: { $in: names } }
+          ]
+        })
+      : 0;
+    
+    if (referencesCount > 0) {
+      return NextResponse.json(
+        { 
+          error: `Неможливо видалити найменування: воно використовується в ${referencesCount} номерах запчастин`,
+          referencesCount
+        },
+        { status: 409 }
+      );
+    }
+    
+    await PartNameDirectory.findByIdAndDelete(id);
     
     return NextResponse.json({ message: 'Part name deleted successfully' });
     

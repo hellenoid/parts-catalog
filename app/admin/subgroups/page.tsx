@@ -386,12 +386,13 @@ const CategoriesPage = () => {
       onConfirm: async () => {
         try {
           const response = await fetch(`/api/subgroups/${id}`, { method: 'DELETE' });
+          const data = await response.json().catch(() => ({}));
           
           if (response.ok) {
             setSnackbar({ open: true, message: 'Підгрупу видалено успішно', severity: 'success' });
             fetchSubgroups(1, true);
           } else {
-            throw new Error('Failed to delete');
+            setSnackbar({ open: true, message: data.error || 'Помилка видалення підгрупи', severity: 'error' });
           }
         } catch (error) {
           setSnackbar({ open: true, message: 'Помилка видалення підгрупи', severity: 'error' });
@@ -451,9 +452,11 @@ const CategoriesPage = () => {
         const data = await response.json();
         
         if (response.ok) {
+          const kept = data.keptCount || 0;
           setSnackbar({ 
             open: true, 
-            message: `База очищена. Експортовано ${data.exportedCount || groups.length} підгруп`, 
+            message: `База очищена. Експортовано ${data.exportedCount || groups.length} підгруп` +
+              (kept > 0 ? `. Залишено ${kept} підгруп, що використовуються в номерах` : ''), 
             severity: 'success' 
           });
           fetchSubgroups(1, true);
