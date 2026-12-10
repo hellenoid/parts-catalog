@@ -5350,6 +5350,10 @@ export default function SalesPage() {
   };
 
   const handleIssue = async () => {
+    if (isSavingRef.current) {
+      return;
+    }
+
     // Валідація всіх обов'язкових полів
     if (!formData.saleDate) {
       showNotification('Заповніть дату угоди', 'error');
@@ -5397,31 +5401,32 @@ export default function SalesPage() {
       return;
     }
 
+    isSavingRef.current = true;
+
     try {
-      // Отримуємо partIds з saleItems (тільки товари з каталогу)
-      const partIdsFromItems = saleItems
-        .filter(item => item.partId)
-        .map(item => item.partId!);
+      const saleItemsToSave = (saleItems || []).map(item => ({
+        partId: item.partId || undefined,
+        itemNumber: item.itemNumber || '',
+        name: item.name || '',
+        brandModel: item.brandModel || undefined,
+        quantity: item.quantity || 1,
+        price: item.price || 0,
+        price1: item.price1 !== undefined ? item.price1 : (item.price !== undefined ? item.price : undefined),
+        price2: item.price2 !== undefined ? item.price2 : undefined,
+        priceExtra: item.priceExtra !== undefined ? item.priceExtra : undefined,
+        priceExtraPlus: item.priceExtraPlus !== undefined ? item.priceExtraPlus : undefined,
+        pricePercent: item.pricePercent !== undefined ? item.pricePercent : undefined,
+        returnedQuantity: item.returnedQuantity || 0,
+        isReplacement: item.isReplacement || false,
+        originalSaleId: item.originalSaleId || undefined,
+        originalItemId: item.originalItemId || undefined,
+        originalItemData: item.originalItemData || undefined,
+        replacementInvoiceId: item.replacementInvoiceId || undefined
+      }));
 
-      // Отримуємо manualItems з saleItems (товари, додані вручну, без partId)
-      const manualItemsFromSale = saleItems
-        .filter(item => !item.partId)
-        .map(item => ({
-          itemNumber: item.itemNumber || '',
-          name: item.name || '',
-          quantity: item.quantity || 1,
-          price: item.price || 0
-        }));
-
-      // Отримуємо invoiceIds з selectedInvoiceData
-      // Якщо selectedInvoiceData порожній, але є існуючі invoiceIds в замовленні, зберігаємо їх
-      let invoiceIds = (selectedInvoiceData || []).map(inv => inv._id);
-      
-      // Якщо invoiceIds порожній, але це редагування існуючого замовлення з invoiceIds, зберігаємо існуючі
-      if (invoiceIds.length === 0 && editingSale?.invoiceIds && editingSale.invoiceIds.length > 0) {
-        // selectedInvoiceData порожній, але зберігаємо існуючі invoiceIds з замовлення
-        invoiceIds = editingSale.invoiceIds;
-      }
+      const invoiceIds = (selectedInvoiceData || [])
+        .filter(inv => inv.status !== 'Не знайдено')
+        .map(inv => inv._id);
 
       const response = await fetch(`/api/sales/${editingSale._id}`, {
         method: 'PUT',
@@ -5431,8 +5436,7 @@ export default function SalesPage() {
         credentials: 'include',
         body: JSON.stringify({
           carId: formData.carId || undefined,
-          partIds: partIdsFromItems.length > 0 ? partIdsFromItems : undefined,
-          manualItems: manualItemsFromSale.length > 0 ? manualItemsFromSale : undefined,
+          saleItems: saleItemsToSave,
           invoiceIds: invoiceIds || [],
           deliveryMethod: deliveryMethod || undefined,
           // Явно передаємо responsibleUserId: якщо порожній рядок - null, інакше значення
@@ -5450,8 +5454,8 @@ export default function SalesPage() {
           paymentMethod: formData.paymentMethod || undefined,
           paymentInfo: paymentInfo !== undefined ? (paymentInfo !== null ? paymentInfo : null) : undefined,
           notes: (formData.notes && formData.notes.trim() !== '') ? formData.notes : null,
-          declaredValue: declaredValue !== null && declaredValue !== undefined ? declaredValue : null,
-          usdRate: usdRate !== null && usdRate !== undefined ? usdRate : null
+          declaredValue: declaredValue !== null && declaredValue !== undefined ? Number(declaredValue) : null,
+          usdRate: usdRate !== null && usdRate !== undefined ? Number(usdRate) : null
         }),
       });
       
@@ -5459,6 +5463,8 @@ export default function SalesPage() {
 
       if (response.ok) {
         const updatedSale = await response.json();
+        isSyncingAfterSaveRef.current = true;
+        resetOrderBaseline();
         showNotification('Угоду видано', 'success');
         if (updatedSale?.saleDate) {
           notifySalePayrollUpdated(updatedSale.saleDate);
@@ -5506,7 +5512,8 @@ export default function SalesPage() {
               isReplacement: saleItem.isReplacement || false,
               originalSaleId: saleItem.originalSaleId || undefined,
               originalItemId: saleItem.originalItemId || undefined,
-              originalItemData: saleItem.originalItemData || undefined
+              originalItemData: saleItem.originalItemData || undefined,
+              replacementInvoiceId: saleItem.replacementInvoiceId || undefined
             };
           });
           setSaleItems(updatedSaleItems);
@@ -5623,16 +5630,25 @@ export default function SalesPage() {
           // Оновлюємо оригінальні дані при зміні статусу
           setOriginalSaleData(JSON.parse(JSON.stringify(updatedInitialFormData)));
           resetOrderBaseline();
+
+          setTimeout(() => {
+            isSavingRef.current = false;
+            isSyncingAfterSaveRef.current = false;
+          }, 50);
         }, 100);
       } else {
         const error = await response.json();
         showNotification(error.error || 'Помилка при видачі угоди', 'error');
         revertOptimisticUpdate();
+        isSavingRef.current = false;
+        isSyncingAfterSaveRef.current = false;
       }
     } catch (error) {
       console.error('Помилка при видачі угоди:', error);
       showNotification('Помилка при видачі угоди', 'error');
       revertOptimisticUpdate();
+      isSavingRef.current = false;
+      isSyncingAfterSaveRef.current = false;
     }
   };
 
