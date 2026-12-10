@@ -4,6 +4,7 @@ import ToolsQuickNav from '../../components/ToolsQuickNav';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useNotificationContext } from '../../contexts/NotificationContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import Papa from 'papaparse';
 import { parseCSVLineSmart, parseCSVLineSmartWithMerge, parseCSVAlternative } from '../../lib/csv-parser';
 import ContextMenu from '../../../components/ui/ContextMenu';
@@ -179,6 +180,7 @@ interface ReportItem {
 
 const PartReferencesPage = () => {
   const { showNotification } = useNotificationContext();
+  const { mode } = useTheme();
   
   // Додаємо глобальні стилі для іконок щоб уникнути їх збільшення перед завантаженням стилів
   useEffect(() => {
@@ -3379,7 +3381,8 @@ const PartReferencesPage = () => {
                       borderRadius: 1,
                       p: 3,
                       textAlign: 'center',
-                      backgroundColor: '#fafafa'
+                      backgroundColor: (theme) =>
+                        theme.palette.mode === 'dark' ? 'action.hover' : '#fafafa'
                     }}
                   >
                     <ImageIcon sx={{ fontSize: 48, color: '#ccc', mb: 1 }} />
@@ -3496,9 +3499,12 @@ const PartReferencesPage = () => {
                   value={formData.brandModel}
                   disabled
                   helperText="Автоматично генерується з сумісних автомобілів"
-                  InputProps={{
-                    readOnly: true,
-                    style: { backgroundColor: '#f5f5f5' }
+                  InputProps={{ readOnly: true }}
+                  sx={{
+                    '& .MuiOutlinedInput-root': {
+                      backgroundColor: (theme) =>
+                        theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.06)' : '#f5f5f5'
+                    }
                   }}
                 />
               </Grid>
@@ -3509,9 +3515,12 @@ const PartReferencesPage = () => {
                   value={formData.year}
                   disabled
                   helperText="Автоматично генерується з сумісних автомобілів"
-                  InputProps={{
-                    readOnly: true,
-                    style: { backgroundColor: '#f5f5f5' }
+                  InputProps={{ readOnly: true }}
+                  sx={{
+                    '& .MuiOutlinedInput-root': {
+                      backgroundColor: (theme) =>
+                        theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.06)' : '#f5f5f5'
+                    }
                   }}
                 />
               </Grid>
@@ -3558,9 +3567,12 @@ const PartReferencesPage = () => {
                   value={formData.siteSection}
                   disabled
                   helperText="Автоматично генеруються на основі сумісних автомобілів"
-                  InputProps={{
-                    readOnly: true,
-                    style: { backgroundColor: '#f5f5f5' }
+                  InputProps={{ readOnly: true }}
+                  sx={{
+                    '& .MuiOutlinedInput-root': {
+                      backgroundColor: (theme) =>
+                        theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.06)' : '#f5f5f5'
+                    }
                   }}
                 />
               </Grid>
@@ -3579,6 +3591,7 @@ const PartReferencesPage = () => {
                     onChange={(value) => setFormData({ ...formData, descriptionHTMLUA: value || '' })}
                     preview="preview"
                     hideToolbar={false}
+                    data-color-mode={mode === 'dark' ? 'dark' : 'light'}
                   />
                 </Box>
               </Grid>
@@ -3597,6 +3610,7 @@ const PartReferencesPage = () => {
                     onChange={(value) => setFormData({ ...formData, descriptionHTMLRU: value || '' })}
                     preview="preview"
                     hideToolbar={false}
+                    data-color-mode={mode === 'dark' ? 'dark' : 'light'}
                   />
                 </Box>
               </Grid>
