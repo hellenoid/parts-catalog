@@ -110,9 +110,11 @@ export async function GET(request: NextRequest) {
         { crossNumbers: { $regex: searchWithHyphens, $options: 'i' } },
         { crossNumbers: { $regex: searchWithoutHyphens, $options: 'i' } },
         { crossNumbers: { $regex: flexiblePattern, $options: 'i' } },
-        // Пошук по назвах
+        // Пошук по назвах (основних та альтернативних)
         { nameUA: { $regex: search, $options: 'i' } },
-        { nameRU: { $regex: search, $options: 'i' } }
+        { alternativeNameUA: { $regex: search, $options: 'i' } },
+        { nameRU: { $regex: search, $options: 'i' } },
+        { alternativeNameRU: { $regex: search, $options: 'i' } }
       ];
     }
     

@@ -1,10 +1,9 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
   CircularProgress,
-  IconButton,
   Paper,
   Skeleton,
   Table,
@@ -16,7 +15,6 @@ import {
   Typography,
   useTheme,
 } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   ColumnDef,
@@ -108,15 +106,17 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
     [columns],
   );
 
-  const [columnSizing, setColumnSizing] = useState<ColumnSizingState>(() => {
-    if (typeof window === 'undefined') return {};
+  const [columnSizing, setColumnSizing] = useState<ColumnSizingState>({});
+
+  useLayoutEffect(() => {
     try {
       const saved = localStorage.getItem(columnWidthsStorageKey);
-      return saved ? JSON.parse(saved) : {};
+      const parsed = saved ? JSON.parse(saved) : {};
+      setColumnSizing(parsed && typeof parsed === 'object' ? parsed : {});
     } catch {
-      return {};
+      setColumnSizing({});
     }
-  });
+  }, [columnWidthsStorageKey]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -342,6 +342,10 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
                   backgroundColor: 'background.paper',
                   borderBottom: '2px solid',
                   borderBottomColor: 'divider',
+                  // Нейтралізуємо синю рамку фокусу/hover на інпутах фільтрів
+                  '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline, & .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {
+                    borderColor: theme.palette.mode === 'light' ? 'rgba(0, 0, 0, 0.23)' : 'rgba(255, 255, 255, 0.23)',
+                  },
                 },
               },
             },
@@ -368,6 +372,7 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
 
           const isFilterClick =
             target.closest('[data-filter-content]') ||
+            target.closest('[data-filter-label]') ||
             target.closest('.MuiAutocomplete-root') ||
             target.closest('.MuiTextField-root') ||
             target.closest('button') ||
@@ -424,6 +429,7 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
                 {headerGroup.headers.map((header) => {
                   const column = header.column;
                   const meta = getColumnMeta(column);
+                  const isFilterActive = activeFilter === meta.field;
                   const size = column.getSize();
                   const isResizing = column.getIsResizing();
 
@@ -436,11 +442,11 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
                         minWidth: `${size}px !important`,
                         maxWidth: 'none',
                         p: 0.5,
-                        minHeight: '40px',
-                        height: '40px',
+                        minHeight: '64px',
+                        height: '64px',
                         position: 'relative',
                         backgroundColor:
-                          activeFilter === meta.field
+                          isFilterActive
                             ? 'background.paper !important'
                             : 'transparent',
                         fontWeight: 'normal',
@@ -451,83 +457,82 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
                       onClick={(e) => {
                         // Клік обробляє TableContainer (закриття фільтра/комірки)
                       }}
+                      onMouseDown={(e) => e.stopPropagation()}
                     >
                       {meta.field === 'preview' || meta.field === 'availability' || !showFilters ? (
                         <Typography
                           variant="body2"
                           sx={{ fontWeight: 'bold', fontSize: '1rem', whiteSpace: 'nowrap' }}
+                          onMouseDown={(e) => e.stopPropagation()}
                         >
                           {meta.label}
                         </Typography>
-                      ) : activeFilter === meta.field ? (
-                        <Box
-                          data-filter-content
-                          sx={{ position: 'relative', zIndex: 10 }}
-                          onMouseDown={(e) => e.stopPropagation()}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {renderFilterComponent(meta)}
-                          <IconButton
-                            size="small"
-                            sx={{
-                              position: 'absolute',
-                              right: -8,
-                              top: -8,
-                              width: 20,
-                              height: 20,
-                              backgroundColor: 'background.paper',
-                              border: '1px solid',
-                              borderColor: 'divider',
-                              boxShadow: 1,
-                              '&:hover': {
-                                backgroundColor: 'action.hover',
-                              },
-                            }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setActiveFilter(null);
-                            }}
-                          >
-                            <CloseIcon fontSize="small" />
-                          </IconButton>
-                        </Box>
                       ) : (
-                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                        <Box
+                          sx={{ display: 'flex', flexDirection: 'column', gap: isFilterActive ? 0.25 : 0.5 }}
+                          onMouseDown={(e) => e.stopPropagation()}
+                        >
                           <Typography
+                            data-filter-label
                             variant="body2"
                             sx={{
-                              fontWeight: 'bold',
-                              fontSize: '1rem',
-                              cursor: 'pointer',
+                              fontWeight: isFilterActive ? 'normal' : 'bold',
+                              fontSize: isFilterActive ? '0.7rem' : '1rem',
+                              lineHeight: 1.2,
+                              color: isFilterActive ? 'text.secondary' : undefined,
+                              cursor: isFilterActive ? 'default' : 'pointer',
                               whiteSpace: 'nowrap',
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
+                              transition: 'font-size 0.2s ease-in-out, line-height 0.2s ease-in-out, color 0.2s ease-in-out',
                             }}
                             onClick={(e) => {
                               e.stopPropagation();
-                              setActiveFilter(meta.field as FilterField);
+                              if (!isFilterActive) {
+                                setActiveFilter(meta.field as FilterField);
+                              }
                             }}
                           >
                             {meta.label}
                           </Typography>
-                          {filters[meta.field as FilterField] && (
-                            <Typography
-                              variant="caption"
+                          {isFilterActive ? (
+                            <Box
+                              data-filter-content
                               sx={{
-                                color: 'text.secondary',
-                                fontSize: '1.0rem',
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                cursor: 'pointer',
+                                position: 'relative',
+                                zIndex: 10,
+                                // Комірки фільтрів без рамок і без тексту-підказки
+                                '& .MuiOutlinedInput-notchedOutline': { border: 'none' },
+                                '& .MuiInputBase-input::placeholder': { color: 'transparent !important' },
+                                // Уніфікована висота інпутів, щоб комірка не змінювала розмір
+                                '& .MuiOutlinedInput-root': { height: '32px !important' },
                               }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setActiveFilter(meta.field as FilterField);
-                              }}
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onClick={(e) => e.stopPropagation()}
                             >
-                              {filters[meta.field as FilterField]}
-                            </Typography>
+                              {renderFilterComponent(meta)}
+                            </Box>
+                          ) : (
+                            filters[meta.field as FilterField] && (
+                              <Typography
+                                variant="caption"
+                                sx={{
+                                  color: 'text.secondary',
+                                  fontSize: '1.0rem',
+                                  lineHeight: 1.2,
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  cursor: 'pointer',
+                                }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setActiveFilter(meta.field as FilterField);
+                                }}
+                              >
+                                {filters[meta.field as FilterField]}
+                              </Typography>
+                            )
                           )}
                         </Box>
                       )}

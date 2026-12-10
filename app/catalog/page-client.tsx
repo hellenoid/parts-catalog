@@ -314,6 +314,79 @@ const initialFilters: Filters = {
   donorNumber: ''
 };
 
+type PartGroupsState = Record<string, { parts: Map<string, Part>; name: string }>;
+type StoredPartGroup = { parts?: Part[]; name?: string };
+
+const createEmptyPartGroups = (): PartGroupsState => ({
+  list_1: { parts: new Map(), name: 'Список 1' },
+  list_2: { parts: new Map(), name: 'Список 2' },
+  list_3: { parts: new Map(), name: 'Список 3' }
+});
+
+const readStoredBoolean = (key: string, fallback = false): boolean => {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved !== null ? Boolean(JSON.parse(saved)) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const parseStoredPartGroups = (saved: string | null): PartGroupsState => {
+  if (!saved) {
+    return createEmptyPartGroups();
+  }
+
+  try {
+    const parsed = JSON.parse(saved) as Record<string, StoredPartGroup>;
+    const groups: PartGroupsState = {};
+    const listGroups = Object.entries(parsed)
+      .filter(([groupId]) => groupId.startsWith('list_'))
+      .slice(0, 3);
+
+    listGroups.forEach(([, groupData], index) => {
+      if (groupData?.parts && Array.isArray(groupData.parts)) {
+        const partsMap = new Map<string, Part>();
+        groupData.parts.forEach((part) => {
+          if (part?._id) {
+            partsMap.set(part._id, part);
+          }
+        });
+        groups[`list_${index + 1}`] = {
+          parts: partsMap,
+          name: groupData.name || `Список ${index + 1}`
+        };
+      }
+    });
+
+    for (let i = Object.keys(groups).length; i < 3; i++) {
+      groups[`list_${i + 1}`] = { parts: new Map(), name: `Список ${i + 1}` };
+    }
+
+    return groups;
+  } catch {
+    return createEmptyPartGroups();
+  }
+};
+
+const parseStoredCreatedGroups = (saved: string | null): Set<string> => {
+  if (!saved) {
+    return new Set(['list_1']);
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(saved);
+    if (!Array.isArray(parsed)) {
+      return new Set(['list_1']);
+    }
+    return new Set(
+      parsed.filter((id): id is string => typeof id === 'string' && ['list_1', 'list_2', 'list_3'].includes(id))
+    );
+  } catch {
+    return new Set(['list_1']);
+  }
+};
+
 // Функція для нормалізації номерів (видалення дефісів)
 const normalizeNumber = (number: string) => number.replace(/-/g, '');
 
@@ -585,6 +658,25 @@ const fetchUniqueValues = async (field: string, currentFilters: Filters) => {
 const fetchAllNameOptions = async (currentFilters: Filters) => {
   const data = await fetchUniqueValues('name', currentFilters);
   return data.values || [];
+};
+
+interface PartNameDirectoryEntry {
+  nameUA?: string;
+  alternativeNameUA?: string;
+  nameRU?: string;
+  alternativeNameRU?: string;
+}
+
+// Завантажуємо довідник найменувань (OE) для пошуку за альтернативними назвами
+const fetchPartNameDirectory = async (): Promise<PartNameDirectoryEntry[]> => {
+  try {
+    const response = await fetch('/api/part-names');
+    if (!response.ok) return [];
+    const data = await response.json();
+    return data.names || [];
+  } catch {
+    return [];
+  }
 };
 
 const fetchAllColorOptions = async (currentFilters: Filters) => {
@@ -1218,13 +1310,7 @@ const CatalogPageContent = () => {
   const [filteredValues, setFilteredValues] = useState<string[]>([]);
   const [brandOptions, setBrandOptions] = useState<string[]>([]);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
-  const [universalNumberSearch, setUniversalNumberSearch] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('universalNumberSearch');
-      return saved && saved !== 'null' ? saved : '';
-    }
-    return '';
-  });
+  const [universalNumberSearch, setUniversalNumberSearch] = useState('');
   const debouncedUniversalNumberSearch = useDebounce(universalNumberSearch, 800);
   const debouncedFilters = useDebouncedFilters(filters, 400);
   const [isLoading, setIsLoading] = useState(false);
@@ -1232,6 +1318,7 @@ const CatalogPageContent = () => {
   const [totalCount, setTotalCount] = useState(0);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [nameOptions, setNameOptions] = useState<string[]>([]);
+  const [partNameDirectory, setPartNameDirectory] = useState<PartNameDirectoryEntry[]>([]);
   const [colorOptions, setColorOptions] = useState<string[]>([]);
   const [bodyOptions, setBodyOptions] = useState<string[]>([]);
   const [engineOptions, setEngineOptions] = useState<string[]>([]);
@@ -1249,6 +1336,42 @@ const CatalogPageContent = () => {
   const [allCurrencyRates, setAllCurrencyRates] = useState<any[]>([]);
   // Мапа перекладів: російська назва (lowercase) -> українська назва
   const [translationsMap, setTranslationsMap] = useState<Record<string, string>>({});
+  // Мемоізовані мапи перекладів для швидкого пошуку в фільтрі "Назва"
+  const nameTranslationMaps = useMemo(() => {
+    const uaToRuMap: Record<string, string> = {};
+    const ruToUaMapLower: Record<string, string> = {};
+    const ruKeysLower: string[] = [];
+    Object.entries(translationsMap).forEach(([ru, ua]) => {
+      const ruLower = ru.toLowerCase().trim();
+      const uaLower = ua.toLowerCase().trim();
+      uaToRuMap[uaLower] = ru;
+      ruToUaMapLower[ruLower] = uaLower;
+      ruKeysLower.push(ruLower);
+    });
+    return { uaToRuMap, ruToUaMapLower, ruKeysLower };
+  }, [translationsMap]);
+  // Назви з OE-довідника та мапа "канонічна назва -> альтернативні назви"
+  // для відображення канонічної назви при пошуку за альтернативною
+  const { oeNameOptions, nameAliasesMap } = useMemo(() => {
+    const aliases = new Map<string, string[]>();
+    const oeNames = new Set<string>();
+    partNameDirectory.forEach((entry) => {
+      const canonical = (entry.nameUA || '').trim();
+      if (!canonical) return;
+      oeNames.add(canonical);
+      const key = canonical.toLowerCase();
+      const list = aliases.get(key) || [];
+      [entry.alternativeNameUA, entry.alternativeNameRU, entry.nameRU].forEach((field) => {
+        if (!field) return;
+        field.split(',').forEach((variant) => {
+          const trimmed = variant.trim();
+          if (trimmed) list.push(trimmed);
+        });
+      });
+      aliases.set(key, list);
+    });
+    return { oeNameOptions: Array.from(oeNames), nameAliasesMap: aliases };
+  }, [partNameDirectory]);
   const searchParams = useSearchParams();
   const donorNumberFromQuery = searchParams?.get('donorNumber');
 
@@ -1297,31 +1420,13 @@ const CatalogPageContent = () => {
   const [mobileConditionAssessmentDialogOpen, setMobileConditionAssessmentDialogOpen] = useState(false);
 
   // Додаю стейт для фільтра "В наявності"
-  const [inStockOnly, setInStockOnly] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('catalogInStockOnly');
-      return saved !== null ? JSON.parse(saved) : false;
-    }
-    return false;
-  });
+  const [inStockOnly, setInStockOnly] = useState(false);
 
   // Додаю стейт для exactMatch
-  const [exactMatch, setExactMatch] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('catalogExactMatch');
-      return saved !== null ? JSON.parse(saved) : false;
-    }
-    return false;
-  });
+  const [exactMatch, setExactMatch] = useState(false);
 
   // Додаю стейт для переключення між режимами відображення (повний/спрощений)
-  const [isSimpleView, setIsSimpleView] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('catalogSimpleView');
-      return saved !== null ? JSON.parse(saved) : false;
-    }
-    return false;
-  });
+  const [isSimpleView, setIsSimpleView] = useState(false);
 
   // Додаю стейт для переходу між режимами перегляду та редагування (тільки для десктопу)
   const [isEditMode, setIsEditMode] = useState(false);
@@ -1349,20 +1454,7 @@ const CatalogPageContent = () => {
   const [userCanEditCatalog, setUserCanEditCatalog] = useState(false);
   
   // Стейт для відмічених запчастин (тільки для мобільної версії)
-  const [selectedParts, setSelectedParts] = useState<Set<string>>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('catalogSelectedParts');
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          return new Set(Array.isArray(parsed) ? parsed : []);
-        } catch (e) {
-          return new Set();
-        }
-      }
-    }
-    return new Set();
-  });
+  const [selectedParts, setSelectedParts] = useState<Set<string>>(new Set());
 
   // Стейт для діалогу сумісності
   const [compatibilityDialogOpen, setCompatibilityDialogOpen] = useState(false);
@@ -1370,103 +1462,33 @@ const CatalogPageContent = () => {
   const [compatibilitySearchNumber, setCompatibilitySearchNumber] = useState<string | null>(null);
   const [compatibilityLoading, setCompatibilityLoading] = useState(false);
   // Зберігаємо повну інформацію про відмічені запчастини
-  const [selectedPartsData, setSelectedPartsData] = useState<Map<string, Part>>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('catalogSelectedPartsData');
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          const map = new Map<string, Part>();
-          if (Array.isArray(parsed)) {
-            parsed.forEach((part: Part) => {
-              if (part && part._id) {
-                map.set(part._id, part);
-              }
-            });
-          }
-          return map;
-        } catch (e) {
-          return new Map();
-        }
-      }
-    }
-    return new Map();
-  });
+  const [selectedPartsData, setSelectedPartsData] = useState<Map<string, Part>>(new Map());
   const [selectedPartsDialogOpen, setSelectedPartsDialogOpen] = useState(false);
   
   // Стейт для груп відмічених запчастин (максимум 3 списки)
-  const [partGroups, setPartGroups] = useState<Record<string, { parts: Map<string, Part>; name: string }>>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('catalogPartGroups');
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          const groups: Record<string, { parts: Map<string, Part>; name: string }> = {};
-          // Фільтруємо тільки стандартні списки (list_*) і обмежуємо до 3 груп
-          const listGroups = Object.entries(parsed)
-            .filter(([groupId]) => groupId.startsWith('list_'))
-            .slice(0, 3);
-          listGroups.forEach(([groupId, groupData]: [string, any], index) => {
-            if (groupData && groupData.parts && Array.isArray(groupData.parts)) {
-              const partsMap = new Map<string, Part>();
-              groupData.parts.forEach((part: Part) => {
-                if (part && part._id) {
-                  partsMap.set(part._id, part);
-                }
-              });
-              groups[`list_${index + 1}`] = {
-                parts: partsMap,
-                name: groupData.name || `Список ${index + 1}`
-              };
-            }
-          });
-          // Якщо груп менше 3, додаємо порожні
-          for (let i = Object.keys(groups).length; i < 3; i++) {
-            groups[`list_${i + 1}`] = { parts: new Map(), name: `Список ${i + 1}` };
-          }
-          return groups;
-        } catch (e) {
-          // Створюємо 3 порожні списки
-          return {
-            list_1: { parts: new Map(), name: 'Список 1' },
-            list_2: { parts: new Map(), name: 'Список 2' },
-            list_3: { parts: new Map(), name: 'Список 3' }
-          };
-        }
-      }
-    }
-    // Створюємо 3 порожні списки за замовчуванням
-    return {
-      list_1: { parts: new Map(), name: 'Список 1' },
-      list_2: { parts: new Map(), name: 'Список 2' },
-      list_3: { parts: new Map(), name: 'Список 3' }
-    };
-  });
+  const [partGroups, setPartGroups] = useState<PartGroupsState>(() => createEmptyPartGroups());
   
   // Поточна активна група
-  const [currentGroupId, setCurrentGroupId] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('catalogCurrentGroupId');
-      return saved && (saved === 'list_1' || saved === 'list_2' || saved === 'list_3') ? saved : 'list_1';
-    }
-    return 'list_1';
-  });
+  const [currentGroupId, setCurrentGroupId] = useState<string>('list_1');
   
   // Відстеження створених груп (які були активовані хоча б раз)
-  const [createdGroups, setCreatedGroups] = useState<Set<string>>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('catalogCreatedGroups');
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          return new Set(parsed.filter((id: string) => ['list_1', 'list_2', 'list_3'].includes(id)));
-        } catch (e) {
-          return new Set(['list_1']);
-        }
-      }
-    }
-    return new Set(['list_1']);
-  });
+  const [createdGroups, setCreatedGroups] = useState<Set<string>>(new Set(['list_1']));
+
+  useLayoutEffect(() => {
+    const savedSearch = localStorage.getItem('universalNumberSearch');
+    setUniversalNumberSearch(savedSearch && savedSearch !== 'null' ? savedSearch : '');
+    setInStockOnly(readStoredBoolean('catalogInStockOnly'));
+    setExactMatch(readStoredBoolean('catalogExactMatch'));
+    setIsSimpleView(readStoredBoolean('catalogSimpleView'));
+    setPartGroups(parseStoredPartGroups(localStorage.getItem('catalogPartGroups')));
+    const savedCurrentGroupId = localStorage.getItem('catalogCurrentGroupId');
+    setCurrentGroupId(
+      savedCurrentGroupId === 'list_1' || savedCurrentGroupId === 'list_2' || savedCurrentGroupId === 'list_3'
+        ? savedCurrentGroupId
+        : 'list_1'
+    );
+    setCreatedGroups(parseStoredCreatedGroups(localStorage.getItem('catalogCreatedGroups')));
+  }, []);
 
   // Повідомляємо глобальні віджети (іконка відправок, що потребують уваги)
   // про видимість плаваючої кнопки відмічених запчастин, щоб уникнути накладання
@@ -2094,11 +2116,10 @@ const CatalogPageContent = () => {
     // Завантажуємо фільтри з localStorage
     const savedFilters = localStorage.getItem('catalogFilters');
     const savedSearch = localStorage.getItem('universalNumberSearch');
-    const savedInStockOnly = localStorage.getItem('catalogInStockOnly');
-    const savedExactMatch = localStorage.getItem('catalogExactMatch');
     const finalSearch = savedSearch && savedSearch !== 'null' ? savedSearch : universalNumberSearch;
-    const finalInStockOnly = savedInStockOnly !== null ? JSON.parse(savedInStockOnly) : inStockOnly;
-    const finalExactMatch = savedExactMatch !== null ? JSON.parse(savedExactMatch) : exactMatch;
+    const finalInStockOnly = readStoredBoolean('catalogInStockOnly', inStockOnly);
+    const finalExactMatch = readStoredBoolean('catalogExactMatch', exactMatch);
+    setUniversalNumberSearch(finalSearch);
     
     if (savedFilters) {
       try {
@@ -2865,7 +2886,6 @@ const CatalogPageContent = () => {
           options={donorNumberOptions}
           value={filters.donorNumber || ''}
           id={`filter-autocomplete-donorNumber`}
-          clearIcon={false}
           getOptionLabel={(option) => typeof option === 'string' ? option : option.value}
           onChange={(_, newValue) => {
             const value = typeof newValue === 'string' ? newValue : newValue?.value || '';
@@ -2991,9 +3011,8 @@ const CatalogPageContent = () => {
         <Autocomplete
           freeSolo
           options={brandOptionsWithAll}
-          value={filters.brand || ''}
+          value={filters.brand || null}
           id={`filter-autocomplete-brand`}
-          clearIcon={false}
           onChange={(_, newValue) => {
             // Якщо вибрано "-Всі-", очищаємо фільтр
             if (newValue === '-Всі-') {
@@ -3106,9 +3125,8 @@ const CatalogPageContent = () => {
         <Autocomplete
           freeSolo
           options={modelOptionsWithAll}
-          value={filters.model ? (filters.model.startsWith('"') && filters.model.endsWith('"') ? filters.model.slice(1, -1) : filters.model) : ''}
+          value={filters.model ? (filters.model.startsWith('"') && filters.model.endsWith('"') ? filters.model.slice(1, -1) : filters.model) : null}
           id={`filter-autocomplete-model`}
-          clearIcon={false}
           onChange={(_, newValue) => {
             // Якщо вибрано "-Всі-", очищаємо фільтр
             if (newValue === '-Всі-') {
@@ -3231,18 +3249,19 @@ const CatalogPageContent = () => {
         />
       );
     } else if (column.field === 'name') {
+      // Об'єднуємо назви з каталогу та канонічні назви з OE-довідника
+      const mergedNameOptions = Array.from(new Set([...nameOptions, ...oeNameOptions]));
       // Додаємо опцію "-Всі-" в початок списку
-      const nameOptionsWithAll = ['-Всі-', ...nameOptions];
+      const nameOptionsWithAll = ['-Всі-', ...mergedNameOptions];
       return (
         <Autocomplete
           freeSolo
           options={nameOptionsWithAll}
-          value={filters.name ? (filters.name.startsWith('"') && filters.name.endsWith('"') ? filters.name.slice(1, -1) : filters.name) : ''}
+          value={filters.name ? (filters.name.startsWith('"') && filters.name.endsWith('"') ? filters.name.slice(1, -1) : filters.name) : null}
           id={`filter-autocomplete-name`}
-          clearIcon={false}
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.name ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
               height: '32px'
             },
             '& .MuiInputLabel-root': {
@@ -3254,7 +3273,7 @@ const CatalogPageContent = () => {
             if (newValue === '-Всі-') {
               onFilterChange('name', '');
               setActiveFilter(null);
-            } else if (newValue && nameOptions.includes(newValue)) {
+            } else if (newValue && mergedNameOptions.includes(newValue)) {
               // Якщо вибрано зі списку опцій, додаємо лапки для точного збігу
               onFilterChange('name', `"${newValue}"`);
               setActiveFilter(null);
@@ -3302,50 +3321,49 @@ const CatalogPageContent = () => {
           }}
           filterOptions={(options, state) => {
             const inputValue = state.inputValue.toLowerCase().trim();
-            // Створюємо обернену мапу: ua -> ru (для пошуку)
-            const uaToRuMap: Record<string, string> = {};
-            // Створюємо пряму мапу: ru -> ua (для пошуку російської назви)
-            // Ключ - російська назва в нижньому регістрі, значення - українська назва в нижньому регістрі
-            const ruToUaMapLower: Record<string, string> = {};
-            
-            Object.entries(translationsMap).forEach(([ru, ua]) => {
-              const ruLower = ru.toLowerCase().trim();
-              const uaLower = ua.toLowerCase().trim();
-              // Зберігаємо мапи
-              uaToRuMap[uaLower] = ru;
-              ruToUaMapLower[ruLower] = uaLower;
-            });
-            
+            const { uaToRuMap, ruToUaMapLower, ruKeysLower } = nameTranslationMaps;
+            const inputTokens = inputValue.split(/\s+/).filter(Boolean);
+
+            // Множина українських назв, що відповідають введеному тексту через російську назву
+            // (точний збіг + частковий збіг по всіх російських назвах)
+            const matchingUaNames = new Set<string>();
+            const directUa = ruToUaMapLower[inputValue];
+            if (directUa) matchingUaNames.add(directUa);
+            for (const ruKey of ruKeysLower) {
+              if (ruKey.includes(inputValue)) {
+                const correspondingUa = ruToUaMapLower[ruKey];
+                if (correspondingUa) matchingUaNames.add(correspondingUa);
+              }
+            }
+
             return options.filter(option => {
               // "-Всі-" завжди показуємо
               if (option === '-Всі-') return true;
               const optionLower = option.toLowerCase().trim();
-              
+
               // 1. Перевіряємо українську назву напряму
               if (optionLower.includes(inputValue)) return true;
-              
+
               // 2. Перевіряємо відповідну російську назву для цієї опції
               const ruName = uaToRuMap[optionLower];
               if (ruName && ruName.toLowerCase().includes(inputValue)) return true;
-              
-              // 3. Головна перевірка: чи введений текст відповідає російській назві
-              // Якщо так, знаходимо відповідну українську назву і перевіряємо, чи вона є в опціях
-              const correspondingUaLower = ruToUaMapLower[inputValue];
-              if (correspondingUaLower && optionLower === correspondingUaLower) {
-                return true;
-              }
-              
-              // 4. Перевіряємо частковий збіг: чи введений текст міститься в російській назві
-              for (const ruKey of Object.keys(ruToUaMapLower)) {
-                if (ruKey.includes(inputValue)) {
-                  const correspondingUa = ruToUaMapLower[ruKey];
-                  // Порівнюємо нормалізовані значення (обидва в нижньому регістрі)
-                  if (correspondingUa && optionLower === correspondingUa) {
-                    return true;
-                  }
+
+              // 3. Введений текст відповідає російській назві цієї опції
+              if (matchingUaNames.has(optionLower)) return true;
+
+              // 4. Збіг з альтернативною назвою з OE-довідника:
+              // канонічна назва відображається, навіть якщо збіглась альтернативна
+              const aliases = nameAliasesMap.get(optionLower);
+              if (aliases && aliases.length > 0) {
+                const aliasText = aliases.join(' ').toLowerCase();
+                if (aliasText.includes(inputValue)) return true;
+                // Кожне слово запиту може збігатися з назвою або її альтернативами
+                if (inputTokens.length > 1) {
+                  const fullText = `${optionLower} ${aliasText}`;
+                  if (inputTokens.every((token) => fullText.includes(token))) return true;
                 }
               }
-              
+
               return false;
             }).sort((a, b) => {
               // "-Всі-" завжди на першому місці
@@ -3402,11 +3420,7 @@ const CatalogPageContent = () => {
           )}
           renderOption={(props, option) => {
             // Знаходимо російську назву для відображення
-            const uaToRuMap: Record<string, string> = {};
-            Object.entries(translationsMap).forEach(([ru, ua]) => {
-              uaToRuMap[ua.toLowerCase().trim()] = ru;
-            });
-            const ruName = uaToRuMap[option.toLowerCase().trim()];
+            const ruName = nameTranslationMaps.uaToRuMap[option.toLowerCase().trim()];
             
             return (
               <li {...props} key={option}>
@@ -3435,6 +3449,9 @@ const CatalogPageContent = () => {
           }}
           onOpen={() => {
             fetchAllNameOptions(filters).then(setNameOptions);
+            if (partNameDirectory.length === 0) {
+              fetchPartNameDirectory().then(setPartNameDirectory);
+            }
           }}
         />
       );
@@ -3445,12 +3462,11 @@ const CatalogPageContent = () => {
         <Autocomplete
           freeSolo
           options={colorOptionsWithAll}
-          value={filters.color || ''}
+          value={filters.color || null}
           id={`filter-autocomplete-color`}
-          clearIcon={false}
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.color ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
               height: '32px'
             },
             '& .MuiInputLabel-root': {
@@ -3563,12 +3579,11 @@ const CatalogPageContent = () => {
         <Autocomplete
           freeSolo
           options={bodyOptionsWithAll}
-          value={filters.body || ''}
+          value={filters.body || null}
           id={`filter-autocomplete-body`}
-          clearIcon={false}
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.body ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
               height: '32px'
             },
             '& .MuiInputLabel-root': {
@@ -3681,12 +3696,11 @@ const CatalogPageContent = () => {
         <Autocomplete
           freeSolo
           options={engineOptionsWithAll}
-          value={filters.engine || ''}
+          value={filters.engine || null}
           id={`filter-autocomplete-engine`}
-          clearIcon={false}
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.engine ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
               height: '32px'
             },
             '& .MuiInputLabel-root': {
@@ -3799,12 +3813,11 @@ const CatalogPageContent = () => {
         <Autocomplete
           freeSolo
           options={yearOptionsWithAll}
-          value={filters.year || ''}
+          value={filters.year || null}
           id={`filter-autocomplete-year`}
-          clearIcon={false}
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.year ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
               height: '32px'
             },
             '& .MuiInputLabel-root': {
@@ -3917,12 +3930,11 @@ const CatalogPageContent = () => {
         <Autocomplete
           freeSolo
           options={positionOptionsWithAll}
-          value={filters.position || ''}
+          value={filters.position || null}
           id={`filter-autocomplete-position`}
-          clearIcon={false}
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.position ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
               height: '32px'
             },
             '& .MuiInputLabel-root': {
@@ -4035,12 +4047,11 @@ const CatalogPageContent = () => {
         <Autocomplete
           freeSolo
           options={sideOptionsWithAll}
-          value={filters.side || ''}
+          value={filters.side || null}
           id={`filter-autocomplete-side`}
-          clearIcon={false}
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.side ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
               height: '32px'
             },
             '& .MuiInputLabel-root': {
@@ -4153,12 +4164,11 @@ const CatalogPageContent = () => {
         <Autocomplete
           freeSolo
           options={supplyOptionsWithAll}
-          value={filters.supply || ''}
+          value={filters.supply || null}
           id={`filter-autocomplete-supply`}
-          clearIcon={false}
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.supply ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
               height: '32px'
             },
             '& .MuiInputLabel-root': {
@@ -4271,12 +4281,11 @@ const CatalogPageContent = () => {
         <Autocomplete
           freeSolo
           options={manufacturerOptionsWithAll}
-          value={filters.manufacturer || ''}
+          value={filters.manufacturer || null}
           id={`filter-autocomplete-manufacturer`}
-          clearIcon={false}
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.manufacturer ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
               height: '32px'
             },
             '& .MuiInputLabel-root': {
@@ -4389,12 +4398,11 @@ const CatalogPageContent = () => {
         <Autocomplete
           freeSolo
           options={conditionOptionsWithAll}
-          value={filters.condition || ''}
+          value={filters.condition || null}
           id={`filter-autocomplete-condition`}
-          clearIcon={false}
           sx={{
             '& .MuiOutlinedInput-root': {
-              backgroundColor: filters.condition ? 'primary.light' : 'background.paper',
+              backgroundColor: 'background.paper',
               height: '32px'
             },
             '& .MuiInputLabel-root': {
@@ -4514,9 +4522,8 @@ const CatalogPageContent = () => {
         <Autocomplete
           freeSolo
           options={conditionAssessmentOptionsWithAll}
-          value={filters.conditionAssessment || ''}
+          value={filters.conditionAssessment || null}
           id={`filter-autocomplete-conditionAssessment`}
-          clearIcon={false}
           sx={{
             '& .MuiInputBase-input': {
               color: 'text.secondary !important',
@@ -4635,7 +4642,7 @@ const CatalogPageContent = () => {
     } else if (column.field === 'itemNumber') {
       // Спеціальний обробник для itemNumber з можливістю кліку по комірці
       return (
-        <Box 
+        <Box
           sx={{ position: 'relative' }}
           onMouseDown={(e) => {
             // Зупиняємо поширення події, щоб не спрацював drag контейнера
@@ -4648,7 +4655,6 @@ const CatalogPageContent = () => {
         >
           <TextField
             size="small"
-            label="Номер товару"
             value={filters.itemNumber || ''}
             autoFocus
             onChange={(e) => {
@@ -4678,6 +4684,10 @@ const CatalogPageContent = () => {
                   <IconButton
                     edge="end"
                     size="small"
+                    onMouseDown={(e) => {
+                      // Запобігаємо blur інпута, щоб не закрився режим фільтра
+                      e.preventDefault();
+                    }}
                     onClick={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
@@ -4742,8 +4752,16 @@ const CatalogPageContent = () => {
             fullWidth
             placeholder="Введіть номер(и) через кому для точного збігу"
             sx={{
+              '& .MuiInputBase-input': {
+                color: 'text.secondary !important',
+                '&::placeholder': {
+                  color: 'text.secondary',
+                  opacity: 1
+                }
+              },
               '& .MuiOutlinedInput-root': {
-                backgroundColor: 'background.paper'
+                backgroundColor: 'background.paper',
+                height: '32px'
               }
             }}
           />
@@ -4752,7 +4770,7 @@ const CatalogPageContent = () => {
     } else if (column.field === 'manufacturerNumber' || column.field === 'crossNumbers') {
       // Спеціальна обробка для manufacturerNumber та crossNumbers з можливістю введення кількох значень через кому
       return (
-        <Box 
+        <Box
           sx={{ position: 'relative' }}
           onMouseDown={(e) => {
             // Зупиняємо поширення події, щоб не спрацював drag контейнера
@@ -4787,6 +4805,26 @@ const CatalogPageContent = () => {
               }
             }}
             InputProps={{
+              endAdornment: filters[column.field as FilterField] ? (
+                <InputAdornment position="end">
+                  <IconButton
+                    edge="end"
+                    size="small"
+                    onMouseDown={(e) => {
+                      // Запобігаємо blur інпута, щоб не закрився режим фільтра
+                      e.preventDefault();
+                    }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onFilterChange(column.field as FilterField, '');
+                    }}
+                    aria-label="Очистити фільтр"
+                  >
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                </InputAdornment>
+              ) : undefined,
               onMouseDown: (e) => {
                 // Зупиняємо поширення події для input контейнера
                 e.stopPropagation();
@@ -4821,11 +4859,16 @@ const CatalogPageContent = () => {
             fullWidth
             InputLabelProps={{ shrink: false }}
             sx={{
+              '& .MuiInputBase-input': {
+                color: 'text.secondary !important',
+                '&::placeholder': {
+                  color: 'text.secondary',
+                  opacity: 1
+                }
+              },
               '& .MuiOutlinedInput-root': {
                 backgroundColor: 'background.paper',
-                '& fieldset': {
-                  border: 'none'
-                }
+                height: '32px'
               },
             }}
           />
@@ -4837,9 +4880,8 @@ const CatalogPageContent = () => {
         <Autocomplete
           freeSolo
           options={donorNumberOptions}
-          value={filters.donorNumber || ''}
+          value={filters.donorNumber || null}
           id={`filter-autocomplete-donorNumber`}
-          clearIcon={false}
           getOptionLabel={(option) => typeof option === 'string' ? option : option.value}
           onChange={(_, newValue) => {
             const value = typeof newValue === 'string' ? newValue : newValue?.value || '';
@@ -4911,8 +4953,16 @@ const CatalogPageContent = () => {
               autoFocus
               InputLabelProps={{ shrink: false }}
               sx={{
+                '& .MuiInputBase-input': {
+                  color: 'text.secondary !important',
+                  '&::placeholder': {
+                    color: 'text.secondary',
+                    opacity: 1
+                  }
+                },
                 '& .MuiOutlinedInput-root': {
-                  backgroundColor: 'background.paper'
+                  backgroundColor: 'background.paper',
+                  height: '32px'
                 }
               }}
             />
@@ -7793,6 +7843,7 @@ const CatalogPageContent = () => {
         // Перевіряємо, чи клік був на вмісті фільтра або на елементах фільтра
         const isFilterClick = 
           target.closest('[data-filter-content]') ||
+          target.closest('[data-filter-label]') ||
           target.closest('.MuiAutocomplete-root') || 
           target.closest('.MuiTextField-root') || 
           target.closest('button') ||

@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '../lib/mongodb';
 import Part from '../models/Part';
-import { enrichPartsWithOeNames } from '../lib/part-reference-enrichment';
+import PartNameDirectory from '../models/PartNameDirectory';
+import PartReference from '../models/PartReference';
+import { enrichPartsWithOeNames, normalizePartNumber, buildFlexibleNumberRegex } from '../lib/part-reference-enrichment';
 import { enrichPartsWithAvtoproLinks } from '../lib/avtopro-link-enrichment';
 import { ObjectId } from 'mongodb';
 
@@ -153,7 +155,8 @@ export async function GET(request: Request) {
       
       // Отримуємо переклади для пошуку по російській назві
       let ukrainianNamesForSearch: string[] = [];
-      
+      const oeNumberRegexes: RegExp[] = [];
+
       try {
         const db = await connectToDatabase();
         const searchText = nameValue.startsWith('"') && nameValue.endsWith('"')
@@ -172,6 +175,74 @@ export async function GET(request: Request) {
         ukrainianNamesForSearch = translations
           .map((t: any) => t.ua)
           .filter(Boolean);
+
+        // Шукаємо збіги в довіднику найменувань (включно з альтернативними назвами),
+        // щоб пошук за альтернативною назвою знаходив запчастини з основною назвою
+        const escapedSearchText = escapeRegExp(searchText);
+        const nameDirectoryEntries = await PartNameDirectory.find({
+          $or: [
+            { nameUA: { $regex: escapedSearchText, $options: 'i' } },
+            { alternativeNameUA: { $regex: escapedSearchText, $options: 'i' } },
+            { nameRU: { $regex: escapedSearchText, $options: 'i' } },
+            { alternativeNameRU: { $regex: escapedSearchText, $options: 'i' } }
+          ]
+        }).select('nameUA alternativeNameUA nameRU alternativeNameRU').lean();
+
+        nameDirectoryEntries.forEach((entry: any) => {
+          [entry.nameUA, entry.alternativeNameUA, entry.nameRU, entry.alternativeNameRU]
+            .filter(Boolean)
+            .forEach((variant: string) => {
+              if (!ukrainianNamesForSearch.includes(variant)) {
+                ukrainianNamesForSearch.push(variant);
+              }
+            });
+        });
+
+        // Відображувана назва каталогу береться з OE бази (PartReference),
+        // тому пошук за назвою має враховувати і її, включно з альтернативними назвами.
+        // Знаходжу OE-запчастини за назвою та збираю їх номери для пошуку по каталогу.
+        const oeNameOrConditions = [
+          { nameUA: regex },
+          { alternativeNameUA: regex },
+          { nameRU: regex },
+          { alternativeNameRU: regex }
+        ];
+
+        // Для багатослівних запитів кожне слово може збігатися з будь-яким полем назви
+        // (напр. "Проміжний кардан" → nameUA містить "Проміжний", alternativeNameUA — "кардан")
+        const nameTokens = searchText.split(/\s+/).filter(Boolean);
+        const isExactNameSearch = nameValue.startsWith('"') && nameValue.endsWith('"');
+        const oeNameFilter = nameTokens.length > 1 && !isExactNameSearch
+          ? {
+              $or: [
+                { $or: oeNameOrConditions },
+                {
+                  $and: nameTokens.map((token) => ({
+                    $or: ['nameUA', 'alternativeNameUA', 'nameRU', 'alternativeNameRU'].map((field) => ({
+                      [field]: { $regex: escapeRegExp(token), $options: 'i' }
+                    }))
+                  }))
+                }
+              ]
+            }
+          : { $or: oeNameOrConditions };
+
+        const oeReferences = await PartReference.find(oeNameFilter)
+          .select('partNumber crossNumbers')
+          .limit(50)
+          .lean();
+
+        const seenOeNumbers = new Set<string>();
+        oeReferences.forEach((ref: any) => {
+          const numbers = [ref.partNumber, ...(Array.isArray(ref.crossNumbers) ? ref.crossNumbers : [])];
+          numbers.forEach((num: string) => {
+            const normalized = normalizePartNumber(num || '');
+            if (normalized && !seenOeNumbers.has(normalized) && seenOeNumbers.size < 100) {
+              seenOeNumbers.add(normalized);
+              oeNumberRegexes.push(buildFlexibleNumberRegex(normalized));
+            }
+          });
+        });
       } catch (error) {
         // Помилка при отриманні перекладів
       }
@@ -192,6 +263,12 @@ export async function GET(request: Request) {
           nameConditions.push({ name: uaRegex });
         });
       }
+
+      // Додаємо умови пошуку за номерами OE-запчастин, чиї назви збіглися із запитом
+      oeNumberRegexes.forEach((numRegex) => {
+        nameConditions.push({ manufacturerNumber: numRegex });
+        nameConditions.push({ crossNumbers: { $in: [numRegex] } });
+      });
     }
 
     // Обробка числових фільтрів

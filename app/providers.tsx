@@ -1,5 +1,7 @@
 'use client';
 
+import { useState } from 'react';
+import { useServerInsertedHTML } from 'next/navigation';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import { CacheProvider } from '@emotion/react';
@@ -198,8 +200,34 @@ const darkTheme = createTheme({
   },
 });
 
-// Створюємо кеш на клієнті
-const clientSideEmotionCache = createEmotionCache();
+function EmotionCacheProvider({ children }: { children: React.ReactNode }) {
+  const [{ cache, flush }] = useState(createEmotionCache);
+
+  useServerInsertedHTML(() => {
+    const names = flush();
+    if (names.length === 0) {
+      return null;
+    }
+
+    let styles = '';
+    for (const name of names) {
+      const rules = cache.inserted[name];
+      if (typeof rules === 'string') {
+        styles += rules;
+      }
+    }
+
+    return (
+      <style
+        key={cache.key}
+        data-emotion={`${cache.key} ${names.join(' ')}`}
+        dangerouslySetInnerHTML={{ __html: styles }}
+      />
+    );
+  });
+
+  return <CacheProvider value={cache}>{children}</CacheProvider>;
+}
 
 function ThemeWrapper({ children }: { children: React.ReactNode }) {
   const { mode } = useTheme();
@@ -215,7 +243,7 @@ function ThemeWrapper({ children }: { children: React.ReactNode }) {
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <CacheProvider value={clientSideEmotionCache}>
+    <EmotionCacheProvider>
       <CustomThemeProvider>
         <ThemeWrapper>
           <NotificationProvider>
@@ -225,6 +253,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
           </NotificationProvider>
         </ThemeWrapper>
       </CustomThemeProvider>
-    </CacheProvider>
+    </EmotionCacheProvider>
   );
-} 
+}
