@@ -375,7 +375,7 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
             )}
           </Box>
           {cars.length === 0 ? (
-            <Box sx={{ textAlign: 'center', py: 4, bgcolor: 'grey.50', borderRadius: 2 }}>
+            <Box sx={{ textAlign: 'center', py: 4, bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'), borderRadius: 2 }}>
               <CarIcon sx={{ fontSize: 48, color: 'grey.400', mb: 2 }} />
               <Typography color="textSecondary">
                 Немає доданих автомобілів
@@ -384,19 +384,19 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
           ) : (
             <TableContainer sx={{
               border: '1px solid',
-              borderColor: 'grey.300',
+              borderColor: (theme) => (theme.palette.mode === 'dark' ? 'grey.700' : 'grey.300'),
               borderRadius: 2,
               maxHeight: 400
             }}>
               <Table sx={{ minWidth: 800 }} stickyHeader>
                 <TableHead>
                   <TableRow>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.200', width: '40px' }}>Рік</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.200', width: '80px' }}>Марка</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.200', width: '120px' }}>Модель</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.200', width: '260px' }}>Комплектація</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.200', width: '260px' }}>Двигун</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', bgcolor: 'grey.200', width: '40px' }}>Дії</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'grey.200'), width: '40px' }}>Рік</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'grey.200'), width: '80px' }}>Марка</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'grey.200'), width: '120px' }}>Модель</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'grey.200'), width: '260px' }}>Комплектація</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'grey.200'), width: '260px' }}>Двигун</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'grey.200'), width: '40px' }}>Дії</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -404,7 +404,7 @@ const CompatibleCarsModal: React.FC<CompatibleCarsModalProps> = ({
                     <TableRow 
                       key={car.id}
                       sx={{ 
-                        '&:hover': { bgcolor: 'grey.50' },
+                        '&:hover': { bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50') },
                         '&:last-child td, &:last-child th': { border: 0 },
                         bgcolor: editingCarState?.id === car.id ? 'primary.light' : 'inherit'
                       }}

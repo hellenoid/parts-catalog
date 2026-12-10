@@ -3425,18 +3425,18 @@ const PartReferencesPage = () => {
                 {compatibleCars.length > 0 && (
                   <TableContainer sx={{
                     border: '1px solid',
-                    borderColor: 'grey.300',
+                    borderColor: (theme) => (theme.palette.mode === 'dark' ? 'grey.700' : 'grey.300'),
                     borderRadius: 2,
                     maxHeight: 300
                   }}>
                     <Table stickyHeader sx={{ tableLayout: 'fixed' }}>
                       <TableHead>
                         <TableRow>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '20px' }}>Рік</TableCell>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '130px' }}>Марка</TableCell>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '140px' }}>Модель</TableCell>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '180px' }}>Комплектація</TableCell>
-                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: 'grey.200', width: '230px' }}>Двигун</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'grey.200'), width: '20px' }}>Рік</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'grey.200'), width: '130px' }}>Марка</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'grey.200'), width: '140px' }}>Модель</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'grey.200'), width: '180px' }}>Комплектація</TableCell>
+                          <TableCell sx={{ fontWeight: 'bold', py: 1, bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'grey.200'), width: '230px' }}>Двигун</TableCell>
                         </TableRow>
                       </TableHead>
                       <TableBody>
@@ -3444,7 +3444,7 @@ const PartReferencesPage = () => {
                           <TableRow 
                             key={car.id}
                             sx={{ 
-                              '&:hover': { bgcolor: 'grey.50' },
+                              '&:hover': { bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50') },
                               '&:last-child td, &:last-child th': { border: 0 },
                               py: 0.5
                             }}
