@@ -247,7 +247,8 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
     if (pathname.startsWith('/admin/part-names')) return 'Довідник найменувань';
     if (pathname.startsWith('/admin/groups')) return 'Групи запчастин';
     if (pathname.startsWith('/admin/categories')) return 'Підгрупи запчастин';
-    if (pathname.startsWith('/admin/subgroups')) return 'Підгрупи запчастин';   
+    if (pathname.startsWith('/admin/subgroups')) return 'Підгрупи запчастин';
+    if (pathname.startsWith('/admin/part-components')) return 'Запчастини (деталі)';
     if (pathname.startsWith('/admin/brand-models')) return 'Марки та Моделі';
     if (pathname.startsWith('/admin/years')) return 'Роки випуску';
     if (pathname.startsWith('/admin/site-sections')) return 'Розділи сайту';
@@ -634,6 +635,7 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
                       if (pathname.startsWith('/admin/groups')) return 'import-file-groups';
                       if (pathname.startsWith('/admin/categories')) return 'import-file-categories';
                       if (pathname.startsWith('/admin/subgroups')) return 'import-file-subgroups';
+                      if (pathname.startsWith('/admin/part-components')) return 'import-file-part-components';
                       if (pathname.startsWith('/admin/site-sections')) return 'import-file-site-sections';
                       if (pathname.startsWith('/admin/years')) return 'import-file-years';
                       if (pathname.startsWith('/admin/brand-models')) return 'import-file-brand-models';

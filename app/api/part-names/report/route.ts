@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
 
     const [items, totalCount, byUser, summaryTotal] = await Promise.all([
       PartNameDirectory.find(filter)
-        .select('nameUA nameRU category group createdAt createdBy createdByName')
+        .select('nameUA nameRU category group component createdAt createdBy createdByName')
         .sort({ createdAt: -1 })
         .skip(page * limit)
         .limit(limit)

@@ -8,8 +8,9 @@ export interface IPartNameDirectory extends Document {
   alternativeNameRU: string; // Альтернативна назва RU
   
   // Класифікація
-  category: string; // Категорія
+  category: string; // Категорія (підгрупа)
   group: string; // Група
+  component: string; // Запчастина (третій рівень класифікації)
   
   // Технічні характеристики
   mountingSide: string; // Сторона монтажу
@@ -50,6 +51,10 @@ const PartNameDirectorySchema = new Schema<IPartNameDirectory>({
     required: true,
     trim: true
   },
+  component: {
+    type: String,
+    trim: true
+  },
   mountingSide: {
     type: String,
     trim: true
@@ -69,5 +74,12 @@ const PartNameDirectorySchema = new Schema<IPartNameDirectory>({
 // Індекси для пошуку
 PartNameDirectorySchema.index({ nameUA: 'text', nameRU: 'text' });
 PartNameDirectorySchema.index({ category: 1, group: 1 });
+
+// Якщо в dev-режимі в mongoose.models залишилась стара версія моделі
+// без нових полів (напр. component), перереєстровуємо її зі свіжою схемою
+const existingModel = mongoose.models.PartNameDirectory;
+if (existingModel && !existingModel.schema.path('component')) {
+  mongoose.deleteModel('PartNameDirectory');
+}
 
 export default mongoose.models.PartNameDirectory || mongoose.model<IPartNameDirectory>('PartNameDirectory', PartNameDirectorySchema);

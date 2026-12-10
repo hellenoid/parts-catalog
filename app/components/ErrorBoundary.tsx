@@ -79,10 +79,13 @@ class ErrorBoundary extends Component<Props, State> {
                   color: 'text.secondary',
                   display: 'block',
                   mt: 1,
-                  wordBreak: 'break-all'
+                  wordBreak: 'break-all',
+                  whiteSpace: 'pre-wrap',
+                  maxHeight: '30vh',
+                  overflow: 'auto'
                 }}
               >
-                {this.state.error.toString()}
+                {this.state.error.stack || this.state.error.toString()}
               </Typography>
             )}
           </Alert>

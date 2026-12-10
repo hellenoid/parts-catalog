@@ -13,8 +13,9 @@ export interface IPartReference extends Document {
   alternativeNameRU: string; // Альтернативна назва RU
   
   // Автоматично заповнювані з довідника найменувань
-  category: string; // Категорія
+  category: string; // Категорія (підгрупа)
   group: string; // Група
+  component: string; // Запчастина (третій рівень класифікації)
   
   // Опис
   descriptionHTMLUA: string; // Опис HTML UA
@@ -93,6 +94,11 @@ const PartReferenceSchema = new Schema<IPartReference>({
     index: true
   },
   group: {
+    type: String,
+    trim: true,
+    index: true
+  },
+  component: {
     type: String,
     trim: true,
     index: true

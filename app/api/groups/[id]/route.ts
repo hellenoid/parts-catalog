@@ -4,6 +4,7 @@ import Group from '../../models/Group';
 import PartReference from '../../models/PartReference';
 import PartNameDirectory from '../../models/PartNameDirectory';
 import Subgroup from '../../models/Subgroup';
+import PartComponent from '../../models/PartComponent';
 
 export async function GET(
   request: NextRequest,
@@ -127,7 +128,12 @@ export async function PUT(
         { $set: { group: body.nameUA } }
       );
 
-      console.log(`🔄 Оновлено ${subgroupResult.modifiedCount} підгруп та ${partNameResult.modifiedCount} найменувань при зміні групи`);
+      const componentResult = await PartComponent.updateMany(
+        { group: oldNamesFilter },
+        { $set: { group: body.nameUA } }
+      );
+
+      console.log(`🔄 Оновлено ${subgroupResult.modifiedCount} підгруп, ${partNameResult.modifiedCount} найменувань та ${componentResult.modifiedCount} запчастин при зміні групи`);
     }
     
     return NextResponse.json(group);

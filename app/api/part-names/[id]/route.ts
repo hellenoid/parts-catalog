@@ -43,7 +43,15 @@ export async function PUT(
     const resolvedParams = await params;
     const id = resolvedParams.id;
     const body = await request.json();
-    
+
+    // Валідація обов'язкових полів класифікації
+    if (!body.component) {
+      return NextResponse.json(
+        { error: 'Запчастина (component) є обов\'язковим полем' },
+        { status: 400 }
+      );
+    }
+
     // Отримуємо старі дані для порівняння
     const oldPartName = await PartNameDirectory.findById(id);
     
@@ -69,6 +77,7 @@ export async function PUT(
       alternativeNameRU?: boolean;
       category?: boolean;
       group?: boolean;
+      component?: boolean;
       mountingSide?: boolean;
     } = {};
     const syncPromises = [];
@@ -115,6 +124,17 @@ export async function PUT(
       changedFields.group = true;
       syncPromises.push(
         syncPartReferencesGroup(oldPartName.group, body.group, oldPartName)
+      );
+    }
+
+    // Компонент синхронізується щоразу, поки він заданий — це також
+    // покриває записи part-references, де component ще не було проставлено
+    if (body.component) {
+      if (oldPartName.component !== body.component) {
+        changedFields.component = true;
+      }
+      syncPromises.push(
+        syncPartReferencesComponent(oldPartName.component, body.component, oldPartName)
       );
     }
 
@@ -278,6 +298,43 @@ async function syncPartReferencesGroup(oldGroup: string, newGroup: string, oldPa
     
   } catch (error) {
     console.error(`Error syncing group:`, error);
+    throw error;
+  }
+}
+
+// Функція для синхронізації запчастини (component) з OE базою
+async function syncPartReferencesComponent(oldComponent: string, newComponent: string, oldPartName: any) {
+  try {
+    await connect();
+
+    // Оновлюємо записи, де component відрізняється від нового значення.
+    // $ne у MongoDB також захоплює документи, де поле component
+    // відсутнє або null — це покриває старі записи без запчастини
+    const result = await PartReference.updateMany(
+      {
+        $and: [
+          {
+            $or: [
+              { nameUA: oldPartName.nameUA },
+              { nameRU: oldPartName.nameRU }
+            ]
+          },
+          { component: { $ne: newComponent } }
+        ]
+      },
+      { $set: { component: newComponent, updatedAt: new Date() } }
+    );
+
+    console.log(`🔄 Оновлено ${result.modifiedCount} записів в part-references при зміні запчастини з "${oldComponent}" на "${newComponent}" для назви "${oldPartName.nameUA}"`);
+
+    return {
+      fieldName: 'component',
+      matchedCount: result.matchedCount,
+      modifiedCount: result.modifiedCount
+    };
+
+  } catch (error) {
+    console.error(`Error syncing component:`, error);
     throw error;
   }
 }

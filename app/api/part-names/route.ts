@@ -16,6 +16,7 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search') || '';
     const category = searchParams.get('category') || '';
     const group = searchParams.get('group') || '';
+    const component = searchParams.get('component') || '';
 
     console.log('Part names API: Search params:', { page, limit, search, category, group });
     
@@ -43,6 +44,10 @@ export async function GET(request: NextRequest) {
     if (group) {
       filters.group = group;
     }
+
+    if (component) {
+      filters.component = component;
+    }
     
     console.log('Part names API: Filters:', filters);
     
@@ -54,6 +59,7 @@ export async function GET(request: NextRequest) {
       alternativeNameRU: 1,
       category: 1,
       group: 1,
+      component: 1,
       mountingSide: 1,
       createdAt: 1,
       updatedAt: 1
@@ -101,9 +107,9 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     
     // Валідація обов'язкових полів
-    if (!body.nameUA || !body.category || !body.group) {
+    if (!body.nameUA || !body.category || !body.group || !body.component) {
       return NextResponse.json(
-        { error: 'Missing required fields: nameUA, category, group' },
+        { error: 'Missing required fields: nameUA, category, group, component' },
         { status: 400 }
       );
     }

@@ -68,6 +68,15 @@ export async function GET() {
     allColumns.push('availability_status');
     allColumns.push('availability_quantity');
     
+    // Гарантовано додаємо класифікаційні поля з partreferences,
+    // навіть якщо тестовий документ їх не містить
+    if (!allColumns.includes('component')) {
+      allColumns.push('component');
+    }
+    if (!allColumns.includes('oe_component')) {
+      allColumns.push('oe_component');
+    }
+    
     // Додаємо віртуальні поля для стану
     allColumns.push('condition_icon');
     allColumns.push('condition_2');
@@ -152,6 +161,7 @@ export async function GET() {
         category: 'Підгрупа (старе поле)',
         subgroup: 'Підгрупа',
         group: 'Група',
+        component: 'Запчастина',
         descriptionHTMLUA: 'Опис HTML українською',
         descriptionHTMLRU: 'Опис HTML російською',
         brandModel: 'Марка та модель (об\'єднане поле)',
@@ -178,6 +188,7 @@ export async function GET() {
         oe_alternativeNameRU: 'Альтернативна назва російською (OE)',
         oe_subgroup: 'Підгрупа (OE)',
         oe_group: 'Група (OE)',
+        oe_component: 'Запчастина (OE)',
         oe_descriptionHTMLUA: 'Опис HTML українською (OE)',
         oe_descriptionHTMLRU: 'Опис HTML російською (OE)',
         oe_brand: 'Марка (OE)',

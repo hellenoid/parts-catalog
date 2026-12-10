@@ -14,7 +14,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { Close as CloseIcon, Search as SearchIcon } from '@mui/icons-material';
+import { Clear as ClearIcon, Close as CloseIcon, Search as SearchIcon } from '@mui/icons-material';
 import { useNotificationContext } from '../contexts/NotificationContext';
 import CatalogDataTable, { type CatalogColumn } from './CatalogDataTable';
 import type { Filters, Part } from '../catalog/page-client';
@@ -252,6 +252,17 @@ const ReportDialog = <T extends ReportItemBase>({
                     <SearchIcon />
                   </InputAdornment>
                 ),
+                endAdornment: search ? (
+                  <InputAdornment position="end">
+                    <IconButton
+                      size="small"
+                      onClick={() => setSearch('')}
+                      edge="end"
+                    >
+                      <ClearIcon fontSize="small" />
+                    </IconButton>
+                  </InputAdornment>
+                ) : null,
               }}
             />
           </Grid>

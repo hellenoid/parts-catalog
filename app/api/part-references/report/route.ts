@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
 
     const [items, totalCount, byUser, summaryTotal] = await Promise.all([
       PartReference.find(filter)
-        .select('partNumber nameUA nameRU createdAt createdBy createdByName')
+        .select('partNumber nameUA nameRU component createdAt createdBy createdByName')
         .sort({ createdAt: -1 })
         .skip(page * limit)
         .limit(limit)

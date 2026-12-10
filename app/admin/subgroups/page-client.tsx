@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 import ToolsQuickNav from '../../components/ToolsQuickNav';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
@@ -29,9 +29,6 @@ import {
   CircularProgress,
   InputAdornment,
   Tooltip,
-  FormControl,
-  InputLabel,
-  Select,
   MenuItem,
   Autocomplete,
   Menu,
@@ -47,6 +44,7 @@ import {
   Add as AddIcon,
   Edit as EditIcon,
   Delete as DeleteIcon,
+  Clear as ClearIcon,
   Search as SearchIcon,
   Save as SaveIcon,
   Cancel as CancelIcon,
@@ -299,6 +297,18 @@ const CategoriesPage = () => {
     fetchSubgroups(1, true);
     fetchCategories();
     fetchGroups();
+  }, [searchTerm, selectedCategory]);
+
+  // Оновлення даних при поверненні на вкладку (наприклад, після перейменування групи в іншій вкладці)
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        fetchSubgroups(1, true);
+        fetchGroups();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [searchTerm, selectedCategory]);
 
   // Робимо функції глобальними для доступу з хедера
@@ -782,25 +792,34 @@ const CategoriesPage = () => {
                     <InputAdornment position="start">
                       <SearchIcon />
                     </InputAdornment>
-                  )
+                  ),
+                  endAdornment: searchTerm ? (
+                    <InputAdornment position="end">
+                      <IconButton size="small" onClick={() => setSearchTerm('')} edge="end">
+                        <ClearIcon fontSize="small" />
+                      </IconButton>
+                    </InputAdornment>
+                  ) : null
                 }}
                 sx={{ flexGrow: 1 }}
               />
-              <FormControl size="small" sx={{ minWidth: 200 }}>
-                <InputLabel>Група</InputLabel>
-                <Select
-                  value={selectedCategory}
-                  onChange={(e) => setSelectedCategory(e.target.value)}
-                  label="Група"
-                >
-                  <MenuItem value="">Всі групи</MenuItem>
-                  {groupsList.map(group => (
-                    <MenuItem key={group._id} value={group.nameUA}>
-                      {fixEncoding(group.nameUA)}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
+              <Autocomplete
+                size="small"
+                sx={{
+                  minWidth: 200,
+                  '& .MuiAutocomplete-clearIndicator': { visibility: 'visible' }
+                }}
+                options={Array.from(new Set(groupsList.map(group => group.nameUA)))}
+                value={selectedCategory || null}
+                onChange={(_, newValue) => setSelectedCategory(newValue || '')}
+                filterOptions={(options, { inputValue }) => filterOptionsByTokens(options, inputValue)}
+                renderInput={(params) => <TextField {...params} label="Група" />}
+                renderOption={(props, option) => (
+                  <li {...props} key={option}>
+                    {fixEncoding(option)}
+                  </li>
+                )}
+              />
             </Box>
           </Box>
         </Paper>

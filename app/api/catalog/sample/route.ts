@@ -238,6 +238,7 @@ export async function GET(request: Request) {
         category: part.subgroup || part.category || '',
         subgroup: part.subgroup || part.category || '',
         group: part.group || '',
+        component: part.component || '',
         descriptionHTMLUA: part.descriptionHTMLUA || '',
         descriptionHTMLRU: part.descriptionHTMLRU || '',
         carModel: part.carModel || '',
@@ -313,6 +314,7 @@ export async function GET(request: Request) {
           oe_alternativeNameRU: oePart.alternativeNameRU || '',
           oe_subgroup: oePart.subgroup || oePart.category || '',
           oe_group: oePart.group || oePart.category || '',
+          oe_component: oePart.component || '',
           oe_descriptionHTMLUA: oePart.descriptionHTMLUA || '',
           oe_descriptionHTMLRU: oePart.descriptionHTMLRU || '',
           oe_brand: oePart.brand || '',
@@ -382,7 +384,8 @@ export async function GET(request: Request) {
         })(),
         // Fallback для oe_nameRU і oe_nameUA якщо немає OE даних
         oe_nameUA: part.translated_ua || part.nameUA || part.nameUa || '',
-        oe_nameRU: part.name || part.nameRU || ''
+        oe_nameRU: part.name || part.nameRU || '',
+        oe_component: part.component || ''
       };
     });
     

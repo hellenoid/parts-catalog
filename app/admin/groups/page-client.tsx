@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 import ToolsQuickNav from '../../components/ToolsQuickNav';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
@@ -42,6 +42,7 @@ import {
   Add as AddIcon,
   Edit as EditIcon,
   Delete as DeleteIcon,
+  Clear as ClearIcon,
   Search as SearchIcon,
   Save as SaveIcon,
   Cancel as CancelIcon,
@@ -747,7 +748,14 @@ const GroupsPage = () => {
                   <InputAdornment position="start">
                     <SearchIcon />
                   </InputAdornment>
-                )
+                ),
+                endAdornment: searchTerm ? (
+                  <InputAdornment position="end">
+                    <IconButton size="small" onClick={() => setSearchTerm('')} edge="end">
+                      <ClearIcon fontSize="small" />
+                    </IconButton>
+                  </InputAdornment>
+                ) : null
               }}
             />
           </Box>

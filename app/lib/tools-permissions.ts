@@ -6,6 +6,7 @@ export type ToolKey =
   | 'translations'
   | 'groups'
   | 'subgroups'
+  | 'partComponents'
   | 'brandModels'
   | 'years'
   | 'siteSections'
@@ -45,7 +46,8 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
     label: 'Класифікація',
     tools: [
       { key: 'groups', label: 'Групи запчастин', href: '/admin/groups' },
-      { key: 'subgroups', label: 'Підгрупи запчастин', href: '/admin/subgroups' }
+      { key: 'subgroups', label: 'Підгрупи запчастин', href: '/admin/subgroups' },
+      { key: 'partComponents', label: 'Запчастини (деталі)', href: '/admin/part-components' }
     ]
   },
   {

@@ -53,6 +53,7 @@ import {
   Add as AddIcon,
   Edit as EditIcon,
   Delete as DeleteIcon,
+  Clear as ClearIcon,
   Search as SearchIcon,
   Save as SaveIcon,
   Cancel as CancelIcon,
@@ -81,6 +82,7 @@ interface PartNameDirectory {
   alternativeNameRU: string;
   category: string;
   group: string;
+  component: string;
   mountingSide: string;
   createdAt: string;
   updatedAt: string;
@@ -92,6 +94,7 @@ interface PartNameReportItem {
   nameRU?: string;
   category?: string;
   group?: string;
+  component?: string;
   createdAt: string;
   createdBy?: string;
   createdByName?: string;
@@ -122,8 +125,9 @@ const PartNameRow = memo(({
     nameRU: name.nameRU || '-',
     group: name.group || '-',
     category: name.category || '-',
+    component: name.component || '-',
     mountingSide: name.mountingSide || '-'
-  }), [name._id, index, name.nameUA, name.nameRU, name.group, name.category, name.mountingSide]);
+  }), [name._id, index, name.nameUA, name.nameRU, name.group, name.category, name.component, name.mountingSide]);
 
   return (
     <TableRow 
@@ -195,6 +199,21 @@ const PartNameRow = memo(({
             }}
           >
             {rowData.category}
+          </Typography>
+        </Tooltip>
+      </TableCell>
+      <TableCell sx={{ width: columnWidths.component, maxWidth: columnWidths.component }}>
+        <Tooltip title={rowData.component} placement="top" arrow enterDelay={300}>
+          <Typography 
+            variant="body2"
+            sx={{ 
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              display: 'block'
+            }}
+          >
+            {rowData.component}
           </Typography>
         </Tooltip>
       </TableCell>
@@ -284,6 +303,7 @@ const PartNamesPage = () => {
     nameRU: 300,
     category: 150,
     group: 150,
+    component: 150,
     mountingSide: 150,
     actions: 120
   });
@@ -361,7 +381,8 @@ const PartNamesPage = () => {
   // Стан для фільтрованих списків
   const [filteredGroups, setFilteredGroups] = useState<{_id: string, nameUA: string, nameRU: string, category?: string}[]>([]);
   const [filteredSubgroups, setFilteredSubgroups] = useState<{_id: string, nameUA: string, nameRU: string}[]>([]);
-  
+  const [componentsList, setComponentsList] = useState<{_id: string, nameUA: string, nameRU: string, group?: string, subgroup?: string}[]>([]);
+
   const [formData, setFormData] = useState({
     nameUA: '',
     alternativeNameUA: '',
@@ -369,6 +390,7 @@ const PartNamesPage = () => {
     alternativeNameRU: '',
     category: '',
     group: '',
+    component: '',
     mountingSide: ''
   });
 
@@ -398,9 +420,10 @@ const PartNamesPage = () => {
       alternativeNameRU: '',
       category: '',
       group: '',
+      component: '',
       mountingSide: ''
     });
-    
+
     // Використовуємо мемоізовані відсортовані дані
     setFilteredGroups(sortedSubgroupsForReset);
     setFilteredSubgroups(groupsList);
@@ -528,10 +551,24 @@ const PartNamesPage = () => {
     return () => clearTimeout(timeoutId);
   }, [fetchPartNames]);
 
-  // Окремі ефекти для завантаження груп та підгруп
+  // Завантаження списку запчастин (третій рівень класифікації)
+  const fetchComponents = async () => {
+    try {
+      const response = await fetch('/api/part-components', { cache: 'no-store' });
+      const data = await response.json();
+      if (response.ok) {
+        setComponentsList((data.components || []).sort((a: any, b: any) => a.nameUA.localeCompare(b.nameUA, 'uk')));
+      }
+    } catch (error) {
+      console.error('Error fetching components:', error);
+    }
+  };
+
+  // Окремі ефекти для завантаження груп, підгруп та запчастин
   useEffect(() => {
     fetchGroups(1, true);
     fetchSubgroups(1, true);
+    fetchComponents();
   }, []);
 
   // Оновлюємо списки груп та підгруп при поверненні фокусу на вкладку
@@ -541,6 +578,7 @@ const PartNamesPage = () => {
       if (open) {
         fetchGroups(1, true);
         fetchSubgroups(1, true);
+        fetchComponents();
         fetchPartNames();
       }
     };
@@ -556,6 +594,21 @@ const PartNamesPage = () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [open, fetchPartNames]);
+
+  // Оновлення таблиці та довідників при поверненні на вкладку
+  // (назви груп/підгруп/запчастин могли бути змінені в іншій вкладці)
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        fetchPartNames();
+        fetchGroups(1, true);
+        fetchSubgroups(1, true);
+        fetchComponents();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [fetchPartNames]);
 
   // Завантаження дозволів користувача
   useEffect(() => {
@@ -606,11 +659,16 @@ const PartNamesPage = () => {
       if (formData.category) {
         // Знаходимо підгрупу в списку підгруп з урахуванням обраної групи
         const selectedSubgroup = findSubgroupByName(formData.category, formData.group);
-        
+
         if (!selectedSubgroup) {
           showNotification('Обрана підгрупа не знайдена в базі даних', 'error');
           return;
         }
+      }
+
+      if (!formData.component) {
+        showNotification('Оберіть запчастину', 'error');
+        return;
       }
       
       const url = editingName ? `/api/part-names/${editingName._id}` : '/api/part-names';
@@ -650,10 +708,11 @@ const PartNamesPage = () => {
   // Оптимізовані обробники зміни з useCallback
   const handleGroupChange = useCallback((newGroup: string) => {
     // При зміні групи завжди очищуємо підгрупу, оскільки спочатку обирається група, потім підгрупа
-    setFormData(prev => ({ 
-      ...prev, 
+    setFormData(prev => ({
+      ...prev,
       group: newGroup,
-      category: '' // Завжди очищаємо підгрупу при зміні групи
+      category: '', // Завжди очищаємо підгрупу при зміні групи
+      component: '' // І запчастину
     }));
     
     // Оновлюємо фільтровані підгрупи для відображення
@@ -667,8 +726,12 @@ const PartNamesPage = () => {
   }, [subgroupsList]);
 
   const handleCategoryChange = useCallback((newCategory: string) => {
-    setFormData(prev => ({ ...prev, category: newCategory }));
+    setFormData(prev => ({ ...prev, category: newCategory, component: '' }));
     // Групу не змінюємо, оскільки спочатку має бути обрана група, потім підгрупа
+  }, []);
+
+  const handleComponentChange = useCallback((newComponent: string) => {
+    setFormData(prev => ({ ...prev, component: newComponent }));
   }, []);
 
   
@@ -733,7 +796,7 @@ const PartNamesPage = () => {
       const allPartNames = data.partNames || [];
       
        const csvRows = [
-         ['Назва UA', 'Альтернативна назва UA', 'Назва RU', 'Альтернативна назва RU', 'Група', 'Підгрупа', 'Сторона монтажу'],
+         ['Назва UA', 'Альтернативна назва UA', 'Назва RU', 'Альтернативна назва RU', 'Група', 'Підгрупа', 'Сторона монтажу', 'Запчастина'],
          ...allPartNames.map((name: any) => {
            
            // Визначаємо групу та підгрупу з урахуванням можливих помилок в базі
@@ -753,7 +816,8 @@ const PartNamesPage = () => {
            name.alternativeNameRU || '',
         groupName || '',        // Група
            categoryName || '',     // Підгрупа
-           name.mountingSide || ''
+           name.mountingSide || '',
+           name.component || ''    // Запчастина
            ];
          })
        ];
@@ -809,10 +873,11 @@ const PartNamesPage = () => {
            escapeChar: '"'
          });
          
-         // Якщо є помилки або кількість колонок не відповідає очікуваній (7), спробуємо інший підхід
+         // Якщо є помилки або кількість колонок не відповідає заголовку, спробуємо інший підхід
          let lines = parseResult.data as string[][];
-         const expectedColumns = 7;
-         
+         const headerColumnCount = (lines[0] || []).length;
+         const expectedColumns = headerColumnCount >= 8 ? 8 : 7;
+
          if (parseResult.errors.length > 0 || lines.some(line => line.length !== expectedColumns)) {
            
            // Альтернативний підхід: парсимо рядок за рядком з більш розумною логікою
@@ -834,19 +899,24 @@ const PartNamesPage = () => {
          
          const headers = lines[0];
         
-         // Валідація заголовків - повна перевірка всіх 7 колонок
+         // Валідація заголовків - повна перевірка колонок (7 обов'язкових + опційна «Запчастина»)
          const expectedHeaders = ['Назва UA', 'Альтернативна назва UA', 'Назва RU', 'Альтернативна назва RU', 'Група', 'Підгрупа', 'Сторона монтажу'];
-         
-         // Перевіряємо точну кількість колонок
-         if (headers.length !== 7) {
-           throw new Error(`Невірний формат файлу. Очікується 7 колонок, знайдено: ${headers.length}`);
+
+         // Перевіряємо кількість колонок: 7 (старий формат) або 8 (з запчастиною)
+         if (headers.length !== 7 && headers.length !== 8) {
+           throw new Error(`Невірний формат файлу. Очікується 7 або 8 колонок, знайдено: ${headers.length}`);
          }
-         
-         // Перевіряємо всі колонки
+
+         // Перевіряємо обов'язкові колонки
          for (let i = 0; i < expectedHeaders.length; i++) {
            if (headers[i] !== expectedHeaders[i]) {
              throw new Error(`Невірний формат файлу. Очікується колонка "${expectedHeaders[i]}", знайдено: "${headers[i]}"`);
            }
+         }
+
+         // Якщо є 8-ма колонка, вона має бути «Запчастина»
+         if (headers.length === 8 && headers[7] !== 'Запчастина') {
+           throw new Error(`Невірний формат файлу. 8-ма колонка має називатися "Запчастина", знайдено: "${headers[7]}"`);
          }
          
          // Визначаємо фактичну кількість колонок
@@ -879,6 +949,7 @@ const PartNamesPage = () => {
                alternativeNameRU: '',
                category: '',
                group: '',
+               component: '',
                mountingSide: ''
              };
              
@@ -890,6 +961,7 @@ const PartNamesPage = () => {
              if (actualColumns >= 5) nameData.group = getValue(4);        // Група → group
              if (actualColumns >= 6) nameData.category = getValue(5);   // Підгрупа → category
              if (actualColumns >= 7) nameData.mountingSide = getValue(6);
+             if (actualColumns >= 8) nameData.component = getValue(7);
              
              importedNames.push(nameData);
            }
@@ -1013,6 +1085,18 @@ const PartNamesPage = () => {
     return [];
   }, [subgroupsList, formData.group]);
 
+  const componentOptions = useMemo(() => {
+    // Показуємо тільки запчастини з обраної підгрупи
+    if (formData.category) {
+      const filtered = componentsList.filter((component: any) =>
+        component.subgroup === formData.category && (!formData.group || component.group === formData.group)
+      );
+      return [...new Set(filtered.map((component: any) => component.nameUA))];
+    }
+    // Якщо підгрупа не обрана, запчастини не доступні
+    return [];
+  }, [componentsList, formData.category]);
+
   
   // Оптимізовано обробники подій
   const handleFormInputChange = useCallback((field: string, value: string) => {
@@ -1123,6 +1207,7 @@ const PartNamesPage = () => {
       alternativeNameRU: name.alternativeNameRU || '',
       category: '', // Поки не встановлюємо підгрупу
       group: groupValue,
+      component: name.component || '',
       mountingSide: name.mountingSide || ''
     });
 
@@ -1159,6 +1244,7 @@ const PartNamesPage = () => {
       alternativeNameRU: name.alternativeNameRU || '',
       category: name.category || '',
       group: groupValue,
+      component: name.component || '',
       mountingSide: name.mountingSide || ''
     });
 
@@ -1209,6 +1295,7 @@ const PartNamesPage = () => {
     { field: 'nameUA', label: 'Назва UA', minWidth: 200 },
     { field: 'nameRU', label: 'Назва RU', minWidth: 200 },
     { field: 'group', label: 'Група', minWidth: 150 },
+    { field: 'component', label: 'Запчастина', minWidth: 150 },
     { field: 'createdByName', label: 'Хто вніс', minWidth: 120 },
   ], []);
 
@@ -1230,6 +1317,8 @@ const PartNamesPage = () => {
         return <Typography variant="body2">{item.nameRU || '-'}</Typography>;
       case 'group':
         return <Typography variant="body2">{item.group || '-'}</Typography>;
+      case 'component':
+        return <Typography variant="body2">{item.component || '-'}</Typography>;
       case 'createdByName':
         return <Typography variant="body2">{item.createdByName || 'Невідомо'}</Typography>;
       default:
@@ -1375,7 +1464,14 @@ const PartNamesPage = () => {
                         <InputAdornment position="start">
                           <SearchIcon />
                         </InputAdornment>
-                      )
+                      ),
+                      endAdornment: searchTerm ? (
+                        <InputAdornment position="end">
+                          <IconButton size="small" onClick={() => setSearchTerm('')} edge="end">
+                            <ClearIcon fontSize="small" />
+                          </IconButton>
+                        </InputAdornment>
+                      ) : null
                     }}
                   />
                 </Grid>
@@ -1383,6 +1479,7 @@ const PartNamesPage = () => {
                   <Autocomplete
                     fullWidth
                     size="small"
+                    sx={{ '& .MuiAutocomplete-clearIndicator': { visibility: 'visible' } }}
                     options={['', ...sortedGroupsForFilter]}
                     value={selectedGroup}
                     onChange={handleGroupFilterChange}
@@ -1391,10 +1488,6 @@ const PartNamesPage = () => {
                       <TextField 
                         {...params} 
                         label="Група"
-                        InputProps={{
-                          ...params.InputProps,
-                          endAdornment: undefined // Прибираємо хрестик Clear
-                        }}
                       />
                     )}
                     renderOption={(props, option, index) => (
@@ -1408,6 +1501,7 @@ const PartNamesPage = () => {
                   <Autocomplete
                     fullWidth
                     size="small"
+                    sx={{ '& .MuiAutocomplete-clearIndicator': { visibility: 'visible' } }}
                     options={['', ...sortedSubgroupsForFilter]}
                     value={selectedCategory}
                     onChange={handleCategoryFilterChange}
@@ -1416,10 +1510,6 @@ const PartNamesPage = () => {
                       <TextField 
                         {...params} 
                         label="Підгрупа"
-                        InputProps={{
-                          ...params.InputProps,
-                          endAdornment: undefined // Прибираємо хрестик Clear
-                        }}
                       />
                     )}
                     renderOption={(props, option, index) => (
@@ -1620,6 +1710,38 @@ const PartNamesPage = () => {
                       />
                     </Box>
                   </TableCell>
+                  <TableCell sx={{ width: columnWidths.component, minWidth: 80, maxWidth: 500 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span>Запчастина</span>
+                      <Box
+                        sx={{
+                          width: '4px',
+                          height: '20px',
+                          backgroundColor: 'grey.300',
+                          cursor: 'col-resize',
+                          '&:hover': { backgroundColor: 'primary.main' }
+                        }}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const startX = e.clientX;
+                          const startWidth = columnWidths.component;
+
+                          const handleMouseMove = (e: MouseEvent) => {
+                            const newWidth = startWidth + (e.clientX - startX);
+                            handleColumnResize('component', newWidth);
+                          };
+
+                          const handleMouseUp = () => {
+                            document.removeEventListener('mousemove', handleMouseMove);
+                            document.removeEventListener('mouseup', handleMouseUp);
+                          };
+
+                          document.addEventListener('mousemove', handleMouseMove);
+                          document.addEventListener('mouseup', handleMouseUp);
+                        }}
+                      />
+                    </Box>
+                  </TableCell>
                   <TableCell sx={{ width: columnWidths.mountingSide, minWidth: 80, maxWidth: 500 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <span>Сторона монтажу</span>
@@ -1660,13 +1782,13 @@ const PartNamesPage = () => {
               <TableBody>
                 {loading ? (
                   <TableRow>
-                    <TableCell colSpan={6} align="center">
+                    <TableCell colSpan={7} align="center">
                       <CircularProgress />
                     </TableCell>
                   </TableRow>
                 ) : partNames.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} align="center">
+                    <TableCell colSpan={7} align="center">
                         <Typography variant="body2" color="text.secondary">
                         Немає даних для відображення
                         </Typography>
@@ -1699,9 +1821,22 @@ const PartNamesPage = () => {
         </Paper>
 
         {/* Діалог редагування */}
-        <Dialog open={open} onClose={handleCloseModal} maxWidth="lg" fullWidth>
-          <DialogTitle>
+        <Dialog
+          open={open}
+          onClose={(event, reason) => {
+            // Клік за межами вікна не закриває діалог
+            if (reason === 'escapeKeyDown') {
+              handleCloseModal();
+            }
+          }}
+          maxWidth="lg"
+          fullWidth
+        >
+          <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             {editingName ? 'Редагувати найменування' : 'Додати найменування'}
+            <IconButton onClick={handleCloseModal} size="small" sx={{ color: 'text.secondary' }}>
+              <CloseIcon />
+            </IconButton>
           </DialogTitle>
           <DialogContent>
             <Grid container spacing={2} sx={{ mt: 1 }}>
@@ -1816,6 +1951,32 @@ const PartNamesPage = () => {
                           </>
                         )
                       }}
+                    />
+                  )}
+                  renderOption={(props, option) => (
+                    <li {...props} key={option}>
+                      {option}
+                    </li>
+                  )}
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <Autocomplete
+                  fullWidth
+                  options={componentOptions}
+                  value={formData.component}
+                  onChange={(event, newValue) => {
+                    handleComponentChange(newValue || '');
+                  }}
+                  disabled={!formData.category}
+                  filterOptions={(options, { inputValue }) => filterOptionsByTokens(options, inputValue)}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label="Запчастина"
+                      required
+                      disabled={!formData.category}
+                      helperText={!formData.category ? "Спочатку оберіть підгрупу" : ""}
                     />
                   )}
                   renderOption={(props, option) => (

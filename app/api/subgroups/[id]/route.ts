@@ -3,6 +3,7 @@ import connect from '../../../lib/mongodb';
 import Subgroup from '../../models/Subgroup';
 import PartReference from '../../models/PartReference';
 import PartNameDirectory from '../../models/PartNameDirectory';
+import PartComponent from '../../models/PartComponent';
 
 export async function PUT(
   request: NextRequest,
@@ -99,6 +100,26 @@ export async function PUT(
       // В PartNameDirectory.category зберігається назва підгрупи, у PartNameDirectory.group — назва групи
       const partNameResult = await PartNameDirectory.updateMany(filter, { $set: setFields });
       console.log(`🔄 Оновлено ${partNameResult.modifiedCount} записів в part-names при зміні підгрупи з "${oldNameUA}/${oldNameRU}" на "${body.nameUA}/${body.nameRU}" в групі "${oldCategory}"`);
+
+      // В PartComponent.subgroup зберігається назва підгрупи, у PartComponent.group — назва групи
+      const componentSetFields: Record<string, string> = {};
+      if (nameChanged) componentSetFields.subgroup = body.nameUA;
+      if (groupChanged) componentSetFields.group = body.category;
+
+      const componentFilter = {
+        $and: [
+          {
+            $or: [
+              { subgroup: oldNameUA },
+              { subgroup: oldNameRU }
+            ]
+          },
+          { group: oldCategory }
+        ]
+      };
+
+      const componentResult = await PartComponent.updateMany(componentFilter, { $set: componentSetFields });
+      console.log(`🔄 Оновлено ${componentResult.modifiedCount} записів в part-components при зміні підгрупи`);
     }
     
     return NextResponse.json(updatedSubgroup);

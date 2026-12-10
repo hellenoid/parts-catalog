@@ -49,6 +49,12 @@ const NAV_ITEMS: NavItem[] = [
     Icon: GroupIcon,
   },
   {
+    key: 'partComponents',
+    label: 'Запчастини',
+    href: '/admin/part-components',
+    Icon: ListAltIcon,
+  },
+  {
     key: 'brandModels',
     label: 'Марки та Моделі',
     href: '/admin/brand-models',

@@ -1,0 +1,162 @@
+import { NextRequest, NextResponse } from 'next/server';
+import connect from '../../lib/mongodb';
+import PartComponent from '../models/PartComponent';
+import { getRequestAuthor } from '../lib/report-author';
+
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  try {
+    await connect();
+    
+    const { searchParams } = new URL(request.url);
+    const search = searchParams.get('search') || '';
+    const group = searchParams.get('group') || '';
+    const subgroup = searchParams.get('subgroup') || '';
+    const page = parseInt(searchParams.get('page') || '1');
+    const limitParam = searchParams.get('limit');
+    const limit = limitParam ? parseInt(limitParam) : null; // null означає без ліміту
+    
+    // Побудова фільтрів
+    const filters: any = {};
+    
+    if (search) {
+      // Кожне слово запиту має знайтись в одному з полів (порядок слів не важливий)
+      const tokens = search.trim().split(/\s+/).filter(Boolean);
+      const searchFields = ['nameUA', 'nameRU', 'description', 'group', 'subgroup'];
+      filters.$and = tokens.map(token => {
+        const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return {
+          $or: searchFields.map(field => ({
+            [field]: { $regex: escaped, $options: 'i' }
+          }))
+        };
+      });
+    }
+    
+    if (group) {
+      filters.group = group;
+    }
+    
+    if (subgroup) {
+      filters.subgroup = subgroup;
+    }
+    
+    // Отримуємо загальну кількість записів
+    const totalCount = await PartComponent.countDocuments(filters);
+
+    // Отримуємо дані з пагінацією тільки якщо вказано limit
+    let query = PartComponent.find(filters)
+      .sort({ sequenceNumber: 1, nameUA: 1 });
+
+    if (limit !== null) {
+      query = query.skip((page - 1) * limit).limit(limit);
+    }
+
+    const components = await query;
+
+    return NextResponse.json({
+      components,
+      totalCount,
+      page,
+      limit,
+      hasMore: limit !== null ? page * limit < totalCount : false
+    });
+    
+  } catch (error) {
+    console.error('Error fetching part components:', error);
+    return NextResponse.json(
+      { error: 'Failed to fetch part components' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: NextRequest): Promise<NextResponse> {
+  try {
+    await connect();
+    
+    const body = await request.json();
+    
+    // Валідація обов'язкових полів
+    const missingFields = [];
+    if (!body.nameUA) missingFields.push('Назва UA');
+    if (!body.nameRU) missingFields.push('Назва RU');
+    if (!body.group) missingFields.push('Група');
+    if (!body.subgroup) missingFields.push('Підгрупа');
+    
+    if (missingFields.length > 0) {
+      return NextResponse.json(
+        { error: `Заповніть обов'язкові поля: ${missingFields.join(', ')}` },
+        { status: 400 }
+      );
+    }
+    
+    // Перевірка чи запчастина вже існує в тій же підгрупі
+    const existingComponent = await PartComponent.findOne({
+      $or: [
+        { nameUA: body.nameUA, subgroup: body.subgroup },
+        { nameRU: body.nameRU, subgroup: body.subgroup }
+      ]
+    });
+    
+    if (existingComponent) {
+      return NextResponse.json(
+        { 
+          error: `Запчастина з назвою "${body.nameUA}" / "${body.nameRU}" вже існує в підгрупі "${body.subgroup}"`,
+          existingComponent: {
+            nameUA: existingComponent.nameUA,
+            nameRU: existingComponent.nameRU,
+            subgroup: existingComponent.subgroup
+          }
+        },
+        { status: 400 }
+      );
+    }
+    
+    // Автоматичне призначення порядкового номера в межах підгрупи
+    if (!body.sequenceNumber || body.sequenceNumber === 0) {
+      const maxOrder = await PartComponent.findOne(
+        { subgroup: body.subgroup, sequenceNumber: { $gt: 0 } },
+        {},
+        { sort: { sequenceNumber: -1 } }
+      );
+      body.sequenceNumber = maxOrder ? maxOrder.sequenceNumber + 1 : 1;
+    }
+    
+    const component = new PartComponent({ ...body, ...(await getRequestAuthor(request)) });
+    await component.save();
+    
+    return NextResponse.json(component, { status: 201 });
+    
+  } catch (error: any) {
+    
+    // Обробка помилок валідації MongoDB
+    if (error && typeof error === 'object' && 'code' in error && error.code === 11000) {
+      let errorMessage = 'Запчастина з такими назвами вже існує в цій підгрупі.';
+      
+      if (error.keyPattern && error.keyPattern.nameUA && error.keyPattern.subgroup) {
+        errorMessage = `Запчастина з назвою UA "${error.keyValue.nameUA}" вже існує в підгрупі "${error.keyValue.subgroup}".`;
+      } else if (error.keyPattern && error.keyPattern.nameRU && error.keyPattern.subgroup) {
+        errorMessage = `Запчастина з назвою RU "${error.keyValue.nameRU}" вже існує в підгрупі "${error.keyValue.subgroup}".`;
+      }
+      
+      return NextResponse.json(
+        { error: errorMessage },
+        { status: 400 }
+      );
+    }
+    
+    // Обробка помилок валідації Mongoose
+    if (error.name === 'ValidationError') {
+      const validationErrors = Object.values(error.errors).map((err: any) => err.message);
+      return NextResponse.json(
+        { error: `Помилка валідації: ${validationErrors.join(', ')}` },
+        { status: 400 }
+      );
+    }
+    
+    return NextResponse.json(
+      { error: error.message || 'Failed to create part component' },
+      { status: 500 }
+    );
+  }
+}

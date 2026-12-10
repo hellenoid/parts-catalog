@@ -91,6 +91,23 @@ import {
   CheckBox as CheckboxIcon
 } from '@mui/icons-material';
 
+// Copies cell text to clipboard silently (no visual feedback)
+const copyCellText = async (text: string): Promise<void> => {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    document.execCommand('copy');
+    document.body.removeChild(textarea);
+  }
+};
+
 interface PartReference {
   _id: string;
   partNumber: string;
@@ -102,6 +119,7 @@ interface PartReference {
   alternativeNameRU: string;
   category: string;
   group: string;
+  component: string;
   descriptionHTMLUA: string;
   descriptionHTMLRU: string;
   brand: string;
@@ -137,6 +155,7 @@ interface PartNameDirectory {
   alternativeNameRU: string;
   category: string;
   group: string;
+  component?: string;
   mountingSide: string;
 }
 
@@ -152,6 +171,7 @@ interface ReportItem {
   partNumber: string;
   nameUA?: string;
   nameRU?: string;
+  component?: string;
   createdAt: string;
   createdBy?: string;
   createdByName?: string;
@@ -340,6 +360,7 @@ const PartReferencesPage = () => {
     alternativeNameRU: '',
     category: '',
     group: '',
+    component: '',
     descriptionHTMLUA: '',
     descriptionHTMLRU: '',
     brandModel: '', // Об'єднане поле марка та модель
@@ -382,6 +403,12 @@ const PartReferencesPage = () => {
   // Стан для модального вікна сумісних автомобілів
   const [compatibleCarsModalOpen, setCompatibleCarsModalOpen] = useState(false);
   const [compatibleCars, setCompatibleCars] = useState<CompatibleCar[]>([]);
+
+  // Актуальні значення для відкладеного знімка форми (після автоефектів)
+  const formDataRef = useRef(formData);
+  formDataRef.current = formData;
+  const compatibleCarsRef = useRef(compatibleCars);
+  compatibleCarsRef.current = compatibleCars;
 
   // Стан для модального вікна перегляду зображення
   const [imageModalOpen, setImageModalOpen] = useState(false);
@@ -566,6 +593,7 @@ const PartReferencesPage = () => {
     { field: 'nameUA', label: 'Назва UA', minWidth: 200 },
     { field: 'group', label: 'Група', minWidth: 100 },
     { field: 'category', label: 'Підгрупа', minWidth: 100 },
+    { field: 'component', label: 'Запчастина', minWidth: 100 },
     { field: 'brandModel', label: 'Марка та модель', minWidth: 150 },
     { field: 'actions', label: 'Дії', minWidth: 40 }
   ], []);
@@ -621,6 +649,7 @@ const PartReferencesPage = () => {
       alternativeNameRU: part.alternativeNameRU || '',
       category: part.category || '',
       group: part.group || '',
+      component: part.component || '',
       descriptionHTMLUA: descriptionHTMLUAValue,
       descriptionHTMLRU: part.descriptionHTMLRU || '',
       brandModel: part.brandModel || '',
@@ -637,7 +666,7 @@ const PartReferencesPage = () => {
       images: part?.images || []
     };
     setFormData(newFormData);
-    formSnapshotRef.current = buildFormSnapshot(newFormData, existingCars);
+    scheduleFormSnapshot();
 
     // Знаходимо пов'язані запчастини з повним збігом крос-номерів
     const linked = findLinkedParts(part);
@@ -807,6 +836,14 @@ const PartReferencesPage = () => {
     formSnapshotRef.current !== null &&
     formSnapshotRef.current !== buildFormSnapshot(formData, compatibleCars);
 
+  // Відкладений знімок форми: useEffect-автозаповнення (описи, brandModel/year/siteSection)
+  // перезаписує formData після setState, тому снапшот знімаємо після їх завершення
+  const scheduleFormSnapshot = () => {
+    window.setTimeout(() => {
+      formSnapshotRef.current = buildFormSnapshot(formDataRef.current, compatibleCarsRef.current);
+    }, 0);
+  };
+
   const performCloseEditDialog = () => {
     setOpen(false);
     setLinkedParts([]);
@@ -827,8 +864,8 @@ const PartReferencesPage = () => {
   };
 
   const handleOpen = () => {
-    const emptyForm = resetForm();
-    formSnapshotRef.current = buildFormSnapshot(emptyForm, []);
+    resetForm();
+    scheduleFormSnapshot();
     setEditingPart(null);
     setLinkedParts([]);
     setOpen(true);
@@ -909,7 +946,7 @@ const PartReferencesPage = () => {
         partNumber: selectedMissingPart.manufacturerNumber
       };
       setFormData(filledForm);
-      formSnapshotRef.current = buildFormSnapshot(filledForm, []);
+      scheduleFormSnapshot();
 
       // Відкриваємо діалог додавання
       setOpen(true);
@@ -1044,6 +1081,13 @@ const PartReferencesPage = () => {
     }
   };
 
+  // Copies cell text to clipboard and shows a notification
+  const handleCopyCellText = useCallback(async (text: string) => {
+    if (!text) return;
+    await copyCellText(text);
+    showNotification('Скопійовано в буфер обміну', 'success');
+  }, [showNotification]);
+
   // Функція рендерингу комірки
   const renderCell = useCallback((part: PartReference | null, column: { field: string; label: string; minWidth: number }, colIndex: number, index: number) => {
     if (!part) {
@@ -1069,9 +1113,10 @@ const PartReferencesPage = () => {
             arrow
             enterDelay={300}
           >
-            <Typography 
+            <Typography
               variant="body2"
-              sx={{ 
+              onClick={() => handleCopyCellText(part?.partNumber ?? '')}
+              sx={{
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -1101,9 +1146,10 @@ const PartReferencesPage = () => {
             arrow
             enterDelay={300}
           >
-            <Typography 
+            <Typography
               variant="body2"
-              sx={{ 
+              onClick={() => handleCopyCellText(crossNumbersDisplay === '-' ? '' : crossNumbersDisplay)}
+              sx={{
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -1123,9 +1169,10 @@ const PartReferencesPage = () => {
             arrow
             enterDelay={300}
           >
-            <Typography 
+            <Typography
               variant="body2"
-              sx={{ 
+              onClick={() => handleCopyCellText(part?.nameUA ?? '')}
+              sx={{
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -1145,9 +1192,10 @@ const PartReferencesPage = () => {
             arrow
             enterDelay={300}
           >
-            <Typography 
+            <Typography
               variant="body2"
-              sx={{ 
+              onClick={() => handleCopyCellText(part?.group ?? '')}
+              sx={{
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -1167,9 +1215,10 @@ const PartReferencesPage = () => {
             arrow
             enterDelay={300}
           >
-            <Typography 
+            <Typography
               variant="body2"
-              sx={{ 
+              onClick={() => handleCopyCellText(part?.category ?? '')}
+              sx={{
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -1177,6 +1226,29 @@ const PartReferencesPage = () => {
               }}
             >
               {part?.category || '-'}
+            </Typography>
+          </Tooltip>
+        );
+
+      case 'component':
+        return (
+          <Tooltip
+            title={part?.component || '-'}
+            placement="top"
+            arrow
+            enterDelay={300}
+          >
+            <Typography
+              variant="body2"
+              onClick={() => handleCopyCellText(part?.component ?? '')}
+              sx={{
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                display: 'block'
+              }}
+            >
+              {part?.component || '-'}
             </Typography>
           </Tooltip>
         );
@@ -1194,9 +1266,10 @@ const PartReferencesPage = () => {
             enterDelay={300}
             leaveDelay={100}
           >
-            <Typography 
-              variant="body2" 
-              sx={{ 
+            <Typography
+              variant="body2"
+              onClick={() => handleCopyCellText(part?.brandModel ?? '')}
+              sx={{
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -1255,7 +1328,7 @@ const PartReferencesPage = () => {
       default:
         return null;
     }
-  }, [copying, deleting, handleView, handleEdit, handleCopy, handleDelete, selectedPartIds, handleSelectPart]);
+  }, [copying, deleting, handleView, handleEdit, handleCopy, handleDelete, selectedPartIds, handleSelectPart, handleCopyCellText]);
 
   // Функція для обробки кліку на рядок
   const handleRowClick = useCallback((part: PartReference) => {
@@ -1281,6 +1354,7 @@ const PartReferencesPage = () => {
     { field: 'createdAt', label: 'Дата', minWidth: 150 },
     { field: 'partNumber', label: 'Номер', minWidth: 130 },
     { field: 'name', label: 'Назва', minWidth: 220 },
+    { field: 'component', label: 'Запчастина', minWidth: 150 },
     { field: 'createdByName', label: 'Хто вніс', minWidth: 120 },
   ], []);
 
@@ -1305,6 +1379,8 @@ const PartReferencesPage = () => {
         );
       case 'name':
         return <Typography variant="body2">{item.nameUA || item.nameRU || '-'}</Typography>;
+      case 'component':
+        return <Typography variant="body2">{item.component || '-'}</Typography>;
       case 'createdByName':
         return <Typography variant="body2">{item.createdByName || 'Невідомо'}</Typography>;
       default:
@@ -1451,6 +1527,7 @@ const PartReferencesPage = () => {
     const brandSet = new Set<string>();
     
     brandModels.forEach(brandModel => {
+      if (typeof brandModel !== 'string') return;
       // Розділяємо кожну марку/модель по крапці з комою
       const entries = brandModel.split('; ').filter(Boolean);
       entries.forEach(entry => {
@@ -1468,6 +1545,19 @@ const PartReferencesPage = () => {
 
   useEffect(() => {
     fetchPartReferences();
+  }, [searchTerm, selectedCategory, selectedBrand, selectedSubgroup]);
+
+  // Оновлення даних при поверненні на вкладку (наприклад, після перейменування підгрупи в іншій вкладці)
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        fetchPartReferences();
+        fetchSubgroups();
+        fetchGroups();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [searchTerm, selectedCategory, selectedBrand, selectedSubgroup]);
 
   // Завантаження даних для фільтрів при першому рендері
@@ -1772,6 +1862,7 @@ const PartReferencesPage = () => {
       alternativeNameRU: '',
       category: '',
       group: '',
+      component: '',
       descriptionHTMLUA: '',
       descriptionHTMLRU: '',
       brandModel: '',
@@ -2657,6 +2748,7 @@ const PartReferencesPage = () => {
         alternativeNameRU: selectedPartName.alternativeNameRU,
         category: selectedPartName.category,
         group: selectedPartName.group,
+        component: selectedPartName.component || '',
         mountingSide: selectedPartName.mountingSide
       }));
     }
@@ -2667,8 +2759,9 @@ const PartReferencesPage = () => {
     Array.from(new Set(partReferences.filter(p => p != null).map(p => p.category).filter(Boolean))), 
     [partReferences]
   );
-  const brands = useMemo(() => 
-    Array.from(new Set(partReferences.filter(p => p != null).map(p => p.brand).filter(Boolean))), 
+  const brands = useMemo(() =>
+    Array.from(new Set(partReferences.filter(p => p != null).map(p => p.brand).filter(Boolean)))
+      .sort((a, b) => String(a).localeCompare(String(b), 'uk')),
     [partReferences]
   );
 
@@ -3059,6 +3152,16 @@ const PartReferencesPage = () => {
                   label="Підгрупа"
                   value={formData.category}
                   disabled
+                  helperText="Заповнюється автоматично з довідника"
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="Запчастина"
+                  value={formData.component}
+                  disabled
+                  required
                   helperText="Заповнюється автоматично з довідника"
                 />
               </Grid>
@@ -4039,6 +4142,24 @@ const PartReferencesPage = () => {
                       </Typography>
                       <Typography variant="body1" sx={{ fontWeight: 500 }}>
                         {viewPart.category}
+                      </Typography>
+                    </Box>
+                  </Grid>
+
+                  {/* Запчастина */}
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{
+                      p: 2,
+                      borderRadius: 2,
+                      bgcolor: 'grey.50',
+                      border: '1px solid',
+                      borderColor: 'action.hover'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Запчастина
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.component}
                       </Typography>
                     </Box>
                   </Grid>

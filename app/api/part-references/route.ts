@@ -29,7 +29,16 @@ async function autoFillMissingData(partData: any) {
       partData.alternativeNameRU = partName.alternativeNameRU || '';
       partData.category = partName.category || '';
       partData.group = partName.group || '';
+      partData.component = partName.component || '';
       partData.mountingSide = partName.mountingSide || '';
+    }
+  }
+
+  // Якщо назва вказана, але запчастина не заповнена - дозаповнюємо з довідника
+  if (partData.nameUA && !partData.component) {
+    const partName = await PartNameDirectory.findOne({ nameUA: partData.nameUA });
+    if (partName) {
+      partData.component = partName.component || '';
     }
   }
   
@@ -303,6 +312,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // Якщо nameUA порожнє, встановлюємо значення за замовчуванням
     if (!filledData.nameUA || filledData.nameUA.trim() === '') {
       filledData.nameUA = `Запчастина ${filledData.partNumber}`;
+    }
+
+    // Запчастина (component) обов'язкова для детальної класифікації
+    if (!filledData.component || String(filledData.component).trim() === '') {
+      return NextResponse.json(
+        { error: 'Оберіть найменування з довідника: поле «Запчастина» є обов\'язковим' },
+        { status: 400 }
+      );
     }
     
     // Ініціалізуємо масив зображень, якщо його немає

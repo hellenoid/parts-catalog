@@ -376,6 +376,27 @@ const ToolsPage = () => {
                 </Card>
               </Grid>
               )}
+
+              {hasToolAccess(userPermissions, 'partComponents') && (
+              <Grid item xs={12} md={6}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <ListAltIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Запчастини (деталі)</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Третій рівень класифікації: конкретні запчастини (деталі) всередині підгруп
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/admin/part-components" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+              )}
             </Grid>
           </Box>
         )}

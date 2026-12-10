@@ -17,7 +17,16 @@ async function autoFillMissingData(partData: any) {
       partData.alternativeNameRU = partName.alternativeNameRU || '';
       partData.category = partName.category || '';
       partData.group = partName.group || '';
+      partData.component = partName.component || '';
       partData.mountingSide = partName.mountingSide || '';
+    }
+  }
+
+  // Якщо назва вказана, але запчастина не заповнена - дозаповнюємо з довідника
+  if (partData.nameUA && !partData.component) {
+    const partName = await PartNameDirectory.findOne({ nameUA: partData.nameUA });
+    if (partName) {
+      partData.component = partName.component || '';
     }
   }
   
