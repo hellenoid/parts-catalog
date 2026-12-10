@@ -55,7 +55,6 @@ import {
 import FilterListIcon from '@mui/icons-material/FilterList';
 import CloseIcon from '@mui/icons-material/Close';
 import TuneIcon from '@mui/icons-material/Tune';
-import SearchIcon from '@mui/icons-material/Search';
 import AddBrandForm from '../components/AddBrandForm';
 import AddPartForm from '../components/AddPartForm';
 import ProductImageGallery from '../components/ImageGallery';
@@ -97,9 +96,10 @@ interface MobileSelectDialogProps {
   onChange: (val: string) => void;
   label: string;
   translationsMap?: Record<string, string>; // Додаємо опціональну мапу перекладів для пошуку по обох мовах
+  aliasesMap?: Map<string, string[]>; // Мапа "канонічна назва -> альтернативні назви" (OE-довідник)
 }
 
-const MobileSelectDialog = ({ open, onClose, options, value, onChange, label, translationsMap = {} }: MobileSelectDialogProps) => {
+const MobileSelectDialog = ({ open, onClose, options, value, onChange, label, translationsMap = {}, aliasesMap }: MobileSelectDialogProps) => {
   const [search, setSearch] = useState('');
   // Створюємо обернену мапу: ua -> ru (для пошуку)
   const uaToRuMap: Record<string, string> = {};
@@ -107,14 +107,27 @@ const MobileSelectDialog = ({ open, onClose, options, value, onChange, label, tr
     uaToRuMap[ua.toLowerCase().trim()] = ru;
   });
   
+  const searchTokens = search.toLowerCase().split(/\s+/).filter(Boolean);
   const filteredOptions = options.filter(opt => {
-    const optLower = opt.toLowerCase();
+    const optLower = opt.toLowerCase().trim();
     const searchLower = search.toLowerCase();
     // Перевіряємо українську назву
     if (optLower.includes(searchLower)) return true;
     // Перевіряємо відповідну російську назву
     const ruName = uaToRuMap[optLower];
     if (ruName && ruName.toLowerCase().includes(searchLower)) return true;
+    // Збіг з альтернативною назвою з OE-довідника:
+    // відображається канонічна назва, навіть якщо збіглась альтернативна
+    const aliases = aliasesMap?.get(optLower);
+    if (aliases && aliases.length > 0) {
+      const aliasText = aliases.join(' ').toLowerCase();
+      if (aliasText.includes(searchLower)) return true;
+      // Кожне слово запиту може збігатися з назвою або її альтернативами
+      if (searchTokens.length > 1) {
+        const fullText = `${optLower} ${aliasText}`;
+        if (searchTokens.every((token) => fullText.includes(token))) return true;
+      }
+    }
     return false;
   });
   // Додаю стиль для скролу списку опцій у MobileSelectDialog
@@ -809,13 +822,6 @@ const MobileFilters: React.FC<{
             backgroundColor: 'background.paper'
           }
         }}
-        InputProps={{
-          startAdornment: (
-            <InputAdornment position="start">
-              <SearchIcon />
-            </InputAdornment>
-          ),
-        }}
       />
       <IconButton
           size="small"
@@ -1372,6 +1378,11 @@ const CatalogPageContent = () => {
     });
     return { oeNameOptions: Array.from(oeNames), nameAliasesMap: aliases };
   }, [partNameDirectory]);
+  // Об'єднаний список назв: каталог + канонічні назви з OE-довідника
+  const allNameOptions = useMemo(
+    () => Array.from(new Set([...nameOptions, ...oeNameOptions])),
+    [nameOptions, oeNameOptions]
+  );
   const searchParams = useSearchParams();
   const donorNumberFromQuery = searchParams?.get('donorNumber');
 
@@ -1979,6 +1990,12 @@ const CatalogPageContent = () => {
     }
     
     if (hasFilterParams && searchParams) {
+      // Якщо зміна URL викликана введенням користувача (onFilterChange вже оновив фільтри),
+      // не застосовуємо параметри повторно — інакше itemNumber з URL відкриє картку товару
+      if (userInputRef.current) {
+        filtersLoadedRef.current = true;
+        return;
+      }
       // Перевіряємо, чи фільтри були очищені користувачем перед застосуванням URL параметрів
       // Якщо фільтри були очищені, не застосовуємо параметри з URL навіть якщо вони є
       if (filtersCleared) {
@@ -2247,6 +2264,13 @@ const CatalogPageContent = () => {
     }
   }, [isAuthenticated, router]);
 
+  // Завантажуємо довідник найменувань (OE) для пошуку за альтернативними назвами
+  useEffect(() => {
+    if (isAuthenticated && partNameDirectory.length === 0) {
+      fetchPartNameDirectory().then(setPartNameDirectory);
+    }
+  }, [isAuthenticated, partNameDirectory.length]);
+
   // Оновлюємо опції при монтуванні компонента та при зміні фільтрів
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -2356,11 +2380,11 @@ const CatalogPageContent = () => {
           key={`name-${filters.name}`}
           open={mobileNameDialogOpen}
           onClose={() => setMobileNameDialogOpen(false)}
-          options={nameOptions}
+          options={allNameOptions}
           value={filters.name ? (filters.name.startsWith('"') && filters.name.endsWith('"') ? filters.name.slice(1, -1) : filters.name) : ''}
           onChange={(val: string) => {
             // Якщо вибрано зі списку опцій, додаємо лапки для точного збігу
-            if (nameOptions.includes(val)) {
+            if (allNameOptions.includes(val)) {
               onFilterChange('name', `"${val}"`);
             } else {
               onFilterChange('name', val);
@@ -2368,6 +2392,7 @@ const CatalogPageContent = () => {
           }}
           label="Назва"
           translationsMap={translationsMap}
+          aliasesMap={nameAliasesMap}
         />
         
             <TextField
@@ -3249,10 +3274,8 @@ const CatalogPageContent = () => {
         />
       );
     } else if (column.field === 'name') {
-      // Об'єднуємо назви з каталогу та канонічні назви з OE-довідника
-      const mergedNameOptions = Array.from(new Set([...nameOptions, ...oeNameOptions]));
-      // Додаємо опцію "-Всі-" в початок списку
-      const nameOptionsWithAll = ['-Всі-', ...mergedNameOptions];
+      // Об'єднані назви: каталог + канонічні назви з OE-довідника
+      const nameOptionsWithAll = ['-Всі-', ...allNameOptions];
       return (
         <Autocomplete
           freeSolo
@@ -3273,7 +3296,7 @@ const CatalogPageContent = () => {
             if (newValue === '-Всі-') {
               onFilterChange('name', '');
               setActiveFilter(null);
-            } else if (newValue && mergedNameOptions.includes(newValue)) {
+            } else if (newValue && allNameOptions.includes(newValue)) {
               // Якщо вибрано зі списку опцій, додаємо лапки для точного збігу
               onFilterChange('name', `"${newValue}"`);
               setActiveFilter(null);
