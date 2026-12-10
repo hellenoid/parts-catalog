@@ -1900,7 +1900,7 @@ function XmlExportConfigPage() {
             </Box>
 
             {showXmlPreview && (
-              <Paper sx={{ p: 2, mb: 2, bgcolor: 'grey.50' }}>
+              <Paper sx={{ p: 2, mb: 2, bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50') }}>
                 <Typography variant="subtitle2" gutterBottom>
                   Приклад того, як буде виглядати ваш XML:
                 </Typography>
@@ -2151,7 +2151,7 @@ function XmlExportConfigPage() {
         <Dialog open={openLinksDialog} onClose={handleCloseLinksDialog} maxWidth={isMobile ? 'sm' : 'lg'} fullWidth>
           <DialogTitle>Посилання для маркетплейсів (автооновлення)</DialogTitle>
           <DialogContent>
-            <Paper sx={{ p: isMobile ? 1.5 : 2, mb: 2, bgcolor: 'info.50', border: 1, borderColor: 'info.light' }}>
+            <Paper sx={{ p: isMobile ? 1.5 : 2, mb: 2, bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'rgba(2, 136, 209, 0.15)' : 'info.50'), border: 1, borderColor: 'info.light' }}>
               <Typography variant={isMobile ? 'body2' : 'subtitle2'} gutterBottom>
                 Як підключити до маркетплейсу
               </Typography>
@@ -2207,7 +2207,7 @@ function XmlExportConfigPage() {
                             sx={{
                               fontFamily: 'monospace',
                               wordBreak: 'break-all',
-                              bgcolor: 'grey.50',
+                              bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                               p: 1,
                               borderRadius: 1,
                               display: 'block',
@@ -2306,7 +2306,7 @@ function XmlExportConfigPage() {
                                 fontFamily: 'monospace',
                                 fontSize: '0.75rem',
                                 wordBreak: 'break-all',
-                                bgcolor: 'grey.50',
+                                bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                                 p: 1,
                                 borderRadius: 1,
                               }}
@@ -2521,7 +2521,7 @@ function XmlExportConfigPage() {
                         {template.description}
                       </Typography>
                       <Divider sx={{ my: 1 }} />
-                      <Box sx={{ bgcolor: 'grey.50', p: isMobile ? 0.75 : 1, borderRadius: 1 }}>
+                      <Box sx={{ bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'), p: isMobile ? 0.75 : 1, borderRadius: 1 }}>
                         <Typography variant="caption" color="text.secondary" display="block">
                           <strong>Структура XML:</strong>
                         </Typography>

@@ -1604,7 +1604,7 @@ function ExportConfigPage() {
                               <TableCell 
                                 key={idx} 
                                 sx={{ 
-                                  bgcolor: 'primary.main', 
+                                  bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'primary.main'), 
                                   color: 'white', 
                                   fontWeight: 'bold',
                                   minWidth: 120,
@@ -1627,7 +1627,12 @@ function ExportConfigPage() {
                               <TableCell 
                                 key={cellIdx} 
                                 sx={{ 
-                                  bgcolor: rowIdx % 2 === 0 ? 'grey.50' : 'white',
+                                  bgcolor: (theme) => {
+                                    if (theme.palette.mode === 'dark') {
+                                      return rowIdx % 2 === 0 ? 'action.hover' : 'background.paper';
+                                    }
+                                    return rowIdx % 2 === 0 ? 'grey.50' : 'white';
+                                  },
                                   minWidth: 120,
                                   maxWidth: 200,
                                   overflow: 'hidden',
@@ -2209,7 +2214,7 @@ function ExportConfigPage() {
               <Typography variant="h6" gutterBottom>
                 Приклад налаштування
               </Typography>
-              <Paper sx={{ p: 2, bgcolor: 'grey.50' }}>
+              <Paper sx={{ p: 2, bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50') }}>
                 <Typography variant="body2" gutterBottom>
                   <strong>Номер товару</strong> → catalogNumber (без об'єднання)
                 </Typography>
@@ -2236,18 +2241,18 @@ function ExportConfigPage() {
                   <Table size="small">
                     <TableHead>
                       <TableRow>
-                        <TableCell sx={{ bgcolor: 'primary.main', color: 'white', fontWeight: 'bold' }}>Номер товару</TableCell>
-                        <TableCell sx={{ bgcolor: 'primary.main', color: 'white', fontWeight: 'bold' }}>Назва</TableCell>
-                        <TableCell sx={{ bgcolor: 'primary.main', color: 'white', fontWeight: 'bold' }}>Повна назва</TableCell>
-                        <TableCell sx={{ bgcolor: 'primary.main', color: 'white', fontWeight: 'bold' }}>Автомобіль</TableCell>
+                        <TableCell sx={{ bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'primary.main'), color: 'white', fontWeight: 'bold' }}>Номер товару</TableCell>
+                        <TableCell sx={{ bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'primary.main'), color: 'white', fontWeight: 'bold' }}>Назва</TableCell>
+                        <TableCell sx={{ bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'primary.main'), color: 'white', fontWeight: 'bold' }}>Повна назва</TableCell>
+                        <TableCell sx={{ bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'primary.main'), color: 'white', fontWeight: 'bold' }}>Автомобіль</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
                       <TableRow>
-                        <TableCell sx={{ bgcolor: 'grey.50' }}>TZ-001234</TableCell>
-                        <TableCell sx={{ bgcolor: 'grey.50' }}>Оливний фільтр</TableCell>
-                        <TableCell sx={{ bgcolor: 'grey.50' }}>Оливний фільтр Фільтр двигуна</TableCell>
-                        <TableCell sx={{ bgcolor: 'grey.50' }}>Audi Q7 2020</TableCell>
+                        <TableCell sx={{ bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50') }}>TZ-001234</TableCell>
+                        <TableCell sx={{ bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50') }}>Оливний фільтр</TableCell>
+                        <TableCell sx={{ bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50') }}>Оливний фільтр Фільтр двигуна</TableCell>
+                        <TableCell sx={{ bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50') }}>Audi Q7 2020</TableCell>
                       </TableRow>
                       <TableRow>
                         <TableCell sx={{ bgcolor: 'background.paper' }}>TZ-005678</TableCell>
@@ -2256,10 +2261,10 @@ function ExportConfigPage() {
                         <TableCell sx={{ bgcolor: 'background.paper' }}>Volkswagen Golf 2019</TableCell>
                       </TableRow>
                       <TableRow>
-                        <TableCell sx={{ bgcolor: 'grey.50' }}>TZ-009012</TableCell>
-                        <TableCell sx={{ bgcolor: 'grey.50' }}>Гальмівні колодки</TableCell>
-                        <TableCell sx={{ bgcolor: 'grey.50' }}>Гальмівні колодки Передні</TableCell>
-                        <TableCell sx={{ bgcolor: 'grey.50' }}>BMW X5 2021</TableCell>
+                        <TableCell sx={{ bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50') }}>TZ-009012</TableCell>
+                        <TableCell sx={{ bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50') }}>Гальмівні колодки</TableCell>
+                        <TableCell sx={{ bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50') }}>Гальмівні колодки Передні</TableCell>
+                        <TableCell sx={{ bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50') }}>BMW X5 2021</TableCell>
                       </TableRow>
                     </TableBody>
                   </Table>

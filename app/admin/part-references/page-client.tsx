@@ -2793,10 +2793,14 @@ const PartReferencesPage = () => {
             <Tooltip title={selectedPartIds.size === partReferences.filter(p => p != null).length ? 'Зняти вибір усіх' : 'Вибрати всі'}>
               <IconButton
                 sx={{ 
-                  backgroundColor: selectedPartIds.size > 0 ? 'primary.main' : 'grey.300',
+                  backgroundColor: selectedPartIds.size > 0
+                    ? 'primary.main'
+                    : (theme) => (theme.palette.mode === 'dark' ? 'grey.700' : 'grey.300'),
                   color: 'white',
                   '&:hover': {
-                    backgroundColor: selectedPartIds.size > 0 ? 'primary.dark' : 'grey.400',
+                    backgroundColor: selectedPartIds.size > 0
+                      ? 'primary.dark'
+                      : (theme) => (theme.palette.mode === 'dark' ? 'grey.600' : 'grey.400'),
                     transform: 'scale(1.05)'
                   },
                   transition: 'all 0.2s ease-in-out',
@@ -3898,7 +3902,8 @@ const PartReferencesPage = () => {
                             width: 150,
                             height: 150,
                             border: '2px solid',
-                            borderColor: image.isMain ? 'primary.main' : 'grey.300',
+                            borderColor: (theme) =>
+                              image.isMain ? 'primary.main' : (theme.palette.mode === 'dark' ? 'grey.700' : 'grey.300'),
                             borderRadius: 2,
                             overflow: 'hidden',
                             cursor: 'pointer',
@@ -3980,7 +3985,8 @@ const PartReferencesPage = () => {
                         borderRadius: 2,
                         p: 3,
                         textAlign: 'center',
-                        backgroundColor: '#fafafa'
+                        backgroundColor: (theme) =>
+                          theme.palette.mode === 'dark' ? 'action.hover' : '#fafafa'
                       }}
                     >
                       <ImageIcon sx={{ fontSize: 48, color: '#ccc', mb: 1 }} />
@@ -4000,7 +4006,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 2, 
                       borderRadius: 2, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4018,7 +4024,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 2, 
                       borderRadius: 2, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4036,7 +4042,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 2, 
                       borderRadius: 2, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4057,7 +4063,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 2, 
                       borderRadius: 2, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4075,7 +4081,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 2, 
                       borderRadius: 2, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4093,7 +4099,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 2, 
                       borderRadius: 2, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4111,7 +4117,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 2, 
                       borderRadius: 2, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4129,7 +4135,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 2, 
                       borderRadius: 2, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4147,7 +4153,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 2, 
                       borderRadius: 2, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4165,7 +4171,7 @@ const PartReferencesPage = () => {
                     <Box sx={{
                       p: 2,
                       borderRadius: 2,
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4183,7 +4189,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 2, 
                       borderRadius: 2, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4199,7 +4205,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 2, 
                       borderRadius: 2, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4215,7 +4221,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 2, 
                       borderRadius: 2, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4245,7 +4251,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 2, 
                       borderRadius: 2, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4263,7 +4269,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 2, 
                       borderRadius: 2, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4281,7 +4287,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 2, 
                       borderRadius: 2, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4299,7 +4305,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 2, 
                       borderRadius: 2, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover'
                     }}>
@@ -4317,7 +4323,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 3, 
                       borderRadius: 3, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover',
                       boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
@@ -4343,7 +4349,7 @@ const PartReferencesPage = () => {
                         bgcolor: 'background.paper', 
                         borderRadius: 2, 
                         border: '1px solid',
-                        borderColor: 'grey.300',
+                        borderColor: (theme) => (theme.palette.mode === 'dark' ? 'grey.700' : 'grey.300'),
                         minHeight: 150,
                         boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.1)',
                         '& table': {
@@ -4355,9 +4361,10 @@ const PartReferencesPage = () => {
                             textAlign: 'left'
                           },
                           '& th': {
-                            backgroundColor: '#f5f5f5',
+                            backgroundColor: (theme) =>
+                              theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#f5f5f5',
                             fontWeight: 600,
-                            color: '#333'
+                            color: (theme) => theme.palette.text.primary
                           }
                         },
                         '& p': {
@@ -4375,17 +4382,18 @@ const PartReferencesPage = () => {
                         '& h1, & h2, & h3, & h4, & h5, & h6': {
                           margin: '0 0 12px 0',
                           fontWeight: 600,
-                          color: '#333'
+                          color: (theme) => theme.palette.text.primary
                         },
                         '& strong, & b': {
                           fontWeight: 600,
-                          color: '#333'
+                          color: (theme) => theme.palette.text.primary
                         },
                         '& em, & i': {
                           fontStyle: 'italic'
                         },
                         '& code': {
-                          backgroundColor: '#f5f5f5',
+                          backgroundColor: (theme) =>
+                            theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#f5f5f5',
                           padding: '2px 4px',
                           borderRadius: '3px',
                           fontFamily: 'monospace',
@@ -4394,7 +4402,8 @@ const PartReferencesPage = () => {
                         '& blockquote': {
                           margin: '0 0 12px 0',
                           padding: '12px 16px',
-                          backgroundColor: '#f9f9f9',
+                          backgroundColor: (theme) =>
+                            theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.06)' : '#f9f9f9',
                           borderLeft: '4px solid #1976d2',
                           borderRadius: '0 4px 4px 0'
                         }
@@ -4419,7 +4428,7 @@ const PartReferencesPage = () => {
                     <Box sx={{ 
                       p: 3, 
                       borderRadius: 3, 
-                      bgcolor: 'grey.50',
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                       border: '1px solid',
                       borderColor: 'action.hover',
                       boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
@@ -4445,7 +4454,7 @@ const PartReferencesPage = () => {
                         bgcolor: 'background.paper', 
                         borderRadius: 2, 
                         border: '1px solid',
-                        borderColor: 'grey.300',
+                        borderColor: (theme) => (theme.palette.mode === 'dark' ? 'grey.700' : 'grey.300'),
                         minHeight: 150,
                         boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.1)',
                         '& table': {
@@ -4457,9 +4466,10 @@ const PartReferencesPage = () => {
                             textAlign: 'left'
                           },
                           '& th': {
-                            backgroundColor: '#f5f5f5',
+                            backgroundColor: (theme) =>
+                              theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#f5f5f5',
                             fontWeight: 600,
-                            color: '#333'
+                            color: (theme) => theme.palette.text.primary
                           }
                         },
                         '& p': {
@@ -4477,17 +4487,18 @@ const PartReferencesPage = () => {
                         '& h1, & h2, & h3, & h4, & h5, & h6': {
                           margin: '0 0 12px 0',
                           fontWeight: 600,
-                          color: '#333'
+                          color: (theme) => theme.palette.text.primary
                         },
                         '& strong, & b': {
                           fontWeight: 600,
-                          color: '#333'
+                          color: (theme) => theme.palette.text.primary
                         },
                         '& em, & i': {
                           fontStyle: 'italic'
                         },
                         '& code': {
-                          backgroundColor: '#f5f5f5',
+                          backgroundColor: (theme) =>
+                            theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#f5f5f5',
                           padding: '2px 4px',
                           borderRadius: '3px',
                           fontFamily: 'monospace',
@@ -4496,7 +4507,8 @@ const PartReferencesPage = () => {
                         '& blockquote': {
                           margin: '0 0 12px 0',
                           padding: '12px 16px',
-                          backgroundColor: '#f9f9f9',
+                          backgroundColor: (theme) =>
+                            theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.06)' : '#f9f9f9',
                           borderLeft: '4px solid #1976d2',
                           borderRadius: '0 4px 4px 0'
                         }
@@ -4529,7 +4541,7 @@ const PartReferencesPage = () => {
                           <Box sx={{ 
                             p: 3, 
                             borderRadius: 3, 
-                            bgcolor: 'grey.50',
+                            bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                             border: '1px solid',
                             borderColor: 'action.hover',
                             boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
@@ -4563,7 +4575,7 @@ const PartReferencesPage = () => {
                           <Box sx={{ 
                             p: 3, 
                             borderRadius: 3, 
-                            bgcolor: 'grey.50',
+                            bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                             border: '1px solid',
                             borderColor: 'action.hover',
                             boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
