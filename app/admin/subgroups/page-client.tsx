@@ -1,7 +1,7 @@
 'use client';
 import ToolsQuickNav from '../../components/ToolsQuickNav';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { parseCSVLineSmart } from '../../lib/csv-parser';
 import { filterOptionsByTokens } from '../../lib/search-utils';
 import { useNotificationContext } from '../../contexts/NotificationContext';
@@ -22,6 +22,7 @@ import {
   Dialog,
   DialogTitle,
   DialogContent,
+  DialogContentText,
   DialogActions,
   IconButton,
   Snackbar,
@@ -60,7 +61,8 @@ import {
   FolderOpen as GroupIcon,
   DirectionsCar as CarIcon,
   CalendarToday as CalendarIcon,
-  Folder as FolderIcon
+  Folder as FolderIcon,
+  Close as CloseIcon
 } from '@mui/icons-material';
 import ReportDialog from '../../components/ReportDialog';
 import type { CatalogColumn } from '../../components/CatalogDataTable';
@@ -347,6 +349,34 @@ const CategoriesPage = () => {
     }
   }, [isLoadingMore, hasMore, page]);
 
+  // Стан для попередження про незбережені зміни
+  const [closeWarningOpen, setCloseWarningOpen] = useState(false);
+  const formSnapshotRef = useRef<string | null>(null);
+
+  const isFormDirty = () =>
+    formSnapshotRef.current !== null &&
+    formSnapshotRef.current !== JSON.stringify(formData);
+
+  const closeEditDialog = () => {
+    setOpen(false);
+    setEditingGroup(null);
+    resetForm();
+    formSnapshotRef.current = null;
+  };
+
+  const handleRequestClose = () => {
+    if (isFormDirty()) {
+      setCloseWarningOpen(true);
+      return;
+    }
+    closeEditDialog();
+  };
+
+  const handleConfirmCloseWithoutSave = () => {
+    setCloseWarningOpen(false);
+    closeEditDialog();
+  };
+
   // Обробка збереження
   const handleSave = async () => {
     try {
@@ -361,9 +391,7 @@ const CategoriesPage = () => {
 
       if (response.ok) {
         setSnackbar({ open: true, message: 'Підгрупу збережено успішно', severity: 'success' });
-        setOpen(false);
-        setEditingGroup(null);
-        resetForm();
+        closeEditDialog();
         fetchSubgroups(1, true);
       } else {
         let errorMessage = 'Помилка збереження підгрупи';
@@ -411,28 +439,33 @@ const CategoriesPage = () => {
   // Обробка редагування
   const handleEdit = (group: Group) => {
     setEditingGroup(group);
-    setFormData({
+    const data = {
       nameUA: group.nameUA || '',
       nameRU: group.nameRU || '',
       description: group.description || '',
       category: group.category || ''
-    });
+    };
+    setFormData(data);
+    formSnapshotRef.current = JSON.stringify(data);
     setOpen(true);
   };
 
   // Скидання форми
   const resetForm = () => {
-    setFormData({
+    const emptyForm = {
       nameUA: '',
       nameRU: '',
       description: '',
       category: ''
-    });
+    };
+    setFormData(emptyForm);
+    return emptyForm;
   };
 
   // Обробка відкриття діалогу
   const handleOpen = () => {
-    resetForm();
+    const emptyForm = resetForm();
+    formSnapshotRef.current = JSON.stringify(emptyForm);
     setEditingGroup(null);
     setOpen(true);
   };
@@ -1115,9 +1148,21 @@ const CategoriesPage = () => {
         </Paper>
 
         {/* Діалог редагування */}
-        <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>
-          <DialogTitle>
+        <Dialog
+          open={open}
+          onClose={(_, reason) => {
+            if (reason === 'escapeKeyDown') {
+              handleRequestClose();
+            }
+          }}
+          maxWidth="sm"
+          fullWidth
+        >
+          <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             {editingGroup ? 'Редагувати підгрупу' : 'Додати підгрупу'}
+            <IconButton onClick={handleRequestClose} size="small" sx={{ color: 'text.secondary' }}>
+              <CloseIcon />
+            </IconButton>
           </DialogTitle>
           <DialogContent>
             <Box sx={{ mt: 2 }}>
@@ -1176,11 +1221,34 @@ const CategoriesPage = () => {
             </Box>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setOpen(false)} startIcon={<CancelIcon />}>
+            <Button onClick={handleRequestClose} startIcon={<CancelIcon />}>
               Скасувати
             </Button>
             <Button onClick={handleSave} variant="contained" startIcon={<SaveIcon />}>
               Зберегти
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Діалог попередження при закритті з незбереженими змінами */}
+        <Dialog open={closeWarningOpen} onClose={() => setCloseWarningOpen(false)}>
+          <DialogTitle>Є незбережені зміни</DialogTitle>
+          <DialogContent>
+            <DialogContentText>
+              У вас є незбережені зміни. Ви впевнені, що хочете закрити вікно без збереження?
+            </DialogContentText>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setCloseWarningOpen(false)} startIcon={<CancelIcon />}>
+              Відмінити
+            </Button>
+            <Button
+              onClick={handleConfirmCloseWithoutSave}
+              variant="contained"
+              color="error"
+              startIcon={<CloseIcon />}
+            >
+              Закрити без збереження
             </Button>
           </DialogActions>
         </Dialog>

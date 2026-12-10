@@ -1,7 +1,7 @@
 'use client';
 import ToolsQuickNav from '../../components/ToolsQuickNav';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { parseCSVLineSmart } from '../../lib/csv-parser';
 import { filterOptionsByTokens } from '../../lib/search-utils';
 import { useNotificationContext } from '../../contexts/NotificationContext';
@@ -23,6 +23,7 @@ import {
   Dialog,
   DialogTitle,
   DialogContent,
+  DialogContentText,
   DialogActions,
   IconButton,
   Snackbar,
@@ -65,7 +66,8 @@ import {
   FolderOpen as GroupIcon,
   DirectionsCar as CarIcon,
   CalendarToday as CalendarIcon,
-  Folder as FolderIcon
+  Folder as FolderIcon,
+  Close as CloseIcon
 } from '@mui/icons-material';
 import ReportDialog from '../../components/ReportDialog';
 import type { CatalogColumn } from '../../components/CatalogDataTable';
@@ -362,6 +364,34 @@ const PartComponentsPage = () => {
     }
   }, [isLoadingMore, hasMore, page]);
 
+  // Стан для попередження про незбережені зміни
+  const [closeWarningOpen, setCloseWarningOpen] = useState(false);
+  const formSnapshotRef = useRef<string | null>(null);
+
+  const isFormDirty = () =>
+    formSnapshotRef.current !== null &&
+    formSnapshotRef.current !== JSON.stringify(formData);
+
+  const closeEditDialog = () => {
+    setOpen(false);
+    setEditingGroup(null);
+    resetForm();
+    formSnapshotRef.current = null;
+  };
+
+  const handleRequestClose = () => {
+    if (isFormDirty()) {
+      setCloseWarningOpen(true);
+      return;
+    }
+    closeEditDialog();
+  };
+
+  const handleConfirmCloseWithoutSave = () => {
+    setCloseWarningOpen(false);
+    closeEditDialog();
+  };
+
   // Обробка збереження
   const handleSave = async () => {
     try {
@@ -376,9 +406,7 @@ const PartComponentsPage = () => {
 
       if (response.ok) {
         setSnackbar({ open: true, message: 'Запчастину збережено успішно', severity: 'success' });
-        setOpen(false);
-        setEditingGroup(null);
-        resetForm();
+        closeEditDialog();
         fetchComponents(1, true);
       } else {
         let errorMessage = 'Помилка збереження запчастини';
@@ -426,43 +454,50 @@ const PartComponentsPage = () => {
   // Обробка редагування
   const handleEdit = (component: PartComponent) => {
     setEditingGroup(component);
-    setFormData({
+    const data = {
       nameUA: component.nameUA || '',
       nameRU: component.nameRU || '',
       description: component.description || '',
       group: component.group || '',
       subgroup: component.subgroup || ''
-    });
+    };
+    setFormData(data);
+    formSnapshotRef.current = JSON.stringify(data);
     setOpen(true);
   };
 
   // Обробка копіювання - відкриває діалог створення з заповненими полями
   const handleCopy = (component: PartComponent) => {
     setEditingGroup(null);
-    setFormData({
+    const data = {
       nameUA: component.nameUA || '',
       nameRU: component.nameRU || '',
       description: component.description || '',
       group: component.group || '',
       subgroup: component.subgroup || ''
-    });
+    };
+    setFormData(data);
+    formSnapshotRef.current = JSON.stringify(data);
     setOpen(true);
   };
 
   // Скидання форми
   const resetForm = () => {
-    setFormData({
+    const emptyForm = {
       nameUA: '',
       nameRU: '',
       description: '',
       group: '',
       subgroup: ''
-    });
+    };
+    setFormData(emptyForm);
+    return emptyForm;
   };
 
   // Обробка відкриття діалогу
   const handleOpen = () => {
-    resetForm();
+    const emptyForm = resetForm();
+    formSnapshotRef.current = JSON.stringify(emptyForm);
     setEditingGroup(null);
     setOpen(true);
   };
@@ -1238,9 +1273,21 @@ const PartComponentsPage = () => {
         </Paper>
 
         {/* Діалог редагування */}
-        <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>
-          <DialogTitle>
+        <Dialog
+          open={open}
+          onClose={(_, reason) => {
+            if (reason === 'escapeKeyDown') {
+              handleRequestClose();
+            }
+          }}
+          maxWidth="sm"
+          fullWidth
+        >
+          <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             {editingGroup ? 'Редагувати запчастину' : 'Додати запчастину'}
+            <IconButton onClick={handleRequestClose} size="small" sx={{ color: 'text.secondary' }}>
+              <CloseIcon />
+            </IconButton>
           </DialogTitle>
           <DialogContent>
             <Box sx={{ mt: 2 }}>
@@ -1334,11 +1381,34 @@ const PartComponentsPage = () => {
             </Box>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setOpen(false)} startIcon={<CancelIcon />}>
+            <Button onClick={handleRequestClose} startIcon={<CancelIcon />}>
               Скасувати
             </Button>
             <Button onClick={handleSave} variant="contained" startIcon={<SaveIcon />}>
               Зберегти
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Діалог попередження при закритті з незбереженими змінами */}
+        <Dialog open={closeWarningOpen} onClose={() => setCloseWarningOpen(false)}>
+          <DialogTitle>Є незбережені зміни</DialogTitle>
+          <DialogContent>
+            <DialogContentText>
+              У вас є незбережені зміни. Ви впевнені, що хочете закрити вікно без збереження?
+            </DialogContentText>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setCloseWarningOpen(false)} startIcon={<CancelIcon />}>
+              Відмінити
+            </Button>
+            <Button
+              onClick={handleConfirmCloseWithoutSave}
+              variant="contained"
+              color="error"
+              startIcon={<CloseIcon />}
+            >
+              Закрити без збереження
             </Button>
           </DialogActions>
         </Dialog>
