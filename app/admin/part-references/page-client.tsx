@@ -217,6 +217,7 @@ const PartReferencesPage = () => {
   const [selectedCategory, setSelectedCategory] = usePersistedState('admin-filters:part-references:category', '');
   const [selectedBrand, setSelectedBrand] = usePersistedState('admin-filters:part-references:brand', '');
   const [selectedSubgroup, setSelectedSubgroup] = usePersistedState('admin-filters:part-references:subgroup', '');
+  const [selectedComponent, setSelectedComponent] = usePersistedState('admin-filters:part-references:component', '');
   const [showFilters, setShowFilters] = usePersistedState('admin-filters:part-references:showFilters', false);
   const [deleteDialog, setDeleteDialog] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -243,6 +244,7 @@ const PartReferencesPage = () => {
   const [availableBrands, setAvailableBrands] = useState<string[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
   const [subgroups, setSubgroups] = useState<string[]>([]);
+  const [componentDirectory, setComponentDirectory] = useState<Array<{ nameUA?: string; group?: string; subgroup?: string }>>([]);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [copying, setCopying] = useState<string | null>(null);
@@ -532,6 +534,7 @@ const PartReferencesPage = () => {
       if (selectedCategory) params.append('subgroup', selectedCategory);
       if (selectedBrand) params.append('brand', selectedBrand);
       if (selectedSubgroup) params.append('category', selectedSubgroup);
+      if (selectedComponent) params.append('component', selectedComponent);
       
       const response = await fetch(`/api/part-references?${params}`);
       
@@ -1543,6 +1546,28 @@ const PartReferencesPage = () => {
     }
   };
 
+  // Завантаження запчастин (деталей) для фільтра "Запчастина"
+  const fetchComponents = async () => {
+    try {
+      const response = await fetch('/api/part-components');
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      const data = await response.json();
+      setComponentDirectory(
+        ((data.components ?? []) as Array<{ nameUA?: string; group?: string; subgroup?: string }>)
+          .map(component => ({
+            nameUA: component.nameUA,
+            group: component.group,
+            subgroup: component.subgroup
+          }))
+      );
+    } catch (error) {
+      console.error('Error fetching components:', error);
+      setComponentDirectory([]);
+    }
+  };
+
   // Формування списку брендів з марки та моделі
   const generateBrandsFromBrandModels = () => {
     const brandSet = new Set<string>();
@@ -1566,7 +1591,7 @@ const PartReferencesPage = () => {
 
   useEffect(() => {
     fetchPartReferences();
-  }, [searchTerm, selectedCategory, selectedBrand, selectedSubgroup]);
+  }, [searchTerm, selectedCategory, selectedBrand, selectedSubgroup, selectedComponent]);
 
   // Оновлення даних при поверненні на вкладку (наприклад, після перейменування підгрупи в іншій вкладці)
   useEffect(() => {
@@ -1579,7 +1604,7 @@ const PartReferencesPage = () => {
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [searchTerm, selectedCategory, selectedBrand, selectedSubgroup]);
+  }, [searchTerm, selectedCategory, selectedBrand, selectedSubgroup, selectedComponent]);
 
   // Завантаження даних для фільтрів при першому рендері
   useEffect(() => {
@@ -1589,6 +1614,7 @@ const PartReferencesPage = () => {
     fetchSiteSections();
     fetchGroups();
     fetchSubgroups();
+    fetchComponents();
   }, []);
 
   // Додатковий useEffect для початкового завантаження даних
@@ -2815,6 +2841,21 @@ const PartReferencesPage = () => {
     [partReferences]
   );
 
+  // Опції фільтра "Запчастина" — залежать від обраних "Група" та "Підгрупа"
+  const componentOptions = useMemo(() => {
+    const filtered = componentDirectory.filter(component => {
+      if (selectedCategory && (component.group || '') !== selectedCategory) return false;
+      if (selectedSubgroup && (component.subgroup || '') !== selectedSubgroup) return false;
+      return true;
+    });
+    const names = dedupeNames(filtered.map(component => component.nameUA));
+    // Якщо поточне значення не входить у відфільтрований список — додаємо його, щоб Autocomplete коректно його відображав
+    if (selectedComponent && !names.includes(selectedComponent)) {
+      names.unshift(selectedComponent);
+    }
+    return names;
+  }, [componentDirectory, selectedCategory, selectedSubgroup, selectedComponent]);
+
   return (
     <Box sx={ADMIN_PAGE_CONFIG.containerStyles}>
       <Container maxWidth="xl" sx={ADMIN_PAGE_CONFIG.contentStyles}>
@@ -2969,7 +3010,7 @@ const PartReferencesPage = () => {
               display: { xs: showFilters ? 'block' : 'none', md: 'block' }
             }}>
               <Grid container spacing={2} alignItems="center">
-                <Grid item xs={12} md={4}>
+                <Grid item xs={12} md={3}>
                   <TextField
                     fullWidth
                     size="small"
@@ -3016,6 +3057,15 @@ const PartReferencesPage = () => {
                     value={selectedSubgroup || null}
                     onChange={(_, newValue) => setSelectedSubgroup(newValue || '')}
                     renderInput={(params) => <TextField {...params} label="Підгрупа" />}
+                  />
+                </Grid>
+                <Grid item xs={12} md={3}>
+                  <Autocomplete
+                    size="small"
+                    options={componentOptions}
+                    value={selectedComponent || null}
+                    onChange={(_, newValue) => setSelectedComponent(newValue || '')}
+                    renderInput={(params) => <TextField {...params} label="Запчастина" />}
                   />
                 </Grid>
                 <Grid item xs={12} md={3}>

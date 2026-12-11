@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
     const category = searchParams.get('category') || '';
     const brand = searchParams.get('brand') || '';
     const subgroup = searchParams.get('subgroup') || '';
+    const component = searchParams.get('component') || '';
     const groupId = searchParams.get('groupId') || '';
     const subgroupId = searchParams.get('subgroupId') || '';
     const componentId = searchParams.get('componentId') || '';
@@ -111,6 +112,10 @@ export async function GET(request: NextRequest) {
     
     if (subgroup) {
       filters.group = subgroup;
+    }
+
+    if (component) {
+      filters.component = { $regex: `^${component.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' };
     }
 
     const groupIdValue = toObjectId(groupId);
