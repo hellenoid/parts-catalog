@@ -1067,10 +1067,41 @@ export default function SalesPage() {
     });
   }, [usdRate, declaredValue]);
 
+  // Видаляє накладну з угоди, якщо вона більше не прив'язана до жодного товару-заміни
+  const detachReplacementInvoice = useCallback((invoiceId: string) => {
+    const normalizedId = normalizeId(invoiceId);
+    const currentInvoices = (selectedInvoiceDataRef.current || []) as Array<{ _id?: any }>;
+    const hasInvoice = currentInvoices.some(inv => inv._id && normalizeId(inv._id) === normalizedId);
+    if (!hasInvoice) return;
+
+    const remainingInvoices = currentInvoices.filter(inv => !inv._id || normalizeId(inv._id) !== normalizedId);
+    setSelectedInvoiceData(remainingInvoices as any);
+    setSelectedInvoices(prev => {
+      const next = new Set(prev);
+      next.delete(invoiceId);
+      next.delete(normalizedId);
+      return next;
+    });
+    // Якщо видалили останню накладну - скидаємо блокування declaredValue
+    if (remainingInvoices.length === 0) {
+      setIsDeclaredValueManual(false);
+    }
+    markOrderDirty();
+  }, []);
+
   const removeSaleItem = useCallback((itemId: string) => {
     markOrderDirty(); // Показуємо кнопку "Зберегти" при видаленні товару
+    const removedItem = saleItemsRef.current.find(item => item.id === itemId);
+    const freedInvoiceId = removedItem?.replacementInvoiceId;
+    const stillReferenced = freedInvoiceId
+      ? saleItemsRef.current.some(item => item.id !== itemId && item.replacementInvoiceId === freedInvoiceId)
+      : false;
     setSaleItems(prevItems => prevItems.filter(item => item.id !== itemId));
-  }, []);
+    // Якщо накладна була прив'язана тільки до цього товару-заміни — звільняємо її з угоди
+    if (freedInvoiceId && !stillReferenced) {
+      detachReplacementInvoice(freedInvoiceId);
+    }
+  }, [detachReplacementInvoice]);
 
   const [saleItems, setSaleItems] = useState<Array<{
     id: string;
@@ -1094,6 +1125,10 @@ export default function SalesPage() {
     originalItemData?: any; // Збережені оригінальні дані товару для відновлення
     replacementInvoiceId?: string; // ID накладної для товару-заміни
   }>>([]);
+  const saleItemsRef = useRef(saleItems);
+  useEffect(() => {
+    saleItemsRef.current = saleItems;
+  }, [saleItems]);
   const [addItemDialogOpen, setAddItemDialogOpen] = useState(false);
   const [addItemDialogKey, setAddItemDialogKey] = useState(0);
   const [partRecognitionDialogOpen, setPartRecognitionDialogOpen] = useState(false);
@@ -1204,6 +1239,10 @@ export default function SalesPage() {
   const handleClearReplacement = useCallback((itemId: string) => {
     // Знаходимо товар в масиві
     const item = saleItems.find(i => i.id === itemId);
+    const freedInvoiceId = item?.replacementInvoiceId;
+    const stillReferenced = freedInvoiceId
+      ? saleItems.some(i => i.id !== itemId && i.replacementInvoiceId === freedInvoiceId)
+      : false;
     if (item && item.originalItemData) {
       // Відновлюємо оригінальні дані товару
       const restoredItem = {
@@ -1212,7 +1251,8 @@ export default function SalesPage() {
         isReplacement: false,
         originalSaleId: undefined,
         originalItemId: undefined,
-        originalItemData: undefined // Очищаємо збережені дані
+        originalItemData: undefined, // Очищаємо збережені дані
+        replacementInvoiceId: undefined // Очищаємо прив'язку накладної
       };
 
       // Оновлюємо товар
@@ -1224,11 +1264,16 @@ export default function SalesPage() {
         isReplacement: false,
         originalSaleId: undefined,
         originalItemId: undefined,
-        originalItemData: undefined
+        originalItemData: undefined,
+        replacementInvoiceId: undefined
       });
       showNotification('Позначення заміни знято', 'info');
     }
-  }, [updateSaleItem, saleItems]);
+    // Якщо накладна була прив'язана тільки до цього товару-заміни — звільняємо її з угоди
+    if (freedInvoiceId && !stillReferenced) {
+      detachReplacementInvoice(freedInvoiceId);
+    }
+  }, [updateSaleItem, saleItems, detachReplacementInvoice]);
 
   const [selectedInvoiceData, setSelectedInvoiceData] = useState<Array<{
     documentNumber: string;
@@ -1415,6 +1460,36 @@ export default function SalesPage() {
       });
     });
     applyUsedInvoiceMaps(newUsedIds, newInvoiceMap);
+  }, [applyUsedInvoiceMaps]);
+
+  // Видаляє з usedInvoiceIds накладні, які перестали бути прив'язаними до замовлення після збереження
+  const releaseSaleInvoices = useCallback((
+    previousSale: { _id?: any; invoiceIds?: any[] } | null | undefined,
+    savedSale: { _id?: any; invoiceIds?: any[] }
+  ) => {
+    if (!previousSale?.invoiceIds?.length) return;
+    const saleId = normalizeId(savedSale._id);
+    const newIds = new Set((savedSale.invoiceIds || []).map((id: any) => normalizeId(id)));
+    const removedIds = previousSale.invoiceIds
+      .map((id: any) => normalizeId(id))
+      .filter(id => !newIds.has(id));
+    if (removedIds.length === 0) return;
+
+    const nextUsedIds = new Set(usedInvoiceIdsRef.current);
+    const nextInvoiceMap = new Map(invoiceToSaleMapRef.current);
+    let changed = false;
+    removedIds.forEach(id => {
+      const mappedSaleId = nextInvoiceMap.get(id)?.saleId;
+      // Звільняємо накладну, якщо вона була прив'язана до цього замовлення (або мапа її не знає)
+      if (!mappedSaleId || mappedSaleId === saleId) {
+        nextInvoiceMap.delete(id);
+        nextUsedIds.delete(id);
+        changed = true;
+      }
+    });
+    if (changed) {
+      applyUsedInvoiceMaps(nextUsedIds, nextInvoiceMap);
+    }
   }, [applyUsedInvoiceMaps]);
 
   const refreshUsedInvoiceIds = useCallback(async (force = false): Promise<{
@@ -3080,12 +3155,21 @@ export default function SalesPage() {
         newSet.delete(invoiceId);
         return newSet;
       });
-      
+
+      // Очищаємо прив'язку накладної від товарів-замін
+      saleItems.forEach(item => {
+        if (item.replacementInvoiceId && normalizeId(item.replacementInvoiceId) === normalizeId(invoiceId)) {
+          updateSaleItem(item.id, {
+            replacementInvoiceId: undefined
+          });
+        }
+      });
+
       // Якщо видалили останню накладну - скидаємо блокування declaredValue
       if (updatedInvoices.length === 0) {
         setIsDeclaredValueManual(false);
       }
-      
+
       showNotification(`Накладна ${documentNumber} видалена з угоди`, 'info');
     }
   };
@@ -4439,6 +4523,8 @@ export default function SalesPage() {
 
         // Одразу реєструємо накладні цього замовлення як зайняті
         registerSaleInvoices(savedSale);
+        // І звільняємо накладні, які були відв'язані від замовлення
+        releaseSaleInvoices(editingSale, savedSale);
 
         if (savedSale?.saleDate) {
           notifySalePayrollUpdated(savedSale.saleDate);
@@ -4603,7 +4689,10 @@ export default function SalesPage() {
               priceExtra: saleItem.priceExtra ?? 0,
               priceExtraPlus: saleItem.priceExtraPlus ?? 0,
               pricePercent: saleItem.pricePercent ?? 7,
-              returnedQuantity: saleItem.returnedQuantity || 0
+              returnedQuantity: saleItem.returnedQuantity || 0,
+              isReplacement: saleItem.isReplacement || false,
+              originalItemId: saleItem.originalItemId || undefined,
+              replacementInvoiceId: saleItem.replacementInvoiceId || undefined
             };
           }),
           invoiceIds: (savedSale.invoiceIds || []).map((id: any) => {
@@ -4811,6 +4900,8 @@ export default function SalesPage() {
 
         // Одразу реєструємо накладні цього замовлення як зайняті
         registerSaleInvoices(savedSale);
+        // І звільняємо накладні, які були відв'язані від замовлення
+        releaseSaleInvoices(editingSale, savedSale);
 
         // Ховаємо кнопку "Зберегти" тільки після успішного збереження
         setHasChanges(false);
@@ -5125,6 +5216,11 @@ export default function SalesPage() {
         if (result?.saleDate) {
           notifySalePayrollUpdated(result.saleDate);
         }
+        // Звільняємо накладні видаленого замовлення, щоб їх можна було використати повторно
+        const deletedSale = sales.find(s => s && normalizeId(s._id) === normalizeId(saleToDelete));
+        if (deletedSale) {
+          releaseSaleInvoices(deletedSale, { _id: saleToDelete, invoiceIds: [] });
+        }
         deleteSaleOptimistically(saleToDelete);
       } else {
         showNotification('Помилка при видаленні продажу', 'error');
@@ -5308,7 +5404,10 @@ export default function SalesPage() {
                 priceExtra: saleItem.priceExtra ?? 0,
                 priceExtraPlus: saleItem.priceExtraPlus ?? 0,
                 pricePercent: saleItem.pricePercent ?? 7,
-                returnedQuantity: saleItem.returnedQuantity || 0
+                returnedQuantity: saleItem.returnedQuantity || 0,
+                isReplacement: saleItem.isReplacement || false,
+                originalItemId: saleItem.originalItemId || undefined,
+                replacementInvoiceId: saleItem.replacementInvoiceId || undefined
               };
             }),
             selectedInvoiceData: (selectedInvoiceData || []).map(inv => ({
@@ -5466,6 +5565,8 @@ export default function SalesPage() {
         isSyncingAfterSaveRef.current = true;
         resetOrderBaseline();
         showNotification('Угоду видано', 'success');
+        registerSaleInvoices(updatedSale);
+        releaseSaleInvoices(editingSale, updatedSale);
         if (updatedSale?.saleDate) {
           notifySalePayrollUpdated(updatedSale.saleDate);
         }
@@ -5602,7 +5703,10 @@ export default function SalesPage() {
                 priceExtra: saleItem.priceExtra ?? 0,
                 priceExtraPlus: saleItem.priceExtraPlus ?? 0,
                 pricePercent: saleItem.pricePercent ?? 7,
-                returnedQuantity: saleItem.returnedQuantity || 0
+                returnedQuantity: saleItem.returnedQuantity || 0,
+                isReplacement: saleItem.isReplacement || false,
+                originalItemId: saleItem.originalItemId || undefined,
+                replacementInvoiceId: saleItem.replacementInvoiceId || undefined
               };
             }),
             selectedInvoiceData: (selectedInvoiceData || []).map(inv => ({
@@ -6117,7 +6221,10 @@ export default function SalesPage() {
         priceExtra: item.priceExtra ?? 0,
         priceExtraPlus: item.priceExtraPlus ?? 0,
         pricePercent: item.pricePercent ?? 7,
-        returnedQuantity: item.returnedQuantity || 0
+        returnedQuantity: item.returnedQuantity || 0,
+        isReplacement: item.isReplacement || false,
+        originalItemId: item.originalItemId || '',
+        replacementInvoiceId: item.replacementInvoiceId || ''
       })),
       invoiceIds: (selectedInvoiceData || []).map(inv => {
         const id: any = inv._id;
@@ -6158,7 +6265,10 @@ export default function SalesPage() {
           (initialItem.priceExtra ?? 0) !== (item.priceExtra ?? 0) ||
           (initialItem.priceExtraPlus ?? 0) !== (item.priceExtraPlus ?? 0) ||
           (initialItem.pricePercent ?? 7) !== (item.pricePercent ?? 7) ||
-          (initialItem.returnedQuantity || 0) !== (item.returnedQuantity || 0)
+          (initialItem.returnedQuantity || 0) !== (item.returnedQuantity || 0) ||
+          (initialItem.isReplacement ?? false) !== (item.isReplacement ?? false) ||
+          (initialItem.originalItemId || '') !== (item.originalItemId || '') ||
+          (initialItem.replacementInvoiceId || '') !== (item.replacementInvoiceId || '')
         );
       }) ||
       initialSaleItems.some((initItem: any) => {
@@ -9359,7 +9469,7 @@ export default function SalesPage() {
                   {!isMobile && (
                   <Box sx={{ 
                     display: 'flex', 
-                    bgcolor: 'grey.100',
+                    bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0f172a' : 'grey.100'),
                     p: 1,
                     borderBottom: '1px solid',
                     borderColor: 'divider',
@@ -12495,7 +12605,7 @@ export default function SalesPage() {
                     <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                       Отримувач
                     </Typography>
-                    <Box sx={{ bgcolor: 'grey.50', p: 1.5, borderRadius: 1 }}>
+                    <Box sx={{ bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'), p: 1.5, borderRadius: 1 }}>
                       <Typography variant="body2" sx={{ mb: 0.5 }}>
                         {selectedShipment.recipientFullName || '-'}
                       </Typography>
@@ -12521,7 +12631,7 @@ export default function SalesPage() {
                     <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
                       Відправник
                     </Typography>
-                    <Box sx={{ bgcolor: 'grey.50', p: 1.5, borderRadius: 1 }}>
+                    <Box sx={{ bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'), p: 1.5, borderRadius: 1 }}>
                       <Typography variant="body2" sx={{ mb: 0.5 }}>
                         {selectedShipment.senderName || '-'}
                       </Typography>
@@ -12540,7 +12650,7 @@ export default function SalesPage() {
                     <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
                       Місце доставки
                     </Typography>
-                    <Box sx={{ bgcolor: 'grey.50', p: 1.5, borderRadius: 1 }}>
+                    <Box sx={{ bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'), p: 1.5, borderRadius: 1 }}>
                       <Typography variant="body2">
                         {selectedShipment.recipientAddress}
                       </Typography>
@@ -14245,7 +14355,7 @@ function PartRecognitionDialog({
               Розпізнано {recognizedItems.length} запчастин:
             </Typography>
             <Box sx={{ 
-              bgcolor: 'grey.50', 
+              bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'), 
               borderRadius: 1, 
               p: 1, 
               maxHeight: 300, 
