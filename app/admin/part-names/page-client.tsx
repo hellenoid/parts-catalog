@@ -1489,7 +1489,7 @@ const PartNamesPage = () => {
                     size="small"
                     sx={{ '& .MuiAutocomplete-clearIndicator': { visibility: 'visible' } }}
                     options={['', ...sortedGroupsForFilter]}
-                    value={selectedGroup}
+                    value={selectedGroup || null}
                     onChange={handleGroupFilterChange}
                     filterOptions={(options, { inputValue }) => filterOptionsByTokens(options, inputValue)}
                     renderInput={(params) => (
@@ -1511,7 +1511,7 @@ const PartNamesPage = () => {
                     size="small"
                     sx={{ '& .MuiAutocomplete-clearIndicator': { visibility: 'visible' } }}
                     options={['', ...sortedSubgroupsForFilter]}
-                    value={selectedCategory}
+                    value={selectedCategory || null}
                     onChange={handleCategoryFilterChange}
                     filterOptions={(options, { inputValue }) => filterOptionsByTokens(options, inputValue)}
                     renderInput={(params) => (
@@ -1886,7 +1886,7 @@ const PartNamesPage = () => {
                   fullWidth
                   options={groupOptions}
                   onOpen={() => fetchGroups(1, true)}
-                  value={formData.group}
+                  value={formData.group || null}
                   onChange={(event, newValue) => {
                     handleGroupChange(newValue || '');
                   }}
@@ -1928,7 +1928,7 @@ const PartNamesPage = () => {
                   fullWidth
                   options={subgroupOptions}
                   onOpen={() => fetchSubgroups(1, true)}
-                  value={formData.category}
+                  value={formData.category || null}
                   onChange={(event, newValue) => {
                     handleCategoryChange(newValue || '');
                   }}
@@ -1972,7 +1972,7 @@ const PartNamesPage = () => {
                 <Autocomplete
                   fullWidth
                   options={componentOptions}
-                  value={formData.component}
+                  value={formData.component || null}
                   onChange={(event, newValue) => {
                     handleComponentChange(newValue || '');
                   }}

@@ -3583,7 +3583,7 @@ const PartReferencesPage = () => {
                   freeSolo
                   fullWidth
                   options={availableBrands}
-                  value={formData.brand}
+                  value={formData.brand || null}
                   inputValue={brandInputValue}
                   onChange={(event, newValue) => {
                     setFormData({ 
