@@ -61,6 +61,8 @@ export interface IPartReference extends Document {
   updatedAt: Date;
   createdBy?: string; // ID користувача, який вніс запис
   createdByName?: string; // Ім'я користувача, який вніс запис
+  isCopy?: boolean; // Запис створено копіюванням з іншої запчастини
+  copiedFromPartNumber?: string; // Основний номер запчастини, з якої скопійовано запис
 }
 
 const PartReferenceSchema = new Schema<IPartReference>({
@@ -221,6 +223,14 @@ const PartReferenceSchema = new Schema<IPartReference>({
     trim: true
   },
   createdByName: {
+    type: String,
+    trim: true
+  },
+  isCopy: {
+    type: Boolean,
+    default: false
+  },
+  copiedFromPartNumber: {
     type: String,
     trim: true
   }

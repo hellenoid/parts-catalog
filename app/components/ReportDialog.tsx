@@ -30,6 +30,15 @@ export interface ReportItemBase {
 interface ReportUserOption {
   userId: string;
   label: string;
+  user?: ReportUserData;
+}
+
+export interface ReportUserData {
+  userId: string;
+  userName: string;
+  count: number;
+  enteredCount?: number;
+  copyCount?: number;
 }
 
 interface ReportDialogProps<T extends ReportItemBase> {
@@ -41,11 +50,19 @@ interface ReportDialogProps<T extends ReportItemBase> {
   title: string;
   /** Підпис підсумку, наприклад 'Всього внесено груп' */
   summaryLabel: string;
+  /** Додатковий вміст у блоці зведення (наприклад, розбивка за типами) */
+  summaryExtra?: React.ReactNode;
   columns: CatalogColumn[];
   renderCell: (item: T | null, column: CatalogColumn) => React.ReactNode;
   searchPlaceholder?: string;
   height?: string;
   columnWidthsStorageKey?: string;
+  /** Callback з сирою відповіддю API після кожного завантаження сторінки */
+  onReportData?: (data: Record<string, any>) => void;
+  /** Кастомний формат підпису опції фільтра «Хто вніс» */
+  formatUserOptionLabel?: (user: ReportUserData) => string;
+  /** Кастомний рендер опції фільтра «Хто вніс» (наприклад, із кольорами) */
+  renderUserOption?: (user: ReportUserData) => React.ReactNode;
 }
 
 const ReportDialog = <T extends ReportItemBase>({
@@ -54,18 +71,22 @@ const ReportDialog = <T extends ReportItemBase>({
   apiPath,
   title,
   summaryLabel,
+  summaryExtra,
   columns,
   renderCell,
   searchPlaceholder = 'Пошук',
   height = '55vh',
   columnWidthsStorageKey = 'reportColumnWidths',
+  onReportData,
+  formatUserOptionLabel,
+  renderUserOption,
 }: ReportDialogProps<T>) => {
   const { showNotification } = useNotificationContext();
 
   const [items, setItems] = useState<(T | null)[]>([]);
   const [total, setTotal] = useState(0);
   const [summaryTotal, setSummaryTotal] = useState(0);
-  const [byUser, setByUser] = useState<Array<{ userId: string; userName: string; count: number }>>([]);
+  const [byUser, setByUser] = useState<ReportUserData[]>([]);
   const [userFilter, setUserFilter] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -102,6 +123,7 @@ const ReportDialog = <T extends ReportItemBase>({
 
     setSummaryTotal(data.summaryTotal || 0);
     setByUser(data.byUser || []);
+    onReportData?.(data);
 
     const pageItems = (data.items || []) as T[];
     const pageTotal: number = data.totalCount || 0;
@@ -122,7 +144,7 @@ const ReportDialog = <T extends ReportItemBase>({
       return rows;
     });
     setTotal(pageTotal);
-  }, [apiPath, userFilter, dateFrom, dateTo, searchApplied]);
+  }, [apiPath, userFilter, dateFrom, dateTo, searchApplied, onReportData]);
 
   // Скидання та завантаження першої сторінки при відкритті/зміні фільтрів
   const reset = useCallback(() => {
@@ -178,9 +200,12 @@ const ReportDialog = <T extends ReportItemBase>({
   const userOptions = useMemo<ReportUserOption[]>(() =>
     byUser.map(u => ({
       userId: u.userId || 'none',
-      label: `${u.userName} (${u.count})`,
+      label: formatUserOptionLabel
+        ? formatUserOptionLabel(u)
+        : `${u.userName} (${u.count})`,
+      user: u,
     })),
-  [byUser]);
+  [byUser, formatUserOptionLabel]);
 
   const adaptedRenderCell = useCallback(
     (part: Part | null, column: CatalogColumn, colIndex: number, index: number) =>
@@ -201,6 +226,7 @@ const ReportDialog = <T extends ReportItemBase>({
         <Box sx={{ mb: 2 }}>
           <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
             {summaryLabel}: <strong>{summaryTotal}</strong>
+            {summaryExtra}
           </Typography>
         </Box>
 
@@ -215,6 +241,7 @@ const ReportDialog = <T extends ReportItemBase>({
               value={dateFrom}
               onChange={(e) => setDateFrom(e.target.value)}
               InputLabelProps={{ shrink: true }}
+              sx={{ '& input': { colorScheme: (theme) => (theme.palette.mode === 'dark' ? 'dark' : 'light') } }}
             />
           </Grid>
           <Grid item xs={12} md={2}>
@@ -226,6 +253,7 @@ const ReportDialog = <T extends ReportItemBase>({
               value={dateTo}
               onChange={(e) => setDateTo(e.target.value)}
               InputLabelProps={{ shrink: true }}
+              sx={{ '& input': { colorScheme: (theme) => (theme.palette.mode === 'dark' ? 'dark' : 'light') } }}
             />
           </Grid>
           <Grid item xs={12} md={3}>
@@ -236,6 +264,13 @@ const ReportDialog = <T extends ReportItemBase>({
               isOptionEqualToValue={(option, value) => option.userId === value.userId}
               value={userOptions.find(o => o.userId === userFilter) || null}
               onChange={(_, newValue) => setUserFilter(newValue?.userId || '')}
+              renderOption={renderUserOption
+                ? (props, option) => (
+                    <li {...props} key={option.userId}>
+                      {option.user ? renderUserOption(option.user) : option.label}
+                    </li>
+                  )
+                : undefined}
               renderInput={(params) => <TextField {...params} label="Хто вніс" />}
             />
           </Grid>

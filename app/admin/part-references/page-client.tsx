@@ -15,7 +15,7 @@ import CompatibleCarsModal, { CompatibleCar } from '../../../components/Compatib
 import ImageModal from '../../../components/ImageModal';
 import ToolGuard from '../../components/ToolGuard';
 import CatalogDataTable, { type CatalogColumn } from '../../components/CatalogDataTable';
-import ReportDialog from '../../components/ReportDialog';
+import ReportDialog, { type ReportUserData } from '../../components/ReportDialog';
 import type { Filters, Part } from '../../catalog/page-client';
 
 // Динамічний імпорт HTML редактора
@@ -184,6 +184,8 @@ interface ReportItem {
   createdAt: string;
   createdBy?: string;
   createdByName?: string;
+  isCopy?: boolean;
+  copiedFromPartNumber?: string;
 }
 
 const PartReferencesPage = () => {
@@ -233,6 +235,7 @@ const PartReferencesPage = () => {
 
   // Стан для діалогу звіту по внесених номерах
   const [reportDialog, setReportDialog] = useState(false);
+  const [reportTypeCounts, setReportTypeCounts] = useState<{ entered: number; copy: number } | null>(null);
   const [partNumberCheck, setPartNumberCheck] = useState<{
     status: 'idle' | 'checking' | 'exists' | 'free';
     message: string;
@@ -1020,6 +1023,7 @@ const PartReferencesPage = () => {
         // Оновлюємо необхідні поля
         copyData.partNumber = newPartNumber;
         copyData.isCopy = true; // Флаг, що це копія для обходу перевірки унікальности
+        copyData.copiedFromPartNumber = part.partNumber; // Номер запчастини, з якої скопійовано
         
         // Копіюємо зображення (посилання, а не файли)
         if (part.images && part.images.length > 0) {
@@ -1380,6 +1384,7 @@ const PartReferencesPage = () => {
     { field: 'name', label: 'Назва', minWidth: 220 },
     { field: 'component', label: 'Запчастина', minWidth: 150 },
     { field: 'createdByName', label: 'Хто вніс', minWidth: 120 },
+    { field: 'creationType', label: 'Тип', minWidth: 90 },
   ], []);
 
   const renderReportCell = useCallback((
@@ -1407,10 +1412,44 @@ const PartReferencesPage = () => {
         return <Typography variant="body2">{item.component || '-'}</Typography>;
       case 'createdByName':
         return <Typography variant="body2">{item.createdByName || 'Невідомо'}</Typography>;
+      case 'creationType':
+        return item.isCopy ? (
+          <Typography variant="body2" color="warning.main">Копія</Typography>
+        ) : (
+          <Typography variant="body2" color="success.main">Внесено</Typography>
+        );
       default:
         return null;
     }
   }, []);
+
+  // Обробник відповіді report API — зберігаємо розбивку за типами для зведення
+  const handleReportData = useCallback((data: Record<string, any>) => {
+    const entered = data.enteredCount || 0;
+    const copy = data.copyCount || 0;
+    setReportTypeCounts(prev =>
+      prev && prev.entered === entered && prev.copy === copy ? prev : { entered, copy }
+    );
+  }, []);
+
+  // Підпис опції «Хто вніс»: цифри в порядку колонки «Тип» — внесено/копій
+  const formatReportUserLabel = useCallback((user: ReportUserData) => {
+    return `${user.userName} (${user.enteredCount ?? 0}/${user.copyCount ?? 0})`;
+  }, []);
+
+  // Кольори в опціях «Хто вніс» відповідають колонці «Тип»: внесено — зелений, копія — жовтий
+  const renderReportUserOption = useCallback((user: ReportUserData) => (
+    <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+      <Typography component="span" variant="body2">{user.userName}</Typography>
+      <Typography component="span" variant="body2" sx={{ color: 'success.main' }}>
+        {user.enteredCount ?? 0}
+      </Typography>
+      <Typography component="span" variant="body2">/</Typography>
+      <Typography component="span" variant="body2" sx={{ color: 'warning.main' }}>
+        {user.copyCount ?? 0}
+      </Typography>
+    </Box>
+  ), []);
 
   const fetchPartNames = async () => {
     try {
@@ -4885,14 +4924,27 @@ const PartReferencesPage = () => {
         {/* Діалог звіту по внесених номерах */}
         <ReportDialog
           open={reportDialog}
-          onClose={() => setReportDialog(false)}
+          onClose={() => {
+            setReportDialog(false);
+            setReportTypeCounts(null);
+          }}
           apiPath="/api/part-references/report"
           title="Звіт по внесених номерах"
           summaryLabel="Всього внесено номерів"
+          summaryExtra={reportTypeCounts ? (
+            <>
+              {' '}
+              (внесено: <strong>{reportTypeCounts.entered}</strong>, скопійовано:{' '}
+              <strong>{reportTypeCounts.copy}</strong>)
+            </>
+          ) : null}
           columns={reportColumns}
           renderCell={renderReportCell}
           searchPlaceholder="Пошук (номер або назва)"
           columnWidthsStorageKey="partReferencesReportColumnWidths"
+          onReportData={handleReportData}
+          formatUserOptionLabel={formatReportUserLabel}
+          renderUserOption={renderReportUserOption}
         />
       </Container>
     </Box>

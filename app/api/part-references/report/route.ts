@@ -36,6 +36,7 @@ export async function GET(request: NextRequest) {
       const regex = new RegExp(escaped, 'i');
       filter.$or = [
         { partNumber: regex },
+        { copiedFromPartNumber: regex },
         { nameUA: regex },
         { nameRU: regex },
       ];
@@ -45,9 +46,9 @@ export async function GET(request: NextRequest) {
     const summaryFilter: Record<string, any> = { ...filter };
     delete summaryFilter.createdBy;
 
-    const [items, totalCount, byUser, summaryTotal] = await Promise.all([
+    const [items, totalCount, byUser, summaryTotal, typeCounts] = await Promise.all([
       PartReference.find(filter)
-        .select('partNumber nameUA nameRU component createdAt createdBy createdByName')
+        .select('partNumber nameUA nameRU component createdAt createdBy createdByName isCopy copiedFromPartNumber')
         .sort({ createdAt: -1 })
         .skip(page * limit)
         .limit(limit)
@@ -60,24 +61,55 @@ export async function GET(request: NextRequest) {
             _id: {
               id: { $ifNull: ['$createdBy', ''] },
               name: { $ifNull: ['$createdByName', ''] },
+              isCopy: { $eq: ['$isCopy', true] },
             },
             count: { $sum: 1 },
           },
         },
-        { $sort: { count: -1 } },
       ]),
       PartReference.countDocuments(summaryFilter),
+      PartReference.aggregate([
+        { $match: summaryFilter },
+        {
+          $group: {
+            _id: { $cond: [{ $eq: ['$isCopy', true] }, 'copy', 'entered'] },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
     ]);
+
+    const enteredCount = typeCounts.find((t: any) => t._id === 'entered')?.count || 0;
+    const copyCount = typeCounts.find((t: any) => t._id === 'copy')?.count || 0;
+
+    // Об'єднуємо записи користувача (внесені + скопійовані) в один рядок
+    const usersMap = new Map<string, { userId: string; userName: string; count: number; enteredCount: number; copyCount: number }>();
+    for (const u of byUser as any[]) {
+      const key = u._id.id || '';
+      const existing = usersMap.get(key) || {
+        userId: key,
+        userName: u._id.name || 'Невідомо',
+        count: 0,
+        enteredCount: 0,
+        copyCount: 0,
+      };
+      existing.count += u.count;
+      if (u._id.isCopy) {
+        existing.copyCount += u.count;
+      } else {
+        existing.enteredCount += u.count;
+      }
+      usersMap.set(key, existing);
+    }
+    const byUserList = Array.from(usersMap.values()).sort((a, b) => b.count - a.count);
 
     return NextResponse.json({
       items,
       totalCount,
       summaryTotal,
-      byUser: byUser.map((u: any) => ({
-        userId: u._id.id || '',
-        userName: u._id.name || 'Невідомо',
-        count: u.count,
-      })),
+      enteredCount,
+      copyCount,
+      byUser: byUserList,
     });
   } catch (error) {
     console.error('Error generating part references report:', error);
