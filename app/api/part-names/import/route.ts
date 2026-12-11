@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import PartNameDirectory from '../../models/PartNameDirectory';
+import {
+  applyHierarchyToPartName,
+  assertPartNameUnique,
+  getNameValues,
+  toObjectId
+} from '../../lib/classification';
 import { verifyToken } from '../../lib/auth';
 
 export async function POST(request: NextRequest) {
@@ -21,76 +27,84 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
     const { partNames } = body;
-    
-    console.log('Import request received:', { count: partNames?.length });
-    console.log('Sample data:', partNames?.[0]);
-    
+
     if (!partNames || !Array.isArray(partNames)) {
-      console.log('Invalid data format:', { partNames });
       return NextResponse.json(
         { error: 'Invalid data format' },
         { status: 400 }
       );
     }
-    
-    // Валідація обов'язкових полів
-    for (let i = 0; i < partNames.length; i++) {
-      const partName = partNames[i];
-      if (!partName.nameUA || !partName.group || !partName.category) {
-        console.log(`Missing required fields in row ${i + 1}:`, partName);
-        return NextResponse.json(
-          { error: `Missing required fields in row ${i + 1}: nameUA, group, category` },
-          { status: 400 }
-        );
-      }
-    }
-    
-    console.log('Validation passed, processing data...');
-    
+
     let importedCount = 0;
     let updatedCount = 0;
     let skippedCount = 0;
     const errors: string[] = [];
-    
-    // Обробляємо кожен запис окремо
+
     for (let i = 0; i < partNames.length; i++) {
-      const partName = partNames[i];
+      const rawPartName = { ...partNames[i] };
+      const label = rawPartName.nameUA || `рядок ${i + 1}`;
       try {
-        // Перевіряємо чи існує запис з такою назвою UA
-        const existingPart = await PartNameDirectory.findOne({
-          nameUA: partName.nameUA.trim()
-        });
-        
+        if (!rawPartName.nameUA) {
+          errors.push(`Пропущено рядок ${i + 1}: відсутня nameUA`);
+          skippedCount++;
+          continue;
+        }
+
+        const hierarchy = await applyHierarchyToPartName(rawPartName);
+        if (!hierarchy.ok) {
+          errors.push(`Помилка ієрархії для "${label}": ${hierarchy.error}`);
+          skippedCount++;
+          continue;
+        }
+
+        const uniqueCheck = await assertPartNameUnique(rawPartName);
+        if (!uniqueCheck.ok) {
+          errors.push(`Дублікат для "${label}": ${uniqueCheck.error}`);
+          skippedCount++;
+          continue;
+        }
+
+        rawPartName.nameUA = String(rawPartName.nameUA).trim();
+        const componentId = toObjectId(rawPartName.componentId);
+        const names = getNameValues(rawPartName);
+
+        const existingFilter: Record<string, any> = { componentId };
+        if (names.length > 0) {
+          existingFilter.$or = names.map((name) => ({
+            $or: [
+              { nameUA: name },
+              { nameRU: name },
+              { alternativeNameUA: name },
+              { alternativeNameRU: name }
+            ]
+          }));
+        } else {
+          existingFilter.nameUA = rawPartName.nameUA;
+        }
+
+        const existingPart = await PartNameDirectory.findOne(existingFilter);
+
         if (existingPart) {
-          // Оновлюємо існуючий запис
           await PartNameDirectory.findByIdAndUpdate(existingPart._id, {
-            ...partName,
-            nameUA: partName.nameUA.trim(),
+            ...rawPartName,
             updatedAt: new Date()
           });
-          console.log(`Updated part name: ${partName.nameUA}`);
           updatedCount++;
         } else {
-          // Створюємо новий запис
           const newPartName = new PartNameDirectory({
-            ...partName,
-            nameUA: partName.nameUA.trim(),
+            ...rawPartName,
             createdBy: importedBy,
             createdByName: importedByName
           });
           await newPartName.save();
-          console.log(`Created new part name: ${partName.nameUA}`);
           importedCount++;
         }
       } catch (error) {
-        console.error(`Error processing part name ${partName.nameUA}:`, error);
-        errors.push(`Помилка обробки "${partName.nameUA}": ${error instanceof Error ? error.message : 'Unknown error'}`);
+        errors.push(`Помилка обробки "${label}": ${error instanceof Error ? error.message : 'Unknown error'}`);
         skippedCount++;
       }
     }
-    
-    console.log(`Import completed: ${importedCount} imported, ${updatedCount} updated, ${skippedCount} skipped`);
-    
+
     return NextResponse.json({
       message: `Successfully processed ${partNames.length} part names`,
       imported: importedCount,
@@ -99,7 +113,7 @@ export async function POST(request: NextRequest) {
       total: partNames.length,
       errors: errors.length > 0 ? errors : undefined
     });
-    
+
   } catch (error) {
     console.error('Import API error:', error);
     return NextResponse.json(

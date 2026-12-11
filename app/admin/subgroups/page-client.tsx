@@ -4,6 +4,7 @@ import ToolsQuickNav from '../../components/ToolsQuickNav';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { parseCSVLineSmart } from '../../lib/csv-parser';
 import { filterOptionsByTokens } from '../../lib/search-utils';
+import { usePersistedState } from '../../../hooks/usePersistedState';
 import { useNotificationContext } from '../../contexts/NotificationContext';
 import ToolGuard from '../../components/ToolGuard';
 import {
@@ -73,6 +74,7 @@ interface Group {
   nameRU: string;
   description: string;
   category: string;
+  groupId?: string;
   createdBy?: string;
   createdByName?: string;
   createdAt: string;
@@ -165,8 +167,8 @@ const CategoriesPage = () => {
   const [totalCount, setTotalCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState<Group | null>(null);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('');
+  const [searchTerm, setSearchTerm] = usePersistedState('admin-filters:subgroups:search', '');
+  const [selectedCategory, setSelectedCategory] = usePersistedState('admin-filters:subgroups:category', '');
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' as 'success' | 'error' | 'info' });
   const [confirmDialog, setConfirmDialog] = useState({ 
     open: false, 
@@ -176,7 +178,7 @@ const CategoriesPage = () => {
     type: 'delete' as 'delete' | 'cleanup'
   });
   const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null);
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = usePersistedState('admin-filters:subgroups:showFilters', false);
   
   // Стан для ширини стовпців
   const [columnWidths, setColumnWidths] = useState({
@@ -225,7 +227,8 @@ const CategoriesPage = () => {
     nameUA: '',
     nameRU: '',
     description: '',
-    category: ''
+    category: '',
+    groupId: ''
   });
 
   // Завантаження даних
@@ -443,7 +446,8 @@ const CategoriesPage = () => {
       nameUA: group.nameUA || '',
       nameRU: group.nameRU || '',
       description: group.description || '',
-      category: group.category || ''
+      category: group.category || '',
+      groupId: group.groupId || ''
     };
     setFormData(data);
     formSnapshotRef.current = JSON.stringify(data);
@@ -456,7 +460,8 @@ const CategoriesPage = () => {
       nameUA: '',
       nameRU: '',
       description: '',
-      category: ''
+      category: '',
+      groupId: ''
     };
     setFormData(emptyForm);
     return emptyForm;
@@ -1184,8 +1189,14 @@ const CategoriesPage = () => {
                 fullWidth
                 options={groupsList}
                 getOptionLabel={(option: Group) => fixEncoding(option.nameUA) || ''}
-                value={groupsList.find(group => group.nameUA === formData.category) || null}
-                onChange={(_, newValue: Group | null) => setFormData({ ...formData, category: newValue?.nameUA || '' })}
+                value={groupsList.find(group => group._id === formData.groupId)
+                  ?? groupsList.find(group => group.nameUA === formData.category)
+                  ?? null}
+                onChange={(_, newValue: Group | null) => setFormData({
+                  ...formData,
+                  category: newValue?.nameUA || '',
+                  groupId: newValue?._id || ''
+                })}
                 filterOptions={(options: Group[], { inputValue }) => {
                   return filterOptionsByTokens(
                     options,

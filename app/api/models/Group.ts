@@ -58,7 +58,8 @@ const GroupSchema = new Schema<IGroup>({
 // Індекси для пошуку
 GroupSchema.index({ nameUA: 'text', nameRU: 'text' });
 GroupSchema.index({ sequenceNumber: 1 });
-// Унікальний індекс для комбінації обох полів
-GroupSchema.index({ nameUA: 1, nameRU: 1 }, { unique: true });
+// Назви групи мають бути унікальними глобально
+GroupSchema.index({ nameUA: 1 }, { unique: true });
+GroupSchema.index({ nameRU: 1 }, { unique: true });
 
 export default mongoose.models.Group || mongoose.model<IGroup>('Group', GroupSchema);

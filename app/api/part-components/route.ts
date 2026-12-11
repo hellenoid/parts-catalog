@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import PartComponent from '../models/PartComponent';
 import { getRequestAuthor } from '../lib/report-author';
+import { applyHierarchyToComponent, assertScopedNameUnique, toObjectId } from '../lib/classification';
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
@@ -11,6 +12,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const search = searchParams.get('search') || '';
     const group = searchParams.get('group') || '';
     const subgroup = searchParams.get('subgroup') || '';
+    const groupId = searchParams.get('groupId') || '';
+    const subgroupId = searchParams.get('subgroupId') || '';
     const page = parseInt(searchParams.get('page') || '1');
     const limitParam = searchParams.get('limit');
     const limit = limitParam ? parseInt(limitParam) : null; // null означає без ліміту
@@ -32,12 +35,29 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       });
     }
     
-    if (group) {
-      filters.group = group;
-    }
-    
-    if (subgroup) {
+    const groupObjectId = toObjectId(groupId);
+    const subgroupObjectId = toObjectId(subgroupId);
+
+    if (subgroupObjectId) {
+      const conditions: Record<string, unknown>[] = [{ subgroupId: subgroupObjectId }];
+      if (subgroup) conditions.push({ subgroupId: { $exists: false }, subgroup });
+      filters.$or = conditions;
+    } else if (subgroup) {
       filters.subgroup = subgroup;
+    }
+
+    if (groupObjectId) {
+      const existingOr = Array.isArray(filters.$or) ? filters.$or : [];
+      const groupConditions: Record<string, unknown>[] = [{ groupId: groupObjectId }];
+      if (group) groupConditions.push({ groupId: { $exists: false }, group });
+      filters.$and = [
+        ...(filters.$and || []),
+        ...(existingOr.length > 0 ? [{ $or: existingOr }] : []),
+        { $or: groupConditions }
+      ];
+      delete filters.$or;
+    } else if (group) {
+      filters.group = group;
     }
     
     // Отримуємо загальну кількість записів
@@ -80,8 +100,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const missingFields = [];
     if (!body.nameUA) missingFields.push('Назва UA');
     if (!body.nameRU) missingFields.push('Назва RU');
-    if (!body.group) missingFields.push('Група');
-    if (!body.subgroup) missingFields.push('Підгрупа');
+    if (!body.groupId && !body.group) missingFields.push('Група');
+    if (!body.subgroupId && !body.subgroup) missingFields.push('Підгрупа');
     
     if (missingFields.length > 0) {
       return NextResponse.json(
@@ -90,32 +110,24 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
     
-    // Перевірка чи запчастина вже існує в тій же підгрупі
-    const existingComponent = await PartComponent.findOne({
-      $or: [
-        { nameUA: body.nameUA, subgroup: body.subgroup },
-        { nameRU: body.nameRU, subgroup: body.subgroup }
-      ]
-    });
-    
-    if (existingComponent) {
-      return NextResponse.json(
-        { 
-          error: `Запчастина з назвою "${body.nameUA}" / "${body.nameRU}" вже існує в підгрупі "${body.subgroup}"`,
-          existingComponent: {
-            nameUA: existingComponent.nameUA,
-            nameRU: existingComponent.nameRU,
-            subgroup: existingComponent.subgroup
-          }
-        },
-        { status: 400 }
-      );
+    const hierarchy = await applyHierarchyToComponent(body);
+    if (!hierarchy.ok) {
+      return NextResponse.json({ error: hierarchy.error }, { status: 400 });
     }
-    
+
+    const uniqueCheck = await assertScopedNameUnique(
+      PartComponent,
+      body,
+      { idField: 'subgroupId', id: hierarchy.subgroup.id, nameField: 'subgroup', name: hierarchy.subgroup.nameUA }
+    );
+    if (!uniqueCheck.ok) {
+      return NextResponse.json({ error: uniqueCheck.error }, { status: 400 });
+    }
+
     // Автоматичне призначення порядкового номера в межах підгрупи
     if (!body.sequenceNumber || body.sequenceNumber === 0) {
       const maxOrder = await PartComponent.findOne(
-        { subgroup: body.subgroup, sequenceNumber: { $gt: 0 } },
+        { subgroupId: hierarchy.subgroup.id, sequenceNumber: { $gt: 0 } },
         {},
         { sort: { sequenceNumber: -1 } }
       );

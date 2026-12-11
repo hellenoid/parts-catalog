@@ -1,4 +1,4 @@
-import mongoose, { Schema, Document } from 'mongoose';
+import mongoose, { Schema, Document, Types } from 'mongoose';
 
 export interface IPartReference extends Document {
   // Основні поля
@@ -12,7 +12,13 @@ export interface IPartReference extends Document {
   nameRU: string; // Назва RU
   alternativeNameRU: string; // Альтернативна назва RU
   
-  // Автоматично заповнювані з довідника найменувань
+  // Зв'язок з довідником найменувань
+  partNameId?: Types.ObjectId; // ID запису в partnamedirectories
+  groupId?: Types.ObjectId; // ID групи
+  subgroupId?: Types.ObjectId; // ID підгрупи
+  componentId?: Types.ObjectId; // ID запчастини
+
+  // Автоматично заповнювані з довідника найменувань (тимчасовий text cache)
   category: string; // Категорія (підгрупа)
   group: string; // Група
   component: string; // Запчастина (третій рівень класифікації)
@@ -87,6 +93,26 @@ const PartReferenceSchema = new Schema<IPartReference>({
   alternativeNameRU: {
     type: String,
     trim: true
+  },
+  partNameId: {
+    type: Schema.Types.ObjectId,
+    ref: 'PartNameDirectory',
+    index: true
+  },
+  groupId: {
+    type: Schema.Types.ObjectId,
+    ref: 'Group',
+    index: true
+  },
+  subgroupId: {
+    type: Schema.Types.ObjectId,
+    ref: 'Subgroup',
+    index: true
+  },
+  componentId: {
+    type: Schema.Types.ObjectId,
+    ref: 'PartComponent',
+    index: true
   },
   category: {
     type: String,
@@ -205,6 +231,8 @@ const PartReferenceSchema = new Schema<IPartReference>({
 
 // Індекси для пошуку
 PartReferenceSchema.index({ partNumber: 1, catalogNumber: 1 });
+PartReferenceSchema.index({ partNameId: 1 });
+PartReferenceSchema.index({ groupId: 1, subgroupId: 1, componentId: 1 });
 PartReferenceSchema.index({ nameUA: 'text', nameRU: 'text' });
 PartReferenceSchema.index({ brand: 1, carModel: 1, year: 1 });
 PartReferenceSchema.index({ compatibleCars: 'text' }); // Індекс для пошуку по сумісних автомобілях

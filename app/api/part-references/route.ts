@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import connect from '../lib/mongodb';
 import PartReference from '../models/PartReference';
-import PartNameDirectory from '../models/PartNameDirectory';
 import { findPartReferenceByNumber, findPartNumberConflict } from '../lib/part-reference-enrichment';
+import { applyPartNameToReference, toObjectId } from '../lib/classification';
 import { verifyToken } from '../lib/auth';
 
 interface ImageData {
@@ -16,39 +16,9 @@ interface ImageData {
   isMain?: boolean;
 }
 
-// Функція для автоматичного заповнення відсутніх даних
+// Функція для автоматичного заповнення відсутніх даних через ID-зв'язки довідників
 async function autoFillMissingData(partData: any) {
-  console.log('autoFillMissingData input:', JSON.stringify(partData, null, 2));
-  
-  // Якщо є назва UA, спробуємо знайти відповідні дані в довіднику
-  if (partData.nameUA && !partData.alternativeNameUA) {
-    const partName = await PartNameDirectory.findOne({ nameUA: partData.nameUA });
-    if (partName) {
-      partData.alternativeNameUA = partName.alternativeNameUA || '';
-      partData.nameRU = partName.nameRU || '';
-      partData.alternativeNameRU = partName.alternativeNameRU || '';
-      partData.category = partName.category || '';
-      partData.group = partName.group || '';
-      partData.component = partName.component || '';
-      partData.mountingSide = partName.mountingSide || '';
-    }
-  }
-
-  // Якщо назва вказана, але запчастина не заповнена - дозаповнюємо з довідника
-  if (partData.nameUA && !partData.component) {
-    const partName = await PartNameDirectory.findOne({ nameUA: partData.nameUA });
-    if (partName) {
-      partData.component = partName.component || '';
-    }
-  }
-  
-  // Перевіряємо compatibleCars
-  if (partData.compatibleCars && typeof partData.compatibleCars === 'string') {
-    console.log('autoFillMissingData compatibleCars length:', partData.compatibleCars.length);
-    console.log('autoFillMissingData compatibleCars preview:', partData.compatibleCars.substring(0, 100));
-  }
-  
-  console.log('autoFillMissingData output:', JSON.stringify(partData, null, 2));
+  await applyPartNameToReference(partData);
   return partData;
 }
 
@@ -64,6 +34,10 @@ export async function GET(request: NextRequest) {
     const category = searchParams.get('category') || '';
     const brand = searchParams.get('brand') || '';
     const subgroup = searchParams.get('subgroup') || '';
+    const groupId = searchParams.get('groupId') || '';
+    const subgroupId = searchParams.get('subgroupId') || '';
+    const componentId = searchParams.get('componentId') || '';
+    const partNameId = searchParams.get('partNameId') || '';
     const duplicateCheck = searchParams.get('duplicateCheck') === 'true';
     const excludeId = searchParams.get('excludeId') || '';
     const includeCrossNumbers = searchParams.get('includeCrossNumbers') !== 'false';
@@ -138,8 +112,27 @@ export async function GET(request: NextRequest) {
     if (subgroup) {
       filters.group = subgroup;
     }
-    
-        
+
+    const groupIdValue = toObjectId(groupId);
+    if (groupIdValue) {
+      filters.groupId = groupIdValue;
+    }
+
+    const subgroupIdValue = toObjectId(subgroupId);
+    if (subgroupIdValue) {
+      filters.subgroupId = subgroupIdValue;
+    }
+
+    const componentIdValue = toObjectId(componentId);
+    if (componentIdValue) {
+      filters.componentId = componentIdValue;
+    }
+
+    const partNameIdValue = toObjectId(partNameId);
+    if (partNameIdValue) {
+      filters.partNameId = partNameIdValue;
+    }
+
     const parts = await PartReference.find(filters)
       .sort({ createdAt: -1 })
       .skip(page * limit)

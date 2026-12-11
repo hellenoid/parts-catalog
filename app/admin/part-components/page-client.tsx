@@ -4,6 +4,7 @@ import ToolsQuickNav from '../../components/ToolsQuickNav';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { parseCSVLineSmart } from '../../lib/csv-parser';
 import { filterOptionsByTokens } from '../../lib/search-utils';
+import { usePersistedState } from '../../../hooks/usePersistedState';
 import { useNotificationContext } from '../../contexts/NotificationContext';
 import ToolGuard from '../../components/ToolGuard';
 import ContextMenu from '../../../components/ui/ContextMenu';
@@ -79,6 +80,8 @@ interface PartComponent {
   description: string;
   group: string;
   subgroup: string;
+  groupId?: string;
+  subgroupId?: string;
   createdBy?: string;
   createdByName?: string;
   createdAt: string;
@@ -90,6 +93,7 @@ interface NameOption {
   nameUA: string;
   nameRU: string;
   category?: string;
+  groupId?: string;
 }
 
 // Функція для виправлення кодування тексту
@@ -175,9 +179,9 @@ const PartComponentsPage = () => {
   const [totalCount, setTotalCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState<PartComponent | null>(null);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedGroup, setSelectedGroup] = useState('');
-  const [selectedSubgroup, setSelectedSubgroup] = useState('');
+  const [searchTerm, setSearchTerm] = usePersistedState('admin-filters:part-components:search', '');
+  const [selectedGroup, setSelectedGroup] = usePersistedState('admin-filters:part-components:group', '');
+  const [selectedSubgroup, setSelectedSubgroup] = usePersistedState('admin-filters:part-components:subgroup', '');
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' as 'success' | 'error' | 'info' });
   const [confirmDialog, setConfirmDialog] = useState({ 
     open: false, 
@@ -187,7 +191,7 @@ const PartComponentsPage = () => {
     type: 'delete' as 'delete' | 'cleanup'
   });
   const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null);
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = usePersistedState('admin-filters:part-components:showFilters', false);
   
   // Стан для ширини стовпців
   const [columnWidths, setColumnWidths] = useState({
@@ -238,7 +242,9 @@ const PartComponentsPage = () => {
     nameRU: '',
     description: '',
     group: '',
-    subgroup: ''
+    subgroup: '',
+    groupId: '',
+    subgroupId: ''
   });
 
   // Завантаження даних
@@ -459,7 +465,9 @@ const PartComponentsPage = () => {
       nameRU: component.nameRU || '',
       description: component.description || '',
       group: component.group || '',
-      subgroup: component.subgroup || ''
+      subgroup: component.subgroup || '',
+      groupId: component.groupId || '',
+      subgroupId: component.subgroupId || ''
     };
     setFormData(data);
     formSnapshotRef.current = JSON.stringify(data);
@@ -474,7 +482,9 @@ const PartComponentsPage = () => {
       nameRU: component.nameRU || '',
       description: component.description || '',
       group: component.group || '',
-      subgroup: component.subgroup || ''
+      subgroup: component.subgroup || '',
+      groupId: component.groupId || '',
+      subgroupId: component.subgroupId || ''
     };
     setFormData(data);
     formSnapshotRef.current = JSON.stringify(data);
@@ -488,7 +498,9 @@ const PartComponentsPage = () => {
       nameRU: '',
       description: '',
       group: '',
-      subgroup: ''
+      subgroup: '',
+      groupId: '',
+      subgroupId: ''
     };
     setFormData(emptyForm);
     return emptyForm;
@@ -1309,8 +1321,16 @@ const PartComponentsPage = () => {
                 fullWidth
                 options={groupOptions}
                 getOptionLabel={(option: NameOption) => fixEncoding(option.nameUA) || ''}
-                value={groupOptions.find(group => group.nameUA === formData.group) || null}
-                onChange={(_, newValue: NameOption | null) => setFormData({ ...formData, group: newValue?.nameUA || '', subgroup: '' })}
+                value={groupOptions.find(group => group._id === formData.groupId)
+                  ?? groupOptions.find(group => group.nameUA === formData.group)
+                  ?? null}
+                onChange={(_, newValue: NameOption | null) => setFormData({
+                  ...formData,
+                  group: newValue?.nameUA || '',
+                  groupId: newValue?._id || '',
+                  subgroup: '',
+                  subgroupId: ''
+                })}
                 filterOptions={(options: NameOption[], { inputValue }) => {
                   return filterOptionsByTokens(
                     options,
@@ -1338,13 +1358,20 @@ const PartComponentsPage = () => {
               <Autocomplete
                 fullWidth
                 options={subgroupsList.filter(subgroup =>
-                  formData.group
-                    ? subgroup.category === formData.group
-                    : true
+                  formData.groupId
+                    ? (subgroup.groupId ? subgroup.groupId === formData.groupId : subgroup.category === formData.group)
+                    : (formData.group ? subgroup.category === formData.group : true)
                 )}
                 getOptionLabel={(option: NameOption) => fixEncoding(option.nameUA) || ''}
-                value={subgroupsList.find(subgroup => subgroup.nameUA === formData.subgroup && (!formData.group || subgroup.category === formData.group)) || null}
-                onChange={(_, newValue: NameOption | null) => setFormData({ ...formData, subgroup: newValue?.nameUA || '' })}
+                value={subgroupsList.find(subgroup =>
+                  subgroup._id === formData.subgroupId ||
+                  (subgroup.nameUA === formData.subgroup && (!formData.group || subgroup.category === formData.group))
+                ) || null}
+                onChange={(_, newValue: NameOption | null) => setFormData({
+                  ...formData,
+                  subgroup: newValue?.nameUA || '',
+                  subgroupId: newValue?._id || ''
+                })}
                 disabled={!formData.group}
                 filterOptions={(options: NameOption[], { inputValue }) => {
                   return filterOptionsByTokens(

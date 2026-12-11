@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import Subgroup from '../models/Subgroup';
 import { getRequestAuthor } from '../lib/report-author';
+import { applyHierarchyToSubgroup, assertScopedNameUnique, toObjectId } from '../lib/classification';
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
@@ -10,6 +11,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search') || '';
     const category = searchParams.get('category') || '';
+    const groupId = searchParams.get('groupId') || '';
     const page = parseInt(searchParams.get('page') || '1');
     const limitParam = searchParams.get('limit');
     const limit = limitParam ? parseInt(limitParam) : null; // null означає без ліміту
@@ -31,8 +33,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       });
     }
     
-    if (category) {
+    const groupObjectId = toObjectId(groupId);
+    if (category && !groupObjectId) {
       filters.category = category;
+    }
+
+    if (groupObjectId) {
+      const scopeConditions: Record<string, unknown>[] = [{ groupId: groupObjectId }];
+      if (category) scopeConditions.push({ groupId: { $exists: false }, category });
+      filters.$or = scopeConditions;
     }
     
     // Отримуємо загальну кількість записів
@@ -83,26 +92,18 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
     
-    // Перевірка чи підгрупа вже існує в тій же групі
-    const existingSubgroup = await Subgroup.findOne({
-      $or: [
-        { nameUA: body.nameUA, category: body.category },
-        { nameRU: body.nameRU, category: body.category }
-      ]
-    });
-    
-    if (existingSubgroup) {
-      return NextResponse.json(
-        { 
-          error: `Підгрупа з назвою "${body.nameUA}" / "${body.nameRU}" вже існує в групі "${body.category}"`,
-          existingSubgroup: {
-            nameUA: existingSubgroup.nameUA,
-            nameRU: existingSubgroup.nameRU,
-            category: existingSubgroup.category
-          }
-        },
-        { status: 400 }
-      );
+    const hierarchy = await applyHierarchyToSubgroup(body);
+    if (!hierarchy.ok) {
+      return NextResponse.json({ error: hierarchy.error }, { status: 400 });
+    }
+
+    const uniqueCheck = await assertScopedNameUnique(
+      Subgroup,
+      body,
+      { idField: 'groupId', id: hierarchy.group.id, nameField: 'category', name: hierarchy.group.nameUA }
+    );
+    if (!uniqueCheck.ok) {
+      return NextResponse.json({ error: uniqueCheck.error }, { status: 400 });
     }
     
     const subgroup = new Subgroup({ ...body, ...(await getRequestAuthor(request)) });

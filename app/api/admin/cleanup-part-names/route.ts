@@ -8,25 +8,30 @@ export async function POST(request: NextRequest) {
     await connect();
     
     
-    // Не видаляємо найменування, які використовуються в номерах запчастин
+    // Не видаляємо найменування, які використовуються в номерах запчастин (за ID або legacy-назвою)
+    const usedIds = (await PartReference.distinct('partNameId')).filter(Boolean);
     const usedNames = [
       ...(await PartReference.distinct('nameUA')),
       ...(await PartReference.distinct('nameRU')),
       ...(await PartReference.distinct('alternativeNameUA')),
       ...(await PartReference.distinct('alternativeNameRU'))
     ].filter(Boolean);
-    
-    const usedSet = new Set(usedNames);
-    const filter = usedSet.size > 0
-      ? {
-          $nor: [
-            { nameUA: { $in: [...usedSet] } },
-            { nameRU: { $in: [...usedSet] } },
-            { alternativeNameUA: { $in: [...usedSet] } },
-            { alternativeNameRU: { $in: [...usedSet] } }
-          ]
-        }
-      : {};
+
+    const keepOr: Record<string, unknown>[] = [];
+    if (usedIds.length > 0) {
+      keepOr.push({ _id: { $in: usedIds } });
+    }
+    if (usedNames.length > 0) {
+      const usedSet = new Set(usedNames);
+      keepOr.push(
+        { nameUA: { $in: [...usedSet] } },
+        { nameRU: { $in: [...usedSet] } },
+        { alternativeNameUA: { $in: [...usedSet] } },
+        { alternativeNameRU: { $in: [...usedSet] } }
+      );
+    }
+
+    const filter = keepOr.length > 0 ? { $nor: [{ $or: keepOr }] } : {};
     
     const totalCount = await PartNameDirectory.countDocuments({});
     

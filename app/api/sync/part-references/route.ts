@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { Types } from 'mongoose';
 import connect from '../../lib/mongodb';
 import PartReference from '../../models/PartReference';
+import PartNameDirectory from '../../models/PartNameDirectory';
+import { partNameUsageFilter } from '../../lib/classification';
 
 export async function POST(request: NextRequest) {
   try {
@@ -87,37 +90,42 @@ export async function POST(request: NextRequest) {
         };
         break;
         
-      case 'partName':
-        // Оновлюємо назви запчастин в OE базі при зміні в довіднику найменувань
-        updateQuery = { 
-          $or: [
-            { nameUA: oldValue },
-            { nameRU: oldValue },
-            { alternativeNameUA: oldValue },
-            { alternativeNameRU: oldValue }
-          ]
-        };
-        updateData = { 
-          $set: { 
-            updatedAt: new Date()
+      case 'partName': {
+        // Оновлюємо назви запчастин в OE базі за ID-зв'язком з довідником найменувань
+        const partNameId = body?.partNameId;
+        let usageFilter: Record<string, unknown> | null = null;
+
+        if (partNameId && Types.ObjectId.isValid(partNameId)) {
+          const partName = await PartNameDirectory.findById(partNameId).lean();
+          if (!partName) {
+            return NextResponse.json({ error: 'Part name not found' }, { status: 404 });
           }
-        };
-        // Оновлюємо відповідні поля назв в залежності від того, що змінилося
-        // Передаємо додаткову інформацію про те, які поля саме оновлювати
-        if (body && body.fields) {
-          const { fields } = body;
-          if (fields.nameUA) updateData.$set.nameUA = newValue;
-          if (fields.nameRU) updateData.$set.nameRU = newValue;
-          if (fields.alternativeNameUA) updateData.$set.alternativeNameUA = newValue;
-          if (fields.alternativeNameRU) updateData.$set.alternativeNameRU = newValue;
-        } else {
-          // Якщо поля не вказані, оновлюємо всі можливі поля з новим значенням
-          updateData.$set.nameUA = newValue;
-          updateData.$set.nameRU = newValue;
-          updateData.$set.alternativeNameUA = newValue;
-          updateData.$set.alternativeNameRU = newValue;
+          usageFilter = partNameUsageFilter(new Types.ObjectId(partNameId), partName);
+        } else if (oldValue) {
+          usageFilter = {
+            $or: [
+              { nameUA: oldValue },
+              { nameRU: oldValue },
+              { alternativeNameUA: oldValue },
+              { alternativeNameRU: oldValue }
+            ]
+          };
         }
+
+        if (!usageFilter) {
+          return NextResponse.json({ error: 'partNameId або oldValue обов\'язковий' }, { status: 400 });
+        }
+
+        updateQuery = usageFilter;
+        updateData = { $set: { updatedAt: new Date() } };
+        const { fields } = body || {};
+        if (fields?.nameUA !== undefined) updateData.$set.nameUA = newValue;
+        if (fields?.nameRU !== undefined) updateData.$set.nameRU = newValue;
+        if (fields?.alternativeNameUA !== undefined) updateData.$set.alternativeNameUA = newValue;
+        if (fields?.alternativeNameRU !== undefined) updateData.$set.alternativeNameRU = newValue;
+        if (fields?.mountingSide !== undefined) updateData.$set.mountingSide = newValue;
         break;
+      }
         
       default:
         return NextResponse.json({ error: 'Невідомий тип синхронізації' }, { status: 400 });

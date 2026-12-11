@@ -8,16 +8,22 @@ export async function POST(request: NextRequest) {
     await connect();
     
     
-    // Не видаляємо підгрупи, які використовуються в номерах запчастин
+    // Не видаляємо підгрупи, які використовуються в номерах запчастин (за ID або legacy-назвою)
+    const usedIds = (await PartReference.distinct('subgroupId')).filter(Boolean);
     const usedNames = (await PartReference.distinct('category')).filter(Boolean);
-    const filter = usedNames.length > 0
-      ? {
-          $nor: [
-            { nameUA: { $in: usedNames } },
-            { nameRU: { $in: usedNames } }
-          ]
-        }
-      : {};
+
+    const keepOr: Record<string, unknown>[] = [];
+    if (usedIds.length > 0) {
+      keepOr.push({ _id: { $in: usedIds } });
+    }
+    if (usedNames.length > 0) {
+      keepOr.push(
+        { nameUA: { $in: usedNames } },
+        { nameRU: { $in: usedNames } }
+      );
+    }
+
+    const filter = keepOr.length > 0 ? { $nor: [{ $or: keepOr }] } : {};
     
     const totalCount = await Subgroup.countDocuments({});
     

@@ -1,42 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import PartReference from '../../models/PartReference';
-import PartNameDirectory from '../../models/PartNameDirectory';
 import { findPartNumberConflict } from '../../lib/part-reference-enrichment';
+import { applyPartNameToReference } from '../../lib/classification';
 
-// Функція для автоматичного заповнення відсутніх даних
+// Автоматично заповнюємо відсутні дані через ID-зв'язки довідників
 async function autoFillMissingData(partData: any) {
-  console.log('PUT autoFillMissingData input:', JSON.stringify(partData, null, 2));
-  
-  // Якщо є назва UA, спробуємо знайти відповідні дані в довіднику
-  if (partData.nameUA && !partData.alternativeNameUA) {
-    const partName = await PartNameDirectory.findOne({ nameUA: partData.nameUA });
-    if (partName) {
-      partData.alternativeNameUA = partName.alternativeNameUA || '';
-      partData.nameRU = partName.nameRU || '';
-      partData.alternativeNameRU = partName.alternativeNameRU || '';
-      partData.category = partName.category || '';
-      partData.group = partName.group || '';
-      partData.component = partName.component || '';
-      partData.mountingSide = partName.mountingSide || '';
-    }
-  }
-
-  // Якщо назва вказана, але запчастина не заповнена - дозаповнюємо з довідника
-  if (partData.nameUA && !partData.component) {
-    const partName = await PartNameDirectory.findOne({ nameUA: partData.nameUA });
-    if (partName) {
-      partData.component = partName.component || '';
-    }
-  }
-  
-  // Перевіряємо compatibleCars
-  if (partData.compatibleCars && typeof partData.compatibleCars === 'string') {
-    console.log('PUT autoFillMissingData compatibleCars length:', partData.compatibleCars.length);
-    console.log('PUT autoFillMissingData compatibleCars preview:', partData.compatibleCars.substring(0, 100));
-  }
-  
-  console.log('PUT autoFillMissingData output:', JSON.stringify(partData, null, 2));
+  await applyPartNameToReference(partData);
   return partData;
 }
 

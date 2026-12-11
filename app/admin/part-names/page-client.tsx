@@ -6,6 +6,7 @@ import { useImportContext } from '../../contexts/ImportContext';
 import Papa from 'papaparse';
 import { parseCSVLineSmart, parseCSVLineSmartWithMerge, parseCSVAlternative } from '../../lib/csv-parser';
 import { filterOptionsByTokens } from '../../lib/search-utils';
+import { usePersistedState } from '../../../hooks/usePersistedState';
 import { hasToolAccess } from '../../lib/tools-permissions';
 import ToolsQuickNav from '../../components/ToolsQuickNav';
 import {
@@ -295,7 +296,7 @@ const PartNamesPage = () => {
     updateProgress({ ...progress, section: 'довідника найменувань' });
   };
   const [totalCount, setTotalCount] = useState(0);
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = usePersistedState('admin-filters:part-names:showFilters', false);
   
   // Стан для ширини стовпців
   const [columnWidths, setColumnWidths] = useState({
@@ -360,9 +361,9 @@ const PartNamesPage = () => {
 
   const [open, setOpen] = useState(false);
   const [editingName, setEditingName] = useState<PartNameDirectory | null>(null);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('');
-  const [selectedGroup, setSelectedGroup] = useState('');
+  const [searchTerm, setSearchTerm] = usePersistedState('admin-filters:part-names:search', '');
+  const [selectedCategory, setSelectedCategory] = usePersistedState('admin-filters:part-names:category', '');
+  const [selectedGroup, setSelectedGroup] = usePersistedState('admin-filters:part-names:group', '');
   const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null);
 
   // Стан для діалогу звіту по внесених найменуваннях
@@ -698,10 +699,11 @@ const PartNamesPage = () => {
         resetForm();
         fetchPartNames();
       } else {
-        throw new Error('Failed to save');
+        const errorData = await response.json().catch(() => null);
+        throw new Error(errorData?.error || `HTTP ${response.status}`);
       }
     } catch (error) {
-      showNotification('Помилка збереження', 'error');
+      showNotification(error instanceof Error ? error.message : 'Помилка збереження', 'error');
     }
   }, [formData, editingName, findSubgroupByName, fetchPartNames, resetForm]);
 

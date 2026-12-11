@@ -9,6 +9,7 @@ import Papa from 'papaparse';
 import { parseCSVLineSmart, parseCSVLineSmartWithMerge, parseCSVAlternative } from '../../lib/csv-parser';
 import ContextMenu from '../../../components/ui/ContextMenu';
 import { useImageUpload } from '../../../hooks/useImageUpload';
+import { usePersistedState } from '../../../hooks/usePersistedState';
 import ImageGallery, { ExistingImage, ImageGallery as ImageGalleryComponent } from '../../../components/ImageGallery';
 import CompatibleCarsModal, { CompatibleCar } from '../../../components/CompatibleCarsModal';
 import ImageModal from '../../../components/ImageModal';
@@ -118,6 +119,10 @@ interface PartReference {
   alternativeNameUA: string;
   nameRU: string;
   alternativeNameRU: string;
+  partNameId?: string;
+  groupId?: string;
+  subgroupId?: string;
+  componentId?: string;
   category: string;
   group: string;
   component: string;
@@ -157,6 +162,9 @@ interface PartNameDirectory {
   category: string;
   group: string;
   component?: string;
+  groupId?: string;
+  subgroupId?: string;
+  componentId?: string;
   mountingSide: string;
 }
 
@@ -205,11 +213,11 @@ const PartReferencesPage = () => {
   const [nameUASearch, setNameUASearch] = useState('');
   const [open, setOpen] = useState(false);
   const [editingPart, setEditingPart] = useState<PartReference | null>(null);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('');
-  const [selectedBrand, setSelectedBrand] = useState('');
-  const [selectedSubgroup, setSelectedSubgroup] = useState('');
-  const [showFilters, setShowFilters] = useState(false);
+  const [searchTerm, setSearchTerm] = usePersistedState('admin-filters:part-references:search', '');
+  const [selectedCategory, setSelectedCategory] = usePersistedState('admin-filters:part-references:category', '');
+  const [selectedBrand, setSelectedBrand] = usePersistedState('admin-filters:part-references:brand', '');
+  const [selectedSubgroup, setSelectedSubgroup] = usePersistedState('admin-filters:part-references:subgroup', '');
+  const [showFilters, setShowFilters] = usePersistedState('admin-filters:part-references:showFilters', false);
   const [deleteDialog, setDeleteDialog] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [bulkDeleteDialog, setBulkDeleteDialog] = useState(false);
@@ -286,14 +294,15 @@ const PartReferencesPage = () => {
   }, [outOfStockNumbers]);
 
   // Мемоізовані опції та індекс для пошуку назв запчастин (пошук за всіма словами, включно з альтернативною назвою)
+  // Опції містять _id, бо однакова назва може існувати в різних компонентах класифікації
   const partNameOptions = useMemo(() => {
-    return partNames.map(name => name.nameUA);
+    return partNames.map(name => ({ label: name.nameUA, id: name._id }));
   }, [partNames]);
 
   const partNameSearchIndex = useMemo(() => {
     const map = new Map<string, string>();
     partNames.forEach(name => {
-      map.set(name.nameUA, `${name.nameUA} ${name.alternativeNameUA ?? ''}`.toLowerCase());
+      map.set(name._id, `${name.nameUA} ${name.alternativeNameUA ?? ''}`.toLowerCase());
     });
     return map;
   }, [partNames]);
@@ -360,6 +369,10 @@ const PartReferencesPage = () => {
     alternativeNameUA: '',
     nameRU: '',
     alternativeNameRU: '',
+    partNameId: '',
+    groupId: '',
+    subgroupId: '',
+    componentId: '',
     category: '',
     group: '',
     component: '',
@@ -649,6 +662,10 @@ const PartReferencesPage = () => {
       alternativeNameUA: part.alternativeNameUA || '',
       nameRU: part.nameRU || '',
       alternativeNameRU: part.alternativeNameRU || '',
+      partNameId: part.partNameId || '',
+      groupId: part.groupId || '',
+      subgroupId: part.subgroupId || '',
+      componentId: part.componentId || '',
       category: part.category || '',
       group: part.group || '',
       component: part.component || '',
@@ -668,6 +685,7 @@ const PartReferencesPage = () => {
       images: part?.images || []
     };
     setFormData(newFormData);
+    setNameUASearch(part.nameUA || '');
     scheduleFormSnapshot();
 
     // Знаходимо пов'язані запчастини з повним збігом крос-номерів
@@ -867,6 +885,7 @@ const PartReferencesPage = () => {
 
   const handleOpen = () => {
     resetForm();
+    setNameUASearch('');
     scheduleFormSnapshot();
     setEditingPart(null);
     setLinkedParts([]);
@@ -1862,6 +1881,10 @@ const PartReferencesPage = () => {
       alternativeNameUA: '',
       nameRU: '',
       alternativeNameRU: '',
+      partNameId: '',
+      groupId: '',
+      subgroupId: '',
+      componentId: '',
       category: '',
       group: '',
       component: '',
@@ -2738,9 +2761,11 @@ const PartReferencesPage = () => {
     reader.readAsText(file, 'utf-8');
   };
 
-  // Обробка вибору назви UA з довідника
-  const handleNameUASelect = (selectedName: string) => {
-    const selectedPartName = partNames.find(name => name.nameUA === selectedName);
+  // Обробка вибору назви з довідника (за _id, щоб уникнути неоднозначності однойменних записів)
+  const handleNameUASelect = (selected: { label: string; id: string } | string | null) => {
+    const selectedPartName = typeof selected === 'object' && selected !== null
+      ? partNames.find(name => name._id === selected.id)
+      : partNames.find(name => name.nameUA === selected);
     if (selectedPartName) {
       setFormData(prev => ({
         ...prev,
@@ -2748,10 +2773,33 @@ const PartReferencesPage = () => {
         alternativeNameUA: selectedPartName.alternativeNameUA,
         nameRU: selectedPartName.nameRU,
         alternativeNameRU: selectedPartName.alternativeNameRU,
+        partNameId: selectedPartName._id || '',
+        groupId: selectedPartName.groupId || '',
+        subgroupId: selectedPartName.subgroupId || '',
+        componentId: selectedPartName.componentId || '',
         category: selectedPartName.category,
         group: selectedPartName.group,
         component: selectedPartName.component || '',
         mountingSide: selectedPartName.mountingSide
+      }));
+    } else if (typeof selected === 'string') {
+      // Вільний ввід назви, якої немає в довіднику: скидаємо ID-зв'язки,
+      // щоб сервер не прив'язав запис до застарілої класифікації
+      setFormData(prev => ({
+        ...prev,
+        nameUA: selected,
+        partNameId: '',
+        groupId: '',
+        subgroupId: '',
+        componentId: ''
+      }));
+    } else if (selected === null) {
+      setFormData(prev => ({
+        ...prev,
+        partNameId: '',
+        groupId: '',
+        subgroupId: '',
+        componentId: ''
       }));
     }
   };
@@ -3089,12 +3137,14 @@ const PartReferencesPage = () => {
                   freeSolo
                   options={partNameOptions}
                   onOpen={fetchPartNamesDirectory}
-                  value={formData.nameUA}
+                  value={partNameOptions.find(o => o.label === formData.nameUA)
+                    ?? partNameOptions.find(o => o.id === formData.partNameId)
+                    ?? null}
                   inputValue={nameUASearch}
                   onInputChange={(_, newInputValue) => setNameUASearch(newInputValue)}
                   onChange={(_, newValue) => {
-                    handleNameUASelect(newValue || '');
-                    setNameUASearch(newValue || '');
+                    handleNameUASelect(newValue);
+                    setNameUASearch(typeof newValue === 'object' && newValue !== null ? newValue.label : (newValue || ''));
                   }}
                   filterOptions={(options, { inputValue }) => {
                     const query = inputValue.trim().toLowerCase();
@@ -3102,12 +3152,12 @@ const PartReferencesPage = () => {
                     const tokens = query.split(/\s+/);
                     return options
                       .filter(option => {
-                        const haystack = (partNameSearchIndex.get(option) ?? option).toLowerCase();
+                        const haystack = (partNameSearchIndex.get(option.id) ?? option.label).toLowerCase();
                         return tokens.every(token => haystack.includes(token));
                       })
                       .sort((a, b) => {
-                        const aIndex = (partNameSearchIndex.get(a) ?? a).toLowerCase().indexOf(tokens[0]);
-                        const bIndex = (partNameSearchIndex.get(b) ?? b).toLowerCase().indexOf(tokens[0]);
+                        const aIndex = (partNameSearchIndex.get(a.id) ?? a.label).toLowerCase().indexOf(tokens[0]);
+                        const bIndex = (partNameSearchIndex.get(b.id) ?? b.label).toLowerCase().indexOf(tokens[0]);
                         return aIndex - bIndex;
                       });
                   }}

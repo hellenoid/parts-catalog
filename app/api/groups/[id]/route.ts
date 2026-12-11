@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { Types } from 'mongoose';
 import connect from '../../lib/mongodb';
 import Group from '../../models/Group';
 import PartReference from '../../models/PartReference';
@@ -73,11 +74,12 @@ export async function PUT(
     const oldNameUA = currentGroup.nameUA;
     const oldNameRU = currentGroup.nameRU;
     
-    // Перевірка чи група вже існує (виключаючи поточну)
+    // Перевірка чи назва групи вже існує (виключаючи поточну)
     const existingGroup = await Group.findOne({
+      _id: { $ne: id },
       $or: [
-        { nameUA: body.nameUA, _id: { $ne: id } },
-        { nameRU: body.nameRU, _id: { $ne: id } }
+        { nameUA: body.nameUA },
+        { nameRU: body.nameRU }
       ]
     });
     
@@ -100,40 +102,63 @@ export async function PUT(
       { new: true, runValidators: true }
     );
     
-    // Каскадне оновлення назв в part-references, якщо назви змінилися
+    // Каскадне оновлення text cache при зміні назв.
+    // Зв'язки вже йдуть за groupId, тому назви оновлюємо лише для сумісності.
     if (group && (oldNameUA !== body.nameUA || oldNameRU !== body.nameRU)) {
-      // Оновлюємо записи де group співпадає з oldNameUA або oldNameRU
-      const updateResult = await PartReference.updateMany(
-        {
-          $or: [
-            { group: oldNameUA },
-            { group: oldNameRU }
-          ]
-        },
-        { $set: { group: body.nameUA } }
-      );
-      
-      console.log(`🔄 Оновлено ${updateResult.modifiedCount} записів в part-references при зміні групи з "${oldNameUA}/${oldNameRU}" на "${body.nameUA}/${body.nameRU}"`);
+      const groupObjectId = new Types.ObjectId(id);
 
-      // Каскадне оновлення назв у довідниках підгруп та найменувань запчастин
-      const oldNamesFilter = { $in: [oldNameUA, oldNameRU] };
+      const [partRefResult, subgroupResult, partNameResult, componentResult] = await Promise.all([
+        PartReference.updateMany(
+          {
+            $or: [
+              { groupId: groupObjectId },
+              {
+                groupId: { $exists: false },
+                $or: [{ group: oldNameUA }, { group: oldNameRU }]
+              }
+            ]
+          },
+          { $set: { group: body.nameUA, updatedAt: new Date() } }
+        ),
+        Subgroup.updateMany(
+          {
+            $or: [
+              { groupId: groupObjectId },
+              {
+                groupId: { $exists: false },
+                $or: [{ category: oldNameUA }, { category: oldNameRU }]
+              }
+            ]
+          },
+          { $set: { category: body.nameUA, updatedAt: new Date() } }
+        ),
+        PartNameDirectory.updateMany(
+          {
+            $or: [
+              { groupId: groupObjectId },
+              {
+                groupId: { $exists: false },
+                $or: [{ group: oldNameUA }, { group: oldNameRU }]
+              }
+            ]
+          },
+          { $set: { group: body.nameUA, updatedAt: new Date() } }
+        ),
+        PartComponent.updateMany(
+          {
+            $or: [
+              { groupId: groupObjectId },
+              {
+                groupId: { $exists: false },
+                $or: [{ group: oldNameUA }, { group: oldNameRU }]
+              }
+            ]
+          },
+          { $set: { group: body.nameUA, updatedAt: new Date() } }
+        )
+      ]);
 
-      const subgroupResult = await Subgroup.updateMany(
-        { category: oldNamesFilter },
-        { $set: { category: body.nameUA } }
-      );
-
-      const partNameResult = await PartNameDirectory.updateMany(
-        { group: oldNamesFilter },
-        { $set: { group: body.nameUA } }
-      );
-
-      const componentResult = await PartComponent.updateMany(
-        { group: oldNamesFilter },
-        { $set: { group: body.nameUA } }
-      );
-
-      console.log(`🔄 Оновлено ${subgroupResult.modifiedCount} підгруп, ${partNameResult.modifiedCount} найменувань та ${componentResult.modifiedCount} запчастин при зміні групи`);
+      console.log(`🔄 Оновлено text cache: ${partRefResult.modifiedCount} part-references, ${subgroupResult.modifiedCount} підгруп, ${partNameResult.modifiedCount} найменувань та ${componentResult.modifiedCount} запчастин при зміні групи`);
     }
     
     return NextResponse.json(group);
@@ -184,17 +209,32 @@ export async function DELETE(
       );
     }
     
-    // Перевіряємо, чи група використовується в номерах запчастин
+    // Перевіряємо, чи група використовується в номерах запчастин та дочірніх довідниках за ID
+    // Fallback на старі text cache потрібен лише для ще не мігрованих записів.
+    const groupObjectId = new Types.ObjectId(id);
     const names = [group.nameUA, group.nameRU].filter(Boolean);
-    const referencesCount = await PartReference.countDocuments({
-      group: { $in: names }
-    });
-    
-    if (referencesCount > 0) {
+
+    const [referencesCount, subgroupsCount, componentsCount, partNamesCount] = await Promise.all([
+      PartReference.countDocuments({
+        $or: [{ groupId: groupObjectId }, { groupId: { $exists: false }, group: { $in: names } }]
+      }),
+      Subgroup.countDocuments({
+        $or: [{ groupId: groupObjectId }, { groupId: { $exists: false }, category: { $in: names } }]
+      }),
+      PartComponent.countDocuments({
+        $or: [{ groupId: groupObjectId }, { groupId: { $exists: false }, group: { $in: names } }]
+      }),
+      PartNameDirectory.countDocuments({
+        $or: [{ groupId: groupObjectId }, { groupId: { $exists: false }, group: { $in: names } }]
+      })
+    ]);
+
+    const totalCount = referencesCount + subgroupsCount + componentsCount + partNamesCount;
+    if (totalCount > 0) {
       return NextResponse.json(
-        { 
-          error: `Неможливо видалити групу: вона використовується в ${referencesCount} номерах запчастин`,
-          referencesCount
+        {
+          error: `Неможливо видалити групу: вона використовується в ${totalCount} записах`,
+          referencesCount: totalCount
         },
         { status: 409 }
       );

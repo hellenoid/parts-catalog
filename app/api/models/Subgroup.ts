@@ -1,10 +1,11 @@
-import mongoose, { Schema, Document } from 'mongoose';
+import mongoose, { Schema, Document, Types } from 'mongoose';
 
 export interface ISubgroup extends Document {
   nameUA: string; // Назва підгрупи українською
   nameRU: string; // Назва підгрупи російською
   description?: string; // Опис підгрупи
-  category?: string; // Група до якої належить підгрупа
+  category?: string; // Група до якої належить підгрупа (тимчасовий text cache)
+  groupId?: Types.ObjectId; // ID групи з довідника groups
   sequenceNumber?: number; // Порядковий номер для сортування
   orderNumber?: number; // Альтернативний порядковий номер
   createdBy?: string; // ID користувача, який вніс запис
@@ -32,6 +33,11 @@ const SubgroupSchema = new Schema<ISubgroup>({
     type: String,
     trim: true
   },
+  groupId: {
+    type: Schema.Types.ObjectId,
+    ref: 'Group',
+    index: true
+  },
   sequenceNumber: {
     type: Number,
     default: 0
@@ -57,9 +63,28 @@ const SubgroupSchema = new Schema<ISubgroup>({
 // Індекси для пошуку
 SubgroupSchema.index({ nameUA: 'text', nameRU: 'text' });
 SubgroupSchema.index({ category: 1 });
+SubgroupSchema.index({ groupId: 1 });
 SubgroupSchema.index({ sequenceNumber: 1 });
-// Унікальні індекси: назви мають бути унікальними в межах групи
-SubgroupSchema.index({ nameUA: 1, category: 1 }, { unique: true, sparse: true });
-SubgroupSchema.index({ nameRU: 1, category: 1 }, { unique: true, sparse: true });
+// Унікальні індекси: назви мають бути унікальними в межах групи за ID
+SubgroupSchema.index(
+  { nameUA: 1, groupId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      nameUA: { $type: 'string', $gt: '' },
+      groupId: { $exists: true }
+    }
+  }
+);
+SubgroupSchema.index(
+  { nameRU: 1, groupId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      nameRU: { $type: 'string', $gt: '' },
+      groupId: { $exists: true }
+    }
+  }
+);
 
 export default mongoose.models.Subgroup || mongoose.model<ISubgroup>('Subgroup', SubgroupSchema);

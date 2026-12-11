@@ -5,6 +5,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useNotificationContext } from '../../contexts/NotificationContext';
 import ToolGuard from '../../components/ToolGuard';
 import { parseCSVLineSmart } from '../../lib/csv-parser';
+import { usePersistedState } from '../../../hooks/usePersistedState';
 import {
   Box,
   Container,
@@ -127,7 +128,7 @@ const GroupsPage = () => {
   const [totalCount, setTotalCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState<Group | null>(null);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = usePersistedState('admin-filters:groups:search', '');
   const [confirmDialog, setConfirmDialog] = useState({ 
     open: false, 
     title: '', 
@@ -136,7 +137,7 @@ const GroupsPage = () => {
     type: 'delete' as 'delete' | 'cleanup'
   });
   const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null);
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = usePersistedState('admin-filters:groups:showFilters', false);
   
   // Стан для ширини стовпців
   const [columnWidths, setColumnWidths] = useState({

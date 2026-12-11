@@ -1,33 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import PartReference from '../../models/PartReference';
-import PartNameDirectory from '../../models/PartNameDirectory';
+import { applyPartNameToReference, toObjectId } from '../../lib/classification';
 
-// Функція для автоматичного заповнення відсутніх даних
-async function autoFillMissingData(partData: any) {
-  // Якщо є назва UA, спробуємо знайти відповідні дані в довіднику
-  if (partData.nameUA && !partData.alternativeNameUA) {
-    const partName = await PartNameDirectory.findOne({ nameUA: partData.nameUA });
-    if (partName) {
-      partData.alternativeNameUA = partName.alternativeNameUA || '';
-      partData.nameRU = partName.nameRU || '';
-      partData.alternativeNameRU = partName.alternativeNameRU || '';
-      partData.category = partName.category || '';
-      partData.group = partName.group || '';
-      partData.mountingSide = partName.mountingSide || '';
-    }
-  }
-  
-  return partData;
-}
-
+// Backfill ID-зв'язків та відсутніх класифікаційних даних для наявних записів
 export async function POST(request: NextRequest) {
   try {
     await connect();
-    
-    // Знаходимо всі запчастини з відсутніми даними
+
+    // Знаходимо всі запчастини без partNameId або з відсутніми класифікаційними полями
     const partsToUpdate = await PartReference.find({
       $or: [
+        { partNameId: { $exists: false } },
+        { partNameId: null },
         { alternativeNameUA: { $exists: false } },
         { alternativeNameUA: '' },
         { nameRU: { $exists: false } },
@@ -35,38 +20,51 @@ export async function POST(request: NextRequest) {
         { category: { $exists: false } },
         { category: '' },
         { group: { $exists: false } },
-        { group: '' }
+        { group: '' },
+        { component: { $exists: false } },
+        { component: '' }
       ]
     });
-    
+
     let updatedCount = 0;
     let filledCount = 0;
-    
+    const errors: string[] = [];
+
     for (const part of partsToUpdate) {
-      const originalData = part.toObject();
-      const filledData = await autoFillMissingData(originalData);
-      
-      // Перевіряємо, чи були додані нові дані
-      const hasNewData = 
-        (filledData.alternativeNameUA && !originalData.alternativeNameUA) ||
-        (filledData.nameRU && !originalData.nameRU) ||
-        (filledData.category && !originalData.category) ||
-        (filledData.group && !originalData.group);
-      
-      if (hasNewData) {
-        await PartReference.findByIdAndUpdate(part._id, filledData);
-        filledCount++;
+      try {
+        const data = part.toObject() as Record<string, any>;
+        const result = await applyPartNameToReference(data);
+
+        const hasNewData =
+          result.ok ||
+          (data.partNameId && !part.partNameId) ||
+          (data.alternativeNameUA && !part.alternativeNameUA) ||
+          (data.nameRU && !part.nameRU) ||
+          (data.category && !part.category) ||
+          (data.group && !part.group) ||
+          (data.component && !part.component) ||
+          (toObjectId(data.groupId) && !toObjectId(part.groupId)) ||
+          (toObjectId(data.subgroupId) && !toObjectId(part.subgroupId)) ||
+          (toObjectId(data.componentId) && !toObjectId(part.componentId));
+
+        if (hasNewData) {
+          await PartReference.findByIdAndUpdate(part._id, data);
+          filledCount++;
+        }
+
+        updatedCount++;
+      } catch (error) {
+        errors.push(`Помилка обробки ${part.partNumber || part._id}: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
-      
-      updatedCount++;
     }
-    
+
     return NextResponse.json({
       message: 'Auto-fill completed',
       totalChecked: updatedCount,
-      filled: filledCount
+      filled: filledCount,
+      errors: errors.length > 0 ? errors : undefined
     });
-    
+
   } catch (error) {
     return NextResponse.json(
       { error: 'Failed to auto-fill part references' },

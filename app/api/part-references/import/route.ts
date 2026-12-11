@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connect from '../../lib/mongodb';
 import PartReference from '../../models/PartReference';
-import PartNameDirectory from '../../models/PartNameDirectory';
+import { applyPartNameToReference } from '../../lib/classification';
 
 export async function POST(request: NextRequest) {
   try {
@@ -40,19 +40,8 @@ export async function POST(request: NextRequest) {
           continue;
         }
         
-        // Дозаповнюємо класифікацію з довідника найменувань, якщо її немає
-        if (partData.nameUA) {
-          const directoryName = await PartNameDirectory.findOne(
-            { nameUA: partData.nameUA.trim() },
-            { category: 1, group: 1, component: 1, mountingSide: 1 }
-          );
-          if (directoryName) {
-            if (!partData.category) partData.category = directoryName.category || '';
-            if (!partData.group) partData.group = directoryName.group || '';
-            if (!partData.component) partData.component = directoryName.component || '';
-            if (!partData.mountingSide) partData.mountingSide = directoryName.mountingSide || '';
-          }
-        }
+        // Дозаповнюємо класифікацію та ID-зв'язки через довідники
+        await applyPartNameToReference(partData);
 
         // Перевіряємо чи запчастина вже існує
         const existingPart = await PartReference.findOne({

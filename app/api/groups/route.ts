@@ -71,16 +71,18 @@ export async function POST(request: NextRequest) {
       );
     }
     
-    // Перевірка чи група вже існує
+    // Перевірка чи назва групи вже існує (назви мають бути унікальними глобально)
     const existingGroup = await Group.findOne({
-      nameUA: body.nameUA,
-      nameRU: body.nameRU
+      $or: [
+        { nameUA: body.nameUA },
+        { nameRU: body.nameRU }
+      ]
     });
     
     if (existingGroup) {
       return NextResponse.json(
         { 
-          error: `Група з назвами "${body.nameUA}" / "${body.nameRU}" вже існує`,
+          error: `Група з назвою "${existingGroup.nameUA}" / "${existingGroup.nameRU}" вже існує`,
           existingGroup: {
             nameUA: existingGroup.nameUA,
             nameRU: existingGroup.nameRU

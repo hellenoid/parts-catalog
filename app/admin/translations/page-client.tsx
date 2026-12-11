@@ -359,8 +359,6 @@ const TranslationsPage = () => {
               value={formData.ru}
               onChange={(e) => setFormData((prev) => ({ ...prev, ru: e.target.value }))}
               fullWidth
-              multiline
-              minRows={2}
               required
               autoFocus={!editingTranslation}
             />
@@ -369,8 +367,6 @@ const TranslationsPage = () => {
               value={formData.ua}
               onChange={(e) => setFormData((prev) => ({ ...prev, ua: e.target.value }))}
               fullWidth
-              multiline
-              minRows={2}
               required
             />
           </Stack>
