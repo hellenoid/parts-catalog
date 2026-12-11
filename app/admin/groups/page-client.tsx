@@ -245,6 +245,17 @@ const GroupsPage = () => {
     fetchGroups(1, true);
   }, [searchTerm]);
 
+  // Оновлення даних при поверненні на вкладку (наприклад, після змін у іншій вкладці)
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        fetchGroups(1, true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [searchTerm]);
+
   // Робимо функції глобальними для доступу з хедера
   useEffect(() => {
     if (typeof window !== 'undefined') {

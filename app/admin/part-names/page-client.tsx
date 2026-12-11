@@ -1066,9 +1066,13 @@ const PartNamesPage = () => {
     [groupsList]
   );
   
-  const sortedSubgroupsForFilter = useMemo(() => 
-    [...new Set(subgroupsList.map((c: any) => c.nameUA))].sort((a, b) => a.localeCompare(b, 'uk')),
-    [subgroupsList]
+  const sortedSubgroupsForFilter = useMemo(() =>
+    [...new Set(
+      subgroupsList
+        .filter((c: any) => !selectedGroup || c.category === selectedGroup)
+        .map((c: any) => c.nameUA)
+    )].sort((a, b) => a.localeCompare(b, 'uk')),
+    [subgroupsList, selectedGroup]
   );
 
   // Мемоізовані опції для Autocomplete
@@ -1111,6 +1115,8 @@ const PartNamesPage = () => {
 
   const handleGroupFilterChange = useCallback((event: any, newValue: string | null) => {
     setSelectedGroup(newValue || '');
+    // Підгрупа скидається, бо список залежить від обраної групи
+    setSelectedCategory('');
   }, []);
 
   const handleCategoryFilterChange = useCallback((event: any, newValue: string | null) => {
