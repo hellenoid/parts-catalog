@@ -76,6 +76,7 @@ interface User {
 export default function ProfilePage() {
 
   const theme = useTheme();
+  const isDarkMode = theme.palette.mode === 'dark';
   const [isClient, setIsClient] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   
@@ -2449,7 +2450,7 @@ export default function ProfilePage() {
                   border: '1px solid divider', 
                   borderRadius: 1, 
                   p: 2,
-                  backgroundColor: '#fafafa'
+                  backgroundColor: isDarkMode ? 'action.hover' : '#fafafa'
                 }}>
                     {/* Заголовки днів тижня */}
                   <Grid container spacing={0.1} sx={{ mb: 0.2 }}>
@@ -2549,8 +2550,16 @@ export default function ProfilePage() {
                                   width: '35px',
                                   height: '35px',
                                   p: 0,
-                                  backgroundColor: getDateColor(day, month, year, markedDates),
-                                  color: markedDates[dateStr] ? '#fff' : (isWeekend ? '#9e9e9e' : '#000'),
+                                  backgroundColor: markedDates[dateStr]
+                                    ? getDateColor(day, month, year, markedDates)
+                                    : isWeekend
+                                      ? (isDarkMode ? 'rgba(255, 255, 255, 0.08)' : '#f5f5f5')
+                                      : (isDarkMode ? 'background.paper' : '#ffffff'),
+                                  color: markedDates[dateStr]
+                                    ? '#fff'
+                                    : isWeekend
+                                      ? (isDarkMode ? 'text.secondary' : '#9e9e9e')
+                                      : (isDarkMode ? 'text.primary' : '#000'),
                                   border: '1px solid divider',
                                   borderRadius: 1,
                                   fontSize: '0.75rem',
@@ -2559,8 +2568,8 @@ export default function ProfilePage() {
                                   justifyContent: 'center',
                                   cursor: 'default',
                                   '&.Mui-disabled': {
-                                    backgroundColor: '#f5f5f5',
-                                    color: '#9e9e9e',
+                                    backgroundColor: isDarkMode ? 'rgba(255, 255, 255, 0.06)' : '#f5f5f5',
+                                    color: isDarkMode ? 'text.secondary' : '#9e9e9e',
                                     borderColor: 'divider'
                                   }
                                 }}
@@ -2607,13 +2616,13 @@ export default function ProfilePage() {
                     <Typography variant="caption" sx={{ fontSize: '0.7rem' }}>Не працював</Typography>
                   </Box>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.3 }}>
-                    <Box sx={{ width: 16, height: 16, backgroundColor: '#f5f5f5', border: '1px solid divider', borderRadius: 0.5 }} />
+                    <Box sx={{ width: 16, height: 16, backgroundColor: isDarkMode ? 'rgba(255, 255, 255, 0.15)' : '#f5f5f5', border: '1px solid divider', borderRadius: 0.5 }} />
                     <Typography variant="caption" sx={{ fontSize: '0.7rem' }}>Вихідний</Typography>
                   </Box>
                 </Box>
                 
                 {/* Підсумок */}
-                <Box sx={{ mt: 3, p: 2, backgroundColor: '#e3f2fd', borderRadius: 1 }}>
+                <Box sx={{ mt: 3, p: 2, backgroundColor: isDarkMode ? 'rgba(25, 118, 210, 0.15)' : '#e3f2fd', borderRadius: 1 }}>
                   <Typography variant="body2" fontWeight="bold" gutterBottom>
                     Підсумок:
                   </Typography>
