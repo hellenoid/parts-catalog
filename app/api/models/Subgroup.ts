@@ -87,4 +87,11 @@ SubgroupSchema.index(
   }
 );
 
+// У dev-режимі mongoose.models може тримати стару версію моделі без нових
+// полів — тоді strict mode мовчки відкидає groupId при записі.
+const existingModel = mongoose.models.Subgroup;
+if (existingModel && !existingModel.schema.path('groupId')) {
+  mongoose.deleteModel('Subgroup');
+}
+
 export default mongoose.models.Subgroup || mongoose.model<ISubgroup>('Subgroup', SubgroupSchema);

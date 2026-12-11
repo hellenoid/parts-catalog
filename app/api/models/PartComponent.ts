@@ -107,4 +107,11 @@ PartComponentSchema.index(
   }
 );
 
+// У dev-режимі mongoose.models може тримати стару версію моделі без нових
+// полів — тоді strict mode мовчки відкидає groupId/subgroupId при записі.
+const existingModel = mongoose.models.PartComponent;
+if (existingModel && !existingModel.schema.path('groupId')) {
+  mongoose.deleteModel('PartComponent');
+}
+
 export default mongoose.models.PartComponent || mongoose.model<IPartComponent>('PartComponent', PartComponentSchema);

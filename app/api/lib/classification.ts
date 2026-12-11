@@ -452,14 +452,19 @@ export function getNameValues(doc: Record<string, any>) {
 }
 
 export function getDuplicateNameFields(doc: Record<string, any>) {
-  const fields = ['nameUA', 'nameRU', 'alternativeNameUA', 'alternativeNameRU'];
-  const seen = new Set<string>();
+  // Дублікати шукаємо лише в межах однієї мови: значення в UA-полі може
+  // legitimately збігатись зі значенням у RU-полі (інтернаціоналізми).
+  const pairs: [string, string][] = [
+    ['nameUA', 'alternativeNameUA'],
+    ['nameRU', 'alternativeNameRU']
+  ];
   const duplicates = new Set<string>();
-  for (const field of fields) {
-    const value = String(doc[field] || '').trim();
-    if (!value) continue;
-    if (seen.has(value)) duplicates.add(field);
-    seen.add(value);
+  for (const [primary, alternative] of pairs) {
+    const primaryValue = String(doc[primary] || '').trim();
+    const alternativeValue = String(doc[alternative] || '').trim();
+    if (primaryValue && alternativeValue && primaryValue === alternativeValue) {
+      duplicates.add(alternative);
+    }
   }
   return Array.from(duplicates);
 }
@@ -468,7 +473,6 @@ export async function assertPartNameUnique(
   values: Record<string, any>,
   excludeId?: string | Types.ObjectId | null
 ) {
-  const componentId = toObjectId(values.componentId);
   const names = getNameValues(values);
   if (names.length === 0) return { ok: true as const };
 
@@ -483,11 +487,20 @@ export async function assertPartNameUnique(
     }))
   };
 
-  if (componentId) {
-    filter.componentId = componentId;
-  } else if (values.component) {
-    filter.component = values.component;
-  }
+  // Uniqueness scope — the deepest hierarchy level available, ID preferred
+  // over legacy text cache. Component-less names are scoped by subgroup/group.
+  const pickScope = (id: Types.ObjectId | null, idField: string, text: any, textField: string) => {
+    if (id) return { [idField]: id };
+    const value = String(text || '').trim();
+    return value ? { [textField]: value } : null;
+  };
+
+  const scope =
+    pickScope(toObjectId(values.componentId), 'componentId', values.component, 'component') ??
+    pickScope(toObjectId(values.subgroupId), 'subgroupId', values.category, 'category') ??
+    pickScope(toObjectId(values.groupId), 'groupId', values.group, 'group');
+
+  if (scope) Object.assign(filter, scope);
 
   if (excludeId) {
     const objectId = toObjectId(excludeId);

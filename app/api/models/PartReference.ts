@@ -237,4 +237,11 @@ PartReferenceSchema.index({ nameUA: 'text', nameRU: 'text' });
 PartReferenceSchema.index({ brand: 1, carModel: 1, year: 1 });
 PartReferenceSchema.index({ compatibleCars: 'text' }); // Індекс для пошуку по сумісних автомобілях
 
+// У dev-режимі mongoose.models може тримати стару версію моделі без нових
+// полів — тоді strict mode мовчки відкидає ID-зв'язки при записі.
+const existingModel = mongoose.models.PartReference;
+if (existingModel && !existingModel.schema.path('partNameId')) {
+  mongoose.deleteModel('PartReference');
+}
+
 export default mongoose.models.PartReference || mongoose.model<IPartReference>('PartReference', PartReferenceSchema);
