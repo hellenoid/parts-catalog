@@ -215,19 +215,19 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
           }}
           sx={{
             position: 'absolute',
-            top: 8,
-            right: 8,
+            top: { xs: 6, sm: 8 },
+            right: { xs: 6, sm: 8 },
             backgroundColor: 'rgba(0,0,0,0.5)',
             color: '#fff',
-            width: 32,
-            height: 32,
+            width: { xs: 26, sm: 32 },
+            height: { xs: 26, sm: 32 },
             boxShadow: 2,
             '&:hover': { backgroundColor: 'rgba(0,0,0,0.7)' },
             borderRadius: '50%',
             zIndex: 10,
           }}
         >
-          <ShareIcon fontSize="small" />
+          <ShareIcon sx={{ fontSize: { xs: '0.9rem', sm: '1rem' } }} />
         </IconButton>
 
         {/* Кнопки перелистування */}
@@ -243,21 +243,21 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
               disabled={activeSlide === 0}
               sx={{
                 position: 'absolute',
-                left: 8,
+                left: { xs: 6, sm: 8 },
                 top: '50%',
                 transform: 'translateY(-50%)',
                 zIndex: 10,
                 backgroundColor: 'rgba(0,0,0,0.5)',
                 color: '#fff',
-                width: 40,
-                height: 40,
+                width: { xs: 30, sm: 40 },
+                height: { xs: 30, sm: 40 },
                 boxShadow: 2,
                 '&:hover': { backgroundColor: 'rgba(0,0,0,0.7)' },
                 '&.Mui-disabled': { opacity: 0.3 },
               }}
               aria-label="Попереднє фото"
             >
-              <ChevronLeftIcon />
+              <ChevronLeftIcon sx={{ fontSize: { xs: '1.1rem', sm: '1.5rem' } }} />
             </IconButton>
             <IconButton
               onClick={(e) => {
@@ -269,21 +269,21 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
               disabled={activeSlide === allMedia.length - 1}
               sx={{
                 position: 'absolute',
-                right: 8,
+                right: { xs: 6, sm: 8 },
                 top: '50%',
                 transform: 'translateY(-50%)',
                 zIndex: 10,
                 backgroundColor: 'rgba(0,0,0,0.5)',
                 color: '#fff',
-                width: 40,
-                height: 40,
+                width: { xs: 30, sm: 40 },
+                height: { xs: 30, sm: 40 },
                 boxShadow: 2,
                 '&:hover': { backgroundColor: 'rgba(0,0,0,0.7)' },
                 '&.Mui-disabled': { opacity: 0.3 },
               }}
               aria-label="Наступне фото"
             >
-              <ChevronRightIcon />
+              <ChevronRightIcon sx={{ fontSize: { xs: '1.1rem', sm: '1.5rem' } }} />
             </IconButton>
           </>
         )}
@@ -312,13 +312,16 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
               onClick={() => setLightboxOpen(false)}
               sx={{
                 position: 'absolute',
-                top: 16,
-                right: 16,
+                top: { xs: 10, sm: 16 },
+                right: { xs: 10, sm: 16 },
                 zIndex: 10,
                 backgroundColor: 'rgba(255,255,255,0.1)',
                 color: '#fff',
-                width: 40,
-                height: 40,
+                width: { xs: 34, sm: 40 },
+                height: { xs: 34, sm: 40 },
+                '& .MuiSvgIcon-root': {
+                  fontSize: { xs: '1.1rem', sm: '1.5rem' }
+                },
                 '&:hover': { backgroundColor: 'rgba(255,255,255,0.2)' },
               }}
             >
@@ -404,21 +407,21 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
                   disabled={activeLightboxSlide === 0}
                   sx={{
                     position: 'absolute',
-                    left: 16,
+                    left: { xs: 8, sm: 16 },
                     top: '50%',
                     transform: 'translateY(-50%)',
                     zIndex: 20,
                     backgroundColor: 'rgba(0,0,0,0.5)',
                     color: '#fff',
-                    width: 48,
-                    height: 48,
+                    width: { xs: 36, sm: 48 },
+                    height: { xs: 36, sm: 48 },
                     boxShadow: 3,
                     '&:hover': { backgroundColor: 'rgba(0,0,0,0.7)' },
                     '&.Mui-disabled': { opacity: 0.3 },
                   }}
                   aria-label="Попереднє фото"
                 >
-                  <ChevronLeftIcon fontSize="large" />
+                  <ChevronLeftIcon sx={{ fontSize: { xs: '1.25rem', sm: '1.5rem' } }} />
                 </IconButton>
                 <IconButton
                   onClick={(e) => {
@@ -430,21 +433,21 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
                   disabled={activeLightboxSlide === allMedia.length - 1}
                   sx={{
                     position: 'absolute',
-                    right: 16,
+                    right: { xs: 8, sm: 16 },
                     top: '50%',
                     transform: 'translateY(-50%)',
                     zIndex: 20,
                     backgroundColor: 'rgba(0,0,0,0.5)',
                     color: '#fff',
-                    width: 48,
-                    height: 48,
+                    width: { xs: 36, sm: 48 },
+                    height: { xs: 36, sm: 48 },
                     boxShadow: 3,
                     '&:hover': { backgroundColor: 'rgba(0,0,0,0.7)' },
                     '&.Mui-disabled': { opacity: 0.3 },
                   }}
                   aria-label="Наступне фото"
                 >
-                  <ChevronRightIcon fontSize="large" />
+                  <ChevronRightIcon sx={{ fontSize: { xs: '1.25rem', sm: '1.5rem' } }} />
                 </IconButton>
               </>
             )}
@@ -457,12 +460,12 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
               }}
               sx={{
                 position: 'absolute',
-                top: 64, // Нижче хрестика закриття (16 + 40 + 8)
-                right: 16,
+                top: { xs: 52, sm: 64 }, // Нижче хрестика закриття
+                right: { xs: 10, sm: 16 },
                 backgroundColor: 'rgba(0,0,0,0.5)',
                 color: '#fff',
-                width: 40,
-                height: 40,
+                width: { xs: 34, sm: 40 },
+                height: { xs: 34, sm: 40 },
                 boxShadow: 3,
                 '&:hover': { backgroundColor: 'rgba(0,0,0,0.7)' },
                 borderRadius: '50%',

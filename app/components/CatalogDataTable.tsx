@@ -234,7 +234,9 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
     }
   }, [isDragging, dragStart, scrollContainerRef]);
 
-  const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview', 'checkbox'];
+  const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview', 'checkbox', 'supply'];
+  // Транспортні поля редагуються лише для запчастин без прив'язки до донора
+  const vehicleFields = ['brand', 'model', 'body', 'equipment', 'engine', 'year'];
 
   const renderBodyCell = (
     part: Part | null,
@@ -244,7 +246,8 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
     size: number,
   ) => {
     const isActiveCell = activeCell?.partId === part?._id && activeCell?.field === column.field;
-    const isEditable = !nonEditableFields.includes(column.field);
+    const isEditable = !nonEditableFields.includes(column.field)
+      && !(!!part?.donorNumber && vehicleFields.includes(column.field));
     const stopForEdit = isEditMode && (isActiveCell || isEditable);
     const isOutOfStock = !!part?.availability && (part.availability.free ?? 0) === 0;
     const cellOpacity = isOutOfStock && column.field !== 'preview' ? 0.7 : 1;

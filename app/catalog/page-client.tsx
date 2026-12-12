@@ -1128,10 +1128,13 @@ const CellText = memo(({ children, color, fontWeight = 'normal', onClick, title,
         cursor: onClick ? 'pointer' : 'default',
         ...(isEditable ? {
           borderRadius: '4px',
-          padding: '2px 4px',
+          padding: '7px 8px',
+          minHeight: '34px',
+          display: 'flex',
+          alignItems: 'center',
+          border: '1px dashed transparent',
           transition: 'all 0.2s',
           '&:hover': {
-            border: '1px dashed',
             borderColor: 'text.primary',
             backgroundColor: 'action.hover'
           }
@@ -1149,6 +1152,188 @@ const CellText = memo(({ children, color, fontWeight = 'normal', onClick, title,
     </Tooltip>
   ) : typographyElement;
 });
+
+// Inline-редактор колонки "Назва": autocomplete з повним списком українських
+// назв, що відкривається одразу та прокручується до поточного значення
+const NameCellEditor: React.FC<{
+  initialValue: string;
+  options: string[];
+  onValueChange: (value: string) => void;
+  onSave: (value: string) => void;
+  onCancel: () => void;
+}> = ({ initialValue, options, onValueChange, onSave, onCancel }) => {
+  const theme = useTheme();
+  const [open, setOpen] = useState(true);
+  const [selected, setSelected] = useState(initialValue);
+  const [inputValue, setInputValue] = useState(initialValue);
+  const [query, setQuery] = useState('');
+  const [dirty, setDirty] = useState(false);
+  const valueRef = useRef(initialValue);
+
+  const applyValue = (newValue: string) => {
+    valueRef.current = newValue;
+    setSelected(newValue);
+    setInputValue(newValue);
+    setQuery('');
+    setDirty(newValue !== initialValue);
+    onValueChange(newValue);
+  };
+
+  // Прокручуємо listbox до опції з поточною назвою після відкриття
+  useEffect(() => {
+    if (!open) return;
+    const idx = options.indexOf(initialValue);
+    if (idx < 0) return;
+    const timer = setTimeout(() => {
+      const el = document.querySelector(`.MuiAutocomplete-listbox [data-option-index="${idx}"]`);
+      el?.scrollIntoView({ block: 'center' });
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [open, options, initialValue]);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    // Клавіші обробляємо на рівні Box (bubble), щоб Autocomplete
+    // спочатку обробив навігацію/вибір опції
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      const v = valueRef.current.trim();
+      if (!v) return;
+      onSave(v);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      // Якщо список відкритий — Escape лише закриває його
+      if (open) return;
+      onCancel();
+    }
+  };
+
+  return (
+    <Box sx={{ position: 'relative' }} onKeyDown={handleKeyDown}>
+      <Autocomplete
+        freeSolo
+        size="small"
+        open={open}
+        onOpen={() => setOpen(true)}
+        onClose={() => setOpen(false)}
+        options={options}
+        value={selected}
+        inputValue={inputValue}
+        onChange={(_, newValue) => {
+          applyValue(typeof newValue === 'string' ? newValue : '');
+        }}
+        onInputChange={(_, newInputValue, reason) => {
+          if (reason === 'input') {
+            setInputValue(newInputValue);
+            setQuery(newInputValue);
+            valueRef.current = newInputValue;
+            setDirty(newInputValue !== initialValue);
+            onValueChange(newInputValue);
+          } else if (reason === 'clear') {
+            applyValue('');
+          }
+        }}
+        filterOptions={(opts) =>
+          query
+            ? opts.filter((o) => o.toLowerCase().includes(query.toLowerCase()))
+            : opts
+        }
+        getOptionLabel={(option) => option}
+        renderInput={(params) => (
+          <TextField
+            {...params}
+            variant="outlined"
+            autoFocus={true}
+            inputProps={{
+              ...params.inputProps,
+              autoComplete: 'off'
+            }}
+            sx={{
+              '& .MuiOutlinedInput-root': {
+                height: '34px',
+                fontSize: '0.875rem',
+                backgroundColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#f5f5f5',
+                '& input': {
+                  padding: '8px 12px'
+                }
+              }
+            }}
+          />
+        )}
+        slotProps={{
+          popper: {
+            sx: { zIndex: 1400 }
+          },
+          paper: {
+            sx: {
+              // Лише listbox скролиться — один scrollbar
+              maxHeight: 'none',
+              overflow: 'visible',
+              bgcolor: 'background.paper',
+              color: 'text.primary',
+              '& .MuiAutocomplete-listbox': {
+                maxHeight: 280,
+                overflowY: 'auto',
+                pb: 0.5,
+                '& .MuiAutocomplete-option': {
+                  fontSize: '0.875rem'
+                }
+              }
+            }
+          }
+        }}
+        sx={{ width: '100%' }}
+      />
+
+      {dirty && (
+        <Box
+          data-editing-actions
+          sx={{
+            position: 'absolute',
+            top: '100%',
+            left: 0,
+            right: 0,
+            zIndex: 1000,
+            backgroundColor: 'background.paper',
+            border: '1px solid',
+            borderColor: 'divider',
+            borderRadius: '4px',
+            p: 0.5,
+            display: 'flex',
+            justifyContent: 'center',
+            gap: 0.5,
+            boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+            mt: 0.5
+          }}
+        >
+          <Button
+            variant="contained"
+            size="small"
+            disabled={!inputValue.trim()}
+            onClick={(e) => {
+              e.stopPropagation();
+              const v = valueRef.current.trim();
+              if (!v) return;
+              onSave(v);
+            }}
+            onMouseDown={(e) => {
+              e.stopPropagation();
+            }}
+            sx={{
+              minWidth: 'auto',
+              px: 1.5,
+              py: 0.5,
+              fontSize: '0.75rem'
+            }}
+          >
+            Зберегти
+          </Button>
+        </Box>
+      )}
+    </Box>
+  );
+};
 
 // Компонент для прев'ю зображення з hover-ефектом
 const PreviewCell: React.FC<{ part: Part; onRowClick: (part: Part) => void }> = memo(({ part, onRowClick }) => {
@@ -1382,6 +1567,11 @@ const CatalogPageContent = () => {
   const allNameOptions = useMemo(
     () => Array.from(new Set([...nameOptions, ...oeNameOptions])),
     [nameOptions, oeNameOptions]
+  );
+  // Відсортовані унікальні українські назви для редактора колонки "Назва"
+  const nameEditorOptions = useMemo(
+    () => Array.from(new Set(allNameOptions)).sort((a, b) => a.localeCompare(b, 'uk')),
+    [allNameOptions]
   );
   const searchParams = useSearchParams();
   const donorNumberFromQuery = searchParams?.get('donorNumber');
@@ -5864,11 +6054,11 @@ const CatalogPageContent = () => {
                       border: '1px solid',
                       borderColor: 'divider',
                       backgroundColor: 'transparent',
-                      width: 32,
-                      height: 32,
-                      minWidth: 32,
+                      width: { xs: 26, sm: 32 },
+                      height: { xs: 26, sm: 32 },
+                      minWidth: { xs: 26, sm: 32 },
                       '& .MuiSvgIcon-root': {
-                        fontSize: '1rem'
+                        fontSize: { xs: '0.85rem', sm: '1rem' }
                       }
                     }}
                     aria-label="Поділитися запчастиною"
@@ -5876,7 +6066,17 @@ const CatalogPageContent = () => {
                     <ShareIcon />
                   </IconButton>
                 </Tooltip>
-                <IconButton onClick={handleCloseDialog} size="small">
+                <IconButton
+                  onClick={handleCloseDialog}
+                  size="small"
+                  sx={{
+                    width: { xs: 30, sm: 'auto' },
+                    height: { xs: 30, sm: 'auto' },
+                    '& .MuiSvgIcon-root': {
+                      fontSize: { xs: '1.1rem', sm: '1.5rem' }
+                    }
+                  }}
+                >
                   <CloseIcon />
                 </IconButton>
               </Box>
@@ -7974,6 +8174,13 @@ const CatalogPageContent = () => {
     
     const partKey = part._id;
     const hasLocalChange = partKey && localChanges[partKey] && localChanges[partKey][column.field] !== undefined;
+
+    // Поля, які ніколи не редагуються в таблиці
+    const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview', 'priceChangedAt', 'supply'];
+    // Транспортні поля беруть значення з донора — редагуються лише без donorNumber
+    const vehicleFields = ['brand', 'model', 'body', 'equipment', 'engine', 'year'];
+    const isCellEditable = !nonEditableFields.includes(column.field)
+      && !(!!part.donorNumber && vehicleFields.includes(column.field));
     
     // Обробка колонки preview
     if (column.field === 'preview') {
@@ -7996,8 +8203,7 @@ const CatalogPageContent = () => {
     // У режимі редагування: якщо комірка активна - показуємо TextField, інакше - звичайний текст
     if (isEditMode) {
       const isActiveCell = activeCell?.partId === part._id && activeCell?.field === column.field;
-      const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview', 'priceChangedAt'];
-      const isEditable = !nonEditableFields.includes(column.field);
+      const isEditable = isCellEditable;
       
       // Якщо комірка активна і редагована - показуємо TextField
       if (isActiveCell && isEditable) {
@@ -8190,9 +8396,9 @@ const CatalogPageContent = () => {
                     e.stopPropagation();
                   }}
                   sx={{
-                    height: '32px',
+                    height: '34px',
                     fontSize: '0.875rem',
-                    backgroundColor: '#f5f5f5',
+                    backgroundColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#f5f5f5',
                   }}
                   autoFocus={true}
                 >
@@ -8248,9 +8454,76 @@ const CatalogPageContent = () => {
             </Box>
           );
         }
-        
+
+        // Поле "Назва" - autocomplete з українськими назвами запчастин
+        if (column.field === 'name') {
+          const initialNameValue = activeCellValue !== undefined && activeCellValue !== null
+            ? String(activeCellValue)
+            : String(value ?? '');
+
+          const applyNameValue = (newValue: string) => {
+            if (!partKey) return;
+            setLocalChanges(prev => ({
+              ...prev,
+              [partKey]: {
+                ...prev[partKey],
+                [column.field]: newValue
+              }
+            }));
+            setActiveCell({
+              partId: partKey,
+              field: column.field
+            });
+            setActiveCellValue(newValue);
+          };
+
+          const cancelNameEdit = () => {
+            setActiveCell(null);
+            setActiveCellValue('');
+            if (partKey && localChanges[partKey] && localChanges[partKey][column.field] !== undefined) {
+              setLocalChanges(prev => {
+                const newChanges = { ...prev };
+                if (newChanges[partKey]) {
+                  delete newChanges[partKey][column.field];
+                  if (Object.keys(newChanges[partKey]).length === 0) {
+                    delete newChanges[partKey];
+                  }
+                }
+                return newChanges;
+              });
+            }
+          };
+
+          return (
+            <Box
+              sx={{ position: 'relative' }}
+              onClick={(e) => {
+                e.stopPropagation();
+              }}
+              onMouseDown={(e) => {
+                e.stopPropagation();
+              }}
+              data-editing-cell="true"
+            >
+              <NameCellEditor
+                initialValue={initialNameValue}
+                options={nameEditorOptions}
+                onValueChange={applyNameValue}
+                onSave={(v) => {
+                  if (partKey) {
+                    savePartField(partKey, column.field, v);
+                  }
+                  setActiveCell(null);
+                  setActiveCellValue('');
+                }}
+                onCancel={cancelNameEdit}
+              />
+            </Box>
+          );
+        }
+
         return (
-          <Box 
+          <Box
             sx={{ position: 'relative' }}
             onClick={(e) => {
               // Зупиняємо поширення кліку на Box, щоб не спрацьовував TableRow onClick
@@ -8323,9 +8596,9 @@ const CatalogPageContent = () => {
               }}
               sx={{
                 '& .MuiOutlinedInput-root': {
-                  height: '32px',
+                  height: '34px',
                   fontSize: '0.875rem',
-                  backgroundColor: '#f5f5f5',
+                  backgroundColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#f5f5f5',
                   '& input[type=number]': {
                     MozAppearance: 'textfield',
                     WebkitAppearance: 'none',
@@ -8585,18 +8858,14 @@ const CatalogPageContent = () => {
           onMouseEnter={handleMouseEnter}
           onClick={(e) => {
             // У режимі редагування при кліку на комірку - активуємо її для редагування
-            if (isEditMode) {
-              const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview'];
-              const isEditable = !nonEditableFields.includes(column.field);
-              if (isEditable) {
-                e.stopPropagation();
-                setActiveCell({
-                  partId: part._id!,
-                  field: column.field
-                });
-                setActiveCellValue(displayValueStr);
-                return;
-              }
+            if (isEditMode && isCellEditable) {
+              e.stopPropagation();
+              setActiveCell({
+                partId: part._id!,
+                field: column.field
+              });
+              setActiveCellValue(displayValueStr);
+              return;
             }
             // В режимі перегляду не зупиняємо подію, щоб клік на рядок відкривав діалог
           }}
@@ -8612,13 +8881,16 @@ const CatalogPageContent = () => {
             display: 'block',
             lineHeight: '1.5',
             // Стилі для режиму редагування - рамка тільки при hover
-            ...(isEditMode && column.field !== 'itemNumber' && column.field !== 'availability' && column.field !== '_id' && column.field !== 'preview' ? {
+            ...(isEditMode && isCellEditable ? {
               borderRadius: '4px',
-              padding: '2px 4px',
+              padding: '7px 8px',
+              minHeight: '34px',
+              display: 'flex',
+              alignItems: 'center',
               cursor: 'pointer',
+              border: '1px dashed transparent',
               transition: 'all 0.2s',
               '&:hover': {
-                border: '1px dashed',
                 borderColor: 'text.primary',
                 backgroundColor: 'action.hover'
               }
@@ -8637,21 +8909,17 @@ const CatalogPageContent = () => {
     };
 
     const handleClick = (e: React.MouseEvent) => {
-      if (isEditMode) {
-        const nonEditableFields = ['itemNumber', 'availability', '_id', 'preview'];
-        const isEditable = !nonEditableFields.includes(column.field);
-        if (isEditable) {
-          e.stopPropagation();
-          setActiveCell({
-            partId: part._id!,
-            field: column.field
-          });
-          setActiveCellValue(displayValueStr);
-        }
+      if (isEditMode && isCellEditable) {
+        e.stopPropagation();
+        setActiveCell({
+          partId: part._id!,
+          field: column.field
+        });
+        setActiveCellValue(displayValueStr);
       }
     };
 
-    const isEditable = isEditMode && !['itemNumber', 'availability', '_id', 'preview'].includes(column.field);
+    const isEditable = isEditMode && isCellEditable;
 
     return <CellText
       color={hasLocalChange ? 'warning.main' : 'inherit'}
@@ -8660,7 +8928,7 @@ const CatalogPageContent = () => {
     >
       {displayValueStr}
     </CellText>;
-  }, [isEditMode, localChanges, activeCell, activeCellValue, isSimpleView, handleRowClick, handleNumberClick, savePartField, setActiveCell, setActiveCellValue, setLocalChanges]);
+  }, [isEditMode, localChanges, activeCell, activeCellValue, isSimpleView, handleRowClick, handleNumberClick, savePartField, setActiveCell, setActiveCellValue, setLocalChanges, nameEditorOptions]);
 
   let dateStr = '';
   if (lastUpdate) {

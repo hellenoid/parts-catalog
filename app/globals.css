@@ -35,3 +35,16 @@ body.light-theme {
 .lightbox-swiper .swiper-slide {
   height: 100%;
 }
+
+/* Edge-to-edge product photo on mobile: remove gallery rounded corners */
+@media (max-width: 899.95px) {
+  .main-swiper {
+    border-radius: 0 !important;
+  }
+}
+
+@media (max-width: 899.95px) {
+  .main-swiper img {
+    border-radius: 0 !important;
+  }
+}
