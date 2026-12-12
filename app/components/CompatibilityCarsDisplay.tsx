@@ -74,7 +74,7 @@ const CompatibilityCarsDisplay: React.FC<CompatibilityCarsDisplayProps> = ({ htm
                 key={`${entry.year}-${entry.trim}-${index}`}
                 sx={{
                   p: 1.5,
-                  bgcolor: 'grey.50',
+                  bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
                   borderRadius: 1,
                   border: '1px solid',
                   borderColor: 'divider',
