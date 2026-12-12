@@ -409,11 +409,21 @@ export async function GET(request: Request) {
 
     if (textSearchTokens.length > 0) {
       const tokenOrFields = [
-        'name', 'nameUa', 'manufacturerNumber', 'crossNumbers', 'itemNumber',
+        'name', 'nameUa', 'position', 'side',
+        'manufacturerNumber', 'crossNumbers', 'itemNumber',
         'brand', 'model', 'body', 'equipment', 'engine', 'year'
       ];
       const oeNameFields = ['nameUA', 'alternativeNameUA', 'nameRU', 'alternativeNameRU'];
       const carFields = ['modelName', 'brand', 'body', 'equipment', 'engine', 'year', 'color'];
+
+      // Скорочення сторін/розташування (Лів., Прав., Перед., Задн.) мають
+      // матчити повні форми (ліві, передні, правий) і навпаки — шукаємо за основою слова
+      const positionTokenStems = ['лів', 'прав', 'перед', 'задн', 'центральн'];
+      const tokenRegexSource = (token: string): string => {
+        const lower = token.toLowerCase();
+        const stem = positionTokenStems.find((s) => lower.startsWith(s));
+        return stem ?? escapeRegExp(token);
+      };
 
       await connectToDatabase();
 
@@ -426,9 +436,9 @@ export async function GET(request: Request) {
       const nameLikeTokens: string[] = [];
 
       for (const token of textSearchTokens) {
-        const tokenRegex = new RegExp(escapeRegExp(token), 'i');
+        const tokenRegex = new RegExp(tokenRegexSource(token), 'i');
         const tokenConditions: any[] = tokenOrFields.map((field) => ({
-          [field]: { $regex: escapeRegExp(token), $options: 'i' }
+          [field]: { $regex: tokenRegexSource(token), $options: 'i' }
         }));
 
         // OE-довідник: назва токена → номери запчастин
@@ -500,7 +510,7 @@ export async function GET(request: Request) {
           const oeNameFilter = {
             $and: nameLikeTokens.map((token) => ({
               $or: oeNameFields.map((field) => ({
-                [field]: { $regex: escapeRegExp(token), $options: 'i' }
+                [field]: { $regex: tokenRegexSource(token), $options: 'i' }
               }))
             }))
           };
