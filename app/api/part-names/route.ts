@@ -100,7 +100,8 @@ export async function GET(request: NextRequest) {
       createdAt: 1,
       updatedAt: 1
     })
-      .sort({ nameUA: 1 });
+      .collation({ locale: 'uk', strength: 2 })
+      .sort({ nameUA: 1, _id: 1 });
 
     // Додаємо пагінацію тільки якщо вказано limit
     if (limit !== null) {

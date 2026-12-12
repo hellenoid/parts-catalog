@@ -37,7 +37,8 @@ export async function GET(request: NextRequest) {
     
     // Отримуємо дані з пагінацією тільки якщо вказано limit
     let query = BrandModel.find(filters)
-      .sort({ sequenceNumber: 1, name: 1 });
+      .collation({ locale: 'uk', strength: 2 })
+      .sort({ name: 1, _id: 1 });
 
     if (limit !== null) {
       query = query.skip(page * limit).limit(limit);

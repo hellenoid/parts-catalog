@@ -28,7 +28,8 @@ export async function GET(request: NextRequest) {
     
     // Отримуємо дані з пагінацією
     const categories = await Category.find(filters)
-      .sort({ sequenceNumber: 1, nameUA: 1 })
+      .collation({ locale: 'uk', strength: 2 })
+      .sort({ nameUA: 1, _id: 1 })
       .skip(skip)
       .limit(limit);
     

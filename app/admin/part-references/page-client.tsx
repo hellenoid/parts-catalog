@@ -980,6 +980,41 @@ const PartReferencesPage = () => {
     }
   };
 
+  // Відкриває діалог "Додати запчастину" на основі існуючої:
+  // копіює лише сумісні автомобілі, бренд та розділи сайту
+  const handleCreateFromPart = (part: PartReference) => {
+    const emptyForm = resetForm();
+    setEditingPart(null);
+    setLinkedParts([]);
+    setNameUASearch('');
+
+    // Парсимо сумісні автомобілі з поля compatibleCars (як в handleEdit)
+    const existingCars = part.compatibleCars
+      ? parseCompatibleCarsFromString(part.compatibleCars)
+      : parseCompatibleCarsFromHTML(part.descriptionHTMLUA || '');
+    setCompatibleCars(existingCars);
+
+    const filledForm = {
+      ...emptyForm,
+      brand: part.brand || '',
+      siteSection: part.siteSection || '',
+      compatibleCars: part.compatibleCars || ''
+    };
+    setFormData(filledForm);
+    setBrandInputValue(part.brand || '');
+
+    // Якщо немає сумісних автомобілів, siteSection не генерується автоматично -
+    // відновлюємо його після useEffect-автозаповнення (setTimeout виконується пізніше)
+    if (existingCars.length === 0 && part.siteSection) {
+      window.setTimeout(() => {
+        setFormData(prev => ({ ...prev, siteSection: part.siteSection || '' }));
+      }, 0);
+    }
+
+    scheduleFormSnapshot();
+    setOpen(true);
+  };
+
   // Функція для очищення пошуку
   const handleClearSearch = () => {
     setSearchTerm('');
@@ -1328,6 +1363,13 @@ const PartReferencesPage = () => {
                 color: 'info'
               },
               {
+                id: 'create-from',
+                label: 'Створити на основі',
+                icon: <AddIcon />,
+                onClick: () => handleCreateFromPart(part!),
+                color: 'primary'
+              },
+              {
                 id: 'copy',
                 label: copying === part?._id ? 'Копіювання...' : 'Копіювати',
                 icon: copying === part?._id ? null : <CopyIcon />,
@@ -1356,7 +1398,7 @@ const PartReferencesPage = () => {
       default:
         return null;
     }
-  }, [copying, deleting, handleView, handleEdit, handleCopy, handleDelete, selectedPartIds, handleSelectPart, handleCopyCellText]);
+  }, [copying, deleting, handleView, handleEdit, handleCopy, handleCreateFromPart, handleDelete, selectedPartIds, handleSelectPart, handleCopyCellText]);
 
   // Функція для обробки кліку на рядок
   const handleRowClick = useCallback((part: PartReference) => {

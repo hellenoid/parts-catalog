@@ -65,7 +65,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     // Отримуємо дані з пагінацією тільки якщо вказано limit
     let query = PartComponent.find(filters)
-      .sort({ sequenceNumber: 1, nameUA: 1 });
+      .collation({ locale: 'uk', strength: 2 })
+      .sort({ nameUA: 1, _id: 1 });
 
     if (limit !== null) {
       query = query.skip((page - 1) * limit).limit(limit);

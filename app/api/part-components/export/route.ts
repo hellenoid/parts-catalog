@@ -8,7 +8,8 @@ export async function GET(request: NextRequest) {
     
     // Отримуємо ВСІ записи без будь-яких фільтрів
     const components = await PartComponent.find({})
-      .sort({ group: 1, subgroup: 1, sequenceNumber: 1, nameUA: 1 });
+      .collation({ locale: 'uk', strength: 2 })
+      .sort({ group: 1, subgroup: 1, nameUA: 1, _id: 1 });
     
     return NextResponse.json({
       components,
