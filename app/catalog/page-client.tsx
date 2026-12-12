@@ -5739,23 +5739,35 @@ const CatalogPageContent = () => {
       disableEscapeKeyDown
       sx={{
         '& .MuiDialog-paper': {
-          margin: { xs: 1, sm: 2 }, // Зменшені відступи з боків
-          maxHeight: '90vh', // Максимальна висота
-          width: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 32px)' }, // Ширина з урахуванням відступів
-          maxWidth: { xs: 'none', sm: '1400px' } // Збільшена максимальна ширина для десктопу
+          margin: { xs: 1, sm: 1 },
+          height: 'calc(100dvh - 16px)',
+          maxHeight: 'calc(100dvh - 16px)',
+          width: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 32px)' },
+          maxWidth: { xs: 'none', sm: 'none' },
+          display: 'flex',
+          flexDirection: 'column'
         }
       }}
     >
       {selectedPart && (
         <>
-          <DialogTitle>
+          <DialogTitle sx={{ pb: 1.5 }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <Typography component="div" variant="h5" sx={{ fontWeight: 700, fontSize: { xs: '1.2rem', sm: '1.5rem' } }}>
                 {(() => {
                   const name = selectedPart.nameUa || selectedPart.name || '';
                   const nameFormatted = name && name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : '';
+                  const conditionAssessment = translateConditionAssessment(selectedPart.conditionAssessment, true);
                   const positionSide = getPartPositionSideSuffix(selectedPart);
-                  return positionSide ? `${nameFormatted} ${positionSide}` : nameFormatted;
+                  return (
+                    <>
+                      {nameFormatted}
+                      {conditionAssessment && (
+                        <Box component="span" sx={{ color: 'error.main' }}> {conditionAssessment}</Box>
+                      )}
+                      {positionSide && ` ${positionSide}`}
+                    </>
+                  );
                 })()}
               </Typography>
               <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
@@ -5873,30 +5885,49 @@ const CatalogPageContent = () => {
           <DialogContent sx={{
             bgcolor: (selectedPart.availability?.free ?? 0) === 0 ? 'action.disabledBackground' : 'background.paper',
             opacity: (selectedPart.availability?.free ?? 0) === 0 ? 0.7 : 1,
-            transition: 'background 0.2s, opacity 0.2s'
+            transition: 'background 0.2s, opacity 0.2s',
+            pt: 1,
+            flex: 1,
+            minHeight: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden'
           }}>
-            <Grid container spacing={2}>
-              <Grid item xs={12} md={6} sx={{ width: '100%', height: 'auto' }}>
+            <Box sx={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+            <Grid container spacing={3} sx={{ flex: 1, minHeight: 0, display: 'flex' }}>
+              <Grid item xs={12} md={6} sx={{ width: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, height: { xs: 'auto', md: '100%' } }}>
                 {selectedPart.images && selectedPart.images.length > 0 ? (
                   <Box sx={{
+                    width: '100%',
+                    height: { xs: '40dvh', sm: '40dvh', md: '100%' },
+                    maxHeight: { xs: '40dvh', sm: '40dvh', md: 'none' },
                     filter: (selectedPart.availability?.free ?? 0) === 0 ? 'grayscale(1) brightness(0.85)' : 'none',
-                    transition: 'filter 0.2s'
+                    transition: 'filter 0.2s',
+                    p: 2,
+                    bgcolor: 'background.paper',
+                    borderRadius: 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flex: 1
                   }}>
-                  <ProductImageGallery 
-                    images={selectedPart.images} 
+                  <ProductImageGallery
+                    images={selectedPart.images}
                     itemNumber={selectedPart.itemNumber}
                     manufacturerNumber={selectedPart.manufacturerNumber || ''}
                   />
                   </Box>
                 ) : (
-                  <Box sx={{ 
+                  <Box sx={{
                     width: '100%',
-                    height: 200,
+                    height: { xs: '40dvh', sm: '40dvh', md: '100%' },
+                    maxHeight: { xs: '40dvh', sm: '40dvh', md: 'none' },
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     bgcolor: 'action.disabledBackground',
-                    borderRadius: 1
+                    borderRadius: 1,
+                    p: 2
                   }}>
                     <Typography color="text.secondary">
                       Зображення відсутні
@@ -5904,7 +5935,7 @@ const CatalogPageContent = () => {
                   </Box>
                 )}
               </Grid>
-              <Grid item xs={12} md={6}>
+              <Grid item xs={12} md={6} sx={{ mt: { xs: 0, md: 1 }, minHeight: 0, maxHeight: '100%', overflow: 'auto' }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 2 }}>
                   <Box sx={{ flex: 1 }}>
                     <Typography variant="subtitle2" color="text.secondary">
@@ -6173,6 +6204,16 @@ const CatalogPageContent = () => {
                     <Typography variant="body1">{selectedPart.note}</Typography>
                   </Box>
                 )}
+                {selectedPart.conditionAssessment && (
+                  <Box sx={{ mb: 2 }}>
+                    <Typography variant="subtitle2" color="text.secondary">
+                      Оцінка стану
+                    </Typography>
+                    <Typography variant="body1" sx={{ color: 'error.main', fontWeight: 600 }}>
+                      {translateConditionAssessment(selectedPart.conditionAssessment, true)}
+                    </Typography>
+                  </Box>
+                )}
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" sx={{ color: 'text.primary', opacity: 0.8 }}>
                     Наявність
@@ -6323,6 +6364,7 @@ const CatalogPageContent = () => {
                 )}
               </Grid>
             </Grid>
+            </Box>
           </DialogContent>
         </>
       )}
@@ -6664,8 +6706,15 @@ const CatalogPageContent = () => {
                     const nameFormatted = name && name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : '';
                     const conditionAssessment = translateConditionAssessment(part.conditionAssessment, true);
                     const positionSide = getPartPositionSideSuffix(part);
-                    const nameWithCondition = conditionAssessment ? `${nameFormatted} ${conditionAssessment}` : nameFormatted;
-                    return positionSide ? `${nameWithCondition} ${positionSide}` : nameWithCondition;
+                    return (
+                      <>
+                        {nameFormatted}
+                        {conditionAssessment && (
+                          <Box component="span" sx={{ color: 'error.main' }}> {conditionAssessment}</Box>
+                        )}
+                        {positionSide && ` ${positionSide}`}
+                      </>
+                    );
                   })()}
                 </Typography>
               </Grid>
@@ -7049,8 +7098,15 @@ const CatalogPageContent = () => {
                   const nameFormatted = name && name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : '';
                   const conditionAssessment = translateConditionAssessment(part.conditionAssessment, true);
                   const positionSide = getPartPositionSideSuffix(part);
-                  const nameWithCondition = conditionAssessment ? `${nameFormatted} ${conditionAssessment}` : nameFormatted;
-                  return positionSide ? `${nameWithCondition} ${positionSide}` : nameWithCondition;
+                  return (
+                    <>
+                      {nameFormatted}
+                      {conditionAssessment && (
+                        <Box component="span" sx={{ color: 'error.main' }}> {conditionAssessment}</Box>
+                      )}
+                      {positionSide && ` ${positionSide}`}
+                    </>
+                  );
                 })()}
               </Typography>
               

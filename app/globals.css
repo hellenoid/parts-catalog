@@ -1,7 +1,12 @@
 /* Prevent white flash on Android - set initial dark background */
 html {
   background-color: #0f172a;
-  color-scheme: dark light;
+  color-scheme: dark;
+}
+
+/* Light theme is toggled via body.light-theme class (see ThemeContext) */
+html:has(> body.light-theme) {
+  color-scheme: light;
 }
 
 body {
@@ -15,4 +20,18 @@ body {
 /* When light theme is active, override the background */
 body.light-theme {
   background-color: #f8fafc;
+}
+
+/* Product image gallery: constrain swiper chain to parent height so
+   vertical/horizontal photos scale with the modal instead of overflowing */
+.main-swiper,
+.main-swiper .swiper-wrapper,
+.main-swiper .swiper-slide {
+  height: 100%;
+}
+
+.lightbox-swiper,
+.lightbox-swiper .swiper-wrapper,
+.lightbox-swiper .swiper-slide {
+  height: 100%;
 }

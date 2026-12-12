@@ -103,7 +103,7 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
       <Box
         sx={{
           width: '100%',
-          aspectRatio: { xs: '3/2', sm: '4/3' },
+          height: '100%',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -125,38 +125,46 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
 
   return (
     <>
-      <Box sx={{ 
-        width: '100%', 
-        mb: 0, 
-        position: 'relative'
+      <Box sx={{
+        width: '100%',
+        mb: 0,
+        position: 'relative',
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column'
       }}>
         <Swiper
           modules={[Navigation, Pagination]}
           spaceBetween={0}
           slidesPerView={1}
-          navigation={false} // Вимикаємо стандартні іконки
+          navigation={false}
           pagination={{ clickable: true }}
-          initialSlide={activeSlide} // Починаємо з поточної позиції
+          initialSlide={activeSlide}
           onSlideChange={(swiper) => setActiveSlide(swiper.activeIndex)}
           onSwiper={setSwiperInstance}
           className="main-swiper"
-          style={{ 
-            borderRadius: '8px', 
+          style={{
+            borderRadius: '8px',
             overflow: 'hidden',
             marginBottom: '0px',
             width: '100%',
+            flex: 1,
+            minHeight: 0,
             height: '100%',
             '--swiper-pagination-bottom': '0px'
           } as React.CSSProperties}
         >
           {allMedia.map((media, index) => (
-            <SwiperSlide key={index}>
+            <SwiperSlide key={index} style={{ height: '100%' }}>
               <Box
                 sx={{
                   position: 'relative',
                   width: '100%',
                   height: '100%',
-                  overflow: 'hidden'
+                  overflow: 'hidden',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
                 }}
               >
                 {isVideoUrl(media) ? (
@@ -165,7 +173,13 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
                     muted
                     playsInline
                     loop
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    style={{
+                      maxWidth: '100%',
+                      maxHeight: '100%',
+                      objectFit: 'contain',
+                      width: 'auto',
+                      height: 'auto'
+                    }}
                     onClick={(e) => handleImageClick(index, e)}
                   >
                     <source src={media} type="video/mp4" />
@@ -176,11 +190,13 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
                     src={media}
                     alt={`Зображення ${index + 1}`}
                     sizes="(max-width:768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                    style={{ 
-                      objectFit: 'cover', // Обрізаємо для заповнення контейнера
+                    style={{
+                      objectFit: 'contain',
                       borderRadius: '8px',
-                      width: '100%',
-                      height: '100%'
+                      maxWidth: '100%',
+                      maxHeight: '100%',
+                      width: 'auto',
+                      height: 'auto'
                     }}
                     onClick={(e) => handleImageClick(index, e)}
                     loading="lazy"
@@ -291,7 +307,7 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
             }
           }}
         >
-          <DialogContent sx={{ p: 0, position: 'relative' }}>
+          <DialogContent sx={{ p: 0, position: 'relative', height: '100%', overflow: 'hidden' }}>
             <IconButton
               onClick={() => setLightboxOpen(false)}
               sx={{
@@ -327,17 +343,18 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
                 setActiveSlide(newSlide); // Синхронізуємо з основним станом
               }}
               onSwiper={setLightboxSwiperInstance}
-              style={{ height: '100vh', width: '100vw' }}
+              className="lightbox-swiper"
+              style={{ height: '100%', width: '100%' }}
             >
               {allMedia.map((media, index) => (
-                <SwiperSlide key={index} zoom>
+                <SwiperSlide key={index} zoom style={{ height: '100%' }}>
                   <Box
                     sx={{
                       height: '100%',
+                      width: '100%',
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'center',
-                      backgroundColor: '#000'
+                      justifyContent: 'center'
                     }}
                   >
                     {isVideoUrl(media) ? (
@@ -347,16 +364,25 @@ const ProductImageGallery: React.FC<CustomImageGalleryProps> = ({
                         muted
                         playsInline
                         loop
-                        style={{ maxWidth: '100%', maxHeight: '100%' }}
+                        style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
                       >
                         <source src={media} type="video/mp4" />
                       </video>
                     ) : (
-                      <div className="swiper-zoom-container">
+                      <div
+                        className="swiper-zoom-container"
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center'
+                        }}
+                      >
                         <img
                           src={media}
                           alt={`Зображення ${index + 1}`}
-                          style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+                          style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', width: 'auto', height: 'auto' }}
                         />
                       </div>
                     )}

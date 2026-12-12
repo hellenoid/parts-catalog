@@ -95,7 +95,7 @@ import { useNotificationContext } from '../contexts/NotificationContext';
 import ScrollToTop from '../components/ScrollToTop';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { formatDate } from '../lib/date-utils';
-import { getPartDisplayName, normalizeFirstLetter } from '../lib/part-display-name';
+import { getPartDisplayName, getPartConditionSuffix, normalizeFirstLetter } from '../lib/part-display-name';
 import { notifySalePayrollUpdated } from '@/lib/payroll-events';
 import SalesReportModal from '../reports/sales/SalesReportModal';
 
@@ -121,6 +121,10 @@ const addChinaLabels = (name: string, brandModel: string, manufacturer?: string)
   }
   return { name: lowerName, brandModel };
 };
+
+// Назва запчастини для продажу з урахуванням оцінки стану: "назва (має дефекти)"
+const getPartNameWithCondition = (part: any): string =>
+  `${getPartDisplayName(part)} ${getPartConditionSuffix(part)}`.trim();
 
 // Утиліта для генерації стабільних ID без Date.now() та Math.random()
 let idCounter = 0;
@@ -3663,7 +3667,7 @@ export default function SalesPage() {
                 id: `sale-item-${fullSale._id || 'sale'}-${index}`,
                 partId: partId,
                 itemNumber: part.itemNumber || '',
-                name: getPartDisplayName(part),
+                name: getPartNameWithCondition(part),
                 brandModel: part.brand && part.model 
                   ? `${part.brand} ${part.model}`.trim()
                   : (part.brand || part.model || part.brandModel || ''),
@@ -7614,7 +7618,7 @@ export default function SalesPage() {
                         if (isExpanded) {
                           baseStyle = {
                             ...baseStyle,
-                            backgroundColor: '#e3f2fd',
+                            backgroundColor: theme.palette.mode === 'dark' ? 'rgba(25, 118, 210, 0.18)' : '#e3f2fd',
                             borderLeft: '4px solid #2196f3'
                           };
                         }
@@ -13071,7 +13075,7 @@ function AddItemToSaleDialog({
   const handleAddSelectedParts = () => {
     // Перевіряємо доступну кількість перед додаванням
     const itemsToAdd = selectedParts.map(part => {
-      let name = getPartDisplayName(part);
+      let name = getPartNameWithCondition(part);
       // Якщо є номер донора, додаємо його в кінці назви в дужках
       if (part.donorNumber && part.donorNumber.trim() !== '') {
         // Перевіряємо, чи номер донора вже не додано в назву
@@ -13243,7 +13247,7 @@ function AddItemToSaleDialog({
   // Функція для отримання української назви
   const getNameUa = useCallback((part: any) => {
     if (!part) return '';
-    return getPartDisplayName(part);
+    return getPartNameWithCondition(part);
   }, []);
 
   // Перевірка, чи запчастина вже додана
@@ -14184,7 +14188,7 @@ function PartRecognitionDialog({
                 const parsedItem = parsedItems.find(p => p.itemNumber === itemNumber);
                 
                 // Формуємо назву з номером донора
-                let name = getPartDisplayName(part);
+                let name = getPartNameWithCondition(part);
                 if (part.donorNumber && part.donorNumber.trim() !== '') {
                   if (!name.includes(`(${part.donorNumber})`) && !name.includes(`(vin-${part.donorNumber})`)) {
                     name = `${name} (vin-${part.donorNumber})`;

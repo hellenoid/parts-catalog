@@ -60,6 +60,7 @@ const partSchema = new mongoose.Schema({
   comment: { type: String, trim: true },
   note: { type: String, trim: true },
   condition: { type: String, trim: true },
+  conditionAssessment: { type: String, trim: true },
   marking: { type: String, trim: true },
   section: { type: String, trim: true },
   textBlock: { type: String, trim: true },
@@ -111,6 +112,7 @@ partSchema.index({ crossNumbers: 1 });
 partSchema.index({ normalizedCrossNumbers: 1 });
 partSchema.index({ donorNumber: 1 });
 partSchema.index({ condition: 1 });
+partSchema.index({ conditionAssessment: 1 });
 partSchema.index({ supply: 1 });
 partSchema.index({ incomingId: 1 });
 partSchema.index({ price: 1 });
