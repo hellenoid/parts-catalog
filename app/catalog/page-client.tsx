@@ -2237,8 +2237,9 @@ const CatalogPageContent = () => {
       setUniversalNumberSearch('');
       setExactMatch(false);
       setInStockOnly(false);
+      setCatalogTextSearch('');
       loadedPagesRef.current.clear();
-      fetchParts(0, initialFilters, '', false);
+      fetchParts(0, initialFilters, '', false, '');
       return;
     }
     
@@ -2389,7 +2390,9 @@ const CatalogPageContent = () => {
     const finalSearch = savedSearch && savedSearch !== 'null' ? savedSearch : universalNumberSearch;
     const finalInStockOnly = readStoredBoolean('catalogInStockOnly', inStockOnly);
     const finalExactMatch = readStoredBoolean('catalogExactMatch', exactMatch);
+    const finalTextSearch = localStorage.getItem('catalogTextSearch') || '';
     setUniversalNumberSearch(finalSearch);
+    setCatalogTextSearch(finalTextSearch);
     
     if (savedFilters) {
       try {
@@ -2398,19 +2401,19 @@ const CatalogPageContent = () => {
         setInStockOnly(finalInStockOnly);
         setExactMatch(finalExactMatch);
         loadedPagesRef.current.clear();
-        fetchParts(0, parsedFilters, finalSearch, finalInStockOnly);
+        fetchParts(0, parsedFilters, finalSearch, finalInStockOnly, finalTextSearch);
       } catch (e) {
         localStorage.removeItem('catalogFilters');
         setFilters(initialFilters);
         loadedPagesRef.current.clear();
-        fetchParts(0, initialFilters, finalSearch, finalInStockOnly);
+        fetchParts(0, initialFilters, finalSearch, finalInStockOnly, finalTextSearch);
       }
     } else {
       setFilters(initialFilters);
       setInStockOnly(finalInStockOnly);
       setExactMatch(finalExactMatch);
       loadedPagesRef.current.clear();
-      fetchParts(0, initialFilters, finalSearch, finalInStockOnly);
+      fetchParts(0, initialFilters, finalSearch, finalInStockOnly, finalTextSearch);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, searchParams]);
@@ -7547,6 +7550,22 @@ const CatalogPageContent = () => {
     return () => clearTimeout(timeoutId);
   }, [exactMatch]);
 
+  useEffect(() => {
+    // Не зберігаємо catalogTextSearch, якщо користувач активно вводить дані
+    if (userInputRef.current) {
+      return;
+    }
+    
+    // Використовуємо debounce для збереження
+    const timeoutId = setTimeout(() => {
+      if (!userInputRef.current) {
+        localStorage.setItem('catalogTextSearch', catalogTextSearch);
+      }
+    }, 500);
+    
+    return () => clearTimeout(timeoutId);
+  }, [catalogTextSearch]);
+
   const handleNumberClick = (value: string, field: keyof Filters) => (event: React.MouseEvent) => {
     event.stopPropagation();
     handleCloseDialog(); // Закриваємо діалог деталей
@@ -7608,12 +7627,14 @@ const CatalogPageContent = () => {
     setUniversalNumberSearch('');
     setExactMatch(false);
     setInStockOnly(false);
+    setCatalogTextSearch('');
     setPage(0);
     loadedPagesRef.current.clear();
     localStorage.removeItem('catalogFilters');
     localStorage.removeItem('universalNumberSearch');
     localStorage.removeItem('catalogExactMatch');
     localStorage.removeItem('catalogInStockOnly');
+    localStorage.removeItem('catalogTextSearch');
     // Встановлюємо прапорець, що фільтри були очищені користувачем
     localStorage.setItem('catalogFiltersCleared', 'true');
     setMobileFilterOpen(false);
@@ -7636,7 +7657,7 @@ const CatalogPageContent = () => {
 
     // Завантажуємо дані з очищеними фільтрами
     loadedPagesRef.current.clear();
-    fetchParts(0, initialFilters, '', false);
+    fetchParts(0, initialFilters, '', false, '');
   };
 
   // Функція для запуску ручної синхронізації
