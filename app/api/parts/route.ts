@@ -3,6 +3,7 @@ import { connectToDatabase } from '../lib/mongodb';
 import Part from '../models/Part';
 import PartNameDirectory from '../models/PartNameDirectory';
 import PartReference from '../models/PartReference';
+import Car from '../models/Car';
 import { enrichPartsWithOeNames, normalizePartNumber, buildFlexibleNumberRegex } from '../lib/part-reference-enrichment';
 import { enrichPartsWithAvtoproLinks } from '../lib/avtopro-link-enrichment';
 import { ObjectId } from 'mongodb';
@@ -389,12 +390,164 @@ export async function GET(request: Request) {
       }
     }
 
+    // Мобільний пошук по всьому каталогу: кожне слово має збігатися
+    // з будь-яким із полів, порядок слів неважливий.
+    // Відображувана назва often береться з OE-довідника (PartReference),
+    // тому додатково резолвимо збіги назв OE в номери запчастин.
+    const textSearchValue = searchParams.get('textSearch');
+    const textSearchTokens = textSearchValue
+      ? textSearchValue.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
+      : [];
+
     // Об'єднуємо всі умови правильно: якщо є name і numberSearch/itemNumber/manufacturerNumber/crossNumbers, використовуємо $and
     const andConditions: any[] = [];
-    
+
     // Додаємо умови для name, якщо вони є
     if (nameConditions.length > 0) {
       andConditions.push({ $or: nameConditions });
+    }
+
+    if (textSearchTokens.length > 0) {
+      const tokenOrFields = [
+        'name', 'nameUa', 'manufacturerNumber', 'crossNumbers', 'itemNumber',
+        'brand', 'model', 'body', 'equipment', 'engine', 'year'
+      ];
+      const oeNameFields = ['nameUA', 'alternativeNameUA', 'nameRU', 'alternativeNameRU'];
+      const carFields = ['modelName', 'brand', 'body', 'equipment', 'engine', 'year', 'color'];
+
+      await connectToDatabase();
+
+      // Кожен токен незалежно матчиться за трьома джерелами:
+      // поля запчастини, номери OE-запчастин з відповідною назвою,
+      // donorNumber донорських авто з відповідними атрибутами.
+      // Додатково: назва-подібні токени матчимо в OE-назвах РАЗОМ (AND),
+      // бо per-token резолв обмежений за кількістю номерів.
+      const perTokenConditions: any[] = [];
+      const nameLikeTokens: string[] = [];
+
+      for (const token of textSearchTokens) {
+        const tokenRegex = new RegExp(escapeRegExp(token), 'i');
+        const tokenConditions: any[] = tokenOrFields.map((field) => ({
+          [field]: { $regex: escapeRegExp(token), $options: 'i' }
+        }));
+
+        // OE-довідник: назва токена → номери запчастин
+        let tokenHasOeMatch = false;
+        try {
+          const oeRefs = await PartReference.find({
+            $or: oeNameFields.map((field) => ({ [field]: tokenRegex }))
+          })
+            .select('partNumber crossNumbers')
+            .limit(50)
+            .lean();
+
+          if (oeRefs.length > 0) {
+            tokenHasOeMatch = true;
+            nameLikeTokens.push(token);
+          }
+
+          const seenNumbers = new Set<string>();
+          const oeNumberRegexes: RegExp[] = [];
+          oeRefs.forEach((ref: any) => {
+            const numbers = [ref.partNumber, ...(Array.isArray(ref.crossNumbers) ? ref.crossNumbers : [])];
+            numbers.forEach((num: string) => {
+              const normalized = normalizePartNumber(num || '');
+              if (normalized && !seenNumbers.has(normalized) && seenNumbers.size < 100) {
+                seenNumbers.add(normalized);
+                oeNumberRegexes.push(buildFlexibleNumberRegex(normalized));
+              }
+            });
+          });
+
+          oeNumberRegexes.forEach((numRegex) => {
+            tokenConditions.push(
+              { manufacturerNumber: numRegex },
+              { crossNumbers: { $in: [numRegex] } },
+              { itemNumber: numRegex }
+            );
+          });
+        } catch (error) {
+          // Помилка пошуку в OE-довіднику — ігноруємо
+        }
+
+        // Донори: атрибути авто → donorNumber запчастин
+        try {
+          const cars = await Car.find({
+            $or: carFields.map((field) => ({ [field]: tokenRegex }))
+          })
+            .select('donorNumber')
+            .limit(300)
+            .lean();
+          const donorNumbers = cars
+            .map((car: any) => car.donorNumber)
+            .filter((dn: string | undefined): dn is string => Boolean(dn));
+          if (donorNumbers.length > 0) {
+            tokenConditions.push({ donorNumber: { $in: donorNumbers } });
+          }
+        } catch (error) {
+          // Помилка пошуку в картках донорів — ігноруємо
+        }
+
+        perTokenConditions.push({ $or: tokenConditions });
+      }
+
+      const searchVariants: any[] = [{ $and: perTokenConditions }];
+
+      // Якщо частина токенів схожа на назву — матчимо їх в OE-назвах РАЗОМ
+      // і вимагаємо збігу з номерами цих OE-запчастин
+      if (nameLikeTokens.length > 0) {
+        try {
+          const oeNameFilter = {
+            $and: nameLikeTokens.map((token) => ({
+              $or: oeNameFields.map((field) => ({
+                [field]: { $regex: escapeRegExp(token), $options: 'i' }
+              }))
+            }))
+          };
+          const oeRefs = await PartReference.find(oeNameFilter)
+            .select('partNumber crossNumbers')
+            .limit(50)
+            .lean();
+
+          const seenNumbers = new Set<string>();
+          const numberConditions: any[] = [];
+          oeRefs.forEach((ref: any) => {
+            const numbers = [ref.partNumber, ...(Array.isArray(ref.crossNumbers) ? ref.crossNumbers : [])];
+            numbers.forEach((num: string) => {
+              const normalized = normalizePartNumber(num || '');
+              if (normalized && !seenNumbers.has(normalized) && seenNumbers.size < 100) {
+                seenNumbers.add(normalized);
+                const numRegex = buildFlexibleNumberRegex(normalized);
+                numberConditions.push(
+                  { manufacturerNumber: numRegex },
+                  { crossNumbers: { $in: [numRegex] } },
+                  { itemNumber: numRegex }
+                );
+              }
+            });
+          });
+
+          if (numberConditions.length > 0) {
+            const otherTokenConditions = textSearchTokens
+              .filter((t) => !nameLikeTokens.includes(t))
+              .map((token) => {
+                // для не-назви токенів достатньо полів запчастини + донорів
+                const base = perTokenConditions[textSearchTokens.indexOf(token)];
+                return base;
+              });
+            searchVariants.push({
+              $and: [
+                { $or: numberConditions },
+                ...otherTokenConditions
+              ]
+            });
+          }
+        } catch (error) {
+          // Помилка комбінованого пошуку в OE-довіднику — ігноруємо
+        }
+      }
+
+      andConditions.push({ $or: searchVariants });
     }
     
     // Додаємо умови для numberSearch, якщо вони є

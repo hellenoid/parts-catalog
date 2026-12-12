@@ -72,6 +72,7 @@ import CompatibilityCarsDisplay from '../components/CompatibilityCarsDisplay';
 import CarDetailsModal from '../components/CarDetailsModal';
 import ClearIcon from '@mui/icons-material/Clear';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import SearchIcon from '@mui/icons-material/Search';
 import FormatQuoteIcon from '@mui/icons-material/FormatQuote';
 import ViewListIcon from '@mui/icons-material/ViewList';
 import ViewModuleIcon from '@mui/icons-material/ViewModule';
@@ -766,6 +767,8 @@ const MobileFilters: React.FC<{
   inStockOnly: boolean;
   onInStockOnlyChange: (value: boolean) => void;
   showNotification: (message: string, severity?: 'success' | 'error' | 'info' | 'warning') => void;
+  catalogTextSearch: string;
+  onCatalogTextSearchChange: (value: string) => void;
 }> = ({
   universalNumberSearch,
   onUniversalNumberSearchChange,
@@ -778,9 +781,54 @@ const MobileFilters: React.FC<{
   onExactMatchChange,
   inStockOnly,
   onInStockOnlyChange,
-  showNotification
-}) => (
+  showNotification,
+  catalogTextSearch,
+  onCatalogTextSearchChange
+}) => {
+  const [catalogSearchOpen, setCatalogSearchOpen] = useState(false);
+  return (
   <Box sx={{ mb: 2 }}>
+    {catalogSearchOpen && (
+      <TextField
+        fullWidth
+        size="small"
+        autoFocus
+        placeholder="Пошук"
+        value={catalogTextSearch || ''}
+        onChange={(e) => onCatalogTextSearchChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            onCatalogTextSearchChange(catalogTextSearch.trim());
+          }
+        }}
+        InputLabelProps={{ shrink: false }}
+        InputProps={{
+          endAdornment: catalogTextSearch ? (
+            <IconButton
+              size="small"
+              onClick={() => onCatalogTextSearchChange('')}
+              aria-label="Очистити пошук"
+            >
+              <ClearIcon fontSize="small" />
+            </IconButton>
+          ) : undefined
+        }}
+        sx={{
+          mb: 1,
+          '& .MuiInputBase-input': {
+            color: 'text.secondary !important',
+            '&::placeholder': {
+              color: 'text.secondary',
+              opacity: 1
+            }
+          },
+          '& .MuiOutlinedInput-root': {
+            backgroundColor: 'background.paper'
+          }
+        }}
+      />
+    )}
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
       <TextField
         fullWidth
@@ -823,6 +871,14 @@ const MobileFilters: React.FC<{
           }
         }}
       />
+      <IconButton
+        size="small"
+        onClick={() => setCatalogSearchOpen((prev) => !prev)}
+        color={catalogSearchOpen || catalogTextSearch ? 'primary' : 'default'}
+        aria-label="Пошук по каталогу"
+      >
+        <SearchIcon />
+      </IconButton>
       <IconButton
           size="small"
         onClick={() => {
@@ -929,7 +985,8 @@ const MobileFilters: React.FC<{
       </Box>
     )}
   </Box>
-);
+  );
+};
 
 // Компонент для фільтра
 const Filter: React.FC<FilterProps> = ({ field, label, value, onChange, onClear }) => {
@@ -1503,6 +1560,12 @@ const CatalogPageContent = () => {
   const [modelOptions, setModelOptions] = useState<string[]>([]);
   const [universalNumberSearch, setUniversalNumberSearch] = useState('');
   const debouncedUniversalNumberSearch = useDebounce(universalNumberSearch, 800);
+  // Мобільний пошук по всьому каталогу (назва/номери, будь-який порядок слів)
+  const [catalogTextSearch, setCatalogTextSearch] = useState('');
+  const debouncedCatalogTextSearch = useDebounce(
+    catalogTextSearch.replace(/\s+/g, ' ').trim(),
+    600
+  );
   const debouncedFilters = useDebouncedFilters(filters, 400);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -2134,14 +2197,14 @@ const CatalogPageContent = () => {
     userInputRef.current = true;
 
     loadedPagesRef.current.clear();
-    fetchParts(0, debouncedFilters, debouncedUniversalNumberSearch, inStockOnly);
+    fetchParts(0, debouncedFilters, debouncedUniversalNumberSearch, inStockOnly, debouncedCatalogTextSearch);
     setPage(0);
 
     // Скидаємо прапорець через невелику затримку
     setTimeout(() => {
       userInputRef.current = false;
     }, 1000);
-  }, [debouncedFilters, debouncedUniversalNumberSearch, exactMatch, inStockOnly, isAuthenticated]);
+  }, [debouncedFilters, debouncedUniversalNumberSearch, exactMatch, inStockOnly, isAuthenticated, debouncedCatalogTextSearch]);
 
   // Ефект для завантаження фільтрів з URL або localStorage при монтуванні (тільки один раз)
   useEffect(() => {
@@ -5214,13 +5277,15 @@ const CatalogPageContent = () => {
     currentFilters: Filters,
     currentUniversalSearch: string,
     currentInStockOnly: boolean,
-    pageNum: number
+    pageNum: number,
+    currentTextSearch: string = ''
   ): string => {
     return JSON.stringify({
       filters: currentFilters,
       universalSearch: currentUniversalSearch,
       exactMatch,
       inStockOnly: currentInStockOnly,
+      textSearch: currentTextSearch,
       pageNum
     });
   };
@@ -5313,7 +5378,8 @@ const CatalogPageContent = () => {
     pageNum: number = 0,
     currentFilters: Filters,
     currentUniversalSearch: string,
-    currentInStockOnly: boolean = inStockOnly
+    currentInStockOnly: boolean = inStockOnly,
+    currentTextSearch: string = debouncedCatalogTextSearch
   ) => {
     // Якщо це перша сторінка, очищаємо всі попередні запити (скидання фільтрів/пошуку)
     if (pageNum === 0) {
@@ -5325,7 +5391,7 @@ const CatalogPageContent = () => {
     fetchRequestIdsRef.current.set(pageNum, requestId);
 
     // Генеруємо ключ кешу
-    const cacheKey = getCacheKey(currentFilters, currentUniversalSearch, currentInStockOnly, pageNum);
+    const cacheKey = getCacheKey(currentFilters, currentUniversalSearch, currentInStockOnly, pageNum, currentTextSearch);
     
     // Перевіряємо кеш
     const cached = partsCacheRef.current.get(cacheKey);
@@ -5392,6 +5458,12 @@ const CatalogPageContent = () => {
       if (currentInStockOnly) {
         queryParams.append('inStockOnly', 'true');
       }
+
+      // Додаємо мобільний пошук по всьому каталогу
+      const normalizedTextSearch = currentTextSearch ? currentTextSearch.replace(/\s+/g, ' ').trim() : '';
+      if (normalizedTextSearch) {
+        queryParams.append('textSearch', normalizedTextSearch);
+      }
       
       // Оновлюємо параметри пагінації
       const limit = 20;
@@ -5402,7 +5474,7 @@ const CatalogPageContent = () => {
       // Для курсор-пагінації (skip > 1000) передаємо курсор з попередньої сторінки, якщо є в кеші
       if (skip > 1000 && pageNum > 0) {
         const previousPageNum = pageNum - 1;
-        const previousCacheKey = getCacheKey(currentFilters, currentUniversalSearch, currentInStockOnly, previousPageNum);
+        const previousCacheKey = getCacheKey(currentFilters, currentUniversalSearch, currentInStockOnly, previousPageNum, currentTextSearch);
         const previousCached = partsCacheRef.current.get(previousCacheKey);
         if (previousCached && previousCached.parts.length > 0) {
           const lastCreatedAt = previousCached.parts[previousCached.parts.length - 1].createdAt;
@@ -9293,9 +9365,18 @@ const CatalogPageContent = () => {
               router.replace(currentUrl.pathname + currentUrl.search, { scroll: false });
             }}
             showNotification={showNotification}
+            catalogTextSearch={catalogTextSearch}
+            onCatalogTextSearchChange={(value) => {
+              // Позначаємо, що це введення користувача
+              userInputRef.current = true;
+              setCatalogTextSearch(value);
+              setTimeout(() => {
+                userInputRef.current = false;
+              }, 1500);
+            }}
           />
-          <Box 
-            sx={{ 
+          <Box
+            sx={{
               position: 'relative',
               height: 'calc(100vh - 200px)',
               overflow: 'hidden'
