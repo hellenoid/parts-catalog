@@ -770,6 +770,7 @@ const MobileFilters: React.FC<{
   showNotification: (message: string, severity?: 'success' | 'error' | 'info' | 'warning') => void;
   catalogTextSearch: string;
   onCatalogTextSearchChange: (value: string) => void;
+  onCatalogTextSearchSubmit: () => void;
 }> = ({
   universalNumberSearch,
   onUniversalNumberSearchChange,
@@ -784,7 +785,8 @@ const MobileFilters: React.FC<{
   onInStockOnlyChange,
   showNotification,
   catalogTextSearch,
-  onCatalogTextSearchChange
+  onCatalogTextSearchChange,
+  onCatalogTextSearchSubmit
 }) => {
   const [catalogSearchOpen, setCatalogSearchOpen] = useState(false);
   const hasCatalogSearchText = Boolean(catalogTextSearch?.trim());
@@ -817,20 +819,31 @@ const MobileFilters: React.FC<{
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
-            onCatalogTextSearchChange(catalogTextSearch.trim());
+            onCatalogTextSearchSubmit();
           }
         }}
         InputLabelProps={{ shrink: false }}
         InputProps={{
-          endAdornment: catalogTextSearch ? (
-            <IconButton
-              size="small"
-              onClick={() => onCatalogTextSearchChange('')}
-              aria-label="Очистити пошук"
-            >
-              <ClearIcon fontSize="small" />
-            </IconButton>
-          ) : undefined
+          endAdornment: (
+            <Box sx={{ display: 'flex', alignItems: 'center' }}>
+              {catalogTextSearch ? (
+                <IconButton
+                  size="small"
+                  onClick={() => onCatalogTextSearchChange('')}
+                  aria-label="Очистити пошук"
+                >
+                  <ClearIcon fontSize="small" />
+                </IconButton>
+              ) : null}
+              <IconButton
+                size="small"
+                onClick={onCatalogTextSearchSubmit}
+                aria-label="Виконати пошук"
+              >
+                <SearchIcon fontSize="small" />
+              </IconButton>
+            </Box>
+          )
         }}
         sx={{
           mb: 1,
@@ -5403,7 +5416,8 @@ const CatalogPageContent = () => {
     currentFilters: Filters,
     currentUniversalSearch: string,
     currentInStockOnly: boolean = inStockOnly,
-    currentTextSearch: string = debouncedCatalogTextSearch
+    currentTextSearch: string = debouncedCatalogTextSearch,
+    bypassCache: boolean = false
   ) => {
     // Якщо це перша сторінка, інвалідовуємо in-flight запити інших сторінок
     // (скидання фільтрів/пошуку). requestId береться з глобального лічильника,
@@ -5424,7 +5438,7 @@ const CatalogPageContent = () => {
     const cacheKey = getCacheKey(currentFilters, currentUniversalSearch, currentInStockOnly, pageNum, currentTextSearch);
     
     // Перевіряємо кеш
-    const cached = partsCacheRef.current.get(cacheKey);
+    const cached = bypassCache ? undefined : partsCacheRef.current.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
       // Використовуємо дані з кешу
       const limit = 20;
@@ -7681,6 +7695,22 @@ const CatalogPageContent = () => {
     fetchParts(0, initialFilters, '', false, '');
   };
 
+  // Примусове оновлення текстового пошуку (кнопка-"запобіжник" у полі пошуку).
+  // Працює навіть якщо текст не змінився — debounce у такому разі не спрацьовує.
+  const handleCatalogTextSearchSubmit = () => {
+    const trimmed = catalogTextSearch.replace(/\s+/g, ' ').trim();
+    if (trimmed !== catalogTextSearch) {
+      setCatalogTextSearch(trimmed);
+    }
+    userInputRef.current = true;
+    setPage(0);
+    loadedPagesRef.current.clear();
+    fetchParts(0, debouncedFilters, debouncedUniversalNumberSearch, inStockOnly, trimmed, true);
+    setTimeout(() => {
+      userInputRef.current = false;
+    }, 1500);
+  };
+
   // Функція для запуску ручної синхронізації
   const handleManualSync = async (force: boolean = false) => {
     // Перевіряємо, чи налаштовано URL перед запуском
@@ -9416,6 +9446,7 @@ const CatalogPageContent = () => {
                 userInputRef.current = false;
               }, 1500);
             }}
+            onCatalogTextSearchSubmit={handleCatalogTextSearchSubmit}
           />
           <Box
             sx={{

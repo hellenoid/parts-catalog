@@ -41,7 +41,16 @@ export async function POST(request: NextRequest) {
         }
         
         // Дозаповнюємо класифікацію та ID-зв'язки через довідники
-        await applyPartNameToReference(partData);
+        const classification = await applyPartNameToReference(partData);
+
+        // Запобіжник: якщо група/підгрупа/запчастина з CSV не знайдені
+        // в довідниках — пропускаємо рядок, щоб не створювати обірвані зв'язки
+        if (classification.unresolved && classification.unresolved.length > 0) {
+          const label = partData.partNumber || `рядок ${importedCount + updatedCount + skippedCount + 1}`;
+          errors.push(`Пропущено ${label}: не знайдено в довідниках: ${classification.unresolved.join(', ')}`);
+          skippedCount++;
+          continue;
+        }
 
         // Перевіряємо чи запчастина вже існує
         const existingPart = await PartReference.findOne({

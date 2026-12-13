@@ -2591,7 +2591,7 @@ const PartReferencesPage = () => {
       const allParts = data.parts || [];
       
       const csvRows = [
-        ['Номер на запчастині', 'Крос-номери', 'Назва UA', 'Альтернативна назва UA', 'Назва RU', 'Альтернативна назва RU', 'Група', 'Підгрупа', 'Бренд', 'Марка та модель', 'Рік', 'Розділи сайту', 'Код двигуна', 'Код коробки передач', 'Сторона встановлення', 'Опис HTML UA', 'Опис HTML RU', 'Додаткова інформація UA', 'Додаткова інформація RU'],
+        ['Номер на запчастині', 'Крос-номери', 'Назва UA', 'Альтернативна назва UA', 'Назва RU', 'Альтернативна назва RU', 'Група', 'Підгрупа', 'Бренд', 'Марка та модель', 'Рік', 'Розділи сайту', 'Код двигуна', 'Код коробки передач', 'Сторона встановлення', 'Опис HTML UA', 'Опис HTML RU', 'Додаткова інформація UA', 'Додаткова інформація RU', 'Запчастина', 'Каталожний номер', 'Сумісні автомобілі'],
         ...allParts.map((part: PartReference) => {
           // Нормалізуємо crossNumbers для експорту
           let crossNumbersExport = '';
@@ -2622,7 +2622,10 @@ const PartReferencesPage = () => {
           part.descriptionHTMLUA || '',
           part.descriptionHTMLRU || '',
           part.additionalInfoUA || '',
-          part.additionalInfoRU || ''
+          part.additionalInfoRU || '',
+          part.component || '',
+          part.catalogNumber || '',
+          part.compatibleCars || ''
         ];
         })
       ];
@@ -2695,7 +2698,7 @@ const PartReferencesPage = () => {
     // Тепер парсимо кожен рядок
     const parsedLines = [];
     for (const line of lines) {
-      const parsedLine = parseCSVLineSmartWithMerge(line, 20); // 20 колонок для part-references
+      const parsedLine = parseCSVLineSmartWithMerge(line, 22); // 22 колонки для part-references
       if (parsedLine.length > 0) {
         parsedLines.push(parsedLine);
       }
@@ -2734,7 +2737,7 @@ const PartReferencesPage = () => {
         
         const headers = lines[0];
         
-        // Валідація заголовків - очікується 19 колонок
+        // Валідація заголовків - 19 базових колонок + 3 опціональні (новий формат)
         const expectedHeaders = [
           'Номер на запчастині',
           'Крос-номери',
@@ -2756,16 +2759,27 @@ const PartReferencesPage = () => {
           'Додаткова інформація UA',
           'Додаткова інформація RU'
         ];
+        const extendedHeaders = ['Запчастина', 'Каталожний номер', 'Сумісні автомобілі'];
 
-        // Перевіряємо кількість колонок
-        if (headers.length !== 19) {
-          throw new Error(`Невірний формат файлу. Очікується 19 колонок, знайдено: ${headers.length}`);
+        // Підтримуємо старий формат (19 колонок) і новий (22 колонки)
+        const hasExtendedColumns = headers.length === expectedHeaders.length + extendedHeaders.length;
+        if (headers.length !== expectedHeaders.length && !hasExtendedColumns) {
+          throw new Error(`Невірний формат файлу. Очікується 19 або 22 колонки, знайдено: ${headers.length}`);
         }
-        
-        // Перевіряємо всі 19 колонок
+
+        // Перевіряємо всі базові колонки
         for (let i = 0; i < expectedHeaders.length; i++) {
           if (headers[i] !== expectedHeaders[i]) {
             throw new Error(`Невірний формат файлу. Очікується колонка "${expectedHeaders[i]}", знайдено: "${headers[i]}"`);
+          }
+        }
+
+        // Якщо є розширені колонки, перевіряємо їх назви
+        if (hasExtendedColumns) {
+          for (let i = 0; i < extendedHeaders.length; i++) {
+            if (headers[expectedHeaders.length + i] !== extendedHeaders[i]) {
+              throw new Error(`Невірний формат файлу. Очікується колонка "${extendedHeaders[i]}", знайдено: "${headers[expectedHeaders.length + i]}"`);
+            }
           }
         }
         
@@ -2785,8 +2799,8 @@ const PartReferencesPage = () => {
             const values = lines[i];
             
             // Перевіряємо, чи рядок має правильну кількість колонок
-            if (values.length !== 19) {
-              console.warn(`Row ${i} has ${values.length} columns instead of 19. Skipping...`);
+            if (values.length !== 19 && values.length !== 22) {
+              console.warn(`Row ${i} has ${values.length} columns instead of 19 or 22. Skipping...`);
               continue;
             }
             
@@ -2794,7 +2808,7 @@ const PartReferencesPage = () => {
               // Безпечно отримуємо значення з масиву
               const getValue = (index: number) => values[index]?.trim() || '';
               
-              importedParts.push({
+              const partData: any = {
                 partNumber: getValue(0),           // Номер на запчастині
                 crossNumbers: getValue(1) ? getValue(1).split(';').map(n => n.trim()).filter(n => n) : [], // Крос-номери
                 nameUA: getValue(2),               // Назва UA
@@ -2814,7 +2828,17 @@ const PartReferencesPage = () => {
                 descriptionHTMLRU: getValue(16),   // Опис HTML RU
                 additionalInfoUA: getValue(17),    // Додаткова інформація UA
                 additionalInfoRU: getValue(18)     // Додаткова інформація RU
-              });
+              };
+
+              // Розширені колонки передаємо лише в новому форматі (22 колонки),
+              // щоб старі файли не затирали componentId/compatibleCars/catalogNumber
+              if (hasExtendedColumns && values.length === 22) {
+                partData.component = getValue(19);        // Запчастина
+                partData.catalogNumber = getValue(20);    // Каталожний номер
+                partData.compatibleCars = getValue(21);   // Сумісні автомобілі
+              }
+
+              importedParts.push(partData);
             }
           }
           
@@ -2901,7 +2925,13 @@ const PartReferencesPage = () => {
           });
           
           const message = `Імпортовано ${responseData.imported || 0} запчастин${responseData.updated ? `, оновлено ${responseData.updated}` : ''}${responseData.skipped ? `, пропущено ${responseData.skipped}` : ''}`;
-          showNotification(message, 'success');
+          if (responseData.errors && responseData.errors.length > 0) {
+            const shown = responseData.errors.slice(0, 3).join(' | ');
+            const rest = responseData.errors.length > 3 ? ` та ще ${responseData.errors.length - 3}` : '';
+            showNotification(`${message}. Помилки: ${shown}${rest}`, 'error');
+          } else {
+            showNotification(message, 'success');
+          }
           // Перезавантажуємо дані з урахуванням поточних фільтрів
           fetchPartReferences();
         } else {

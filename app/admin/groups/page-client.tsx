@@ -4,7 +4,7 @@ import ToolsQuickNav from '../../components/ToolsQuickNav';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNotificationContext } from '../../contexts/NotificationContext';
 import ToolGuard from '../../components/ToolGuard';
-import { parseCSVLineSmart } from '../../lib/csv-parser';
+import { parseCSVAlternative } from '../../lib/csv-parser';
 import { usePersistedState } from '../../../hooks/usePersistedState';
 import {
   Box,
@@ -440,10 +440,11 @@ const GroupsPage = () => {
         ])
       ];
       
-      const csvContent = csvRows.map((row: string[]) => row.map((cell: string) => `"${cell}"`).join(',')).join('\n');
+      const csvContent = csvRows.map((row: string[]) => row.map((cell: string) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
       const exportedCount = csvRows.length - 1; // Мінус заголовок
 
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      // BOM для коректного відображення кирилиці в Excel
+      const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
       const link = document.createElement('a');
       const url = URL.createObjectURL(blob);
       link.setAttribute('href', url);
@@ -473,9 +474,14 @@ const GroupsPage = () => {
     const reader = new FileReader();
     reader.onload = async (e) => {
       try {
-        const csv = e.target?.result as string;
-        const lines = csv.split('\n').filter(line => line.trim());
-        const headers = parseCSVLineSmart(lines[0]);
+        let csv = e.target?.result as string;
+        // Видаляємо BOM, якщо він є
+        if (csv.charCodeAt(0) === 0xFEFF) {
+          csv = csv.slice(1);
+        }
+        // parseCSVAlternative підтримує багаторядкові комірки в лапках
+        const rows = parseCSVAlternative(csv);
+        const headers = rows[0] || [];
         
         // Валідація заголовків - повна перевірка всіх 5 колонок
         const expectedHeaders = ['Назва UA', 'Назва RU', 'Опис', 'Опис HTML', 'Порядковий номер'];
@@ -492,29 +498,27 @@ const GroupsPage = () => {
           }
         }
 
-        setImportProgress({ current: 0, total: lines.length - 1, message: 'Обробка даних...' });
+        setImportProgress({ current: 0, total: rows.length - 1, message: 'Обробка даних...' });
 
         const importedCategories = [];
-        const totalRows = lines.length - 1;
-        
-        for (let i = 1; i < lines.length; i++) {
+        const totalRows = rows.length - 1;
+
+        for (let i = 1; i < rows.length; i++) {
           // Перевіряємо чи скасовано імпорт
           if (importCancelled) {
             setImportProgress({ current: 0, total: 0, message: 'Імпорт скасовано' });
             return;
           }
-          
-          if (lines[i].trim()) {
-            const values = parseCSVLineSmart(lines[i]);
-            if (values[0] && values[1]) {
-              importedCategories.push({
-                nameUA: values[0],
-                nameRU: values[1],
-                description: values[2] || '',
-                descriptionHTML: values[3] || '',
-                sequenceNumber: parseInt(values[4]) || 0
-              });
-            }
+
+          const values = rows[i];
+          if (values[0] && values[1]) {
+            importedCategories.push({
+              nameUA: values[0],
+              nameRU: values[1],
+              description: values[2] || '',
+              descriptionHTML: values[3] || '',
+              sequenceNumber: parseInt(values[4]) || 0
+            });
           }
           
           // Оновлюємо прогрес для кожного рядка з невеликою затримкою для візуального ефекту
@@ -561,6 +565,8 @@ const GroupsPage = () => {
           body: JSON.stringify({ groups: importedCategories })
         });
 
+        const responseData = await response.json();
+
         if (response.ok) {
           setImportProgress({ 
             current: totalRows, 
@@ -583,7 +589,14 @@ const GroupsPage = () => {
             message: 'Завершено!' 
           });
           
-          showNotification(`Імпортовано ${importedCategories.length} груп`, 'success');
+          const message = `Імпортовано ${responseData.imported ?? 0} груп, пропущено ${responseData.skipped ?? 0}`;
+          if (responseData.errors && responseData.errors.length > 0) {
+            const shown = responseData.errors.slice(0, 3).join(' | ');
+            const rest = responseData.errors.length > 3 ? ` та ще ${responseData.errors.length - 3}` : '';
+            showNotification(`${message}. Помилки: ${shown}${rest}`, 'error');
+          } else {
+            showNotification(message, 'success');
+          }
           fetchGroups(1, true);
         } else {
           throw new Error('Помилка імпорту');

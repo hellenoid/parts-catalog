@@ -832,7 +832,8 @@ const PartNamesPage = () => {
        });
       const exportedCount = csvRows.length - 1; // Мінус заголовок
 
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    // BOM для коректного відображення кирилиці в Excel
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     const url = URL.createObjectURL(blob);
     link.setAttribute('href', url);
@@ -1037,7 +1038,13 @@ const PartNamesPage = () => {
           });
           
           const message = `Оброблено ${responseData.total || 0} найменувань: імпортовано ${responseData.imported || 0}${responseData.updated ? `, оновлено ${responseData.updated}` : ''}${responseData.skipped ? `, пропущено ${responseData.skipped}` : ''}`;
-          showNotification(message, 'success');
+          if (responseData.errors && responseData.errors.length > 0) {
+            const shown = responseData.errors.slice(0, 3).join(' | ');
+            const rest = responseData.errors.length > 3 ? ` та ще ${responseData.errors.length - 3}` : '';
+            showNotification(`${message}. Помилки: ${shown}${rest}`, 'error');
+          } else {
+            showNotification(message, 'success');
+          }
           fetchPartNames();
         } else {
           const errorData = await response.json();

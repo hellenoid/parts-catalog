@@ -388,6 +388,13 @@ export async function applyPartNameToReference(partData: Record<string, any>) {
   const subgroupRef = await resolveSubgroupRef(subgroupValue, groupRef);
   const componentRef = await resolvePartComponentRef(componentValue, subgroupRef, groupRef);
 
+  // Неспівпадіння з довідниками: назва передана, але запис не знайдено.
+  // Використовується імпортом як «запобіжник» — такі рядки пропускаються.
+  const unresolved: string[] = [];
+  if (groupValue && !groupRef) unresolved.push(`група "${groupValue}"`);
+  if (subgroupValue && !subgroupRef) unresolved.push(`підгрупа "${subgroupValue}"`);
+  if (componentValue && !componentRef) unresolved.push(`запчастина "${componentValue}"`);
+
   const partNameValue = partData.partNameId || partData.nameUA || partData.nameRU || partData.alternativeNameUA || partData.alternativeNameRU;
   partName = await resolvePartNameRef(partNameValue, componentRef, subgroupRef, groupRef);
 
@@ -416,14 +423,32 @@ export async function applyPartNameToReference(partData: Record<string, any>) {
 
   if (!partName) {
     partData.partNameId = null;
-    const hierarchy = await resolveHierarchyFromComponent(componentRef);
+
+    // Якщо є componentId — відновлюємо всю ієрархію з нього; інакше
+    // прив'язуємося до вже резолвлених group/subgroup, щоб не втрачати
+    // ID-зв'язки для записів з вільним текстом назви.
+    const hierarchy = componentRef?.id
+      ? await resolveHierarchyFromComponent(componentRef)
+      : {
+          groupId: groupRef?.id ?? null,
+          subgroupId: subgroupRef?.id ?? null,
+          componentId: null,
+          group: groupRef?.nameUA || '',
+          subgroup: subgroupRef?.nameUA || '',
+          component: ''
+        };
+
     partData.groupId = hierarchy.groupId;
     partData.subgroupId = hierarchy.subgroupId;
-    partData.componentId = hierarchy.componentId;
+    // componentId — опціональний рівень: чіпаємо його лише коли клієнт його
+    // передав (форма або новий формат CSV), інакше зберігаємо наявний зв'язок.
+    if (componentRef?.id || partData.componentId !== undefined || partData.component !== undefined) {
+      partData.componentId = hierarchy.componentId;
+      partData.component = hierarchy.component || partData.component || '';
+    }
     partData.group = hierarchy.group || partData.group || '';
     partData.category = hierarchy.subgroup || partData.category || '';
-    partData.component = hierarchy.component || partData.component || '';
-    return { ok: false as const, partName: null, hierarchy };
+    return { ok: false as const, partName: null, hierarchy, unresolved };
   }
 
   partData.partNameId = toObjectId(partName._id);
@@ -431,7 +456,7 @@ export async function applyPartNameToReference(partData: Record<string, any>) {
   partData.alternativeNameUA = partName.alternativeNameUA || '';
   partData.nameRU = partName.nameRU || partData.nameRU || '';
   partData.alternativeNameRU = partName.alternativeNameRU || '';
-  partData.mountingSide = partName.mountingSide || '';
+  partData.mountingSide = partName.mountingSide || partData.mountingSide || '';
   partData.groupId = toObjectId(partName.groupId);
   partData.subgroupId = toObjectId(partName.subgroupId);
   partData.componentId = toObjectId(partName.componentId);
@@ -439,7 +464,7 @@ export async function applyPartNameToReference(partData: Record<string, any>) {
   partData.category = partName.category || '';
   partData.component = partName.component || '';
 
-  return { ok: true as const, partName, hierarchy: null };
+  return { ok: true as const, partName, hierarchy: null, unresolved };
 }
 
 export function getNameValues(doc: Record<string, any>) {

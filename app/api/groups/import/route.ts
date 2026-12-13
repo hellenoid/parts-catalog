@@ -21,9 +21,17 @@ export async function POST(request: NextRequest) {
     
     let importedCount = 0;
     let skippedCount = 0;
-    
+    const errors: string[] = [];
+
     for (const groupData of groups) {
       try {
+        // Валідація обов'язкових полів
+        if (!groupData.nameUA || !groupData.nameRU) {
+          errors.push(`Пропущено групу "${groupData.nameUA || groupData.nameRU || '?'}": відсутня назва UA або RU`);
+          skippedCount++;
+          continue;
+        }
+
         // Перевіряємо чи група вже існує
         const existingGroup = await Group.findOne({
           $or: [
@@ -31,28 +39,30 @@ export async function POST(request: NextRequest) {
             { nameRU: groupData.nameRU }
           ]
         });
-        
+
         if (existingGroup) {
           skippedCount++;
           continue;
         }
-        
+
         const group = new Group({ ...groupData, ...author });
         await group.save();
-        
+
         importedCount++;
-        
+
       } catch (error) {
+        errors.push(`Помилка імпорту "${groupData.nameUA || groupData.nameRU || '?'}": ${error instanceof Error ? error.message : 'Unknown error'}`);
         skippedCount++;
       }
     }
-    
-    
+
+
     return NextResponse.json({
       success: true,
       imported: importedCount,
       skipped: skippedCount,
-      total: groups.length
+      total: groups.length,
+      errors: errors.length > 0 ? errors : undefined
     });
     
   } catch (error) {
