@@ -441,6 +441,18 @@ export async function GET(request: Request) {
           [field]: { $regex: tokenRegexSource(token), $options: 'i' }
         }));
 
+        // Номероподібні токени (містять цифри, ASCII): дозволяємо дефіси/пробіли
+        // між символами, щоб "11K867914A" знаходив "11K-867-914-A-5AP"
+        const normalizedToken = normalizePartNumber(token);
+        if (/^[A-Za-z0-9]+$/.test(token) && /\d/.test(token) && normalizedToken.length >= 3) {
+          const flexibleNumRegex = buildFlexibleNumberRegex(normalizedToken);
+          tokenConditions.push(
+            { manufacturerNumber: flexibleNumRegex },
+            { crossNumbers: { $in: [flexibleNumRegex] } },
+            { itemNumber: flexibleNumRegex }
+          );
+        }
+
         // OE-довідник: назва токена → номери запчастин
         let tokenHasOeMatch = false;
         try {
