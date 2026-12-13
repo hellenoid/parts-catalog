@@ -50,7 +50,8 @@ import {
   Badge,
   Zoom,
   Popover,
-  Alert
+  Alert,
+  Collapse
 } from '@mui/material';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import CloseIcon from '@mui/icons-material/Close';
@@ -786,13 +787,30 @@ const MobileFilters: React.FC<{
   onCatalogTextSearchChange
 }) => {
   const [catalogSearchOpen, setCatalogSearchOpen] = useState(false);
+  const hasCatalogSearchText = Boolean(catalogTextSearch?.trim());
+  // Після перезавантаження/переходу між сторінками поле з запитом відкривається автоматично,
+  // але іконка може його сховати — каталогSearchOpen є єдиним джерелом видимості
+  useEffect(() => {
+    if (hasCatalogSearchText) {
+      setCatalogSearchOpen(true);
+    }
+  }, [hasCatalogSearchText]);
+  const isCatalogSearchVisible = catalogSearchOpen;
+  const catalogSearchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (isCatalogSearchVisible) {
+      catalogSearchInputRef.current?.focus();
+    }
+  }, [isCatalogSearchVisible]);
+
   return (
   <Box sx={{ mb: 2 }}>
-    {catalogSearchOpen && (
+    <Collapse in={isCatalogSearchVisible}>
       <TextField
         fullWidth
         size="small"
-        autoFocus
+        inputRef={catalogSearchInputRef}
         placeholder="Пошук"
         value={catalogTextSearch || ''}
         onChange={(e) => onCatalogTextSearchChange(e.target.value)}
@@ -828,7 +846,7 @@ const MobileFilters: React.FC<{
           }
         }}
       />
-    )}
+    </Collapse>
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
       <TextField
         fullWidth
@@ -874,7 +892,7 @@ const MobileFilters: React.FC<{
       <IconButton
         size="small"
         onClick={() => setCatalogSearchOpen((prev) => !prev)}
-        color={catalogSearchOpen || catalogTextSearch ? 'primary' : 'default'}
+        color={isCatalogSearchVisible ? 'primary' : 'default'}
         aria-label="Пошук по каталогу"
       >
         <SearchIcon />
@@ -1658,6 +1676,9 @@ const CatalogPageContent = () => {
   // Лічильник запитів для ігнорування застарілих відповідей fetchParts
   // Для паралельного завантаження сторінок використовуємо Map замість одного лічильника
   const fetchRequestIdsRef = useRef<Map<number, number>>(new Map());
+  // Глобальний лічильник запитів: id мають бути унікальними між запитами,
+  // інакше перезапис лічильника сторінки 0 при скиданні дає колізії requestId
+  const fetchRequestSeqRef = useRef(0);
   // Запобігає повторним початковим завантаженням з резервного ефекту
   const initialFetchTriggeredRef = useRef(false);
   // Відстежує завантажені сторінки для віртуалізації
@@ -5384,13 +5405,19 @@ const CatalogPageContent = () => {
     currentInStockOnly: boolean = inStockOnly,
     currentTextSearch: string = debouncedCatalogTextSearch
   ) => {
-    // Якщо це перша сторінка, очищаємо всі попередні запити (скидання фільтрів/пошуку)
+    // Якщо це перша сторінка, інвалідовуємо in-flight запити інших сторінок
+    // (скидання фільтрів/пошуку). requestId береться з глобального лічильника,
+    // щоб старі відповіді завжди відрізнялись від нових
     if (pageNum === 0) {
-      fetchRequestIdsRef.current.clear();
+      fetchRequestIdsRef.current.forEach((_, key) => {
+        if (key !== pageNum) {
+          fetchRequestIdsRef.current.delete(key);
+        }
+      });
     }
 
     // Для паралельного завантаження сторінок відстежуємо запити по pageNum
-    const requestId = (fetchRequestIdsRef.current.get(pageNum) || 0) + 1;
+    const requestId = ++fetchRequestSeqRef.current;
     fetchRequestIdsRef.current.set(pageNum, requestId);
 
     // Генеруємо ключ кешу

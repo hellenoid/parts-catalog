@@ -188,6 +188,46 @@ interface ReportItem {
   copiedFromPartNumber?: string;
 }
 
+// Токени сторін для автовизначення протилежної сторони в назві запчастини
+const LEFT_SIDE_PATTERN = /(лівий|ліве|ліві|лівих|лів\.|левый|левое|левих|лев\.|\bleft\b|\blh\b)/i;
+const RIGHT_SIDE_PATTERN = /(правий|праве|праві|правих|прав\.|правый|правое|правых|прав\.|\bright\b|\brh\b)/i;
+const LEFT_SIDE_GLOBAL = /(лівий|ліве|ліві|лівих|лів\.|левый|левое|левих|лев\.|\bleft\b|\blh\b)/gi;
+const RIGHT_SIDE_GLOBAL = /(правий|праве|праві|правих|прав\.|правый|правое|правых|\bright\b|\brh\b)/gi;
+
+const LEFT_TO_RIGHT: Record<string, string> = {
+  'лівий': 'правий', 'ліве': 'праве', 'ліві': 'праві', 'лівих': 'правих', 'лів.': 'прав.',
+  'левый': 'правый', 'левое': 'правое', 'левих': 'правых', 'лев.': 'прав.',
+  'left': 'right', 'lh': 'rh'
+};
+const RIGHT_TO_LEFT: Record<string, string> = {
+  'правий': 'лівий', 'праве': 'ліве', 'праві': 'ліві', 'правих': 'лівих', 'прав.': 'лів.',
+  'правый': 'левый', 'правое': 'левое', 'правых': 'левих',
+  'right': 'left', 'rh': 'lh'
+};
+
+const replaceSideTokens = (value: string, pattern: RegExp, mapping: Record<string, string>) =>
+  value.replace(pattern, (match) => {
+    const replacement = mapping[match.toLowerCase()];
+    if (!replacement) return match;
+    return match[0] !== match[0].toLowerCase()
+      ? replacement[0].toUpperCase() + replacement.slice(1)
+      : replacement;
+  });
+
+/**
+ * Повертає назву з протилежною стороною (лівий ↔ правий тощо).
+ * Якщо в назві є обидві сторони ("лівий/правий") або жодної — повертає ''.
+ */
+const swapSideInName = (name: string): string => {
+  if (!name) return '';
+  const hasLeft = LEFT_SIDE_PATTERN.test(name);
+  const hasRight = RIGHT_SIDE_PATTERN.test(name);
+  if (hasLeft === hasRight) return '';
+  return hasLeft
+    ? replaceSideTokens(name, LEFT_SIDE_GLOBAL, LEFT_TO_RIGHT)
+    : replaceSideTokens(name, RIGHT_SIDE_GLOBAL, RIGHT_TO_LEFT);
+};
+
 const PartReferencesPage = () => {
   const { showNotification } = useNotificationContext();
   const { mode } = useTheme();
@@ -1002,6 +1042,21 @@ const PartReferencesPage = () => {
     };
     setFormData(filledForm);
     setBrandInputValue(part.brand || '');
+
+    // Якщо назва містить сторону — генеруємо назву з протилежною стороною.
+    // Через handleNameUASelect підтягуються альтернативна назва, назва RU,
+    // група/підгрупа/компонент та mountingSide з довідника (за точним збігом)
+    // або назва зберігається як вільний ввід без ID-зв'язків.
+    const swappedName = swapSideInName(part.nameUA || '');
+    if (swappedName) {
+      const directoryMatch = partNames.find(name => name.nameUA === swappedName);
+      handleNameUASelect(
+        directoryMatch
+          ? { label: swappedName, id: directoryMatch._id || '' }
+          : swappedName
+      );
+      setNameUASearch(swappedName);
+    }
 
     // Якщо немає сумісних автомобілів, siteSection не генерується автоматично -
     // відновлюємо його після useEffect-автозаповнення (setTimeout виконується пізніше)
