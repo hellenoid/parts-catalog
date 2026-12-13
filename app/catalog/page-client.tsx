@@ -7551,16 +7551,10 @@ const CatalogPageContent = () => {
   }, [exactMatch]);
 
   useEffect(() => {
-    // Не зберігаємо catalogTextSearch, якщо користувач активно вводить дані
-    if (userInputRef.current) {
-      return;
-    }
-    
-    // Використовуємо debounce для збереження
+    // Зберігаємо catalogTextSearch з debounce; localStorage-запис безпечний
+    // під час вводу, тому userInputRef тут не перевіряємо
     const timeoutId = setTimeout(() => {
-      if (!userInputRef.current) {
-        localStorage.setItem('catalogTextSearch', catalogTextSearch);
-      }
+      localStorage.setItem('catalogTextSearch', catalogTextSearch);
     }, 500);
     
     return () => clearTimeout(timeoutId);
