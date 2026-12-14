@@ -2012,7 +2012,25 @@ function XmlExportConfigPage() {
                   )}
                 </Typography>
 
-                {mapping.allowedSources !== undefined && mapping.allowedSources.length === 1 ? (
+                {fromTemplateId && mapping.lockSources !== false ? (
+                  // Джерела зафіксовані шаблоном — показуємо лише обрані, без вибору
+                  <Box sx={{ mb: 2, display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+                    {(mapping.sourceFields || []).map((sourceField) => (
+                      <Chip
+                        key={sourceField}
+                        label={FIELD_OPTIONS.find(opt => opt.value === sourceField)?.label || sourceField}
+                        size="small"
+                        color="primary"
+                        sx={{ justifyContent: 'flex-start' }}
+                      />
+                    ))}
+                    {(mapping.sourceFields || []).length === 0 && (
+                      <Typography variant="body2" color="warning.main">
+                        Джерело не задано в шаблоні
+                      </Typography>
+                    )}
+                  </Box>
+                ) : mapping.allowedSources !== undefined && mapping.allowedSources.length === 1 ? (
                   <Box sx={{ mb: 2 }}>
                     <Chip
                       label={FIELD_OPTIONS.find(opt => opt.value === mapping.allowedSources![0])?.label}

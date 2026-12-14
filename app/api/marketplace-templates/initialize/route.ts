@@ -127,28 +127,23 @@ export async function POST() {
       updatedAt: now
     };
 
-    const result = await db.collection('marketplaceTemplates').findOneAndUpdate(
-      { id: 'avtopro' },
-      {
-        $set: {
-          name: avtoproTemplate.name,
-          description: avtoproTemplate.description,
-          rootElement: avtoproTemplate.rootElement,
-          itemElement: avtoproTemplate.itemElement,
-          fieldMappings: avtoproTemplate.fieldMappings,
-          xmlFields: avtoproTemplate.xmlFields,
-          updatedAt: now
-        },
-        $setOnInsert: {
-          id: 'avtopro',
-          createdAt: now
-        }
-      },
-      { upsert: true, returnDocument: 'after' }
-    );
+    // Створюємо шаблон лише якщо його ще немає — не перезаписуємо редагування користувача
+    const existing = await db.collection('marketplaceTemplates').findOne({ id: 'avtopro' });
 
-    const saved = result;
-    console.log('Avtopro.ua template upserted successfully:', saved?._id);
+    if (existing) {
+      const serializedTemplate = { ...existing, _id: existing._id.toString() };
+      return NextResponse.json({
+        success: true,
+        template: serializedTemplate,
+        message: 'Template already exists'
+      });
+    }
+
+    const result = await db.collection('marketplaceTemplates').insertOne(avtoproTemplate);
+
+    const createdTemplate = await db.collection('marketplaceTemplates').findOne({ _id: result.insertedId });
+    const saved = createdTemplate;
+    console.log('Avtopro.ua template created successfully:', saved?._id);
 
     const serializedTemplate = saved
       ? { ...saved, _id: saved._id.toString() }
