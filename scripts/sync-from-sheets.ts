@@ -13,10 +13,38 @@ const logger = createLogger({
 });
 
 const { MONGODB_URI, SHEETS_URL_PARTS, SHEETS_URL_CARS, SHEETS_URL_UARU } = process.env;
+const SCHEDULED_SYNC = process.env.SCHEDULED_SYNC === 'true';
 
 if (!MONGODB_URI || !SHEETS_URL_PARTS || !SHEETS_URL_CARS) {
   logger.error('Missing environment variables: MONGODB_URI, SHEETS_URL_PARTS, SHEETS_URL_CARS are required.');
   process.exit(1);
+}
+
+// Визначає слот планової синхронізації за київським часом.
+// Ранковий слот: 09:00-12:59, вечірній: 21:00-01:59 (00:00-01:59 відносяться до вчорашнього дня).
+function getKyivSlot(now: Date): { key: string; slot: 'morning' | 'evening' } | null {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Kiev',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now).reduce<Record<string, string>>((acc, p) => {
+    acc[p.type] = p.value;
+    return acc;
+  }, {});
+
+  const hour = parseInt(parts.hour, 10);
+  let slot: 'morning' | 'evening' | null = null;
+  let dayShift = 0;
+  if (hour >= 9 && hour <= 12) {
+    slot = 'morning';
+  } else if (hour >= 21 || hour <= 1) {
+    slot = 'evening';
+    if (hour <= 1) dayShift = -1;
+  }
+  if (!slot) return null;
+
+  const day = new Date(Date.UTC(+parts.year, +parts.month - 1, +parts.day) + dayShift * 86400000);
+  return { key: `${day.toISOString().slice(0, 10)}:${slot}`, slot };
 }
 
 // --- Універсальні функції ---
@@ -331,9 +359,26 @@ const carsArrayFields: (keyof Car)[] = ['images'];
 
 async function main() {
   const client = new MongoClient(MONGODB_URI!);
+  let slotKey: string | null = null;
   try {
     await client.connect();
     logger.info('Connected to MongoDB.');
+
+    if (SCHEDULED_SYNC) {
+      const slot = getKyivSlot(new Date());
+      if (!slot) {
+        logger.info('Поза вікнами планової синхронізації — пропускаю.');
+        return;
+      }
+      const existing = await client.db('parts-catalog').collection('scheduledSyncs').findOne({ key: slot.key });
+      if (existing) {
+        logger.info(`Слот ${slot.key} вже синхронізовано (${existing.ranAt}). Пропускаю.`);
+        return;
+      }
+      slotKey = slot.key;
+      logger.info(`Планова синхронізація для слота ${slot.key}.`);
+    }
+
     // --- Оновлення перекладів з Google Sheets ---
     await updateTranslationsFromSheet(client, SHEETS_URL_UARU!);
     // --- Підвантаження перекладів з бази ---
@@ -369,6 +414,15 @@ async function main() {
         return car;
     });
     await syncCollection(client, 'cars', carsDataProcessed, 'donorNumber');
+
+    if (slotKey) {
+      await client.db('parts-catalog').collection('scheduledSyncs').updateOne(
+        { key: slotKey },
+        { $set: { key: slotKey, ranAt: new Date() } },
+        { upsert: true }
+      );
+      logger.info(`Слот ${slotKey} позначено як синхронізований.`);
+    }
 
     logger.info('Sync completed successfully.');
     } catch (error) {

@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.17.052",
+  "version": "2.17.053",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
@@ -48,7 +48,6 @@
     "@tanstack/react-virtual": "^3.14.19",
     "@types/dotenv": "^6.1.1",
     "@types/jsonwebtoken": "^9.0.10",
-    "@types/mongodb": "^4.0.7",
     "@types/papaparse": "^5.5.2",
     "@types/react-datepicker": "^6.2.0",
     "@types/react-window": "^1.8.8",
@@ -79,7 +78,7 @@
     "jsdom": "^27.4.0",
     "jsonwebtoken": "^9.0.3",
     "jspdf": "^4.2.0",
-    "mongodb": "7.1.0",
+    "mongodb": "7.10.0",
     "mongoose": "^9.2.4",
     "next": "^16.4.0",
     "next-cloudinary": "^7.0.0",
@@ -157,7 +156,7 @@
     "brace-expansion": "^5.0.8",
     "sharp": ">=0.35.5",
     "deepmerge-ts": ">=8.0.0",
-    "mongodb": "7.1.0",
+    "mongodb": "7.10.0",
     "braces": ">=3.0.3",
     "source-map-js": ">=1.2.2",
     "picomatch": "^4.0.7",

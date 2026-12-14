@@ -3,29 +3,59 @@ name: Sync Google Sheets to MongoDB
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 6-23/3 * * *'
-      timezone: 'Europe/Kiev' # Кожні 3 години з 6:00 до 23:00 за київським часом (не виконується з 00:00 до 06:00)
+    # Цільовий київський час (Europe/Kiev): 09:00 і 21:00 цілий рік.
+    # GitHub cron працює лише в UTC, а UTC-зсув Києва змінюється (взимку UTC+2, влітку UTC+3),
+    # тому запускаємо щогодини у всіх UTC-годинах, які можуть відповідати
+    # київським вікнам 09:00-12:59 та 21:00-01:59. Точну перевірку слота
+    # і дедуплікацію виконує sync-from-sheets.ts.
+    - cron: '0 6-10,18-23 * * *'
+
+concurrency:
+  group: sync-sheets
+  cancel-in-progress: false
 
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
+      - name: Check Kyiv time window
+        id: timecheck
+        if: github.event_name == 'schedule'
+        run: |
+          HOUR=$(TZ=Europe/Kiev date +%H)
+          HOUR=${HOUR#0}
+          echo "Kyiv time: $(TZ=Europe/Kiev date '+%Y-%m-%d %H:%M %Z')"
+          case "$HOUR" in
+            9|10|11|12|21|22|23|0|1)
+              echo "scheduled=true" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "scheduled=false" >> "$GITHUB_OUTPUT"
+              echo "Outside Kyiv sync windows (09-12, 21-01) — skipping."
+              ;;
+          esac
+
       - name: Checkout code
+        if: github.event_name != 'schedule' || steps.timecheck.outputs.scheduled == 'true'
         uses: actions/checkout@v5
 
       - name: Setup Node.js
+        if: github.event_name != 'schedule' || steps.timecheck.outputs.scheduled == 'true'
         uses: actions/setup-node@v5
         with:
           node-version: '24'
           cache: 'npm'
 
       - name: Install dependencies
+        if: github.event_name != 'schedule' || steps.timecheck.outputs.scheduled == 'true'
         run: npm install --no-audit
 
       - name: Run sync script
+        if: github.event_name != 'schedule' || steps.timecheck.outputs.scheduled == 'true'
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           SHEETS_URL_PARTS: ${{ secrets.SHEETS_URL_PARTS }}
           SHEETS_URL_CARS: ${{ secrets.SHEETS_URL_CARS }}
           SHEETS_URL_UARU: ${{ secrets.SHEETS_URL_UARU }}
+          SCHEDULED_SYNC: ${{ steps.timecheck.outputs.scheduled }}
         run: npx ts-node scripts/sync-from-sheets.ts
