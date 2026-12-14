@@ -74,13 +74,22 @@ export async function storeXmlFile(
 ): Promise<StoredXmlFile> {
   const pathname = getBlobPathname(configId, configName);
 
+  // Переконуємося, що XML має декларацію на початку
+  let finalXmlContent = xmlContent;
+  if (typeof xmlContent === 'string') {
+    const trimmed = xmlContent.trimStart();
+    if (!trimmed.startsWith('<?xml')) {
+      finalXmlContent = '<?xml version="1.0" encoding="UTF-8"?>\n' + xmlContent;
+    }
+  }
+
   const fullMetadata: BlobMetadata = {
     configId,
     configName,
     generatedAt: Date.now(),
     dataVersion: metadata.dataVersion || '',
     totalItems: metadata.totalItems || 0,
-    size: typeof xmlContent === 'string' ? Buffer.byteLength(xmlContent) : 0,
+    size: typeof finalXmlContent === 'string' ? Buffer.byteLength(finalXmlContent) : 0,
     onlyInStock: metadata.onlyInStock || false,
     skipZeroPrice: metadata.skipZeroPrice || false,
     skipUnpricedOeDuplicates: metadata.skipUnpricedOeDuplicates || false,
@@ -103,7 +112,7 @@ export async function storeXmlFile(
     }
 
     // Зберігаємо новий файл з налаштуваннями кешування
-    const blob = await put(pathname, xmlContent, {
+    const blob = await put(pathname, finalXmlContent, {
       access: 'public',
       addRandomSuffix: false,
       metadata: fullMetadata as Record<string, any>,

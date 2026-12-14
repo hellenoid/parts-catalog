@@ -339,6 +339,13 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
       if (blobResponse.ok) {
         const xmlContent = await blobResponse.text();
 
+        // Переконуємося, що XML має декларацію на початку
+        const trimmed = xmlContent.trimStart();
+        let finalXmlContent = xmlContent;
+        if (!trimmed.startsWith('<?xml')) {
+          finalXmlContent = '<?xml version="1.0" encoding="UTF-8"?>\n' + xmlContent;
+        }
+
         const transliterate = (text: string): string => {
           const ukToEn: Record<string, string> = {
             'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'ґ': 'g',
@@ -379,12 +386,12 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
             status: 200,
             headers: {
               ...headers,
-              'Content-Length': String(Buffer.byteLength(xmlContent)),
+              'Content-Length': String(Buffer.byteLength(finalXmlContent)),
             },
           });
         }
 
-        return new NextResponse(xmlContent, { headers });
+        return new NextResponse(finalXmlContent, { headers });
       } else {
         console.error(`[public-feed] Failed to fetch from Blob URL: ${blobResult.url}, status: ${blobResponse.status}`);
       }
