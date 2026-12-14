@@ -231,10 +231,13 @@ const CategoriesPage = () => {
     groupId: ''
   });
 
+  // Чи були дані вже завантажені (для тихого оновлення без спінера)
+  const dataLoadedRef = useRef(false);
+
   // Завантаження даних
-  const fetchSubgroups = async (pageNum = 1, reset = false) => {
+  const fetchSubgroups = async (pageNum = 1, reset = false, silent = false) => {
     if (reset) {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setPage(1);
       setHasMore(true);
     } else {
@@ -263,6 +266,7 @@ const CategoriesPage = () => {
       
       setTotalCount(data.totalCount || 0);
       setHasMore((data.subgroups || []).length === 1000);
+      dataLoadedRef.current = true;
     } catch (error) {
       setSnackbar({ open: true, message: 'Помилка завантаження даних', severity: 'error' });
     } finally {
@@ -308,7 +312,8 @@ const CategoriesPage = () => {
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        fetchSubgroups(1, true);
+        // Тихе оновлення: не показуємо спінер, якщо дані вже на екрані
+        fetchSubgroups(1, true, dataLoadedRef.current);
         fetchGroups();
       }
     };

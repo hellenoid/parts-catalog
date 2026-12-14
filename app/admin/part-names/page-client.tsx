@@ -443,9 +443,12 @@ const PartNamesPage = () => {
     }
   }, []);
 
+  // Чи були дані вже завантажені (для тихого оновлення без спінера)
+  const dataLoadedRef = useRef(false);
+
   // Оптимізоване завантаження даних з useCallback
-  const fetchPartNames = useCallback(async () => {
-    setLoading(true);
+  const fetchPartNames = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     
     try {
       const params = new URLSearchParams();
@@ -464,6 +467,7 @@ const PartNamesPage = () => {
       const data = await response.json();
       setPartNames(data.names || []);
       setTotalCount(data.totalCount || 0);
+      dataLoadedRef.current = true;
     } catch (error) {
       console.error('Error fetching part names:', error);
       showNotification('Помилка завантаження даних', 'error');
@@ -580,7 +584,7 @@ const PartNamesPage = () => {
         fetchGroups(1, true);
         fetchSubgroups(1, true);
         fetchComponents();
-        fetchPartNames();
+        fetchPartNames(dataLoadedRef.current);
       }
     };
     const handleVisibilityChange = () => {
@@ -601,7 +605,8 @@ const PartNamesPage = () => {
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        fetchPartNames();
+        // Тихе оновлення: не показуємо спінер, якщо дані вже на екрані
+        fetchPartNames(dataLoadedRef.current);
         fetchGroups(1, true);
         fetchSubgroups(1, true);
         fetchComponents();

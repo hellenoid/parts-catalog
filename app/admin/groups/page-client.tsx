@@ -188,10 +188,13 @@ const GroupsPage = () => {
     descriptionHTML: ''
   });
 
+  // Чи були дані вже завантажені (для тихого оновлення без спінера)
+  const dataLoadedRef = useRef(false);
+
   // Завантаження даних
-  const fetchGroups = async (pageNum = 1, reset = false) => {
+  const fetchGroups = async (pageNum = 1, reset = false, silent = false) => {
     if (reset) {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setPage(1);
       setHasMore(true);
     } else {
@@ -219,6 +222,7 @@ const GroupsPage = () => {
       
       setTotalCount(data.totalCount || 0);
       setHasMore((data.groups || []).length === 1000);
+      dataLoadedRef.current = true;
     } catch (error) {
       console.error('Error fetching groups:', error);
       showNotification('Помилка завантаження даних', 'error');
@@ -249,7 +253,8 @@ const GroupsPage = () => {
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        fetchGroups(1, true);
+        // Тихе оновлення: не показуємо спінер, якщо дані вже на екрані
+        fetchGroups(1, true, dataLoadedRef.current);
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);

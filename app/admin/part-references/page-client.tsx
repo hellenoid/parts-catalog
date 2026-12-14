@@ -562,9 +562,12 @@ const PartReferencesPage = () => {
     setImageModalOpen(true);
   };
 
+  // Чи були дані вже завантажені (для тихого оновлення без спінера)
+  const dataLoadedRef = useRef(false);
+
   // Завантаження даних з підтримкою пагінації
-  const fetchPartReferences = async (page: number = 0, append: boolean = false) => {
-    if (!append) {
+  const fetchPartReferences = async (page: number = 0, append: boolean = false, silent: boolean = false) => {
+    if (!append && !silent) {
       setLoading(true);
     }
     
@@ -609,9 +612,13 @@ const PartReferencesPage = () => {
       
       setTotalCount(data.totalCount || 0);
       setHasLoadedOnce(true);
+      dataLoadedRef.current = true;
       
       // Очищаємо вибрані запчастини при завантаженні нових даних
-      setSelectedPartIds(new Set());
+      // (тихе оновлення при поверненні на вкладку вибір не скидає)
+      if (!silent) {
+        setSelectedPartIds(new Set());
+      }
       
     } catch (error) {
       console.error('Error fetching part references:', error);
@@ -1733,7 +1740,8 @@ const PartReferencesPage = () => {
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        fetchPartReferences();
+        // Тихе оновлення: не показуємо спінер, якщо дані вже на екрані
+        fetchPartReferences(0, false, dataLoadedRef.current);
         fetchSubgroups();
         fetchGroups();
       }
