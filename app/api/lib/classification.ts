@@ -498,17 +498,18 @@ export async function assertPartNameUnique(
   values: Record<string, any>,
   excludeId?: string | Types.ObjectId | null
 ) {
-  const names = getNameValues(values);
+  // Унікальність вимагаємо лише для основних назв (nameUA/nameRU).
+  // Альтернативні назви — це аліаси для пошуку та можуть legitimately
+  // повторюватись між різними записами (напр. спільні для лівої/правої версії).
+  const nameFields = ['nameUA', 'nameRU'] as const;
+  const names = nameFields
+    .map((field) => String(values[field] || '').trim())
+    .filter(Boolean);
   if (names.length === 0) return { ok: true as const };
 
   const filter: Record<string, any> = {
     $or: names.map((name) => ({
-      $or: [
-        { nameUA: name },
-        { nameRU: name },
-        { alternativeNameUA: name },
-        { alternativeNameRU: name }
-      ]
+      $or: nameFields.map((field) => ({ [field]: name }))
     }))
   };
 
@@ -534,9 +535,29 @@ export async function assertPartNameUnique(
 
   const existing = await PartNameDirectory.findOne(filter).select('nameUA nameRU alternativeNameUA alternativeNameRU componentId component').lean();
   if (existing) {
+    // Знаходимо точне співпадіння, щоб у помилці було видно, яке поле дублюється
+    let matchedValue = '';
+    let matchedNewField = '';
+    let matchedExistingField = '';
+    for (const name of names) {
+      for (const field of nameFields) {
+        if (String((existing as Record<string, unknown>)[field] || '').trim() === name) {
+          matchedValue = name;
+          matchedNewField = nameFields.find((f) => String(values[f] || '').trim() === name) || '';
+          matchedExistingField = field;
+          break;
+        }
+      }
+      if (matchedValue) break;
+    }
+
+    const existingLabel = existing.nameUA || existing.nameRU || existing.alternativeNameUA || existing.alternativeNameRU;
+    const detail = matchedValue
+      ? ` Значення "${matchedValue}" збігається: нове поле ${matchedNewField} ↔ наявне поле ${matchedExistingField} у запису "${existingLabel}".`
+      : ` Наявний запис: "${existingLabel}".`;
     return {
       ok: false as const,
-      error: `Назва вже використовується в цьому ж рівні класифікації: ${existing.nameUA || existing.nameRU || existing.alternativeNameUA || existing.alternativeNameRU}`
+      error: `Назва вже використовується в цьому ж рівні класифікації: ${existingLabel}.${detail}`
     };
   }
 
