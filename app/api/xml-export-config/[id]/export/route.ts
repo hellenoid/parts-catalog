@@ -52,14 +52,6 @@ export async function GET(
 
     const xmlContent = await blobResponse.text();
 
-    // Переконуємося, що XML має декларацію на початку
-    let contentToCheck = xmlContent.replace(/^﻿/, '');
-    contentToCheck = contentToCheck.trimStart();
-    let finalXmlContent = xmlContent;
-    if (!contentToCheck.startsWith('<?xml')) {
-      finalXmlContent = '<?xml version="1.0" encoding="UTF-8"?>\n' + xmlContent;
-    }
-
     // Транслітерація українських літер для імені файлу
     const transliterate = (text: string): string => {
       const ukToEn: Record<string, string> = {
@@ -87,7 +79,7 @@ export async function GET(
       .trim();
     const fileName = `${safeName}.xml`;
 
-    return new NextResponse(finalXmlContent, {
+    return new NextResponse(xmlContent, {
       headers: {
         'Content-Type': 'application/xml; charset=utf-8',
         'Content-Disposition': `attachment; filename="${fileName}"`,
