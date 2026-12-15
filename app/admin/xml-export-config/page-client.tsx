@@ -304,6 +304,7 @@ function XmlExportConfigPage() {
   const [openSaveWarningDialog, setOpenSaveWarningDialog] = useState(false);
   const [saveWarningMessage, setSaveWarningMessage] = useState('');
   const [pendingSaveAction, setPendingSaveAction] = useState<(() => void) | null>(null);
+  const savingRef = useRef(false);
 
   useEffect(() => {
     fetchConfigs();
@@ -630,6 +631,8 @@ function XmlExportConfigPage() {
   };
 
   const executeSaveConfig = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       const configData: XmlExportConfig = {
@@ -674,7 +677,9 @@ function XmlExportConfigPage() {
           const data = await response.json();
           showNotification('Конфігурація створена', 'success');
           // Додаємо нову конфігурацію до локального стану
-          setConfigs(prevConfigs => [{ ...configData, _id: data.id }, ...prevConfigs]);
+          const newId = data?._id || data?.config?._id;
+          const now = new Date().toISOString();
+          setConfigs(prevConfigs => [{ ...configData, _id: newId, createdAt: now, updatedAt: now }, ...prevConfigs]);
         } else {
           showNotification('Помилка створення конфігурації', 'error');
         }
@@ -683,6 +688,7 @@ function XmlExportConfigPage() {
     } catch (error) {
       showNotification('Помилка збереження конфігурації', 'error');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };

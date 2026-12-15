@@ -4,7 +4,7 @@ import { ObjectId } from 'mongodb';
 import { Readable } from 'stream';
 import { generateXmlStream } from '../lib/xml-stream-generator';
 import { storeXmlFile, hasValidXmlFile, cleanupOldFiles } from '../lib/blob-storage';
-import { buildCacheKey } from '../lib/xml-export-generator';
+import { buildCacheKey, cleanupUnusedXmlData } from '../lib/xml-export-generator';
 
 export const maxDuration = 60; // 60 секунд для Pro плану (максимум дозволений Vercel)
 export const runtime = 'nodejs';
@@ -67,6 +67,14 @@ export async function GET(req: Request) {
       console.log(`[xml-feed-gen] Cleaned up ${cleanedUp} old files`);
     } catch (error) {
       console.log('[xml-feed-gen] Blob Storage cleanup skipped (not configured)');
+    }
+
+    // Чищення невикористовуваних XML-даних (прострочені кеші, старі джоби)
+    try {
+      const cleanupResult = await cleanupUnusedXmlData(db);
+      console.log(`[xml-feed-gen] Unused data cleanup: ${JSON.stringify(cleanupResult)}`);
+    } catch (error) {
+      console.error('[xml-feed-gen] Unused data cleanup failed:', error);
     }
 
     let configsToProcess;
@@ -210,6 +218,7 @@ export async function GET(req: Request) {
               { key: cacheKey },
               {
                 $set: {
+                  configId: configIdStr,
                   xml: xmlContent,
                   generatedAt: Date.now(),
                   bytes: stored.size,

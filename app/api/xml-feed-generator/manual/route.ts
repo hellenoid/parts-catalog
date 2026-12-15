@@ -7,7 +7,7 @@ import { createWriteStream, promises as fs } from 'fs';
 import { pipeline } from 'stream/promises';
 import { generateXmlStream } from '../../lib/xml-stream-generator';
 import { storeXmlFile, cleanupOldFiles } from '../../lib/blob-storage';
-import { buildCacheKey } from '../../lib/xml-export-generator';
+import { buildCacheKey, cleanupUnusedXmlData } from '../../lib/xml-export-generator';
 
 export const maxDuration = 300; // 5 хвилин для Hobby плану
 export const runtime = 'nodejs';
@@ -62,6 +62,14 @@ export async function POST(req: Request) {
       console.log(`[xml-feed-gen-manual] Cleaned up ${cleanedUp} old files`);
     } catch (error) {
       console.log('[xml-feed-gen-manual] Blob Storage cleanup skipped (not configured)');
+    }
+
+    // Чищення невикористовуваних XML-даних (прострочені кеші, старі джоби)
+    try {
+      const cleanupResult = await cleanupUnusedXmlData(db);
+      console.log(`[xml-feed-gen-manual] Unused data cleanup: ${JSON.stringify(cleanupResult)}`);
+    } catch (error) {
+      console.error('[xml-feed-gen-manual] Unused data cleanup failed:', error);
     }
 
     let configsToProcess;
@@ -378,6 +386,7 @@ async function runGenerationInBackground(
             { key: cacheKey },
             {
               $set: {
+                configId: configIdStr,
                 xml: xmlContent,
                 generatedAt: Date.now(),
                 bytes: stored.size,

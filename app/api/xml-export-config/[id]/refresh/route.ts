@@ -11,6 +11,7 @@ import { storeXmlFile } from '../../../lib/blob-storage';
 import {
   XmlExportAbortedError,
   abortXmlGenerationsForConfig,
+  cleanupUnusedXmlData,
 } from '../../../lib/xml-export-generator';
 
 /** Великі каталоги можуть генеруватися довго — дозволяємо фоновій задачі жити довше. */
@@ -170,6 +171,14 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
 
     const configName = config.name || 'unnamed';
     console.log(`[xml-refresh] Generating XML for config: ${configIdStr} (${configName})`);
+
+    // Чищення невикористовуваних XML-даних під час генерації
+    try {
+      const cleanupResult = await cleanupUnusedXmlData(db);
+      console.log(`[xml-refresh] Unused data cleanup: ${JSON.stringify(cleanupResult)}`);
+    } catch (error) {
+      console.error('[xml-refresh] Unused data cleanup failed:', error);
+    }
 
     await assertJobActive(db, jobId, signal);
 

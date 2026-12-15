@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '../../../lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { invalidateConfigCache } from '../../lib/xml-export-generator';
-import { deleteXmlFile } from '../../lib/blob-storage';
+import { deleteAllXmlFilesForConfig } from '../../lib/blob-storage';
 
 export async function GET(
   req: Request,
@@ -127,6 +127,15 @@ export async function DELETE(
     const jobsResult = await db.collection('xmlExportJobs').deleteMany({ configId: id });
     console.log(`[xml-export-config] Deleted ${jobsResult.deletedCount} jobs for config ${id}`);
 
+    // Інвалідуємо кеш (memory + MongoDB/disk cache + blob за поточною назвою)
+    // Поки конфігурація ще існує в БД — invalidateConfigCache шукає її за id
+    try {
+      await invalidateConfigCache(id);
+      console.log(`[xml-export-config] Cache invalidated for config ${id}`);
+    } catch (error) {
+      console.warn(`[xml-export-config] Failed to invalidate cache for config ${id}:`, error);
+    }
+
     // Видаляємо кеш для цієї конфігурації
     try {
       await db.collection('xmlExportCache').deleteMany({ configId: id });
@@ -135,12 +144,12 @@ export async function DELETE(
       console.warn(`[xml-export-config] Failed to delete cache for config ${id}:`, error);
     }
 
-    // Видаляємо файл з Blob Storage
+    // Видаляємо всі файли з Blob Storage (включно зі старими назвами конфіга)
     try {
-      await deleteXmlFile(id, configName);
-      console.log(`[xml-export-config] Deleted Blob Storage file for config ${id}`);
+      const deletedFiles = await deleteAllXmlFilesForConfig(id);
+      console.log(`[xml-export-config] Deleted ${deletedFiles} Blob Storage files for config ${id}`);
     } catch (error) {
-      console.warn(`[xml-export-config] Failed to delete Blob Storage file for config ${id}:`, error);
+      console.warn(`[xml-export-config] Failed to delete Blob Storage files for config ${id}:`, error);
     }
 
     // Видаляємо саму конфігурацію

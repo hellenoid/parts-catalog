@@ -221,6 +221,33 @@ export async function deleteXmlFile(configId: string, configName: string): Promi
 }
 
 /**
+ * Видаляє всі XML файли конфігурації з Blob Storage,
+ * включно з файлами, створеними під старими назвами конфіга
+ */
+export async function deleteAllXmlFilesForConfig(configId: string): Promise<number> {
+  const prefix = `${BLOB_PREFIX}${configId}-`;
+  try {
+    const blobs = await list({ prefix });
+    let deleted = 0;
+    for (const blob of blobs.blobs) {
+      await del(blob.pathname);
+      deleted++;
+      console.log(`[blob-store] Deleted config file: ${blob.pathname}`);
+    }
+    console.log(`[blob-store] Deleted ${deleted} files for config ${configId}`);
+    return deleted;
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    if (errorMessage.includes('No token found') || errorMessage.includes('BLOB_READ_WRITE_TOKEN')) {
+      console.log('[blob-store] Blob Storage not configured, skipping delete');
+      return 0;
+    }
+    console.error('[blob-store] Error deleting config files:', error);
+    return 0;
+  }
+}
+
+/**
  * Очищає застарілі файли старші за TTL
  */
 export async function cleanupOldFiles(): Promise<number> {

@@ -1163,6 +1163,103 @@ export async function invalidateConfigCache(configId: string) {
   }
 }
 
+/**
+ * Чищення невикористовуваних XML-даних:
+ * - xmlExportCache: записи старші 1 год (TTL читання 15 хв) + записи видалених конфігурацій
+ * - oePartsCache: застарілі версії OE даних
+ * - xmlExportJobs: завершені джоби старші 7 днів + завислі queued/running джоби
+ * - disk-кеш (development): файли старші 1 год
+ */
+export async function cleanupUnusedXmlData(db: Db): Promise<{
+  xmlExportCache: number;
+  xmlExportJobs: number;
+  oePartsCache: number;
+}> {
+  const now = Date.now();
+  const result = { xmlExportCache: 0, xmlExportJobs: 0, oePartsCache: 0 };
+
+  // 1. xmlExportCache: TTL читання 15 хв, все старше 1 год — мертві дані
+  const cacheCutoff = now - 60 * 60 * 1000;
+  const expiredCache = await db
+    .collection('xmlExportCache')
+    .deleteMany({ generatedAt: { $lt: cacheCutoff } });
+  result.xmlExportCache += expiredCache.deletedCount || 0;
+
+  // Записи з configId видалених конфігурацій (документи без configId не чіпаємо —
+  // вони ще можуть бути свіжим кешем від generateXmlExport)
+  const existingConfigIds = (
+    await db
+      .collection('xmlExportConfigs')
+      .find({}, { projection: { _id: 1 } })
+      .toArray()
+  ).map((c) => String(c._id));
+
+  const orphanCache = await db.collection('xmlExportCache').deleteMany({
+    configId: { $exists: true, $nin: existingConfigIds },
+  });
+  result.xmlExportCache += orphanCache.deletedCount || 0;
+
+  // 2. oePartsCache: старі версії OE даних (TTL 24 год)
+  const oeCutoff = now - OE_CACHE_TTL_MS;
+  const oldOe = await db
+    .collection('oePartsCache')
+    .deleteMany({ cachedAt: { $lt: oeCutoff } });
+  result.oePartsCache = oldOe.deletedCount || 0;
+
+  // 3. xmlExportJobs: завершені джоби старші 7 днів
+  const jobsCutoff = new Date(now - 7 * 24 * 60 * 60 * 1000);
+  const oldJobs = await db.collection('xmlExportJobs').deleteMany({
+    status: { $in: ['done', 'error', 'cancelled'] },
+    finishedAt: { $lt: jobsCutoff },
+  });
+  result.xmlExportJobs += oldJobs.deletedCount || 0;
+
+  // Завислі queued/running джоби (старші 3 год без оновлень) — бллокують нові генерації
+  const staleCutoff = new Date(now - 3 * 60 * 60 * 1000);
+  const staleJobs = await db.collection('xmlExportJobs').updateMany(
+    {
+      status: { $in: ['queued', 'running'] },
+      updatedAt: { $lt: staleCutoff },
+    },
+    {
+      $set: {
+        status: 'error',
+        error: 'Job auto-cleaned: stale (no updates for 3+ hours)',
+        finishedAt: new Date(),
+        updatedAt: new Date(),
+      },
+    }
+  );
+  result.xmlExportJobs += staleJobs.modifiedCount || 0;
+
+  // 4. Disk-кеш (тільки development): TTL читання 15 хв
+  if (USE_DISK_CACHE) {
+    try {
+      await ensureCacheDir();
+      const files = await fs.readdir(CACHE_DIR);
+      let diskDeleted = 0;
+      for (const file of files) {
+        const filePath = path.join(CACHE_DIR, file);
+        const stat = await fs.stat(filePath).catch(() => null);
+        if (stat && now - stat.mtimeMs > cacheCutoff) {
+          await fs.unlink(filePath).catch(() => undefined);
+          diskDeleted++;
+        }
+      }
+      if (diskDeleted > 0) {
+        console.log(`[cleanup] Disk cache: deleted ${diskDeleted} old files`);
+      }
+    } catch {
+      // ігноруємо — development-only шлях
+    }
+  }
+
+  console.log(
+    `[cleanup] xmlExportCache: -${result.xmlExportCache}, xmlExportJobs: -${result.xmlExportJobs}, oePartsCache: -${result.oePartsCache}`
+  );
+  return result;
+}
+
 function buildXmlFromParts(
   parts: any[],
   fieldMappings: FieldMapping[],

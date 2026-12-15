@@ -9,6 +9,7 @@ import { Readable } from 'stream';
 import { createWriteStream, promises as fs } from 'fs';
 import { pipeline } from 'stream/promises';
 import { generateXmlStream } from '../app/api/lib/xml-stream-generator';
+import { cleanupUnusedXmlData } from '../app/api/lib/xml-export-generator';
 import { storeXmlFile, hasValidXmlFile, cleanupOldFiles } from '../app/api/lib/blob-storage';
 
 /**
@@ -320,6 +321,14 @@ async function main() {
       console.log(`[github-actions] Cleaned up ${cleanedUp} old files`);
     } catch (error) {
       console.log('[github-actions] Blob Storage cleanup skipped (not configured)');
+    }
+
+    // Cleanup unused data in MongoDB (expired caches, orphaned jobs)
+    try {
+      const cleanupResult = await cleanupUnusedXmlData(db);
+      console.log(`[github-actions] Unused data cleanup: ${JSON.stringify(cleanupResult)}`);
+    } catch (error) {
+      console.error('[github-actions] Unused data cleanup failed:', error);
     }
 
     let configsToProcess;
