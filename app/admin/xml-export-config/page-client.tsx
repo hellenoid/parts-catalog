@@ -1158,7 +1158,7 @@ function XmlExportConfigPage() {
     setCurrentConfigId(targetConfigId);
     setLinkName('');
     setLinkDescription('');
-    setLinkCustomBaseUrl('');
+    setLinkCustomBaseUrl(typeof window !== 'undefined' ? window.location.origin : '');
     setOpenCreateLinkDialog(true);
   };
 
