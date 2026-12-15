@@ -53,9 +53,10 @@ export async function GET(
     const xmlContent = await blobResponse.text();
 
     // Переконуємося, що XML має декларацію на початку
-    const trimmed = xmlContent.trimStart();
+    let contentToCheck = xmlContent.replace(/^﻿/, '');
+    contentToCheck = contentToCheck.trimStart();
     let finalXmlContent = xmlContent;
-    if (!trimmed.startsWith('<?xml')) {
+    if (!contentToCheck.startsWith('<?xml')) {
       finalXmlContent = '<?xml version="1.0" encoding="UTF-8"?>\n' + xmlContent;
     }
 

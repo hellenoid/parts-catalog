@@ -77,8 +77,10 @@ export async function storeXmlFile(
   // Переконуємося, що XML має декларацію на початку
   let finalXmlContent = xmlContent;
   if (typeof xmlContent === 'string') {
-    const trimmed = xmlContent.trimStart();
-    if (!trimmed.startsWith('<?xml')) {
+    // Видаляємо BOM якщо є
+    let contentToCheck = xmlContent.replace(/^﻿/, '');
+    contentToCheck = contentToCheck.trimStart();
+    if (!contentToCheck.startsWith('<?xml')) {
       finalXmlContent = '<?xml version="1.0" encoding="UTF-8"?>\n' + xmlContent;
     }
   }
