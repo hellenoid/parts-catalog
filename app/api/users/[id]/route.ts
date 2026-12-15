@@ -4,6 +4,9 @@ import { connectToDatabase } from '../../lib/mongodb';
 import User from '../../models/User';
 import { verifyToken } from '../../lib/auth';
 import bcrypt from 'bcryptjs';
+import { getRolesFromPayload, hasAnyRole, getUserRoles } from '@/lib/user-roles';
+
+const ADMIN_ROLES = ['superadmin', 'super-admin', 'admin'];
 
 export async function PUT(request: Request) {
   try {
@@ -14,12 +17,12 @@ export async function PUT(request: Request) {
     }
 
     const decoded = await verifyToken(token);
-    if (!decoded || !['superadmin', 'admin'].includes(decoded.role as string)) {
+    if (!decoded || !hasAnyRole(getRolesFromPayload(decoded), ADMIN_ROLES)) {
       return NextResponse.json({ error: 'Доступ заборонено' }, { status: 403 });
     }
 
     const body = await request.json();
-    const { name, email, phone, password, role, permissions, salaryUSD } = body;
+    const { name, email, phone, password, roles, permissions, salaryUSD } = body;
 
     if (!name || !phone) {
       return NextResponse.json({ error: 'Обовʼязкові поля: імʼя, телефон' }, { status: 400 });
@@ -71,7 +74,7 @@ export async function PUT(request: Request) {
     const updateData: any = {
       name,
       phone: currentUser.phone, // Використовуємо поточний телефон, не дозволяємо змінювати
-      role: role || 'admin',
+      roles: Array.isArray(roles) ? getUserRoles(roles) : ['admin'],
       // Цілісний об'єкт permissions — надійніше для Mixed toolsAccess
       permissions: mergedPermissions
     };
@@ -174,7 +177,7 @@ export async function PATCH(request: Request) {
     }
 
     const decoded = await verifyToken(token);
-    if (!decoded || !['superadmin', 'admin'].includes(decoded.role as string)) {
+    if (!decoded || !hasAnyRole(getRolesFromPayload(decoded), ADMIN_ROLES)) {
       return NextResponse.json({ error: 'Доступ заборонено' }, { status: 403 });
     }
 
@@ -217,7 +220,7 @@ export async function DELETE(request: Request) {
     }
 
     const decoded = await verifyToken(token);
-    if (!decoded || !['superadmin', 'admin'].includes(decoded.role as string)) {
+    if (!decoded || !hasAnyRole(getRolesFromPayload(decoded), ADMIN_ROLES)) {
       return NextResponse.json({ error: 'Доступ заборонено' }, { status: 403 });
     }
 

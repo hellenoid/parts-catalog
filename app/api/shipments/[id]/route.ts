@@ -4,6 +4,7 @@ import Shipment from '@/app/api/models/Shipment';
 import Sender from '@/app/api/models/Sender';
 import Sale from '@/app/api/models/Sale';
 import User from '@/app/api/models/User';
+import { resolveUserRoles, getRolesFromPayload, hasAnyRole } from '@/lib/user-roles';
 
 // GET - отримати відправлення за ID
 export async function GET(
@@ -31,13 +32,13 @@ export async function GET(
 
     const currentUserId = decoded.userId || decoded._id;
 
-    // Завантажуємо актуальні role/permissions з БД, бо JWT містить застарілий знімок
-    let userRole = decoded.role;
+    // Завантажуємо актуальні roles/permissions з БД, бо JWT містить застарілий знімок
+    let userRoles = getRolesFromPayload(decoded);
     let freshPermissions: any = decoded.permissions;
     try {
-      const dbUser = await User.findById(currentUserId).select('role permissions').lean();
+      const dbUser = await User.findById(currentUserId).select('roles role permissions').lean();
       if (dbUser) {
-        userRole = dbUser.role;
+        userRoles = resolveUserRoles(dbUser);
         freshPermissions = dbUser.permissions;
       }
     } catch (e) {
@@ -76,10 +77,9 @@ export async function GET(
     // доступ до /sales для відправок, прив'язаних до замовлень
     const viewScope = freshPermissions?.shipmentsViewScope;
     const canViewAllShipments =
-      userRole === 'super-admin' ||
-      userRole === 'superadmin' ||
+      hasAnyRole(userRoles, ['super-admin', 'superadmin']) ||
       viewScope === 'all' ||
-      (viewScope == null && userRole === 'admin');
+      (viewScope == null && hasAnyRole(userRoles, ['admin']));
 
     let hasAccess = false;
 

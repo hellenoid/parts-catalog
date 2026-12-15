@@ -22,7 +22,11 @@ import {
   CircularProgress,
   Radio,
   RadioGroup,
-  FormControl
+  FormControl,
+  Select,
+  MenuItem,
+  Checkbox,
+  InputLabel
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -40,6 +44,7 @@ import { TOOL_CATEGORIES, ALL_TOOL_KEYS, ToolKey } from '@/app/lib/tools-permiss
 import { syncShipmentsLegacyFlag } from '@/app/lib/shipments-permissions';
 import { useNotificationContext } from '../contexts/NotificationContext';
 import { formatDate } from '../lib/date-utils';
+import { resolveUserRoles } from '@/lib/user-roles';
 
 type UserRole = string;
 
@@ -57,7 +62,8 @@ interface User {
   name: string;
   email: string;
   phone: string;
-  role: UserRole;
+  roles: string[];
+  role?: string;
   permissions: UserPermissions;
   active: boolean;
   createdAt: string;
@@ -91,7 +97,7 @@ export default function UsersList() {
     email: '',
     phone: '',
     password: '',
-    role: 'admin' as UserRole,
+    roles: ['admin'] as string[],
     permissions: {
       catalog: true,
       catalogEdit: false,
@@ -257,6 +263,64 @@ export default function UsersList() {
     }
   };
 
+  // Об'єднує пресети кількох ролей (для кнопки «Скинути до значень за замовчуванням»)
+  const mergeRolePermissions = (roleNames: string[]): any => {
+    const presets = roleNames.map((name) => updatePermissionsByRole(name));
+    if (presets.length === 0) {
+      return updatePermissionsByRole('');
+    }
+
+    const merged: any = { ...presets[0] };
+
+    // Булеві дозволи — об'єднання (OR) по всіх ролях
+    Object.keys(merged).forEach((key) => {
+      if (typeof merged[key] === 'boolean') {
+        merged[key] = presets.some((p) => p[key] === true);
+      }
+    });
+
+    // toolsAccess: null у будь-якій ролі = доступ до всіх інструментів
+    const accessList = presets.map((p) => p.toolsAccess);
+    if (accessList.some((a) => a === null || a === undefined)) {
+      merged.toolsAccess = null;
+    } else {
+      const mergedAccess: Record<string, boolean> = {};
+      accessList.forEach((a) => {
+        if (a && typeof a === 'object') {
+          Object.entries(a).forEach(([k, v]) => {
+            mergedAccess[k] = mergedAccess[k] === true || v === true;
+          });
+        }
+      });
+      merged.toolsAccess = Object.keys(mergedAccess).length > 0 ? mergedAccess : null;
+    }
+
+    merged.shipmentsViewScope = presets.some((p) => p.shipmentsViewScope === 'all') ? 'all' : 'own';
+
+    return merged;
+  };
+
+  const getRoleDisplayName = (roleName: string): string => {
+    const role = roles.find((r) => r.name === roleName);
+    return role ? role.displayName : roleName;
+  };
+
+  const getRoleChipColor = (roleName: string): 'error' | 'primary' | 'secondary' | 'warning' | 'default' => {
+    switch (roleName) {
+      case 'superadmin':
+      case 'super-admin':
+        return 'error';
+      case 'admin':
+        return 'primary';
+      case 'manager':
+        return 'secondary';
+      case 'owner':
+        return 'warning';
+      default:
+        return 'default';
+    }
+  };
+
   useEffect(() => {
     fetchUsers();
     fetchRoles();
@@ -311,7 +375,7 @@ export default function UsersList() {
       email: user.email ?? '',
       phone: user.phone || '',
       password: '',
-      role: user.role,
+      roles: resolveUserRoles(user),
       permissions: {
         catalog: user.permissions.catalog ?? true,
         catalogEdit: (user.permissions as any).catalogEdit ?? false as any,
@@ -370,7 +434,7 @@ export default function UsersList() {
           email: '',
           phone: '',
           password: '',
-          role: 'admin',
+          roles: ['admin'],
           permissions: {
             catalog: true,
             catalogEdit: false,
@@ -545,7 +609,7 @@ export default function UsersList() {
               email: '',
               phone: '',
               password: '',
-              role: 'admin',
+              roles: ['admin'],
               permissions: {
                 catalog: true,
                 catalogEdit: false,
@@ -620,17 +684,14 @@ export default function UsersList() {
                 </Box>
                                  <Box sx={{ display: 'flex', gap: 1, flexDirection: 'column', alignItems: 'flex-end' }}>
                    <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
-                     <Chip
-                       label={(() => {
-                         const role = roles.find(r => r.name === user.role);
-                         return role ? role.displayName : user.role;
-                       })()}
-                       color={user.role === 'superadmin' ? 'error' : 
-                              user.role === 'admin' ? 'primary' :
-                              user.role === 'manager' ? 'secondary' : 
-                              user.role === 'owner' ? 'warning' : 'default'}
-                       size="small"
-                     />
+                     {resolveUserRoles(user).map((roleName) => (
+                       <Chip
+                         key={roleName}
+                         label={getRoleDisplayName(roleName)}
+                         color={getRoleChipColor(roleName)}
+                         size="small"
+                       />
+                     ))}
                      <Chip
                        label={user.active ? 'Активний' : 'Неактивний'}
                        color={user.active ? 'success' : 'default'}
@@ -684,17 +745,14 @@ export default function UsersList() {
                          {user.email && (
                            <Typography component="span" variant="body2" color="text.secondary">• {user.email}</Typography>
                          )}
-                         <Chip
-                           label={(() => {
-                             const role = roles.find(r => r.name === user.role);
-                             return role ? role.displayName : user.role;
-                           })()}
-                           color={user.role === 'superadmin' ? 'error' : 
-                                  user.role === 'admin' ? 'primary' :
-                                  user.role === 'manager' ? 'secondary' : 
-                                  user.role === 'owner' ? 'warning' : 'default'}
-                           size="small"
-                         />
+                         {resolveUserRoles(user).map((roleName) => (
+                           <Chip
+                             key={roleName}
+                             label={getRoleDisplayName(roleName)}
+                             color={getRoleChipColor(roleName)}
+                             size="small"
+                           />
+                         ))}
                          <Chip
                            label={user.active ? 'Активний' : 'Неактивний'}
                            color={user.active ? 'success' : 'default'}
@@ -793,35 +851,43 @@ export default function UsersList() {
                 ),
               }}
             />
-            <TextField
-              fullWidth
-              select
-              label="Роль"
-              value={formData.role}
-              onChange={(e) => {
-                const newRole = e.target.value as UserRole;
-                const newPermissions = updatePermissionsByRole(newRole);
-                setFormData({ 
-                  ...formData, 
-                  role: newRole,
-                  permissions: newPermissions
-                });
-              }}
-              margin="normal"
-              SelectProps={{
-                native: true,
-              }}
-            >
-              {roles.length === 0 ? (
-                <option value="">Завантаження ролей...</option>
-              ) : (
-                roles.map((role) => (
-                  <option key={role._id} value={role.name}>
-                    {role.displayName}
-                  </option>
-                ))
-              )}
-            </TextField>
+            <FormControl fullWidth margin="normal">
+              <InputLabel>Ролі</InputLabel>
+              <Select
+                multiple
+                value={formData.roles}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setFormData({
+                    ...formData,
+                    roles: typeof value === 'string' ? value.split(',') : value
+                  });
+                }}
+                label="Ролі"
+                renderValue={(selected) => (
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+                    {(selected as string[]).map((roleName) => (
+                      <Chip
+                        key={roleName}
+                        label={getRoleDisplayName(roleName)}
+                        size="small"
+                      />
+                    ))}
+                  </Box>
+                )}
+              >
+                {roles.length === 0 ? (
+                  <MenuItem disabled>Завантаження ролей...</MenuItem>
+                ) : (
+                  roles.map((role) => (
+                    <MenuItem key={role._id} value={role.name}>
+                      <Checkbox checked={formData.roles.includes(role.name)} />
+                      <ListItemText primary={role.displayName} secondary={role.description} />
+                    </MenuItem>
+                  ))
+                )}
+              </Select>
+            </FormControl>
             
             <Divider sx={{ my: 2 }} />
             <Typography variant="h6" sx={{ mb: 2 }}>Дозволи</Typography>
@@ -1269,7 +1335,7 @@ export default function UsersList() {
                 size="small"
                 onClick={() => setFormData({
                   ...formData,
-                  permissions: updatePermissionsByRole(formData.role)
+                  permissions: mergeRolePermissions(formData.roles)
                 })}
               />
             </Box>

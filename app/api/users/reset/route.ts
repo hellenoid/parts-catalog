@@ -3,6 +3,7 @@ import { jwtVerify } from 'jose';
 import { connectToDatabase } from '../../lib/mongodb';
 import User from '../../models/User';
 import bcrypt from 'bcryptjs';
+import { getRolesFromPayload, isSuperadminRole } from '@/lib/user-roles';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
 
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest) {
     const { payload } = await jwtVerify(token, secret);
     
     // Тільки супер-адміни можуть скидати користувачів
-    if (payload.role !== 'superadmin') {
+    if (!isSuperadminRole(getRolesFromPayload(payload))) {
       return NextResponse.json({ error: 'Недостатньо прав' }, { status: 403 });
     }
 
@@ -35,7 +36,7 @@ export async function POST(req: NextRequest) {
       phone: '0501234567',
       email: 'admin@example.com',
       password: hashedPassword,
-      role: 'superadmin',
+      roles: ['superadmin'],
       permissions: {
         catalog: true,
         catalogEdit: true,
@@ -70,7 +71,7 @@ export async function POST(req: NextRequest) {
       phone: '0507654321',
       email: 'test@example.com',
       password: hashedPassword,
-      role: 'manager',
+      roles: ['manager'],
       permissions: {
         catalog: true,
         catalogEdit: false,

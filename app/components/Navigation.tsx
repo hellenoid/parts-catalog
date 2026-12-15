@@ -50,6 +50,7 @@ import { useImportContext } from '../contexts/ImportContext';
 import { useNotificationContext } from '../contexts/NotificationContext';
 import { getAccessibleToolKeys } from '../lib/tools-permissions';
 import { canViewShipments } from '../lib/shipments-permissions';
+import { getUserRoles, isSuperadminRole } from '@/lib/user-roles';
 
 const mainNavItems = [
   { text: 'Запчастини', href: '/catalog', icon: <BuildIcon /> },
@@ -73,7 +74,7 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
   const { showNotification } = useNotificationContext();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userPermissions, setUserPermissions] = useState<any>(null);
-  const [userRole, setUserRole] = useState<string | null>(null);
+  const [userRoles, setUserRoles] = useState<string[]>([]);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [submenuAnchorEl, setSubmenuAnchorEl] = useState<null | HTMLElement>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -101,7 +102,7 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
         if (response.ok) {
           const data = await response.json();
           setUserPermissions(data.user.permissions);
-          setUserRole(data.user.role);
+          setUserRoles(getUserRoles(data.user.roles ?? data.user.role));
         } else {
           const errorData = await response.json();
         }
@@ -519,7 +520,7 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
         <Divider />
         <List>
           {/* Мій профіль - для всіх з дозволом profile, включаючи супер-адміністратора */}
-          {userPermissions?.profile && (!userPermissions?.admin || userRole === 'superadmin') && (
+          {userPermissions?.profile && (!userPermissions?.admin || isSuperadminRole(userRoles)) && (
             <ListItem key="profile" disablePadding>
               <Link href="/profile"  style={{ textDecoration: 'none', color: 'inherit', width: '100%' }} onClick={(e) => handleNavigation('/profile', e)}>
                 <ListItemButton selected={pathname === '/profile'}>

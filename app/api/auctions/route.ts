@@ -4,6 +4,7 @@ import { ObjectId } from 'mongodb';
 import Auction from '@/app/api/models/Auction';
 import User from '@/app/api/models/User';
 import { Buffer } from 'buffer';
+import { hasAnyRole, resolveUserRoles } from '@/lib/user-roles';
 
 export async function GET(request: NextRequest) {
   try {
@@ -35,9 +36,9 @@ export async function GET(request: NextRequest) {
     let query: any = {};
     
     // Фільтруємо за користувачем, якщо не адмін
-    if (currentUser && currentUser.role !== 'admin') {
+    if (currentUser && !hasAnyRole(resolveUserRoles(currentUser), ['admin'])) {
       query.userId = currentUser._id;
-    } else if (currentUser && currentUser.role === 'admin') {
+    } else if (currentUser && hasAnyRole(resolveUserRoles(currentUser), ['admin'])) {
       // Адмін бачить всі аукціони
     } else {
       // Користувач не автентифікований, показуємо всі аукціони

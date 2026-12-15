@@ -3,6 +3,7 @@ import connectDB from '@/app/api/lib/mongodb';
 import CarRestored from '@/app/api/models/CarRestored';
 import User from '@/app/api/models/User';
 import { Buffer } from 'buffer';
+import { hasAnyRole, resolveUserRoles } from '@/lib/user-roles';
 
 export async function GET(request: NextRequest) {
   try {
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest) {
       }
       
       // Фільтруємо за користувачем, якщо не адмін
-      if (currentUser && currentUser.role !== 'admin') {
+      if (currentUser && !hasAnyRole(resolveUserRoles(currentUser), ['admin'])) {
         query.responsible = currentUser._id;
       } else if (!currentUser) {
         // Якщо користувач не автентифікований, повертаємо порожній результат

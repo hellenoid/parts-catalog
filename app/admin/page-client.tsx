@@ -15,6 +15,19 @@ import ActiveUsersList from '../components/ActiveUsersList';
 import VersionFooter from '../components/VersionFooter';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { useNotificationContext } from '../contexts/NotificationContext';
+import { getUserRoles } from '@/lib/user-roles';
+
+const ROLE_DISPLAY_NAMES: Record<string, string> = {
+  superadmin: 'Супер-адміністратор',
+  'super-admin': 'Супер-адміністратор',
+  admin: 'Адміністратор',
+  manager: 'Менеджер',
+  owner: 'Власник'
+};
+
+function getRoleDisplayName(role: string): string {
+  return ROLE_DISPLAY_NAMES[role] || role;
+}
 
 function decodeJwt(token: string) {
   try {
@@ -59,7 +72,7 @@ function TabPanel(props: TabPanelProps) {
 export default function AdminPage() {
 
   const { showNotification } = useNotificationContext();
-  const [user, setUser] = useState<{ email: string; name: string; role: string } | null>(null);
+  const [user, setUser] = useState<{ email: string; name: string; roles: string[] } | null>(null);
   const [tabValue, setTabValue] = useState(0);
   const [isClient, setIsClient] = useState(false);
   const [isHydrated, setIsHydrated] = useState(false);
@@ -95,7 +108,10 @@ export default function AdminPage() {
     const token = document.cookie.split('; ').find(row => row.startsWith('token='))?.split('=')[1];
     if (token) {
       const decoded: any = decodeJwt(token);
-      setUser(decoded);
+      setUser({
+        ...decoded,
+        roles: getUserRoles(decoded.roles ?? decoded.role)
+      });
     }
   }, []);
 
@@ -242,7 +258,7 @@ export default function AdminPage() {
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           {user && (
             <Typography variant="body2" sx={{ mr: 2 }}>
-              {user.name} ({user.role})
+              {user.name} ({user.roles.map(getRoleDisplayName).join(', ')})
             </Typography>
           )}
           <LogoutButton 

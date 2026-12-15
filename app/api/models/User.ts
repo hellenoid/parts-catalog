@@ -18,10 +18,13 @@ const userSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  roles: {
+    type: [String],
+    default: []
+  },
+  // @deprecated Легасі-поле, замінено на roles[]. Залишено для читання до міграції.
   role: {
-    type: String,
-    default: 'admin',
-    required: true
+    type: String
   },
   permissions: {
     catalog: { type: Boolean, default: true },

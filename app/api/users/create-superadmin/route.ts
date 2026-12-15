@@ -11,7 +11,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Обовʼязкові поля: ім\'я, телефон, пароль' }, { status: 400 });
     }
     // Перевіряємо, чи вже є суперадмін
-    const superadmin = await User.findOne({ role: 'superadmin' });
+    const superadmin = await User.findOne({ roles: 'superadmin' });
     if (superadmin) {
       return NextResponse.json({ error: 'Суперадмін вже існує' }, { status: 400 });
     }
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
       name,
       phone,
       password: hashed,
-      role: 'superadmin',
+      roles: ['superadmin'],
       permissions: {
         catalog: true,
         catalogEdit: true,
@@ -59,7 +59,7 @@ export async function POST(req: Request) {
       },
       active: true
     });
-    return NextResponse.json({ success: true, user: { email: user.email, name: user.name, role: user.role } });
+    return NextResponse.json({ success: true, user: { email: user.email, name: user.name, roles: user.roles } });
   } catch (e) {
     return NextResponse.json({ error: 'Помилка сервера' }, { status: 500 });
   }

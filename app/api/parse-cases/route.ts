@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import connect from '../lib/mongodb';
 import mongoose from 'mongoose';
 import { verifyToken } from '../lib/auth';
+import { getRolesFromPayload, isSuperadminRole } from '@/lib/user-roles';
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'Неавторизовано' }, { status: 401 });
   }
   const decoded = await verifyToken(token);
-  if (!decoded || decoded.role !== 'superadmin') {
+  if (!decoded || !isSuperadminRole(getRolesFromPayload(decoded))) {
     return NextResponse.json({ ok: false, error: 'Доступ заборонено' }, { status: 403 });
   }
   await connect();

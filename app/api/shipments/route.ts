@@ -4,6 +4,7 @@ import { ObjectId } from 'mongodb';
 import Shipment from '@/app/api/models/Shipment';
 import Sale from '@/app/api/models/Sale';
 import User from '@/app/api/models/User';
+import { resolveUserRoles, getRolesFromPayload, hasAnyRole } from '@/lib/user-roles';
 
 // Кеш для номерів телефонів відправників
 let senderPhonesCache: { phones: string[], timestamp: number } | null = null;
@@ -27,15 +28,15 @@ export async function GET(request: NextRequest) {
     }
     
     // Перевірка ролі для доступу до звіту
-    let userRole = decoded.role;
+    let userRoles = getRolesFromPayload(decoded);
     const currentUserId = decoded.userId || decoded._id;
 
-    // Завантажуємо актуальні role/permissions з БД, бо JWT містить застарілий знімок
+    // Завантажуємо актуальні roles/permissions з БД, бо JWT містить застарілий знімок
     let freshPermissions: any = decoded.permissions;
     try {
-      const dbUser = await User.findById(currentUserId).select('role permissions').lean();
+      const dbUser = await User.findById(currentUserId).select('roles role permissions').lean();
       if (dbUser) {
-        userRole = dbUser.role;
+        userRoles = resolveUserRoles(dbUser);
         freshPermissions = dbUser.permissions;
       }
     } catch (e) {
@@ -50,10 +51,9 @@ export async function GET(request: NextRequest) {
     // Явно встановлений scope 'own' обмежує навіть admin; якщо scope не задано — працює fallback за роллю
     const viewScope = freshPermissions?.shipmentsViewScope;
     const canViewAllShipments =
-      userRole === 'super-admin' ||
-      userRole === 'superadmin' ||
+      hasAnyRole(userRoles, ['super-admin', 'superadmin']) ||
       viewScope === 'all' ||
-      (viewScope == null && userRole === 'admin');
+      (viewScope == null && hasAnyRole(userRoles, ['admin']));
 
     const { searchParams } = new URL(request.url);
     
@@ -64,9 +64,9 @@ export async function GET(request: NextRequest) {
     
     // Якщо користувач не є адміністратором або супер-адміністратором,
     // перевіряємо наявність відповідних дозволів (крім запитів за конкретними ID)
-    if (userRole !== 'admin' && userRole !== 'super-admin' && !isIdsRequest) {
+    if (!hasAnyRole(userRoles, ['admin', 'super-admin', 'superadmin']) && !isIdsRequest) {
       if (!hasViewPermission) {
-        return NextResponse.json({ error: 'Недостатньо дозволів для перегляду відправлень', details: { userRole, hasViewPermission, isIdsRequest } }, { status: 403 });
+        return NextResponse.json({ error: 'Недостатньо дозволів для перегляду відправлень', details: { userRoles, hasViewPermission, isIdsRequest } }, { status: 403 });
       }
     }
     
@@ -550,15 +550,15 @@ export async function PATCH(request: NextRequest) {
     // Перевіряємо дозвіл на редагування або перегляд (для оновлення)
     // Перевірка ролі - адміністратори та супер-адміністратори мають повний доступ
     // Інші користувачі повинні мати відповідні дозволи
-    let userRole = decoded.role;
+    let userRoles = getRolesFromPayload(decoded);
     let freshPermissions: any = decoded.permissions;
     const currentUserId = decoded.userId || decoded._id;
 
-    // Завантажуємо актуальні role/permissions з БД, бо JWT містить застарілий знімок
+    // Завантажуємо актуальні roles/permissions з БД, бо JWT містить застарілий знімок
     try {
-      const dbUser = await User.findById(currentUserId).select('role permissions').lean();
+      const dbUser = await User.findById(currentUserId).select('roles role permissions').lean();
       if (dbUser) {
-        userRole = dbUser.role;
+        userRoles = resolveUserRoles(dbUser);
         freshPermissions = dbUser.permissions;
       }
     } catch (e) {
@@ -572,12 +572,11 @@ export async function PATCH(request: NextRequest) {
     // Перевіряємо чи користувач може бачити всі відправки
     const viewScope = freshPermissions?.shipmentsViewScope;
     const canViewAllShipments =
-      userRole === 'super-admin' ||
-      userRole === 'superadmin' ||
+      hasAnyRole(userRoles, ['super-admin', 'superadmin']) ||
       viewScope === 'all' ||
-      (viewScope == null && userRole === 'admin');
+      (viewScope == null && hasAnyRole(userRoles, ['admin']));
 
-    if (userRole !== 'admin' && userRole !== 'super-admin' && userRole !== 'superadmin') {
+    if (!hasAnyRole(userRoles, ['admin', 'super-admin', 'superadmin'])) {
       if (!hasEditPermission && !hasViewPermission) {
         return NextResponse.json({ error: 'Недостатньо дозволів для редагування відправлень' }, { status: 403 });
       }

@@ -97,6 +97,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import { formatDate } from '../lib/date-utils';
 import { getPartDisplayName, getPartConditionSuffix, normalizeFirstLetter } from '../lib/part-display-name';
 import { notifySalePayrollUpdated } from '@/lib/payroll-events';
+import { resolveUserRoles, isSuperadminRole } from '@/lib/user-roles';
 import SalesReportModal from '../reports/sales/SalesReportModal';
 
 // Універсальна функція для нормалізації ID до рядка
@@ -1139,7 +1140,14 @@ export default function SalesPage() {
   const [deliveryMethod, setDeliveryMethod] = useState<string>('');
   const [websiteSalesSplit, setWebsiteSalesSplit] = useState<boolean>(false);
   const [websiteOrderNumber, setWebsiteOrderNumber] = useState<string>('');
-  const [users, setUsers] = useState<Array<{ _id: string; name: string }>>([]);
+  const [users, setUsers] = useState<Array<{ _id: string; name: string; roles?: string[]; role?: string }>>([]);
+  const managerUsers = useMemo(
+    () => users.filter((u) => {
+      const userRoles = resolveUserRoles(u);
+      return userRoles.includes('manager') || isSuperadminRole(userRoles);
+    }),
+    [users]
+  );
   const [responsibleUserId, setResponsibleUserId] = useState<string>('');
   const [invoiceDialogOpen, setInvoiceDialogOpen] = useState(false);
   const [shipments, setShipments] = useState<Array<{
@@ -1655,9 +1663,11 @@ export default function SalesPage() {
         const list = data.users || [];
         if (!cancelled) {
           setUsers(
-            list.map((u: { _id: unknown; name?: string }) => ({
+            list.map((u: { _id: unknown; name?: string; roles?: string[]; role?: string }) => ({
               _id: normalizeId(u._id),
-              name: u.name || ''
+              name: u.name || '',
+              roles: u.roles,
+              role: u.role
             }))
           );
         }
@@ -7204,7 +7214,7 @@ export default function SalesPage() {
                 onChange={(e) => setResponsibleFilter(e.target.value)}
               >
                 <MenuItem value="all">Всі</MenuItem>
-                {[...users].sort((a, b) => {
+                {[...managerUsers].sort((a, b) => {
                   const nameA = (a.name || '').toLowerCase();
                   const nameB = (b.name || '').toLowerCase();
                   return nameA.localeCompare(nameB, 'uk');
@@ -9124,7 +9134,7 @@ export default function SalesPage() {
                       }}
                     >
                       <MenuItem value="">- Не вибраний -</MenuItem>
-                      {[...users].sort((a, b) => {
+                      {[...managerUsers].sort((a, b) => {
                         const nameA = (a.name || '').toLowerCase();
                         const nameB = (b.name || '').toLowerCase();
                         return nameA.localeCompare(nameB, 'uk');
@@ -10391,7 +10401,7 @@ export default function SalesPage() {
                         label="Відповідальний"
                       >
                         <MenuItem value="">Не вибрано</MenuItem>
-                        {users.map((user) => (
+                        {managerUsers.map((user) => (
                           <MenuItem key={user._id} value={user._id}>
                             {user.name}
                           </MenuItem>

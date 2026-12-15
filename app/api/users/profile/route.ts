@@ -3,6 +3,7 @@ import { jwtVerify } from 'jose';
 import { connectToDatabase } from '../../lib/mongodb';
 import User from '../../models/User';
 import bcrypt from 'bcryptjs';
+import { getRolesFromPayload, isSuperadminRole, resolveUserRoles } from '@/lib/user-roles';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
 
@@ -24,11 +25,11 @@ export async function GET(req: NextRequest) {
     const requestedUserId = searchParams.get('userId');
     
     // Приводимо payload до правильного типу
-    const payloadData = payload as { userId?: string; phone?: string; name?: string; role?: string };
+    const payloadData = payload as { userId?: string; phone?: string; name?: string };
     
     // Якщо вказано userId і поточний користувач - супер-адміністратор, використовуємо вказаний userId
     let targetUserId = payloadData.userId;
-    if (requestedUserId && payloadData.role === 'superadmin') {
+    if (requestedUserId && isSuperadminRole(getRolesFromPayload(payload))) {
       targetUserId = requestedUserId;
     }
     
@@ -96,7 +97,7 @@ export async function GET(req: NextRequest) {
         needsUpdate = true;
       }
 
-      if (user.role === 'superadmin' || user.role === 'super-admin') {
+      if (isSuperadminRole(resolveUserRoles(user))) {
         const superDefaults = {
           catalogEdit: true,
           createRestored: true,

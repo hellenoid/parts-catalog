@@ -3,6 +3,7 @@ import connectDB from '../lib/mongodb';
 import CarRestored from '../models/CarRestored';
 import User from '../models/User';
 import { Buffer } from 'buffer';
+import { hasAnyRole, resolveUserRoles } from '@/lib/user-roles';
 
 export async function GET(request: Request) {
   try {
@@ -40,9 +41,9 @@ export async function GET(request: Request) {
     let query: any = {};
 
     // Фільтруємо за користувачем, якщо не адмін
-    if (currentUser && currentUser.role !== 'admin') {
+    if (currentUser && !hasAnyRole(resolveUserRoles(currentUser), ['admin'])) {
       query.responsible = currentUser._id;
-    } else if (currentUser && currentUser.role === 'admin') {
+    } else if (currentUser && hasAnyRole(resolveUserRoles(currentUser), ['admin'])) {
       // Адмін бачить всі автомобілі
     } else {
       // Користувач не автентифікований, показуємо всі автомобілі

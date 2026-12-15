@@ -3,6 +3,7 @@ import { jwtVerify, SignJWT } from 'jose';
 import { connectToDatabase } from '@/app/api/lib/mongodb';
 import User from '@/app/api/models/User';
 import { syncShipmentsLegacyFlag } from '@/app/lib/shipments-permissions';
+import { getRolesFromPayload, getUserRoles, isSuperadminRole, resolveUserRoles } from '@/lib/user-roles';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
 
@@ -66,6 +67,13 @@ function permissionsChanged(a: any, b: any): boolean {
   }
 }
 
+function rolesChanged(a: unknown, b: unknown): boolean {
+  const listA = getUserRoles(a);
+  const listB = getUserRoles(b);
+  if (listA.length !== listB.length) return true;
+  return listA.some((r) => !listB.includes(r));
+}
+
 export async function GET(req: NextRequest) {
   try {
     const token = req.cookies.get('token')?.value;
@@ -79,11 +87,11 @@ export async function GET(req: NextRequest) {
 
     let user = null;
     let plainPermissions: any = payload.permissions;
-    let plainRole = payload.role as string;
+    let plainRoles = getRolesFromPayload(payload);
 
     try {
       await connectToDatabase();
-      user = await User.findById(payload.userId).select('permissions role name phone');
+      user = await User.findById(payload.userId).select('permissions roles role name phone');
       if (user) {
         const userPermissions: any = user.permissions;
         const current: Record<string, any> = { ...(userPermissions?.toObject?.() ?? userPermissions ?? {}) };
@@ -114,7 +122,7 @@ export async function GET(req: NextRequest) {
         }
 
         // Повний доступ лише для superadmin
-        if (user.role === 'superadmin' || user.role === 'super-admin') {
+        if (isSuperadminRole(resolveUserRoles(user))) {
           const withSuper = applySuperadminDefaults(current) as Record<string, any>;
           const changed = Object.keys(withSuper).some((k) => withSuper[k] !== current[k]);
           if (changed) {
@@ -131,7 +139,7 @@ export async function GET(req: NextRequest) {
         }
 
         plainPermissions = userPermissions?.toObject?.() ?? userPermissions ?? plainPermissions;
-        plainRole = user.role;
+        plainRoles = resolveUserRoles(user);
       }
     } catch {
       // fallback на permissions з токена
@@ -143,7 +151,7 @@ export async function GET(req: NextRequest) {
         userId: payload.userId,
         phone: payload.phone,
         name: payload.name,
-        role: plainRole || payload.role,
+        roles: plainRoles,
         permissions: plainPermissions,
       }
     });
@@ -152,7 +160,8 @@ export async function GET(req: NextRequest) {
     // Інакше proxy.ts блокує /settings за застарілим JWT (tools=false тощо)
     if (
       user &&
-      (permissionsChanged(payload.permissions, plainPermissions) || payload.role !== plainRole)
+      (permissionsChanged(payload.permissions, plainPermissions) ||
+        rolesChanged(getRolesFromPayload(payload), plainRoles))
     ) {
       const exp = typeof payload.exp === 'number' ? payload.exp : null;
       const now = Math.floor(Date.now() / 1000);
@@ -162,7 +171,7 @@ export async function GET(req: NextRequest) {
         userId: payload.userId,
         phone: payload.phone,
         name: payload.name,
-        role: plainRole,
+        roles: plainRoles,
         permissions: plainPermissions,
       })
         .setProtectedHeader({ alg: 'HS256' })

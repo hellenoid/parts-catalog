@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
+import { getRolesFromPayload, isSuperadminRole } from './lib/user-roles';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
 
@@ -125,11 +126,11 @@ export async function proxy(req: NextRequest) {
     const { payload } = await jwtVerify(token, secret);
 
     const userPermissions = payload.permissions as any;
-    const userRole = payload.role as string;
+    const userRoles = getRolesFromPayload(payload);
 
     if (
       userPermissions?.admin &&
-      userRole !== 'superadmin' &&
+      !isSuperadminRole(userRoles) &&
       adminForbiddenRoutes.includes(pathname)
     ) {
       const adminUrl = req.nextUrl.clone();

@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/app/api/lib/mongodb';
 import { ObjectId } from 'mongodb';
 import User from '@/app/api/models/User';
 import { Buffer } from 'buffer';
+import { hasAnyRole, resolveUserRoles } from '@/lib/user-roles';
 
 interface AuctionPayment {
   _id: string;
@@ -67,7 +68,7 @@ export async function GET(request: NextRequest) {
     const targetUserId = (!userId || userId === currentUser._id.toString()) ? currentUser._id.toString() : userId;
 
     // Перевіряємо чи користувач має право переглядати дані
-    if (currentUser.role !== 'admin' && targetUserId !== currentUser._id.toString()) {
+    if (!hasAnyRole(resolveUserRoles(currentUser), ['admin']) && targetUserId !== currentUser._id.toString()) {
       return NextResponse.json(
         { error: 'Forbidden' },
         { status: 403 }
@@ -186,7 +187,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Перевіряємо чи користувач має право додавати виплати
-    if (currentUser.role !== 'admin' && userId !== currentUser._id.toString()) {
+    if (!hasAnyRole(resolveUserRoles(currentUser), ['admin']) && userId !== currentUser._id.toString()) {
       return NextResponse.json(
         { error: 'Forbidden' },
         { status: 403 }

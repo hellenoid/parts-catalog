@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/app/api/lib/mongodb';
 import User from '@/app/api/models/User';
 import bcrypt from 'bcryptjs';
 import { SignJWT } from 'jose';
+import { resolveUserRoles } from '@/lib/user-roles';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
 
@@ -52,7 +53,7 @@ export async function POST(req: NextRequest) {
         userId: user._id.toString(),
         phone: user.phone,
         name: user.name,
-        role: user.role,
+        roles: resolveUserRoles(user),
         permissions: user.permissions,
       })
       .setProtectedHeader({ alg: 'HS256' })
@@ -67,7 +68,7 @@ export async function POST(req: NextRequest) {
         name: user.name,
         phone: user.phone,
         email: user.email,
-        role: user.role,
+        roles: resolveUserRoles(user),
         permissions: user.permissions,
         active: user.active
       }

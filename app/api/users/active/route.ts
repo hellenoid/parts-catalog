@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
 import { connectToDatabase } from '../../lib/mongodb';
 import User from '../../models/User';
+import { resolveUserRoles } from '@/lib/user-roles';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
 
@@ -29,8 +30,13 @@ export async function GET(req: NextRequest) {
 
     // Отримуємо всіх користувачів з часом останнього входу
     const allUsers = await User.find({})
-    .select('name phone email role lastLoginAt createdAt active')
+    .select('name phone email roles role lastLoginAt createdAt active')
     .sort({ lastLoginAt: -1 });
+
+    const resolvedUsers = allUsers.map((u) => ({
+      ...u.toObject(),
+      roles: resolveUserRoles(u)
+    }));
 
     // Додаємо інформацію про поточного користувача
     const currentUserInfo = {
@@ -38,7 +44,7 @@ export async function GET(req: NextRequest) {
       name: currentUser.name,
       phone: currentUser.phone,
       email: currentUser.email,
-      role: currentUser.role,
+      roles: resolveUserRoles(currentUser),
       lastLoginAt: currentUser.lastLoginAt,
       createdAt: currentUser.createdAt,
       active: currentUser.active,
@@ -46,7 +52,7 @@ export async function GET(req: NextRequest) {
     };
 
     // Об'єднуємо поточного користувача з іншими користувачами
-    const usersWithCurrentUser = [currentUserInfo, ...allUsers.filter(user => 
+    const usersWithCurrentUser = [currentUserInfo, ...resolvedUsers.filter(user => 
       user._id.toString() !== currentUser._id.toString()
     )];
 

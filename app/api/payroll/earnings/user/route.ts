@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '../../../lib/mongodb';
 import User from '../../../models/User';
 import { verifyToken } from '../../../lib/auth';
+import { isSuperadminRole, resolveUserRoles } from '@/lib/user-roles';
 import { calculateUserReportData } from '../../../../lib/report-calculations';
 
 export async function GET(request: NextRequest) {
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
     
     // Якщо вказано userId і поточний користувач - супер-адміністратор, використовуємо вказаний userId
     let targetUser = currentUser;
-    if (requestedUserId && currentUser.role === 'superadmin') {
+    if (requestedUserId && isSuperadminRole(resolveUserRoles(currentUser))) {
       const requestedUser = await User.findById(requestedUserId);
       if (!requestedUser) {
         return NextResponse.json({ error: 'Користувача не знайдено' }, { status: 404 });

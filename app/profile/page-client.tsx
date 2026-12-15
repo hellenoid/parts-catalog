@@ -50,6 +50,7 @@ import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import { formatDate } from '../lib/date-utils';
+import { getUserRoles, isSuperadminRole, resolveUserRoles } from '@/lib/user-roles';
 import { getDateColor, getDateText, calculateDays, MarkedDates } from '../../lib/calendar-utils';
 
 interface User {
@@ -57,7 +58,8 @@ interface User {
   name: string;
   email: string;
   phone: string;
-  role: string;
+  roles: string[];
+  role?: string;
   permissions: {
     catalog: boolean;
     cars: boolean;
@@ -136,7 +138,7 @@ export default function ProfilePage() {
   const [exchangeRatesCache, setExchangeRatesCache] = useState<{ [date: string]: number }>({}); // Кеш курсів на дати
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [allUsers, setAllUsers] = useState<any[]>([]);
-  const [currentUserRole, setCurrentUserRole] = useState<string | null>(null);
+  const [currentUserRoles, setCurrentUserRoles] = useState<string[]>([]);
   // Кеш для даних та станів завантаження
   const [dataCache, setDataCache] = useState<{ [key: string]: any }>({});
   const dataCacheRef = useRef<{ [key: string]: any }>({});
@@ -266,7 +268,7 @@ export default function ProfilePage() {
       
       if (response.ok) {
         const data = await response.json();
-        setCurrentUserRole(data.user?.role || null);
+        setCurrentUserRoles(getUserRoles(data.user?.roles ?? data.user?.role));
       }
     } catch (error) {
       console.error('Помилка отримання ролі користувача:', error);
@@ -1068,11 +1070,22 @@ export default function ProfilePage() {
   const getRoleDisplayName = (role: string) => {
     const roleNames: { [key: string]: string } = {
       'superadmin': 'Супер-адміністратор',
+      'super-admin': 'Супер-адміністратор',
       'admin': 'Адміністратор',
       'manager': 'Менеджер',
       'owner': 'Власник'
     };
     return roleNames[role] || role;
+  };
+
+  const getRoleChipColor = (role: string): 'error' | 'primary' | 'secondary' | 'warning' | 'default' => {
+    if (isSuperadminRole(role)) return 'error';
+    switch (role) {
+      case 'admin': return 'primary';
+      case 'manager': return 'secondary';
+      case 'owner': return 'warning';
+      default: return 'default';
+    }
   };
 
   // Функція форматування валюти
@@ -1190,7 +1203,7 @@ export default function ProfilePage() {
             </Typography>
           </Box>
           <Box sx={{ display: 'flex', gap: 1, flexShrink: 0 }}>
-            {currentUserRole === 'superadmin' && allUsers.length > 0 && (
+            {isSuperadminRole(currentUserRoles) && allUsers.length > 0 && (
             <FormControl size="small" sx={{ minWidth: 200 }}>
               <InputLabel>Користувач</InputLabel>
               <Select
@@ -1345,11 +1358,16 @@ export default function ProfilePage() {
                 <Typography variant="h5" fontWeight={600}>
                   {user.name}
                 </Typography>
-                <Chip
-                  label={getRoleDisplayName(user.role)}
-                  color={user.role === 'superadmin' ? 'error' : 'primary'}
-                  size="small"
-                />
+                <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+                  {resolveUserRoles(user).map((roleName) => (
+                    <Chip
+                      key={roleName}
+                      label={getRoleDisplayName(roleName)}
+                      color={getRoleChipColor(roleName)}
+                      size="small"
+                    />
+                  ))}
+                </Box>
               </Box>
             </Box>
 
@@ -1492,14 +1510,16 @@ export default function ProfilePage() {
                       <Typography variant="body2" color="text.secondary">
                         Роль в системі
                       </Typography>
-                      <Chip
-                        label={getRoleDisplayName(user.role)}
-                        color={user.role === 'superadmin' ? 'error' : 
-                               user.role === 'admin' ? 'primary' :
-                               user.role === 'manager' ? 'secondary' : 'warning'}
-                        size="small"
-                        sx={{ mt: 0.5 }}
-                      />
+                      <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mt: 0.5 }}>
+                        {resolveUserRoles(user).map((roleName) => (
+                          <Chip
+                            key={roleName}
+                            label={getRoleDisplayName(roleName)}
+                            color={getRoleChipColor(roleName)}
+                            size="small"
+                          />
+                        ))}
+                      </Box>
                     </Box>
 
                     <Box>

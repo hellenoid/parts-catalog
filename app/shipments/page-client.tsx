@@ -3446,6 +3446,7 @@ export default function ShipmentsPage() {
   // Іконки Viber / Telegram для номера телефону
   const renderPhoneMessengerButtons = (phone: string, iconSize: number = 18) => {
     const normalized = normalizePhone(phone);
+    const telegramPhone = normalized.replace(/^\+/, '');
     return (
       <>
         <IconButton
@@ -3460,7 +3461,7 @@ export default function ShipmentsPage() {
         <IconButton
           size="small"
           component="a"
-          href={`tg://resolve?phone=${encodeURIComponent(normalized)}`}
+          href={`tg://resolve?phone=${encodeURIComponent(telegramPhone)}`}
           title="Telegram"
           sx={{ p: 0.25 }}
         >

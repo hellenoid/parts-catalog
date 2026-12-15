@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/app/api/lib/mongodb';
 import Sale from '@/app/api/models/Sale';
 import User from '@/app/api/models/User';
+import { resolveUserRoles, getRolesFromPayload, hasAnyRole } from '@/lib/user-roles';
 
 // GET - отримати товари замовлення за номером (для сторінки відправок)
 // На відміну від /api/sales, не вимагає дозвіл salesView — достатньо shipmentsView
@@ -27,13 +28,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Номер замовлення обов\'язковий' }, { status: 400 });
     }
 
-    // Завантажуємо актуальні role/permissions з БД, бо JWT містить застарілий знімок
-    let userRole = decoded.role;
+    // Завантажуємо актуальні roles/permissions з БД, бо JWT містить застарілий знімок
+    let userRoles = getRolesFromPayload(decoded);
     let freshPermissions: any = decoded.permissions;
     try {
-      const dbUser = await User.findById(currentUserId).select('role permissions').lean();
+      const dbUser = await User.findById(currentUserId).select('roles role permissions').lean();
       if (dbUser) {
-        userRole = dbUser.role;
+        userRoles = resolveUserRoles(dbUser);
         freshPermissions = dbUser.permissions;
       }
     } catch (e) {
@@ -48,10 +49,9 @@ export async function GET(request: NextRequest) {
 
     const viewScope = freshPermissions?.shipmentsViewScope;
     const canViewAllShipments =
-      userRole === 'super-admin' ||
-      userRole === 'superadmin' ||
+      hasAnyRole(userRoles, ['super-admin', 'superadmin']) ||
       viewScope === 'all' ||
-      (viewScope == null && userRole === 'admin');
+      (viewScope == null && hasAnyRole(userRoles, ['admin']));
 
     const sale = await Sale.findOne({ saleNumber })
       .select('saleNumber invoiceIds saleItems manualItems responsibleUserId')

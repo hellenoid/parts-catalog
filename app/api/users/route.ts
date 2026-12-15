@@ -3,6 +3,9 @@ import { connectToDatabase } from '@/app/api/lib/mongodb';
 import User from '@/app/api/models/User';
 import { verifyToken } from '@/app/api/lib/auth';
 import bcrypt from 'bcryptjs';
+import { getRolesFromPayload, hasAnyRole, resolveUserRoles } from '@/lib/user-roles';
+
+const ADMIN_ROLES = ['superadmin', 'super-admin', 'admin'];
 
 export async function GET(request: NextRequest) {
   try {
@@ -12,14 +15,18 @@ export async function GET(request: NextRequest) {
     }
 
     const decoded = await verifyToken(token);
-    if (!decoded || !['superadmin', 'admin'].includes(decoded.role as string)) {
+    if (!decoded || !hasAnyRole(getRolesFromPayload(decoded), ADMIN_ROLES)) {
       return NextResponse.json({ error: 'Доступ заборонено' }, { status: 403 });
     }
 
     await connectToDatabase();
     // Вибираємо всі поля, крім пароля
     const users = await User.find({}, { password: 0 }).sort({ createdAt: -1 });
-    return NextResponse.json({ users });
+    const usersWithResolvedRoles = users.map((u) => {
+      const obj = u.toObject();
+      return { ...obj, roles: resolveUserRoles(obj) };
+    });
+    return NextResponse.json({ users: usersWithResolvedRoles });
   } catch (error) {
     return NextResponse.json({ error: 'Внутрішня помилка сервера' }, { status: 500 });
   }
@@ -33,12 +40,12 @@ export async function POST(request: NextRequest) {
     }
 
     const decoded = await verifyToken(token);
-    if (!decoded || !['superadmin', 'admin'].includes(decoded.role as string)) {
+    if (!decoded || !hasAnyRole(getRolesFromPayload(decoded), ADMIN_ROLES)) {
       return NextResponse.json({ error: 'Доступ заборонено' }, { status: 403 });
     }
 
     const body = await request.json();
-    const { name, email, phone, password, role, permissions } = body;
+    const { name, email, phone, password, roles, permissions } = body;
 
     if (!name || !phone || !password) {
       return NextResponse.json({ error: 'Обовʼязкові поля: імʼя, телефон, пароль' }, { status: 400 });
@@ -72,7 +79,7 @@ export async function POST(request: NextRequest) {
       name,
       phone,
       password: hashedPassword,
-      role: role || 'admin',
+      roles: Array.isArray(roles) && roles.length > 0 ? roles : ['admin'],
       permissions: syncShipmentsLegacyFlag(
         permissions || {
           catalog: true,

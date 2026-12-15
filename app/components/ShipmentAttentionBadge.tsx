@@ -334,6 +334,7 @@ export default function ShipmentAttentionBadge() {
 
   const renderMessengerButtons = (phone: string, iconSize: number = 16) => {
     const normalized = normalizePhone(phone);
+    const telegramPhone = normalized.replace(/^\+/, '');
     return (
       <>
         <IconButton
@@ -348,7 +349,7 @@ export default function ShipmentAttentionBadge() {
         <IconButton
           size="small"
           component="a"
-          href={`tg://resolve?phone=${encodeURIComponent(normalized)}`}
+          href={`tg://resolve?phone=${encodeURIComponent(telegramPhone)}`}
           title="Telegram"
           sx={{ p: 0.25 }}
         >

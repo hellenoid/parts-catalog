@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
     // Актуальні permissions з БД (JWT може містити застарілий знімок)
     let hasViewPermission = false;
     try {
-      const dbUser = await User.findById(currentUserId).select('role permissions').lean();
+      const dbUser = await User.findById(currentUserId).select('roles role permissions').lean();
       if (dbUser) {
         const { canViewShipments } = await import('@/app/lib/shipments-permissions');
         hasViewPermission = canViewShipments(dbUser.permissions);
