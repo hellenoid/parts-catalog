@@ -74,31 +74,45 @@ export async function GET(request: NextRequest) {
     const filters: any = {};
     
     if (search) {
-      // Створюємо патерни для пошуку
-      const searchWithHyphens = search;
-      const searchWithoutHyphens = search.replace(/-/g, '');
-      
-      // Створюємо патерн, який дозволяє опціональні дефіси між символами
-      const flexiblePattern = search.split('').join('-?');
-      
+      const searchTrimmed = search.trim();
+      const searchWords = searchTrimmed.split(/\s+/).filter(Boolean);
+      const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+      // Пошук по номерах — підрядок усього запиту (з урахуванням дефісів)
+      const numberConditions = [
+        { partNumber: { $regex: searchTrimmed, $options: 'i' } },
+        { partNumber: { $regex: searchTrimmed.replace(/-/g, ''), $options: 'i' } },
+        { partNumber: { $regex: searchTrimmed.split('').join('-?'), $options: 'i' } },
+        { catalogNumber: { $regex: searchTrimmed, $options: 'i' } },
+        { catalogNumber: { $regex: searchTrimmed.replace(/-/g, ''), $options: 'i' } },
+        { catalogNumber: { $regex: searchTrimmed.split('').join('-?'), $options: 'i' } },
+        { crossNumbers: { $regex: searchTrimmed, $options: 'i' } },
+        { crossNumbers: { $regex: searchTrimmed.replace(/-/g, ''), $options: 'i' } },
+        { crossNumbers: { $regex: searchTrimmed.split('').join('-?'), $options: 'i' } }
+      ];
+
+      // Пошук за словами: кожне слово має зустрічатись у будь-якому з текстових
+      // полів (назви UA/RU, альтернативні назви, класифікація).
+      // Це дозволяє знаходити "Скло задніх дверей ліве" за запитом "скло дверей".
+      const textFields = [
+        'nameUA',
+        'alternativeNameUA',
+        'nameRU',
+        'alternativeNameRU',
+        'component',
+        'group',
+        'category'
+      ];
+
+      const wordConditions = searchWords.map(word => ({
+        $or: textFields.map(field => ({
+          [field]: { $regex: escapeRegex(word), $options: 'i' }
+        }))
+      }));
+
       filters.$or = [
-        // Пошук по partNumber
-        { partNumber: { $regex: searchWithHyphens, $options: 'i' } },
-        { partNumber: { $regex: searchWithoutHyphens, $options: 'i' } },
-        { partNumber: { $regex: flexiblePattern, $options: 'i' } },
-        // Пошук по catalogNumber
-        { catalogNumber: { $regex: searchWithHyphens, $options: 'i' } },
-        { catalogNumber: { $regex: searchWithoutHyphens, $options: 'i' } },
-        { catalogNumber: { $regex: flexiblePattern, $options: 'i' } },
-        // Пошук по crossNumbers (масив)
-        { crossNumbers: { $regex: searchWithHyphens, $options: 'i' } },
-        { crossNumbers: { $regex: searchWithoutHyphens, $options: 'i' } },
-        { crossNumbers: { $regex: flexiblePattern, $options: 'i' } },
-        // Пошук по назвах (основних та альтернативних)
-        { nameUA: { $regex: search, $options: 'i' } },
-        { alternativeNameUA: { $regex: search, $options: 'i' } },
-        { nameRU: { $regex: search, $options: 'i' } },
-        { alternativeNameRU: { $regex: search, $options: 'i' } }
+        { $or: numberConditions },
+        ...(wordConditions.length > 0 ? [{ $and: wordConditions }] : [])
       ];
     }
     
