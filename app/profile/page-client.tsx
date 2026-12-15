@@ -257,7 +257,7 @@ export default function ProfilePage() {
     };
     
     updateCumulativeBalance();
-  }, [auctionsData, restoredData, selectedYear, selectedMonth]);
+  }, [auctionsData, restoredData, selectedYear, selectedMonth, selectedUserId]);
 
   const fetchCurrentUserRole = async () => {
     try {
@@ -315,12 +315,13 @@ export default function ProfilePage() {
   // Функція для розрахунку накопичувального балансу аукціонів
   const calculateAuctionsBalance = async () => {
     if (!selectedYear || !selectedMonth) return 0;
-    
+
+    const userIdParam = selectedUserId ? `&userId=${selectedUserId}` : '';
     let totalBalance = 0;
-    
+
     // Отримуємо виплати для поточного місяця
     try {
-      const paymentsResponse = await fetch(`/api/payroll/auctions?year=${selectedYear}&month=${selectedMonth}`, {
+      const paymentsResponse = await fetch(`/api/payroll/auctions?year=${selectedYear}&month=${selectedMonth}${userIdParam}`, {
         method: 'GET',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -347,26 +348,26 @@ export default function ProfilePage() {
     
     // Попередні місяці в поточному році
     for (let month = 1; month < selectedMonth; month++) {
-      const key = `auctions_balance_${selectedYear}_${month}`;
-      
+      const key = `auctions_balance_${selectedUserId || 'current'}_${selectedYear}_${month}`;
+
       if (!dataCacheRef.current[key]) {
         // Завантажуємо дані за попередній місяць
         try {
           const startDate = new Date(selectedYear, month - 1, 1);
-          const endDate = new Date(selectedYear, month, 0);
-          
+          const endDate = new Date(selectedYear, month, 0, 23, 59, 59, 999);
+
           const [auctionsResponse, restoredResponse, paymentsResponse] = await Promise.all([
-            fetch(`/api/auctions/user?startDate=${startDate.toISOString()}&endDate=${endDate.toISOString()}`, {
+            fetch(`/api/auctions/user?startDate=${startDate.toISOString()}&endDate=${endDate.toISOString()}${userIdParam}`, {
               method: 'GET',
               credentials: 'include',
               headers: { 'Content-Type': 'application/json' },
             }),
-            fetch(`/api/cars-restored/user?startDate=${startDate.toISOString()}&endDate=${endDate.toISOString()}`, {
+            fetch(`/api/cars-restored/user?startDate=${startDate.toISOString()}&endDate=${endDate.toISOString()}${userIdParam}`, {
               method: 'GET',
               credentials: 'include',
               headers: { 'Content-Type': 'application/json' },
             }),
-            fetch(`/api/payroll/auctions?year=${selectedYear}&month=${month}`, {
+            fetch(`/api/payroll/auctions?year=${selectedYear}&month=${month}${userIdParam}`, {
               method: 'GET',
               credentials: 'include',
               headers: { 'Content-Type': 'application/json' },
@@ -684,8 +685,8 @@ export default function ProfilePage() {
     
     // Формуємо дати для фільтрації
     const startDate = new Date(selectedYear, selectedMonth - 1, 1);
-    const endDate = new Date(selectedYear, selectedMonth, 0); // Останній день місяця
-    
+    const endDate = new Date(selectedYear, selectedMonth, 0, 23, 59, 59, 999); // Останній день місяця
+
     const key = `auctions_${userId || 'current'}_${selectedYear}_${selectedMonth}`;
     // Використовуємо той самий endpoint, що і в /auctions
     const url = userId 
@@ -720,8 +721,8 @@ export default function ProfilePage() {
     
     // Формуємо дати для фільтрації
     const startDate = new Date(selectedYear, selectedMonth - 1, 1);
-    const endDate = new Date(selectedYear, selectedMonth, 0); // Останній день місяця
-    
+    const endDate = new Date(selectedYear, selectedMonth, 0, 23, 59, 59, 999); // Останній день місяця
+
     const key = `restored_${userId || 'current'}_${selectedYear}_${selectedMonth}`;
     const url = userId 
       ? `/api/cars-restored/user?userId=${userId}&startDate=${startDate.toISOString()}&endDate=${endDate.toISOString()}`
@@ -940,9 +941,9 @@ export default function ProfilePage() {
         const data = await response.json();
         setUser(data);
         setFormData({
-          name: data.name,
-          email: data.email,
-          phone: data.phone,
+          name: data.name ?? '',
+          email: data.email ?? '',
+          phone: data.phone ?? '',
           newPassword: ''
         });
       } else {
@@ -992,9 +993,9 @@ export default function ProfilePage() {
   const handleCancel = () => {
     if (user) {
       setFormData({
-        name: user.name,
-        email: user.email,
-        phone: user.phone, // Залишаємо телефон без змін
+        name: user.name ?? '',
+        email: user.email ?? '',
+        phone: user.phone ?? '', // Залишаємо телефон без змін
         newPassword: ''
       });
     }
@@ -1790,7 +1791,7 @@ export default function ProfilePage() {
                     )}
 
                     {/* Загальний баланс з аукціонів */}
-                    {((auctionsData?.totalRewardAmount > 0 || restoredData?.totalRewardAmount > 0) && auctionsCumulativeBalance > 0) && (
+                    {auctionsCumulativeBalance !== 0 && (
                       <Box>
                         <Typography variant="body2" color="text.secondary">
                           Баланс (аукціони)

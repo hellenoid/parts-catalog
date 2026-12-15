@@ -2430,7 +2430,7 @@ function PayrollPageContent() {
       
       // Завантажуємо дані аукціонів та відновлених авто за обраний період
       const startDate = new Date(selectedYear, selectedMonth - 1, 1);
-      const endDate = new Date(selectedYear, selectedMonth, 0);
+      const endDate = new Date(selectedYear, selectedMonth, 0, 23, 59, 59, 999);
       
       console.log('🔍 Завантаження даних аукціонів:', {
         selectedYear,
@@ -2440,11 +2440,11 @@ function PayrollPageContent() {
       });
       
       const [auctionsResponse, restoredResponse] = await Promise.all([
-        fetch(`/api/auctions/user?startDate=${startDate.toISOString()}&endDate=${endDate.toISOString()}`, {
+        fetch(`/api/auctions/user?userId=all&startDate=${startDate.toISOString()}&endDate=${endDate.toISOString()}`, {
           method: 'GET',
           credentials: 'include',
         }),
-        fetch(`/api/cars-restored/user?startDate=${startDate.toISOString()}&endDate=${endDate.toISOString()}`, {
+        fetch(`/api/cars-restored/user?userId=all&startDate=${startDate.toISOString()}&endDate=${endDate.toISOString()}`, {
           method: 'GET',
           credentials: 'include',
         })

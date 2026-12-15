@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from '@/app/api/lib/mongodb';
 import CarRestored from '@/app/api/models/CarRestored';
-import User from '@/app/api/models/User';
-import { Buffer } from 'buffer';
+import { getCurrentUser } from '@/app/api/lib/auth';
 import { hasAnyRole, resolveUserRoles } from '@/lib/user-roles';
 
 export async function GET(request: NextRequest) {
@@ -14,45 +13,28 @@ export async function GET(request: NextRequest) {
 
     await connectDB();
 
+    const currentUser = await getCurrentUser(request);
+    if (!currentUser) {
+      return NextResponse.json({ error: 'Неавторизовано' }, { status: 401 });
+    }
+
+    const roles = resolveUserRoles(currentUser);
+    const canViewAll = hasAnyRole(roles, ['admin', 'superadmin', 'super-admin']);
+    const currentUserId = currentUser._id.toString();
+
     let query: any = {};
 
-    // Якщо userId не передано, отримуємо поточного користувача з сесії
-    if (userId) {
+    if (userId === 'all') {
+      if (!canViewAll) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
+    } else if (userId) {
+      if (!canViewAll && userId !== currentUserId) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
       query.responsible = userId;
     } else {
-      // Отримуємо поточного користувача з cookies
-      const cookieHeader = request.headers.get('cookie');
-      let currentUser = null;
-      
-      if (cookieHeader) {
-        try {
-          const sessionCookie = cookieHeader.split(';').find(cookie => cookie.trim().startsWith('session='));
-          if (sessionCookie) {
-            const sessionValue = sessionCookie.split('=')[1];
-            const decodedSession = Buffer.from(sessionValue, 'base64').toString('utf-8');
-            const sessionData = JSON.parse(decodedSession);
-            
-            if (sessionData && sessionData.userId) {
-              currentUser = await User.findById(sessionData.userId);
-            }
-          }
-        } catch (error) {
-          console.error('Error parsing session:', error);
-        }
-      }
-      
-      // Фільтруємо за користувачем, якщо не адмін
-      if (currentUser && !hasAnyRole(resolveUserRoles(currentUser), ['admin'])) {
-        query.responsible = currentUser._id;
-      } else if (!currentUser) {
-        // Якщо користувач не автентифікований, повертаємо порожній результат
-        return NextResponse.json({ 
-          cars: [],
-          totalRewardAmount: 0,
-          count: 0
-        });
-      }
-      // Адміни бачать всі дані, коли userId не передано
+      query.responsible = currentUserId;
     }
 
     // Фільтр за датою (createdAt)
@@ -82,7 +64,7 @@ export async function GET(request: NextRequest) {
       return sum;
     }, 0);
 
-    return NextResponse.json({ 
+    return NextResponse.json({
       cars: formattedCars,
       totalRewardAmount,
       count: formattedCars.length

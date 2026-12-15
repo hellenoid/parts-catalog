@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/app/api/lib/mongodb';
-import { ObjectId } from 'mongodb';
-import User from '@/app/api/models/User';
-import { Buffer } from 'buffer';
+import { getCurrentUser } from '@/app/api/lib/auth';
 import { hasAnyRole, resolveUserRoles } from '@/lib/user-roles';
 
 interface AuctionPayment {
@@ -35,28 +33,7 @@ export async function GET(request: NextRequest) {
 
     await connectToDatabase();
 
-    // Отримуємо поточного користувача з cookies
-    const cookieHeader = request.headers.get('cookie');
-    let currentUser = null;
-    
-    if (cookieHeader) {
-      try {
-        const sessionCookie = cookieHeader.split(';').find(cookie => cookie.trim().startsWith('session='));
-        if (sessionCookie) {
-          const sessionValue = sessionCookie.split('=')[1];
-          const decodedSession = Buffer.from(sessionValue, 'base64').toString('utf-8');
-          const sessionData = JSON.parse(decodedSession);
-          
-          if (sessionData && sessionData.userId) {
-            currentUser = await User.findById(sessionData.userId);
-          }
-        }
-      } catch (error) {
-        console.error('Error parsing session:', error);
-      }
-    }
-
-    // Перевіряємо права доступу
+    const currentUser = await getCurrentUser(request);
     if (!currentUser) {
       return NextResponse.json(
         { error: 'Unauthorized' },
@@ -64,11 +41,11 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Якщо userId не передано або це поточний користувач, використовуємо його ID
-    const targetUserId = (!userId || userId === currentUser._id.toString()) ? currentUser._id.toString() : userId;
+    const currentUserId = currentUser._id.toString();
+    const targetUserId = (!userId || userId === currentUserId) ? currentUserId : userId;
 
     // Перевіряємо чи користувач має право переглядати дані
-    if (!hasAnyRole(resolveUserRoles(currentUser), ['admin']) && targetUserId !== currentUser._id.toString()) {
+    if (!hasAnyRole(resolveUserRoles(currentUser), ['admin', 'superadmin', 'super-admin']) && targetUserId !== currentUserId) {
       return NextResponse.json(
         { error: 'Forbidden' },
         { status: 403 }
@@ -78,9 +55,7 @@ export async function GET(request: NextRequest) {
     // Отримуємо дані про виплати аукціонів з основної зарплатної відомості
     // Оскільки виплати аукціонів зберігаються разом з іншими виплатами,
     // нам потрібно відфільтрувати їх за specialType: 'auctions'
-    const payrollUrl = userId 
-      ? `/api/payroll/user?year=${year}&month=${month}&userId=${targetUserId}`
-      : `/api/payroll/user?year=${year}&month=${month}`;
+    const payrollUrl = `/api/payroll/user?year=${year}&month=${month}&userId=${targetUserId}`;
 
     const payrollResponse = await fetch(payrollUrl, {
       method: 'GET',
@@ -157,28 +132,7 @@ export async function POST(request: NextRequest) {
 
     await connectToDatabase();
 
-    // Отримуємо поточного користувача з cookies
-    const cookieHeader = request.headers.get('cookie');
-    let currentUser = null;
-    
-    if (cookieHeader) {
-      try {
-        const sessionCookie = cookieHeader.split(';').find(cookie => cookie.trim().startsWith('session='));
-        if (sessionCookie) {
-          const sessionValue = sessionCookie.split('=')[1];
-          const decodedSession = Buffer.from(sessionValue, 'base64').toString('utf-8');
-          const sessionData = JSON.parse(decodedSession);
-          
-          if (sessionData && sessionData.userId) {
-            currentUser = await User.findById(sessionData.userId);
-          }
-        }
-      } catch (error) {
-        console.error('Error parsing session:', error);
-      }
-    }
-
-    // Перевіряємо права доступу
+    const currentUser = await getCurrentUser(request);
     if (!currentUser) {
       return NextResponse.json(
         { error: 'Unauthorized' },
@@ -187,7 +141,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Перевіряємо чи користувач має право додавати виплати
-    if (!hasAnyRole(resolveUserRoles(currentUser), ['admin']) && userId !== currentUser._id.toString()) {
+    if (!hasAnyRole(resolveUserRoles(currentUser), ['admin', 'superadmin', 'super-admin']) && userId !== currentUser._id.toString()) {
       return NextResponse.json(
         { error: 'Forbidden' },
         { status: 403 }

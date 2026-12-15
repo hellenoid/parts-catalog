@@ -1,11 +1,10 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import connectDB from '../lib/mongodb';
 import CarRestored from '../models/CarRestored';
-import User from '../models/User';
-import { Buffer } from 'buffer';
+import { getCurrentUser } from '../lib/auth';
 import { hasAnyRole, resolveUserRoles } from '@/lib/user-roles';
 
-export async function GET(request: Request) {
+export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const skip = parseInt(searchParams.get('skip') || '0');
@@ -14,39 +13,17 @@ export async function GET(request: Request) {
     const status = searchParams.get('status');
 
     await connectDB();
-    
-    // Отримуємо поточного користувача з cookies
-    const cookieHeader = request.headers.get('cookie');
-    let currentUser = null;
-    
-    if (cookieHeader) {
-      try {
-        // Знаходимо session cookie
-        const sessionCookie = cookieHeader.split(';').find(cookie => cookie.trim().startsWith('session='));
-        if (sessionCookie) {
-          const sessionValue = sessionCookie.split('=')[1];
-          // Декодуємо з base64
-          const decodedSession = Buffer.from(sessionValue, 'base64').toString('utf-8');
-          const sessionData = JSON.parse(decodedSession);
-          
-          if (sessionData && sessionData.userId) {
-            currentUser = await User.findById(sessionData.userId);
-          }
-        }
-      } catch (error) {
-        console.error('Error parsing session:', error);
-      }
+
+    const currentUser = await getCurrentUser(request);
+    if (!currentUser) {
+      return NextResponse.json({ error: 'Неавторизовано' }, { status: 401 });
     }
 
     let query: any = {};
 
     // Фільтруємо за користувачем, якщо не адмін
-    if (currentUser && !hasAnyRole(resolveUserRoles(currentUser), ['admin'])) {
-      query.responsible = currentUser._id;
-    } else if (currentUser && hasAnyRole(resolveUserRoles(currentUser), ['admin'])) {
-      // Адмін бачить всі автомобілі
-    } else {
-      // Користувач не автентифікований, показуємо всі автомобілі
+    if (!hasAnyRole(resolveUserRoles(currentUser), ['admin', 'superadmin', 'super-admin'])) {
+      query.responsible = currentUser._id.toString();
     }
 
     // Фільтр за статусом
