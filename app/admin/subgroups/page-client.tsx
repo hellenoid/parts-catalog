@@ -1,5 +1,6 @@
 'use client';
 import ToolsQuickNav from '../../components/ToolsQuickNav';
+import ContextMenu from '../../../components/ui/ContextMenu';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { parseCSVAlternative } from '../../lib/csv-parser';
@@ -63,7 +64,8 @@ import {
   DirectionsCar as CarIcon,
   CalendarToday as CalendarIcon,
   Folder as FolderIcon,
-  Close as CloseIcon
+  Close as CloseIcon,
+  ContentCopy as CopyIcon
 } from '@mui/icons-material';
 import ReportDialog from '../../components/ReportDialog';
 import type { CatalogColumn } from '../../components/CatalogDataTable';
@@ -447,6 +449,21 @@ const CategoriesPage = () => {
   // Обробка редагування
   const handleEdit = (group: Group) => {
     setEditingGroup(group);
+    const data = {
+      nameUA: group.nameUA || '',
+      nameRU: group.nameRU || '',
+      description: group.description || '',
+      category: group.category || '',
+      groupId: group.groupId || ''
+    };
+    setFormData(data);
+    formSnapshotRef.current = JSON.stringify(data);
+    setOpen(true);
+  };
+
+  // Обробка копіювання - відкриває діалог створення з заповненими полями
+  const handleCopy = (group: Group) => {
+    setEditingGroup(null);
     const data = {
       nameUA: group.nameUA || '',
       nameRU: group.nameRU || '',
@@ -1134,16 +1151,36 @@ const CategoriesPage = () => {
                         </Typography>
                       </TableCell>
                       <TableCell align="right" sx={{ width: columnWidths.actions, maxWidth: columnWidths.actions }}>
-                        <Tooltip title="Редагувати">
-                          <IconButton onClick={() => handleEdit(group)}>
-                            <EditIcon />
-                          </IconButton>
-                        </Tooltip>
-                        <Tooltip title="Видалити">
-                          <IconButton onClick={() => handleDelete(group._id)} color="error">
-                            <DeleteIcon />
-                          </IconButton>
-                        </Tooltip>
+                        <ContextMenu
+                          actions={[
+                            {
+                              id: 'edit',
+                              label: 'Редагувати',
+                              icon: <EditIcon />,
+                              onClick: () => handleEdit(group),
+                              color: 'info'
+                            },
+                            {
+                              id: 'copy',
+                              label: 'Копіювати',
+                              icon: <CopyIcon />,
+                              onClick: () => handleCopy(group),
+                              color: 'success'
+                            },
+                            {
+                              id: 'delete',
+                              label: 'Видалити',
+                              icon: <DeleteIcon />,
+                              onClick: () => handleDelete(group._id),
+                              color: 'error',
+                              danger: true,
+                              divider: true
+                            }
+                          ]}
+                          menuId={`subgroup-menu-${group._id}`}
+                          tooltip="Дії із підгрупою"
+                          buttonSize="small"
+                        />
                       </TableCell>
                     </TableRow>
                   ))
