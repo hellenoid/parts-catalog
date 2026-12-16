@@ -352,6 +352,7 @@ function buildPartsProjection(sourceFields: string[]): Document {
     itemNumber: 1,
     catalogNumber: 1,
     price: 1,
+    conditionAssessment: 1,
     ...(hasAvailabilityFree ? {} : { availability: 1 }),
   };
 
@@ -444,6 +445,31 @@ function xmlElement(tag: string, content: unknown): string {
   return `<${tag}>${escapeXml(content)}</${tag}>`;
 }
 
+// Переклад оцінки стану (RU <-> UA), синхронізовано з catalog/page-client.tsx
+function translateConditionAssessment(value: unknown, toUA: boolean): string {
+  if (value == null) return '';
+  const trimmed = String(value).trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (toUA) {
+    if (lower === 'с дефектами') return 'Має дефекти';
+    if (lower === 'требует ремонта' || lower === 'требует ремонту') return 'Потребує ремонту';
+    return trimmed;
+  }
+  if (lower === 'має дефекти' || lower === 'мае дефекты') return 'С дефектами';
+  if (lower === 'потребує ремонту' || lower === 'потребует ремонта') return 'Требует ремонта';
+  return trimmed;
+}
+
+// Додає оцінку стану до назви у форматі "Назва (має дефекти)"
+function appendConditionAssessment(name: unknown, partData: any, toUA: boolean): string {
+  const base = name == null ? '' : String(name);
+  const assessment = translateConditionAssessment(partData?.conditionAssessment, toUA);
+  if (!assessment) return base;
+  const suffix = `(${assessment.charAt(0).toLowerCase()}${assessment.slice(1)})`;
+  return base ? `${base} ${suffix}` : '';
+}
+
 function getValue(col: string, partData: any, oeData?: any): unknown {
   switch (col) {
     case 'availability.free':
@@ -490,21 +516,23 @@ function getValue(col: string, partData: any, oeData?: any): unknown {
     case 'brand':
       return partData.brand || oeData?.brand || '';
     case 'name':
-      return partData.name || '';
+      return appendConditionAssessment(partData.name || '', partData, true);
     case 'nameUa':
-      return partData.nameUa || '';
+      return appendConditionAssessment(partData.nameUa || '', partData, true);
+    case 'conditionAssessment':
+      return translateConditionAssessment(partData.conditionAssessment, true);
     case 'oe_nameUA':
       if (oeData) {
-        if (oeData.nameUA) return oeData.nameUA;
-        if (oeData.name) return oeData.name;
+        if (oeData.nameUA) return appendConditionAssessment(oeData.nameUA, partData, true);
+        if (oeData.name) return appendConditionAssessment(oeData.name, partData, true);
       }
-      return partData.nameUa || partData.nameUA || '';
+      return appendConditionAssessment(partData.nameUa || partData.nameUA || '', partData, true);
     case 'oe_nameRU':
       if (oeData) {
-        if (oeData.nameRU) return oeData.nameRU;
-        if (oeData.name) return oeData.name;
+        if (oeData.nameRU) return appendConditionAssessment(oeData.nameRU, partData, false);
+        if (oeData.name) return appendConditionAssessment(oeData.name, partData, false);
       }
-      return partData.name || '';
+      return appendConditionAssessment(partData.name || '', partData, false);
     case 'make':
       // FIXED: fallback to brand if make is empty (v2.15.101)
       return partData.make || partData.brand || oeData?.make || '';

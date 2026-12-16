@@ -276,6 +276,7 @@ export function buildPartsProjection(sourceFields: string[]): Document {
     itemNumber: 1,
     catalogNumber: 1,
     price: 1,
+    conditionAssessment: 1,
     // Якщо потрібен availability.free, не проєктуємо весь availability об'єкт
     ...(hasAvailabilityFree ? {} : { availability: 1 }),
   };
@@ -346,6 +347,31 @@ function buildOeProjection(sourceFields: string[]): Document {
   return projection;
 }
 
+// Переклад оцінки стану (RU <-> UA), синхронізовано з catalog/page-client.tsx
+function translateConditionAssessment(value: unknown, toUA: boolean): string {
+  if (value == null) return '';
+  const trimmed = String(value).trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (toUA) {
+    if (lower === 'с дефектами') return 'Має дефекти';
+    if (lower === 'требует ремонта' || lower === 'требует ремонту') return 'Потребує ремонту';
+    return trimmed;
+  }
+  if (lower === 'має дефекти' || lower === 'мае дефекты') return 'С дефектами';
+  if (lower === 'потребує ремонту' || lower === 'потребует ремонта') return 'Требует ремонта';
+  return trimmed;
+}
+
+// Додає оцінку стану до назви у форматі "Назва (має дефекти)"
+function appendConditionAssessment(name: unknown, partData: any, toUA: boolean): string {
+  const base = name == null ? '' : String(name);
+  const assessment = translateConditionAssessment(partData?.conditionAssessment, toUA);
+  if (!assessment) return base;
+  const suffix = `(${assessment.charAt(0).toLowerCase()}${assessment.slice(1)})`;
+  return base ? `${base} ${suffix}` : '';
+}
+
 function getValue(col: string, partData: any, oeData?: any): unknown {
   switch (col) {
     case 'availability.free':
@@ -395,28 +421,30 @@ function getValue(col: string, partData: any, oeData?: any): unknown {
       return partData.brand || oeData?.brand || '';
     case 'name':
       // Тільки з основного каталогу (parts)
-      return partData.name || '';
+      return appendConditionAssessment(partData.name || '', partData, true);
     case 'nameUa':
       // Тільки з основного каталогу (parts)
-      return partData.nameUa || '';
+      return appendConditionAssessment(partData.nameUa || '', partData, true);
+    case 'conditionAssessment':
+      return translateConditionAssessment(partData.conditionAssessment, true);
     case 'oe_nameUA':
       // Пріоритетно з OE каталогу (part-references) при збігу partNumber
       // Якщо oeData знайдено і має nameUA → повертаємо тільки OE назву
       // Якщо oeData не знайдено або немає nameUA → fallback на основний каталог (тільки українські варіанти)
       if (oeData) {
-        if (oeData.nameUA) return oeData.nameUA;
-        if (oeData.name) return oeData.name;
+        if (oeData.nameUA) return appendConditionAssessment(oeData.nameUA, partData, true);
+        if (oeData.name) return appendConditionAssessment(oeData.name, partData, true);
       }
-      return partData.nameUa || partData.nameUA || '';
+      return appendConditionAssessment(partData.nameUa || partData.nameUA || '', partData, true);
     case 'oe_nameRU':
       // Пріоритетно з OE каталогу (part-references) при збігу partNumber
       // Якщо oeData знайдено і має nameRU → повертаємо тільки OE назву
       // Якщо oeData не знайдено або немає nameRU → fallback на основний каталог (тільки російські варіанти)
       if (oeData) {
-        if (oeData.nameRU) return oeData.nameRU;
-        if (oeData.name) return oeData.name;
+        if (oeData.nameRU) return appendConditionAssessment(oeData.nameRU, partData, false);
+        if (oeData.name) return appendConditionAssessment(oeData.name, partData, false);
       }
-      return partData.name || '';
+      return appendConditionAssessment(partData.name || '', partData, false);
     case 'make':
       // FIXED: fallback to brand if make is empty (v2.15.101)
       return partData.make || partData.brand || oeData?.make || '';
