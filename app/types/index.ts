@@ -88,6 +88,7 @@ export interface IncomingPart {
   paintCode?: string; // Код фарби (ручне заповнення)
   donorNumber?: string; // Номер донора (для обліку)
   condition?: 'used' | 'new'; // Стан запчастини (Б/В або Нова)
+  conditionAssessment?: string; // Оцінка стану (значення з довідника conditionAssessments)
   quantity: number;
   price?: number;
   description?: string;

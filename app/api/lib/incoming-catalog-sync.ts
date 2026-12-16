@@ -157,6 +157,7 @@ const catalogFieldsFromPart = (part: any) => {
     name: part.name || '',
     price: typeof part.price === 'number' ? part.price : 0,
     condition: CONDITION_MAP[part.condition] || part.condition || '',
+    conditionAssessment: part.conditionAssessment || '',
     images: part.images || [],
     crossNumbers: part.crossNumbers || [],
     normalizedCrossNumbers: (part.crossNumbers || []).map(normalizeValue).filter(Boolean),

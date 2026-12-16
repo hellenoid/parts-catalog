@@ -3,6 +3,7 @@ export type ToolKey =
   | 'partNames'
   | 'currencyRates'
   | 'avtoproLinks'
+  | 'conditionAssessments'
   | 'translations'
   | 'groups'
   | 'subgroups'
@@ -38,6 +39,7 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
       { key: 'partNames', label: 'Довідник найменувань', href: '/admin/part-names' },
       { key: 'currencyRates', label: 'Курси валют', href: '/admin/currency-rates' },
       { key: 'avtoproLinks', label: 'Посилання на avtopro.ua', href: '/admin/avtopro-links' },
+      { key: 'conditionAssessments', label: 'Оцінки стану', href: '/admin/condition-assessments' },
       { key: 'translations', label: 'Переклади', href: '/admin/translations' }
     ]
   },

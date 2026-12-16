@@ -4,6 +4,7 @@ import Part from '../../models/Part';
 import PartNameDirectory from '../../models/PartNameDirectory';
 import PartReference from '../../models/PartReference';
 import { normalizePartNumber, buildFlexibleNumberRegex } from '../../lib/part-reference-enrichment';
+import { getConditionAssessmentSearchVariants } from '../../lib/condition-assessments';
 
 export const dynamic = 'force-dynamic';
 
@@ -191,27 +192,14 @@ export async function GET(request: Request) {
           query.$and.push({ $or: searchConditions });
         } else if (key === 'conditionAssessment') {
           // Спеціальна обробка для conditionAssessment з підтримкою перекладів RU ↔ UA
-          const conditionAssessmentValue = value;
-          const regex = conditionAssessmentValue.startsWith('"') && conditionAssessmentValue.endsWith('"')
-            ? new RegExp('^' + escapeRegExp(conditionAssessmentValue.slice(1, -1)) + '$', 'i')
-            : new RegExp(escapeRegExp(conditionAssessmentValue), 'i');
-          
-          // Мапінг перекладів для conditionAssessment
-          const conditionAssessmentTranslations: Record<string, string[]> = {
-            'Має дефекти': ['Має дефекти', 'С дефектами', 'с дефектами'],
-            'Потребує ремонту': ['Потребує ремонту', 'Требует ремонта', 'требует ремонта'],
-            'С дефектами': ['Має дефекти', 'С дефектами', 'с дефектами'],
-            'Требует ремонта': ['Потребує ремонту', 'Требует ремонта', 'требует ремонта']
-          };
-          
-          const searchValue = conditionAssessmentValue.startsWith('"') && conditionAssessmentValue.endsWith('"')
-            ? conditionAssessmentValue.slice(1, -1)
-            : conditionAssessmentValue;
-          
-          // Отримуємо всі варіанти перекладів для пошуку
-          const searchVariants = conditionAssessmentTranslations[searchValue] || [searchValue];
-          
-          // Формуємо умову для пошуку по всіх варіантах
+          const searchValue = value.startsWith('"') && value.endsWith('"')
+            ? value.slice(1, -1)
+            : value;
+
+          // Варіанти написання з довідника conditionAssessments + fallback-переклади
+          const db = await connectToDatabase();
+          const searchVariants = await getConditionAssessmentSearchVariants(db, searchValue);
+
           const pattern = searchVariants.map(v => escapeRegExp(v)).join('|');
           query[key] = new RegExp(`^(${pattern})$`, 'i');
         } else {

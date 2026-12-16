@@ -31,7 +31,8 @@ import {
   CurrencyExchange as CurrencyExchangeIcon,
   MonetizationOn as MonetizationOnIcon,
   Code as CodeIcon,
-  Translate as TranslateIcon
+  Translate as TranslateIcon,
+  FactCheck as FactCheckIcon
 } from '@mui/icons-material';
 import { Buttons } from '../components/buttons';
 import VersionFooter from '../components/VersionFooter';
@@ -296,6 +297,27 @@ const ToolsPage = () => {
                   </CardContent>
                   <CardActions>
                     <Link href="/admin/avtopro-links" passHref>
+                      <Buttons.Custom type="primary" text="Відкрити" />
+                    </Link>
+                  </CardActions>
+                </Card>
+              </Grid>
+              )}
+
+              {hasToolAccess(userPermissions, 'conditionAssessments') && (
+              <Grid item xs={12} md={6}>
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+                      <FactCheckIcon sx={{ mr: 1, color: 'primary.main' }} />
+                      <Typography variant="h6">Оцінки стану</Typography>
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Довідник оцінок стану запчастин з перекладами (UA/RU) для XML-експортів
+                    </Typography>
+                  </CardContent>
+                  <CardActions>
+                    <Link href="/admin/condition-assessments" passHref>
                       <Buttons.Custom type="primary" text="Відкрити" />
                     </Link>
                   </CardActions>

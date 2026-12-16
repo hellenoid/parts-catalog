@@ -491,11 +491,26 @@ const applyUrlParamsToFilters = (searchParams: URLSearchParams): {
   return { filters: newFilters, universalNumberSearch, exactMatch, inStockOnly, selectedParts, itemNumber };
 };
 
+// Довідник оцінок стану з /api/condition-assessments/options (заповнюється один раз)
+let conditionAssessmentDictionary: Array<{ nameUA: string; nameRU?: string }> = [];
+
+const normalizeAssessmentKey = (value: string) => value.trim().toLowerCase();
+
 // Функція для перекладу conditionAssessment (RU -> UA)
 const translateConditionAssessment = (value: string | null | undefined, toUA: boolean = true): string => {
   if (!value) return '';
   const trimmed = value.trim();
-  
+
+  // Спочатку шукаємо в довіднику (канонічні nameUA/nameRU)
+  const key = normalizeAssessmentKey(trimmed);
+  const entry = conditionAssessmentDictionary.find(
+    (item) => normalizeAssessmentKey(item.nameUA) === key ||
+      (item.nameRU && normalizeAssessmentKey(item.nameRU) === key)
+  );
+  if (entry) {
+    return toUA ? entry.nameUA : (entry.nameRU || entry.nameUA);
+  }
+
   if (toUA) {
     // Переклад з RU на UA
     if (trimmed === 'С дефектами' || trimmed === 'с дефектами') {
@@ -1423,6 +1438,135 @@ const NameCellEditor: React.FC<{
   );
 };
 
+// Inline-редактор колонки "Оцінка стану": Select з довідника, що відкривається
+// одразу при активації комірки
+const ConditionAssessmentCellEditor: React.FC<{
+  initialValue: string;
+  options: string[];
+  onSave: (value: string) => void;
+  onCancel: () => void;
+}> = ({ initialValue, options, onSave, onCancel }) => {
+  const theme = useTheme();
+  // Поточне значення в формі довідника (nameUA як збережено в БД),
+  // щоб воно збігалося з опціями списку
+  const canonicalInitial = translateConditionAssessment(initialValue, true);
+  const currentInitial = canonicalInitial || initialValue;
+  const [open, setOpen] = useState(true);
+  const [value, setValue] = useState(currentInitial);
+  const valueRef = useRef(currentInitial);
+  const dirty = value !== currentInitial;
+
+  // Унікальні опції без урахування регістру, відсортовані за алфавітом;
+  // поточне значення поза довідником додається, щоб не загубити legacy
+  const selectOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const result: string[] = [];
+    const pushUnique = (opt: string) => {
+      const trimmed = opt.trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(trimmed);
+      }
+    };
+    options.forEach(pushUnique);
+    if (canonicalInitial) pushUnique(canonicalInitial);
+    result.sort((a, b) => a.localeCompare(b, 'uk'));
+    return ['', ...result];
+  }, [options, canonicalInitial]);
+
+  const applyValue = (newValue: string) => {
+    valueRef.current = newValue;
+    setValue(newValue);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!dirty) return;
+      onSave(valueRef.current);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      // Якщо список відкритий — Escape лише закриває його (обробляє Select)
+      if (open) return;
+      e.stopPropagation();
+      onCancel();
+    }
+  };
+
+  return (
+    <Box sx={{ position: 'relative' }} onKeyDown={handleKeyDown}>
+      <FormControl size="small" fullWidth>
+        <Select
+          value={value}
+          open={open}
+          onOpen={() => setOpen(true)}
+          onClose={() => setOpen(false)}
+          onChange={(e) => applyValue(String(e.target.value))}
+          renderValue={(selected) => (selected === '' ? '' : String(selected))}
+          autoFocus={true}
+          sx={{
+            height: '34px',
+            fontSize: '0.875rem',
+            backgroundColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#f5f5f5',
+          }}
+        >
+          {selectOptions.map((option) => (
+            <MenuItem key={option || '__empty__'} value={option}>
+              {option || '(Порожньо)'}
+            </MenuItem>
+          ))}
+        </Select>
+      </FormControl>
+
+      {dirty && (
+        <Box
+          data-editing-actions
+          sx={{
+            position: 'absolute',
+            top: '100%',
+            left: 0,
+            right: 0,
+            zIndex: 1000,
+            backgroundColor: 'background.paper',
+            border: '1px solid',
+            borderColor: 'divider',
+            borderRadius: '4px',
+            p: 0.5,
+            display: 'flex',
+            justifyContent: 'center',
+            gap: 0.5,
+            boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+            mt: 0.5
+          }}
+        >
+          <Button
+            variant="contained"
+            size="small"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSave(valueRef.current);
+            }}
+            onMouseDown={(e) => {
+              e.stopPropagation();
+            }}
+            sx={{
+              minWidth: 'auto',
+              px: 1.5,
+              py: 0.5,
+              fontSize: '0.75rem'
+            }}
+          >
+            Зберегти
+          </Button>
+        </Box>
+      )}
+    </Box>
+  );
+};
+
 // Компонент для прев'ю зображення з hover-ефектом
 const PreviewCell: React.FC<{ part: Part; onRowClick: (part: Part) => void }> = memo(({ part, onRowClick }) => {
   const [hovered, setHovered] = useState(false);
@@ -1614,6 +1758,8 @@ const CatalogPageContent = () => {
   const [manufacturerOptions, setManufacturerOptions] = useState<string[]>([]);
   const [conditionOptions, setConditionOptions] = useState<string[]>([]);
   const [conditionAssessmentOptions, setConditionAssessmentOptions] = useState<string[]>([]);
+  // Канонічні назви оцінок стану з довідника (для редагування комірки)
+  const [conditionAssessmentNames, setConditionAssessmentNames] = useState<string[]>([]);
   const [donorNumberOptions, setDonorNumberOptions] = useState<Array<{ value: string; description: string }>>([]);
   const [rate, setRate] = useState<number | null>(null);
   const [lastUpdate, setLastUpdate] = useState<number | null>(null);
@@ -1741,7 +1887,12 @@ const CatalogPageContent = () => {
     partId: string;
     field: string;
   } | null>(null);
-  
+
+  // Ref з поточною активною коміркою — щоб ігнорувати пізні виклики
+  // onChange/onValueChange редакторів після його деактивації (blur-commit)
+  const activeCellRef = useRef<{ partId: string; field: string } | null>(null);
+  activeCellRef.current = activeCell;
+
   // Стейт для збереження значення активної комірки
   const [activeCellValue, setActiveCellValue] = useState<string>('');
   
@@ -2463,6 +2614,24 @@ const CatalogPageContent = () => {
       fetchParts(0, filters, universalNumberSearch, inStockOnly);
     }
   }, [isAuthenticated, parts.length, isLoading, filters, universalNumberSearch, inStockOnly]);
+
+  // Завантажуємо довідник оцінок стану один раз для перекладів та редагування
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    fetch('/api/condition-assessments/options')
+      .then((res) => (res.ok ? res.json() : { items: [] }))
+      .then((data) => {
+        if (cancelled) return;
+        const items: Array<{ nameUA: string; nameRU?: string }> = data.items || [];
+        conditionAssessmentDictionary = items;
+        setConditionAssessmentNames(items.map((item) => item.nameUA).filter(Boolean));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
 
   // Ефект, що реагує на URL як на головне джерело істини
   useEffect(() => {
@@ -5650,8 +5819,24 @@ const CatalogPageContent = () => {
     setFilters(newFilters);
   };
 
+  // Видаляє чернетку поля з localChanges — комірка повертається до останнього збереженого значення
+  const revertCellField = useCallback((partId: string, field: string) => {
+    setLocalChanges(prev => {
+      if (!prev[partId] || prev[partId][field] === undefined) return prev;
+      const newChanges = { ...prev };
+      delete newChanges[partId][field];
+      if (Object.keys(newChanges[partId]).length === 0) {
+        delete newChanges[partId];
+      }
+      return newChanges;
+    });
+  }, []);
+
   const handleRowClick = (part: Part, event?: React.MouseEvent) => {
-    // Скидаємо активну комірку перед відкриттям діалогу
+    // Скидаємо активну комірку перед відкриттям діалогу, повертаючи незбережене значення
+    if (isEditMode && activeCell) {
+      revertCellField(activeCell.partId, activeCell.field);
+    }
     setActiveCell(null);
 
     // Перевіряємо, чи клік був на елементі з номером товару (копіювання)
@@ -5689,6 +5874,9 @@ const CatalogPageContent = () => {
 
   const handleCloseDialog = () => {
     setSelectedPart(null);
+    if (isEditMode && activeCell) {
+      revertCellField(activeCell.partId, activeCell.field);
+    }
     setActiveCell(null);
   };
 
@@ -8191,9 +8379,11 @@ const CatalogPageContent = () => {
   };
 
   // Очищаємо активну комірку при зміні режиму редагування
+  // та скасовуємо всі незбережені чернетки полів
   useEffect(() => {
     setActiveCell(null);
     setActiveCellValue('');
+    setLocalChanges({});
   }, [isEditMode]);
 
   // Обробка кліку поза активною коміркою для скасування редагування (після визначення savePartField)
@@ -8215,29 +8405,14 @@ const CatalogPageContent = () => {
           target.closest('input') ||
           target.closest('textarea') ||
           target.closest('.MuiMenuItem-root') ||
-          target.closest('.MuiPaper-root') ||
+          target.closest('.MuiAutocomplete-popper') ||
           target.closest('.MuiPopover-root') ||
-          target.closest('.MuiMenu-root');
+          target.closest('.MuiMenu-root') ||
+          target.closest('.MuiBackdrop-root');
         
         if (!isEditingCellClick) {
-          // Скасовуємо редагування - відновлюємо оригінальне значення
-          const partId = activeCell.partId;
-          const field = activeCell.field;
-          
-          // Відновлюємо оригінальне значення з локальних змін
-          if (partId && localChanges[partId] && localChanges[partId][field] !== undefined) {
-            setLocalChanges(prev => {
-              const newChanges = { ...prev };
-              if (newChanges[partId]) {
-                delete newChanges[partId][field];
-                if (Object.keys(newChanges[partId]).length === 0) {
-                  delete newChanges[partId];
-                }
-              }
-              return newChanges;
-            });
-          }
-          
+          // Скасовуємо редагування - повертаємо останнє збережене значення
+          revertCellField(activeCell.partId, activeCell.field);
           setActiveCell(null);
           setActiveCellValue('');
         }
@@ -8249,13 +8424,13 @@ const CatalogPageContent = () => {
       const timeoutId = setTimeout(() => {
         document.addEventListener('mousedown', handleClickOutside, true); // Використовуємо capture phase
       }, 100);
-      
+
       return () => {
         clearTimeout(timeoutId);
         document.removeEventListener('mousedown', handleClickOutside, true);
       };
     }
-  }, [activeCell, isEditMode, localChanges]);
+  }, [activeCell, isEditMode, revertCellField]);
 
   // Обробка кліку поза межами фільтра для закриття фільтра
   useEffect(() => {
@@ -8448,7 +8623,8 @@ const CatalogPageContent = () => {
               });
           }
           
-          if (partKey) {
+          // Ігноруємо пізні виклики після деактивації комірки
+          if (partKey && activeCellRef.current?.partId === partKey && activeCellRef.current?.field === column.field) {
             setLocalChanges(prev => ({
               ...prev,
               [partKey]: {
@@ -8456,145 +8632,57 @@ const CatalogPageContent = () => {
                 [column.field]: processedValue
               }
             }));
-            
-            setActiveCell({
-              partId: partKey,
-              field: column.field
-            });
+
             setActiveCellValue(processedValue);
           }
         };
         
-        // Якщо це поле conditionAssessment - показуємо Select
+        // Якщо це поле conditionAssessment - показуємо Select з довідника
         if (isConditionAssessmentField) {
-          const conditionAssessmentOptions = ['', 'Має дефекти', 'Потребує ремонту'];
-          const currentValue = activeCellValue !== undefined && activeCellValue !== null 
-            ? activeCellValue 
-            : (value !== undefined && value !== null ? String(value) : '');
-        
-        return (
-            <Box 
+          const initialAssessmentValue = activeCellValue !== undefined && activeCellValue !== null
+            ? String(activeCellValue)
+            : String(value ?? '');
+
+          const cancelAssessmentEdit = () => {
+            setActiveCell(null);
+            setActiveCellValue('');
+            if (partKey && localChanges[partKey] && localChanges[partKey][column.field] !== undefined) {
+              setLocalChanges(prev => {
+                const newChanges = { ...prev };
+                if (newChanges[partKey]) {
+                  delete newChanges[partKey][column.field];
+                  if (Object.keys(newChanges[partKey]).length === 0) {
+                    delete newChanges[partKey];
+                  }
+                }
+                return newChanges;
+              });
+            }
+          };
+
+          return (
+            <Box
               sx={{ position: 'relative' }}
               onClick={(e) => {
-                // Зупиняємо поширення кліку на Box, щоб не спрацьовував TableRow onClick
                 e.stopPropagation();
               }}
               onMouseDown={(e) => {
-                // Зупиняємо поширення кліку на Box
                 e.stopPropagation();
               }}
               data-editing-cell="true"
             >
-              <FormControl size="small" fullWidth>
-                <Select
-                  value={currentValue}
-                  onChange={(e) => {
-                    const newValue = e.target.value;
-                    if (partKey) {
-                      setLocalChanges(prev => ({
-                        ...prev,
-                        [partKey]: {
-                          ...prev[partKey],
-                          [column.field]: newValue
-                        }
-                      }));
-                      setActiveCell({
-                        partId: partKey,
-                        field: column.field
-                      });
-                      setActiveCellValue(newValue);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      if (activeCell) {
-                        const valueToSave = activeCellValue !== undefined && activeCellValue !== null ? activeCellValue : String(value);
-                        savePartField(activeCell.partId, activeCell.field, valueToSave);
-                        setActiveCell(null);
-                        setActiveCellValue('');
-                      }
-                    } else if (e.key === 'Escape') {
-                      e.preventDefault();
-                      setActiveCell(null);
-                      setActiveCellValue('');
-                      if (partKey && localChanges[partKey] && localChanges[partKey][column.field] !== undefined) {
-                        setLocalChanges(prev => {
-                          const newChanges = { ...prev };
-                          if (newChanges[partKey]) {
-                            delete newChanges[partKey][column.field];
-                            if (Object.keys(newChanges[partKey]).length === 0) {
-                              delete newChanges[partKey];
-                            }
-                          }
-                          return newChanges;
-                        });
-                      }
-                    }
-                    e.stopPropagation();
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                  }}
-                  onMouseDown={(e) => {
-                    e.stopPropagation();
-                  }}
-                  sx={{
-                    height: '34px',
-                    fontSize: '0.875rem',
-                    backgroundColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#f5f5f5',
-                  }}
-                  autoFocus={true}
-                >
-                  <MenuItem value="">(Порожньо)</MenuItem>
-                  <MenuItem value="Має дефекти">Має дефекти</MenuItem>
-                  <MenuItem value="Потребує ремонту">Потребує ремонту</MenuItem>
-                </Select>
-              </FormControl>
-              
-              <Box 
-                data-editing-actions
-                sx={{
-                  position: 'absolute',
-                  top: '100%',
-                  left: 0,
-                  right: 0,
-                  zIndex: 1000,
-                  backgroundColor: 'background.paper',
-                  border: '1px solid',
-                  borderColor: 'divider',
-                  borderRadius: '4px',
-                  p: 0.5,
-                  display: 'flex',
-                  justifyContent: 'center',
-                  gap: 0.5,
-                  boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-                  mt: 0.5
+              <ConditionAssessmentCellEditor
+                initialValue={initialAssessmentValue}
+                options={conditionAssessmentNames}
+                onSave={(v) => {
+                  if (partKey) {
+                    savePartField(partKey, column.field, v);
+                  }
+                  setActiveCell(null);
+                  setActiveCellValue('');
                 }}
-              >
-                <Button
-                  variant="contained"
-                  size="small"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const valueToSave = activeCellValue !== undefined && activeCellValue !== null ? activeCellValue : String(value);
-                    savePartField(part._id!, column.field, valueToSave);
-                    setActiveCell(null);
-                    setActiveCellValue('');
-                  }}
-                  onMouseDown={(e) => {
-                    e.stopPropagation();
-                  }}
-                  sx={{
-                    minWidth: 'auto',
-                    px: 1.5,
-                    py: 0.5,
-                    fontSize: '0.75rem'
-                  }}
-                >
-                  Зберегти
-                </Button>
-              </Box>
+                onCancel={cancelAssessmentEdit}
+              />
             </Box>
           );
         }
@@ -8606,7 +8694,8 @@ const CatalogPageContent = () => {
             : String(value ?? '');
 
           const applyNameValue = (newValue: string) => {
-            if (!partKey) return;
+            // Ігноруємо пізні виклики після деактивації комірки (blur-commit Autocomplete)
+            if (!partKey || activeCellRef.current?.partId !== partKey || activeCellRef.current?.field !== column.field) return;
             setLocalChanges(prev => ({
               ...prev,
               [partKey]: {
@@ -8614,10 +8703,6 @@ const CatalogPageContent = () => {
                 [column.field]: newValue
               }
             }));
-            setActiveCell({
-              partId: partKey,
-              field: column.field
-            });
             setActiveCellValue(newValue);
           };
 

@@ -2,6 +2,10 @@ import { MongoClient, ObjectId, Filter, AnyBulkWriteOperation } from 'mongodb';
 import axios from 'axios';
 import { parse } from 'csv-parse/sync';
 import { createLogger, format, transports } from 'winston';
+import {
+  ensureConditionAssessmentDictionary,
+  translateConditionAssessment,
+} from '../app/api/lib/condition-assessments';
 
 const logger = createLogger({
   format: format.combine(format.timestamp(), format.json()),
@@ -67,20 +71,11 @@ function parseMileage(value: string): number | undefined {
   return undefined;
 }
 
-// Функція для перекладу conditionAssessment з RU на UA при імпорті
+// Функція для перекладу conditionAssessment з RU на UA при імпорті.
+// Використовує довідник conditionAssessments (завантажується в main() через ensureConditionAssessmentDictionary).
 function translateConditionAssessmentFromCSV(value: string): string {
   if (!value) return '';
-  const trimmed = value.trim();
-
-  // Переклад з RU на UA
-  if (trimmed === 'С дефектами' || trimmed === 'с дефектами') {
-    return 'Має дефекти';
-  }
-  if (trimmed === 'Требует ремонта' || trimmed === 'требует ремонта') {
-    return 'Потребує ремонту';
-  }
-  // Якщо вже UA або інше значення, повертаємо як є
-  return trimmed;
+  return translateConditionAssessment(value, true);
 }
 
 // Функція для парсингу дати з формату DD.MM.YYYY або YYYY-MM-DD HH:MM:SS
@@ -364,6 +359,9 @@ async function main() {
     await client.connect();
     logger.info('Connected to MongoDB.');
 
+    // Завантажуємо довідник оцінок стану для перекладу conditionAssessment
+    await ensureConditionAssessmentDictionary(client.db('parts-catalog'));
+
     if (SCHEDULED_SYNC) {
       const slot = getKyivSlot(new Date());
       if (!slot) {
@@ -403,6 +401,26 @@ async function main() {
       if ('availabilityReserved' in p) delete p.availabilityReserved;
       if ('availabilityExpected' in p) delete p.availabilityExpected;
     });
+
+    // Захищаємо вручну встановлені conditionAssessment від перезапису з Google Sheets.
+    // Якщо в каталозі вже є непорожнє значення, яке відрізняється від CSV — зберігаємо каталожне.
+    const itemNumbers = partsDataWithAvailability.map(p => p.itemNumber);
+    const existingAssessments = await client.db('parts-catalog').collection('parts')
+      .find({ itemNumber: { $in: itemNumbers } })
+      .project({ itemNumber: 1, conditionAssessment: 1 })
+      .toArray();
+    const assessmentMap = new Map<string, string>(
+      existingAssessments.map((doc: any) => [doc.itemNumber, doc.conditionAssessment || ''])
+    );
+
+    for (const part of partsDataWithAvailability) {
+      const current = assessmentMap.get(part.itemNumber) || '';
+      const csvValue = part.conditionAssessment || '';
+      if (current && current !== csvValue) {
+        part.conditionAssessment = current;
+      }
+    }
+
     await syncCollection(client, 'parts', partsDataWithAvailability, 'itemNumber',
       { $or: [{ incomingId: { $exists: true, $nin: [null, ''] } }, { itemNumber: /^(IN-|PRT-)/ }] } as Filter<Part>);
 

@@ -63,12 +63,14 @@ export default function AddPartDialog({
     paintCode: '',
     donorNumber: '',
     condition: 'used' as 'used' | 'new',
+    conditionAssessment: '',
     quantity: 1,
     price: '',
     description: '',
     notes: '',
     images: [] as string[] // Додаємо масив зображень
   });
+  const [assessmentOptions, setAssessmentOptions] = useState<string[]>([]);
 
   // Стан для камери
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -92,6 +94,7 @@ export default function AddPartDialog({
         paintCode: '',
         donorNumber: '',
         condition: 'used' as 'used' | 'new',
+        conditionAssessment: '',
         quantity: 1,
         price: '',
         description: '',
@@ -120,6 +123,7 @@ export default function AddPartDialog({
         paintCode: initialData.paintCode || '',
         donorNumber: (initialData as any).donorNumber || '',
         condition: initialData.condition || 'used',
+        conditionAssessment: (initialData as any).conditionAssessment || '',
         quantity: initialData.quantity,
         price: initialData.price != null ? String(initialData.price) : '',
         description: initialData.description || '',
@@ -156,6 +160,46 @@ export default function AddPartDialog({
 
     loadDonors();
   }, [open]);
+
+  // Завантаження довідника оцінок стану для випадаючого списку
+  useEffect(() => {
+    if (!open) return;
+
+    const loadAssessments = async () => {
+      try {
+        const response = await fetch('/api/condition-assessments/options', {
+          credentials: 'include'
+        });
+        if (response.ok) {
+          const data = await response.json();
+          const names = (data.items || [])
+            .map((item: { nameUA?: string }) => item.nameUA?.trim())
+            .filter(Boolean) as string[];
+          // Дедуплікація без урахування регістру + сортування за алфавітом,
+          // значення з initialData додається, якщо його немає в довіднику
+          const seen = new Set(names.map((n) => n.toLowerCase()));
+          const current = String((initialData as any)?.conditionAssessment || '').trim();
+          const all = [...names];
+          if (current && !seen.has(current.toLowerCase())) {
+            all.push(current);
+          }
+          all.sort((a, b) => a.localeCompare(b, 'uk'));
+          setAssessmentOptions(all);
+          // Приводимо formData до точної форми опції (як у довіднику)
+          if (current) {
+            const match = all.find((o) => o.toLowerCase() === current.toLowerCase());
+            if (match && match !== current) {
+              setFormData((prev) => ({ ...prev, conditionAssessment: match }));
+            }
+          }
+        }
+      } catch (error) {
+        console.error('Помилка завантаження оцінок стану:', error);
+      }
+    };
+
+    loadAssessments();
+  }, [open, initialData]);
 
   // Пошук в OE базі
   const searchOEParts = async (query: string) => {
@@ -599,6 +643,32 @@ export default function AddPartDialog({
                   >
                     <MenuItem value="used">Б/В</MenuItem>
                     <MenuItem value="new">Нова</MenuItem>
+                  </Select>
+                </FormControl>
+              </Grid>
+
+              <Grid item xs={12} sm={6}>
+                <FormControl fullWidth>
+                  <InputLabel>Оцінка стану</InputLabel>
+                  <Select
+                    value={formData.conditionAssessment}
+                    onChange={(e) => handleFieldChange('conditionAssessment', e.target.value)}
+                    label="Оцінка стану"
+                  >
+                    <MenuItem value="">
+                      <em>Не вказано</em>
+                    </MenuItem>
+                    {assessmentOptions.map((name) => (
+                      <MenuItem key={name} value={name}>
+                        {name}
+                      </MenuItem>
+                    ))}
+                    {formData.conditionAssessment &&
+                      !assessmentOptions.includes(formData.conditionAssessment) && (
+                        <MenuItem value={formData.conditionAssessment}>
+                          {formData.conditionAssessment}
+                        </MenuItem>
+                      )}
                   </Select>
                 </FormControl>
               </Grid>

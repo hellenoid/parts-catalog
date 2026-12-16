@@ -809,6 +809,7 @@ export default function EditDraftPage() {
                         <Box sx={{ mt: 1 }}>
                           <Typography variant="body2" color="text.secondary">
                             Кількість: {part.quantity} | Стан: {part.condition === 'used' ? 'Б/В' : part.condition === 'new' ? 'Нова' : 'Не вказано'}
+                            {part.conditionAssessment ? ` | Оцінка: ${part.conditionAssessment}` : ''}
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
                             Ціна: ${part.price || 0}

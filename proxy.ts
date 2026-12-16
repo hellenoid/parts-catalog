@@ -13,6 +13,7 @@ const TOOL_ROUTES: { path: string; tool: string }[] = [
   { path: '/admin/part-names', tool: 'partNames' },
   { path: '/admin/currency-rates', tool: 'currencyRates' },
   { path: '/admin/avtopro-links', tool: 'avtoproLinks' },
+  { path: '/admin/condition-assessments', tool: 'conditionAssessments' },
   { path: '/admin/translations', tool: 'translations' },
   { path: '/admin/groups', tool: 'groups' },
   { path: '/admin/subgroups', tool: 'subgroups' },

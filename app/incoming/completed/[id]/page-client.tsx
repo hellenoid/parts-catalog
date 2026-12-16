@@ -332,6 +332,11 @@ export default function ViewCompletedPage() {
                                 Стан: {part.condition === 'used' ? 'Б/В' : part.condition === 'new' ? 'Нова' : 'Не вказано'}
                               </Typography>
                             )}
+                            {part.conditionAssessment && (
+                              <Typography variant="body2">
+                                Оцінка: {part.conditionAssessment}
+                              </Typography>
+                            )}
                             {part.price && (
                               <Typography variant="body2">
                                 Ціна: ${part.price}

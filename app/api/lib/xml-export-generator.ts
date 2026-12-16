@@ -5,6 +5,11 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { connectToDatabase } from './mongodb';
 import { deleteXmlFile } from './blob-storage';
+import {
+  appendConditionAssessment,
+  ensureConditionAssessmentDictionary,
+  translateConditionAssessment,
+} from './condition-assessments';
 
 export interface FieldMapping {
   targetField: string;
@@ -345,31 +350,6 @@ function buildOeProjection(sourceFields: string[]): Document {
     }
   }
   return projection;
-}
-
-// Переклад оцінки стану (RU <-> UA), синхронізовано з catalog/page-client.tsx
-function translateConditionAssessment(value: unknown, toUA: boolean): string {
-  if (value == null) return '';
-  const trimmed = String(value).trim();
-  if (!trimmed) return '';
-  const lower = trimmed.toLowerCase();
-  if (toUA) {
-    if (lower === 'с дефектами') return 'Має дефекти';
-    if (lower === 'требует ремонта' || lower === 'требует ремонту') return 'Потребує ремонту';
-    return trimmed;
-  }
-  if (lower === 'має дефекти' || lower === 'мае дефекты') return 'С дефектами';
-  if (lower === 'потребує ремонту' || lower === 'потребует ремонта') return 'Требует ремонта';
-  return trimmed;
-}
-
-// Додає оцінку стану до назви у форматі "Назва (має дефекти)"
-function appendConditionAssessment(name: unknown, partData: any, toUA: boolean): string {
-  const base = name == null ? '' : String(name);
-  const assessment = translateConditionAssessment(partData?.conditionAssessment, toUA);
-  if (!assessment) return base;
-  const suffix = `(${assessment.charAt(0).toLowerCase()}${assessment.slice(1)})`;
-  return base ? `${base} ${suffix}` : '';
 }
 
 function getValue(col: string, partData: any, oeData?: any): unknown {
@@ -1420,6 +1400,8 @@ export async function generateXmlExport(
     }
 
     const started = Date.now();
+    await ensureConditionAssessmentDictionary(db);
+    throwIfAborted(signal);
     const fieldMappings = config.fieldMappings || [];
     const sourceFields = collectSourceFields(fieldMappings);
     const projection = buildPartsProjection(sourceFields);

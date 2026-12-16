@@ -1,21 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '../../lib/mongodb';
 import { verifyToken } from '../../lib/auth';
+import {
+  ensureConditionAssessmentDictionary,
+  translateConditionAssessment,
+} from '../../lib/condition-assessments';
 import axios from 'axios';
 import { parse } from 'csv-parse/sync';
 
-// Функція для перекладу conditionAssessment з RU на UA при імпорті
+// Функція для перекладу conditionAssessment з RU на UA при імпорті.
+// Використовує довідник conditionAssessments (завантажується через ensureConditionAssessmentDictionary).
 function translateConditionAssessmentFromCSV(value: string): string {
   if (!value) return '';
-  const trimmed = value.trim();
-
-  if (trimmed === 'С дефектами' || trimmed === 'с дефектами') {
-    return 'Має дефекти';
-  }
-  if (trimmed === 'Требует ремонта' || trimmed === 'требует ремонта') {
-    return 'Потребує ремонту';
-  }
-  return trimmed;
+  return translateConditionAssessment(value, true);
 }
 
 // Функція для парсингу дати з формату DD.MM.YYYY або YYYY-MM-DD HH:MM:SS
@@ -406,6 +403,9 @@ export async function POST(request: NextRequest) {
           console.log('[SYNC] Завантаження CSV...');
           sendEvent({ type: 'loading', message: 'Завантаження CSV...' });
 
+          // Завантажуємо довідник оцінок стану для перекладу conditionAssessment
+          await ensureConditionAssessmentDictionary(db);
+
           // Використовуємо покращену функцію fetchCsvFromUrl (автоматично визначить формат колонок)
           const partsData = await fetchCsvFromUrl(sheetUrl, {}, partsNumericFields, partsArrayFields);
 
@@ -489,6 +489,25 @@ export async function POST(request: NextRequest) {
             if ('availabilityReserved' in p) delete p.availabilityReserved;
             if ('availabilityExpected' in p) delete p.availabilityExpected;
           });
+
+          // Захищаємо вручну встановлені conditionAssessment від перезапису з Google Sheets.
+          // Якщо в каталозі вже є непорожнє значення, яке відрізняється від CSV — зберігаємо каталожне.
+          const itemNumbers = partsDataWithAvailability.map((p: any) => p.itemNumber);
+          const existingAssessments = await db.collection('parts')
+            .find({ itemNumber: { $in: itemNumbers } })
+            .project({ itemNumber: 1, conditionAssessment: 1 })
+            .toArray();
+          const assessmentMap = new Map<string, string>(
+            existingAssessments.map((doc: any) => [doc.itemNumber, doc.conditionAssessment || ''])
+          );
+
+          for (const part of partsDataWithAvailability as any[]) {
+            const current = assessmentMap.get(part.itemNumber) || '';
+            const csvValue = part.conditionAssessment || '';
+            if (current && current !== csvValue) {
+              part.conditionAssessment = current;
+            }
+          }
 
           console.log('[SYNC] Синхронізація', partsDataWithAvailability.length, 'запчастин...');
           sendEvent({ type: 'syncing', message: 'Синхронізація...', total: partsDataWithAvailability.length, processed: 0 });

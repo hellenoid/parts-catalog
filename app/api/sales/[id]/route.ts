@@ -346,11 +346,13 @@ export async function PUT(
         const oldItem = oldItemsMap.get(key);
         const newItem = newItemsMap.get(key);
 
-        const oldQuantity = oldItem?.quantity || 0;
-        const newQuantity = newItem?.quantity || 0;
-        const quantityDiff = newQuantity - oldQuantity;
+        // Враховуємо повернення: на склад повертається різниця ефективної кількості
+        // (quantity - returnedQuantity), а не лише зміна quantity
+        const oldEffectiveQuantity = (oldItem?.quantity || 0) - (oldItem?.returnedQuantity || 0);
+        const newEffectiveQuantity = (newItem?.quantity || 0) - (newItem?.returnedQuantity || 0);
+        const stockDiff = oldEffectiveQuantity - newEffectiveQuantity;
 
-        if (quantityDiff !== 0) {
+        if (stockDiff !== 0) {
           // Визначаємо query для пошуку запчастини
           const query: any = oldItem?.partId
             ? { _id: oldItem.partId }
@@ -369,7 +371,7 @@ export async function PUT(
                 filter: query,
                 update: {
                   $inc: {
-                    'availability.free': -quantityDiff
+                    'availability.free': stockDiff
                   }
                 }
               }
