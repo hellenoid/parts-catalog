@@ -1036,39 +1036,7 @@ const MobileFilters: React.FC<{
 
 // Компонент для фільтра
 const Filter: React.FC<FilterProps> = ({ field, label, value, onChange, onClear }) => {
-  const [isHovered, setIsHovered] = useState(false);
-  const [hoverTimeout, setHoverTimeout] = useState<NodeJS.Timeout | null>(null);
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
-
-  const handleMouseLeave = () => {
-    const timeout = setTimeout(() => setIsHovered(false), 100);
-    setHoverTimeout(timeout);
-  };
-
-  const handleMouseEnter = () => {
-    if (hoverTimeout) {
-      clearTimeout(hoverTimeout);
-      setHoverTimeout(null);
-    }
-    setIsHovered(true);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (hoverTimeout) {
-        clearTimeout(hoverTimeout);
-      }
-    };
-  }, [hoverTimeout]);
-  
   return (
-    <Box 
-      sx={{ position: 'relative' }}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-      onMouseOver={() => setIsHovered(true)}
-    >
   <TextField
     size="small"
     value={value}
@@ -1097,6 +1065,21 @@ const Filter: React.FC<FilterProps> = ({ field, label, value, onChange, onClear 
         ? 'Можна ввести кілька значень через кому'
         : label
     }
+    InputProps={{
+      endAdornment: value ? (
+        <IconButton
+          size="small"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onClear();
+          }}
+          aria-label="Очистити фільтр"
+        >
+          <ClearIcon fontSize="small" />
+        </IconButton>
+      ) : null
+    }}
     sx={{
       '& .MuiInputBase-input': {
         color: 'text.secondary !important',
@@ -1110,52 +1093,6 @@ const Filter: React.FC<FilterProps> = ({ field, label, value, onChange, onClear 
       }
     }}
   />
-      
-      {/* Кнопка очистити що з'являється при наведенні на десктопі */}
-      {!isMobile && value && isHovered && (
-        <Box
-          sx={{
-            position: 'absolute',
-            top: '100%',
-            left: 0,
-            right: 0,
-            backgroundColor: 'background.paper',
-            border: 1,
-            borderColor: 'divider',
-            borderRadius: 1,
-            borderTopLeftRadius: 0,
-            borderTopRightRadius: 0,
-            p: 0.5,
-            zIndex: 9999,
-            boxShadow: '0 2px 8px rgba(0,0,0,0.15)'
-          }}
-        >
-          <Button
-            fullWidth
-            size="small" 
-            variant="outlined"
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              onClear();
-            }}
-            sx={{
-              fontSize: '0.7rem',
-              py: 0.5,
-              color: 'error.main',
-              borderColor: 'error.light',
-              '&:hover': {
-                backgroundColor: 'error.light',
-                color: 'white',
-                borderColor: 'error.main'
-              }
-            }}
-          >
-            Очистити
-          </Button>
-        </Box>
-      )}
-    </Box>
   );
 };
 
@@ -3763,13 +3700,13 @@ const CatalogPageContent = () => {
               onFilterChange('name', newValue || '');
             }
           }}
-          onInputChange={(_, newValue) => {
+          onInputChange={(_, newValue, reason) => {
+            // Пропускаємо reset після вибору зі списку — onChange вже встановив
+            // значення з лапками для точного збігу
+            if (reason === 'reset') return;
             // Якщо введено "-Всі-", очищаємо фільтр
             if (newValue === '-Всі-') {
               onFilterChange('name', '');
-            } else if (newValue.startsWith('"') && newValue.endsWith('"')) {
-              // Якщо користувач вводить лапки, залишаємо як є
-              onFilterChange('name', newValue);
             } else {
               onFilterChange('name', newValue);
             }
@@ -3779,9 +3716,6 @@ const CatalogPageContent = () => {
               const value = (e.target as HTMLInputElement).value.trim();
               if (value === '-Всі-') {
                 onFilterChange('name', '');
-              } else if (value.startsWith('"') && value.endsWith('"')) {
-                // Якщо значення в лапках, залишаємо як є для точного збігу
-                onFilterChange('name', value);
               } else {
                 onFilterChange('name', value);
               }
@@ -3793,12 +3727,7 @@ const CatalogPageContent = () => {
             if (value === '-Всі-') {
               onFilterChange('name', '');
             } else if (value) {
-              // Якщо значення в лапках, залишаємо як є для точного збігу
-              if (value.startsWith('"') && value.endsWith('"')) {
-                onFilterChange('name', value);
-              } else {
-                onFilterChange('name', value);
-              }
+              onFilterChange('name', value);
             }
           }}
           filterOptions={(options, state) => {
@@ -9259,26 +9188,89 @@ const CatalogPageContent = () => {
             )}
           </Box>
           
-          {/* Кнопка скинути фільтри (тільки для десктопу) */}
+          {/* Пошук по каталогу та кнопка скинути фільтри (тільки для десктопу) */}
           {!isMobile && (
-            <Button
-              variant="outlined"
-              size="small"
-              onClick={handleClearAll}
-              startIcon={<ClearIcon />}
-              sx={{
-                color: 'primary.main',
-                borderColor: 'primary.main',
-                alignSelf: 'flex-start',
-                '&:hover': {
-                  backgroundColor: 'primary.light',
-                  color: 'white',
-                  borderColor: 'primary.main'
-                }
-              }}
-            >
-              Скинути фільтри
-            </Button>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <TextField
+                size="small"
+                placeholder="Пошук"
+                value={catalogTextSearch || ''}
+                onChange={(e) => {
+                  // Позначаємо, що це введення користувача
+                  userInputRef.current = true;
+                  setCatalogTextSearch(e.target.value);
+                  setTimeout(() => {
+                    userInputRef.current = false;
+                  }, 1500);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleCatalogTextSearchSubmit();
+                  }
+                }}
+                InputLabelProps={{ shrink: false }}
+                InputProps={{
+                  endAdornment: (
+                    <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                      {catalogTextSearch ? (
+                        <IconButton
+                          size="small"
+                          onClick={() => {
+                            userInputRef.current = true;
+                            setCatalogTextSearch('');
+                            setTimeout(() => {
+                              userInputRef.current = false;
+                            }, 1500);
+                          }}
+                          aria-label="Очистити пошук"
+                        >
+                          <ClearIcon fontSize="small" />
+                        </IconButton>
+                      ) : null}
+                      <IconButton
+                        size="small"
+                        onClick={handleCatalogTextSearchSubmit}
+                        aria-label="Виконати пошук"
+                      >
+                        <SearchIcon fontSize="small" />
+                      </IconButton>
+                    </Box>
+                  )
+                }}
+                sx={{
+                  width: 260,
+                  '& .MuiInputBase-input': {
+                    color: 'text.secondary !important',
+                    '&::placeholder': {
+                      color: 'text.secondary',
+                      opacity: 1
+                    }
+                  },
+                  '& .MuiOutlinedInput-root': {
+                    backgroundColor: 'background.paper'
+                  }
+                }}
+              />
+              <Button
+                variant="outlined"
+                size="small"
+                onClick={handleClearAll}
+                startIcon={<ClearIcon />}
+                sx={{
+                  color: 'primary.main',
+                  borderColor: 'primary.main',
+                  flexShrink: 0,
+                  '&:hover': {
+                    backgroundColor: 'primary.light',
+                    color: 'white',
+                    borderColor: 'primary.main'
+                  }
+                }}
+              >
+                Скинути фільтри
+              </Button>
+            </Box>
             )}
         </Box>
         <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 1 }}>

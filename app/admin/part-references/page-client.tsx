@@ -151,6 +151,8 @@ interface PartReference {
   }>;
   createdAt: string;
   updatedAt: string;
+  createdBy?: string;
+  createdByName?: string;
 }
 
 interface PartNameDirectory {
@@ -4159,6 +4161,58 @@ const PartReferencesPage = () => {
           <DialogContent sx={{ p: 0 }}>
             {viewPart && (
               <Box sx={{ p: 3 }}>
+                {/* Інформація про запис */}
+                <Grid container spacing={3} sx={{ mb: 4 }}>
+                  <Grid item xs={12} md={4}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
+                      border: '1px solid',
+                      borderColor: 'action.hover'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Дата внесення
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.createdAt ? new Date(viewPart.createdAt).toLocaleString('uk-UA') : '-'}
+                      </Typography>
+                    </Box>
+                  </Grid>
+                  <Grid item xs={12} md={4}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
+                      border: '1px solid',
+                      borderColor: 'action.hover'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Хто вніс
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.createdByName || 'Невідомо'}
+                      </Typography>
+                    </Box>
+                  </Grid>
+                  <Grid item xs={12} md={4}>
+                    <Box sx={{ 
+                      p: 2, 
+                      borderRadius: 2, 
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'),
+                      border: '1px solid',
+                      borderColor: 'action.hover'
+                    }}>
+                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                        Дата оновлення
+                      </Typography>
+                      <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                        {viewPart.updatedAt ? new Date(viewPart.updatedAt).toLocaleString('uk-UA') : '-'}
+                      </Typography>
+                    </Box>
+                  </Grid>
+                </Grid>
+
                 {/* Секція зображень */}
                 {viewPart.images && viewPart.images.length > 0 ? (
                   <Box sx={{ mb: 4 }}>
@@ -4880,6 +4934,7 @@ const PartReferencesPage = () => {
                       )}
                     </>
                   )}
+
                 </Grid>
               </Box>
             )}
