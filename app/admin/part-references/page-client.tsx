@@ -110,6 +110,171 @@ const copyCellText = async (text: string): Promise<void> => {
   }
 };
 
+// Кеш запитів фото каталогу за номером запчастини (undefined — ще не запитували)
+const catalogImageCache = new Map<string, { images: string[]; itemNumber?: string | null; name?: string | null }>();
+
+interface PartNumberPreviewProps {
+  partNumber: string;
+  onCopy?: (text: string) => void;
+}
+
+interface CatalogImageData {
+  images: string[];
+  itemNumber?: string | null;
+  name?: string | null;
+}
+
+// Комірка номера запчастини: при наведенні показує фото з каталогу (/catalog)
+// праворуч і нижче курсора
+const PartNumberPreview = ({ partNumber, onCopy }: PartNumberPreviewProps) => {
+  const [imageData, setImageData] = useState<CatalogImageData | null>(null);
+  const [isHovering, setIsHovering] = useState(false);
+  const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(null);
+  const requestedRef = useRef(false);
+  const partNumberRef = useRef(partNumber);
+  partNumberRef.current = partNumber;
+
+  // Скидаємо стан при зміні номера (компонент може перевикористовуватись
+  // віртуалізованою таблицею для іншого рядка)
+  useEffect(() => {
+    requestedRef.current = false;
+    setImageData(null);
+    setIsHovering(false);
+    setCursorPos(null);
+
+    const cached = catalogImageCache.get(partNumber);
+    if (cached !== undefined) {
+      setImageData(cached);
+    }
+  }, [partNumber]);
+
+  const handleMouseEnter = () => {
+    setIsHovering(true);
+    if (requestedRef.current || !partNumber) return;
+    requestedRef.current = true;
+
+    const cached = catalogImageCache.get(partNumber);
+    if (cached !== undefined) {
+      setImageData(cached);
+      return;
+    }
+
+    const requestedNumber = partNumber;
+    fetch(`/api/part-references/catalog-image?number=${encodeURIComponent(requestedNumber)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const result: CatalogImageData = data || { images: [] };
+        catalogImageCache.set(requestedNumber, result);
+        // Ігноруємо відповідь, якщо за цей час номер уже змінився
+        if (partNumberRef.current === requestedNumber) {
+          setImageData(result);
+        }
+      })
+      .catch(() => {
+        const result: CatalogImageData = { images: [] };
+        catalogImageCache.set(requestedNumber, result);
+        if (partNumberRef.current === requestedNumber) {
+          setImageData(result);
+        }
+      });
+  };
+
+  const handleMouseMove = (event: React.MouseEvent) => {
+    setCursorPos({ x: event.clientX, y: event.clientY });
+  };
+
+  const handleMouseLeave = () => {
+    setIsHovering(false);
+    setCursorPos(null);
+  };
+
+  const cellContent = (
+    <Typography
+      variant="body2"
+      onClick={() => (onCopy ? onCopy(partNumber) : copyCellText(partNumber))}
+      sx={{
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        display: 'block'
+      }}
+    >
+      {partNumber || '-'}
+    </Typography>
+  );
+
+  // Позиція preview: праворуч і нижче курсора, з урахуванням меж viewport
+  const previewLeft = cursorPos
+    ? Math.min(cursorPos.x + 12, typeof window !== 'undefined' ? window.innerWidth - 580 : cursorPos.x + 12)
+    : 0;
+  const previewTop = cursorPos ? cursorPos.y + 12 : 0;
+
+  return (
+    <span
+      onMouseEnter={handleMouseEnter}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      style={{ display: 'block', position: 'relative' }}
+    >
+      {imageData && imageData.images.length > 0 ? (
+        cellContent
+      ) : (
+        <Tooltip
+          title={partNumber || '-'}
+          placement="top"
+          arrow
+          enterDelay={300}
+        >
+          {cellContent}
+        </Tooltip>
+      )}
+
+      {isHovering && imageData && imageData.images.length > 0 && cursorPos && (
+        <Box
+          sx={{
+            position: 'fixed',
+            left: previewLeft,
+            top: previewTop,
+            zIndex: 1500,
+            pointerEvents: 'none',
+            p: 1,
+            borderRadius: 2,
+            bgcolor: 'background.paper',
+            boxShadow: 6,
+            border: '1px solid',
+            borderColor: 'divider',
+            maxWidth: 560
+          }}
+        >
+          <Box sx={{ display: 'flex', gap: 1 }}>
+            {imageData.images.map((src) => (
+              // eslint-disable-next-line @next/next/no-img-element
+              <Box
+                key={src}
+                component="img"
+                src={src}
+                alt={partNumber}
+                sx={{
+                  display: 'block',
+                  maxWidth: 270,
+                  maxHeight: 360,
+                  objectFit: 'contain',
+                  borderRadius: 1
+                }}
+              />
+            ))}
+          </Box>
+          {(imageData.name || imageData.itemNumber) && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+              {[imageData.name, imageData.itemNumber].filter(Boolean).join(' • ')}
+            </Typography>
+          )}
+        </Box>
+      )}
+    </span>
+  );
+};
+
 interface PartReference {
   _id: string;
   partNumber: string;
@@ -1233,27 +1398,7 @@ const PartReferencesPage = () => {
         );
 
       case 'partNumber':
-        return (
-          <Tooltip 
-            title={part?.partNumber || '-'}
-            placement="top"
-            arrow
-            enterDelay={300}
-          >
-            <Typography
-              variant="body2"
-              onClick={() => handleCopyCellText(part?.partNumber ?? '')}
-              sx={{
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-                display: 'block'
-              }}
-            >
-              {part?.partNumber || '-'}
-            </Typography>
-          </Tooltip>
-        );
+        return <PartNumberPreview key={part?._id ?? part?.partNumber} partNumber={part?.partNumber || ''} onCopy={handleCopyCellText} />;
 
       case 'crossNumbers':
         // Нормалізуємо crossNumbers для відображення
