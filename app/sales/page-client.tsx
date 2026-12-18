@@ -546,19 +546,20 @@ function EditableNumber({ value, onChange, sx, disabled = false, min = 1, max = 
 }
 
 // Компонент для редагування ціни
-const EditablePrice = React.memo(function EditablePrice({ value, onChange, sx, showPercent = false, roundToInteger = false, disabled = false, itemForTooltip = null, usdRate = null, originalUsdRate = null, priceType = 'total', selectedInvoiceData = null, saleItems = null }: { 
-  value: number; 
-  onChange: (value: number) => void; 
-  sx?: any; 
-  showPercent?: boolean; 
-  roundToInteger?: boolean; 
-  disabled?: boolean; 
-  itemForTooltip?: any; 
+const EditablePrice = React.memo(function EditablePrice({ value, onChange, sx, showPercent = false, roundToInteger = false, disabled = false, itemForTooltip = null, usdRate = null, originalUsdRate = null, priceType = 'total', selectedInvoiceData = null, saleItems = null, highlightError = false }: {
+  value: number;
+  onChange: (value: number) => void;
+  sx?: any;
+  showPercent?: boolean;
+  roundToInteger?: boolean;
+  disabled?: boolean;
+  itemForTooltip?: any;
   usdRate?: number | null;
   originalUsdRate?: number | null;
   priceType?: 'total' | 'price1' | 'price2' | 'priceExtra' | 'priceExtraPlus' | 'pricePercent';
   selectedInvoiceData?: any[] | null;
   saleItems?: any[] | null;
+  highlightError?: boolean;
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(value.toString());
@@ -836,7 +837,7 @@ const EditablePrice = React.memo(function EditablePrice({ value, onChange, sx, s
           component="span"
           sx={{
             p: isMobile ? 1.5 : 1,
-            color: value === 0 ? 'text.disabled' : 'text.primary',
+            color: highlightError && value !== 0 ? 'error.main' : value === 0 ? 'text.disabled' : 'text.primary',
             fontSize: isMobile ? '1rem' : '0.875rem'
           }}
         >
@@ -1917,10 +1918,12 @@ export default function SalesPage() {
         const list = data.senders || [];
         if (!cancelled) {
           setSenders(
-            list.map((s: { _id: unknown; name?: string }) => ({
-              _id: String(s._id),
-              name: s.name || ''
-            }))
+            list
+              .map((s: { _id: unknown; name?: string }) => ({
+                _id: String(s._id),
+                name: s.name || ''
+              }))
+              .sort((a, b) => a.name.localeCompare(b.name, 'uk'))
           );
         }
       } catch (e) {
@@ -1980,6 +1983,11 @@ export default function SalesPage() {
 
     fetchTooltipRate();
   }, [formData.saleDate]);
+
+  // true, якщо поточний курс USD нижчий за курс на дату замовлення
+  const isUsdRateBelowDateRate = Boolean(
+    usdRate && usdRate > 0 && tooltipUsdRate && tooltipUsdRate > 0 && usdRate < tooltipUsdRate
+  );
 
   // Функція для нормалізації дати
   const normalizeDate = (dateStr: string) => {
@@ -8425,7 +8433,8 @@ export default function SalesPage() {
                               backgroundColor: 'action.hover',
                               borderRadius: 1
                             }
-                          }}/>
+                          }}
+                          highlightError={isUsdRateBelowDateRate}/>
                         <Typography variant="h6" sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                           грн
                         </Typography>
@@ -10240,6 +10249,7 @@ export default function SalesPage() {
                             }}
                             selectedInvoiceData={selectedInvoiceData}
                             saleItems={saleItems}
+                            highlightError={isUsdRateBelowDateRate}
                             sx={{ flex: 1, fontSize: '1.25rem', fontWeight: 600 }}
                           />
                           <Typography variant="h6" sx={{ fontWeight: 600 }}>
