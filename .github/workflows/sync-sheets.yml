@@ -2,13 +2,9 @@ name: Sync Google Sheets to MongoDB
 
 on:
   workflow_dispatch:
-  schedule:
-    # Цільовий київський час (Europe/Kiev): 09:00 і 21:00 цілий рік.
-    # GitHub cron працює лише в UTC, а UTC-зсув Києва змінюється (взимку UTC+2, влітку UTC+3),
-    # тому запускаємо щогодини у всіх UTC-годинах, які можуть відповідати
-    # київським вікнам 09:00-12:59 та 21:00-01:59. Точну перевірку слота
-    # і дедуплікацію виконує sync-from-sheets.ts.
-    - cron: '0 6-10,18-23 * * *'
+  # Автоматичну синхронізацію вимкнено — запуск лише вручну через workflow_dispatch.
+  # schedule:
+  #   - cron: '0 6-10,18-23 * * *'
 
 concurrency:
   group: sync-sheets
