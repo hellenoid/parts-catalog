@@ -1923,7 +1923,7 @@ export default function SalesPage() {
                 _id: String(s._id),
                 name: s.name || ''
               }))
-              .sort((a, b) => a.name.localeCompare(b.name, 'uk'))
+              .sort((a: { _id: string; name: string }, b: { _id: string; name: string }) => a.name.localeCompare(b.name, 'uk'))
           );
         }
       } catch (e) {
