@@ -1973,6 +1973,12 @@ const PartReferencesPage = () => {
         return;
       }
 
+      // Перевіряємо наявність поля component (Запчастина)
+      if (!formData.component || String(formData.component).trim() === '') {
+        showNotification('Оберіть найменування з довідника: поле «Запчастина» є обов\'язковим', 'error');
+        return;
+      }
+
       // Якщо жива перевірка вже виявила дублікат - не відправляємо запит
       if (partNumberCheck.status === 'exists') {
         showNotification(partNumberCheck.message, 'error');
@@ -3132,13 +3138,15 @@ const PartReferencesPage = () => {
     } else if (typeof selected === 'string') {
       // Вільний ввід назви, якої немає в довіднику: скидаємо ID-зв'язки,
       // щоб сервер не прив'язав запис до застарілої класифікації
+      // Але зберігаємо component, якщо він вже був заповнений
       setFormData(prev => ({
         ...prev,
         nameUA: selected,
         partNameId: '',
         groupId: '',
         subgroupId: '',
-        componentId: ''
+        componentId: '',
+        component: prev.component || ''
       }));
     } else if (selected === null) {
       setFormData(prev => ({
@@ -3146,7 +3154,8 @@ const PartReferencesPage = () => {
         partNameId: '',
         groupId: '',
         subgroupId: '',
-        componentId: ''
+        componentId: '',
+        component: prev.component || ''
       }));
     }
   };

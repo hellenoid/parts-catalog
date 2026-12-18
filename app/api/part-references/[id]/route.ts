@@ -83,7 +83,15 @@ export async function PUT(
     if (!filledData.nameUA || filledData.nameUA.trim() === '') {
       filledData.nameUA = `Запчастина ${filledData.partNumber}`;
     }
-    
+
+    // Запчастина (component) обов'язкова для детальної класифікації
+    if (!filledData.component || String(filledData.component).trim() === '') {
+      return NextResponse.json(
+        { error: 'Оберіть найменування з довідника: поле «Запчастина» є обов\'язковим' },
+        { status: 400 }
+      );
+    }
+
     console.log('PUT filled data:', JSON.stringify(filledData, null, 2));
     
     // Знаходимо документ і оновлюємо його напряму
