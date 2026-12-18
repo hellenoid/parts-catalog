@@ -324,6 +324,8 @@ export function buildPartsProjection(sourceFields: string[]): Document {
     } else if (field === 'make') {
       projection.make = 1;
       projection.brand = 1; // fallback: make зазвичай не заповнений, дані в brand
+    } else if (field === 'model') {
+      projection.model = 1;
     } else if (field === 'donorNumber') {
       projection.donorNumber = 1;
     } else if (field.includes('.')) {
@@ -428,6 +430,8 @@ function getValue(col: string, partData: any, oeData?: any): unknown {
     case 'make':
       // FIXED: fallback to brand if make is empty (v2.15.101)
       return partData.make || partData.brand || oeData?.make || '';
+    case 'model':
+      return partData.model || oeData?.model || '';
     case 'images': {
       const images = partData.images;
       return Array.isArray(images) && images.length > 0 ? images.join('; ') : '';
