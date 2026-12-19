@@ -1,4 +1,4 @@
-import { MongoClient, ObjectId, Filter, AnyBulkWriteOperation } from 'mongodb';
+import { MongoClient } from 'mongodb';
 import axios from 'axios';
 import { parse } from 'csv-parse/sync';
 import { createLogger, format, transports } from 'winston';
@@ -137,78 +137,110 @@ async function fetchCsvFromUrl<T>(url: string, mapping: Record<string, keyof T>,
   });
 }
 
+const SYNC_BULK_CHUNK_SIZE = 5000;
+const SYNC_INSERT_CHUNK_SIZE = 2000;
+
+// Синхронізація без читання поточних документів: distinct по індексу для ключів,
+// потім bulkWrite/insertMany/deleteMany чанками. На повільному shared-tier
+// MongoDB Atlas вибірка десятків тисяч документів займає надто багато часу.
 async function syncCollection<T extends { [key: string]: any }>(
   client: MongoClient,
   collectionName: string,
   newData: T[],
   identifierKey: keyof T,
-  preserveQuery?: Filter<T>
+  preservedKeys?: Set<string>
 ) {
   logger.info(`--- Starting sync for collection: ${collectionName} ---`);
   const collection = client.db('parts-catalog').collection<T>(collectionName);
-  const currentData = await collection.find({}).toArray();
-  logger.info(`Found ${currentData.length} items in DB collection.`);
 
-  let preservedIds = new Set<string>();
-  if (preserveQuery) {
-    const preserved = await collection.find(preserveQuery).project({ _id: 1 }).toArray();
-    preservedIds = new Set(preserved.map(d => String(d._id)));
-  }
+  const existingKeys = new Set<string>(
+    (await collection.distinct(identifierKey as string)).map((value: any) => String(value))
+  );
+  logger.info(`Found ${existingKeys.size} existing keys in DB collection.`);
 
-  const currentMap = new Map(currentData.map(item => [item[identifierKey as string], item]));
-  const newMap = new Map(newData.map(item => [item[identifierKey as string], item]));
+  const newMap = new Map<string, T>(
+    newData.map(item => [String(item[identifierKey]), item])
+  );
 
   const toInsert: T[] = [];
-  const toUpdate: { _id: ObjectId; data: T }[] = [];
-  const toDelete: ObjectId[] = [];
-
-  for (const [id, newItem] of newMap.entries()) {
-    if (!currentMap.has(id)) {
-      toInsert.push(newItem);
+  const toUpdate: { key: string; data: T }[] = [];
+  for (const [key, item] of newMap.entries()) {
+    if (existingKeys.has(key)) {
+      toUpdate.push({ key, data: item });
     } else {
-      const currentItem = currentMap.get(id)!;
-      const { _id, ...currentDataWithoutId } = currentItem;
-      if (JSON.stringify(currentDataWithoutId) !== JSON.stringify(newItem)) {
-        toUpdate.push({ _id: currentItem._id as ObjectId, data: newItem });
-      }
+      toInsert.push(item);
     }
   }
 
-  for (const [id, currentItem] of currentMap.entries()) {
-    if (!newMap.has(id) && !preservedIds.has(String(currentItem._id))) {
-      toDelete.push(currentItem._id as ObjectId);
+  const staleKeys = [...existingKeys].filter(
+    key => !newMap.has(key) && !preservedKeys?.has(key)
+  );
+
+  logger.info(`Plan: insert ${toInsert.length}, update ${toUpdate.length}, delete ${staleKeys.length}.`);
+
+  const runInChunks = async <X>(items: X[], chunkSize: number, op: (chunk: X[]) => Promise<unknown>, label: string) => {
+    for (let i = 0; i < items.length; i += chunkSize) {
+      await op(items.slice(i, i + chunkSize));
+      logger.info(`${label}: ${Math.min(i + chunkSize, items.length)}/${items.length}`);
     }
-  }
+  };
 
   if (toInsert.length > 0) {
-    await collection.insertMany(toInsert as any[]);
+    await runInChunks(toInsert, SYNC_INSERT_CHUNK_SIZE, chunk => collection.insertMany(chunk as any[]), 'Inserted');
     logger.info(`Inserted ${toInsert.length} new items.`);
   }
   if (toUpdate.length > 0) {
-    const bulkOps: AnyBulkWriteOperation<T>[] = toUpdate.map(item => ({
-      updateOne: {
-        filter: { _id: item._id } as Filter<T>,
-        update: { $set: item.data },
+    await runInChunks(
+      toUpdate,
+      SYNC_BULK_CHUNK_SIZE,
+      async chunk => {
+        await collection.bulkWrite(
+          chunk.map(item => ({
+            updateOne: {
+              filter: { [identifierKey]: item.key } as any,
+              update: { $set: item.data },
+            },
+          })) as any[]
+        );
       },
-    }));
-    await collection.bulkWrite(bulkOps);
+      'Updated'
+    );
     logger.info(`Updated ${toUpdate.length} items.`);
   }
-  if (toDelete.length > 0) {
-    await collection.deleteMany({ _id: { $in: toDelete } } as Filter<T>);
-    logger.info(`Deleted ${toDelete.length} items.`);
+  if (staleKeys.length > 0) {
+    await runInChunks(
+      staleKeys,
+      SYNC_BULK_CHUNK_SIZE,
+      chunk => collection.deleteMany({ [identifierKey]: { $in: chunk } } as any),
+      'Deleted'
+    );
+    logger.info(`Deleted ${staleKeys.length} items.`);
   }
-
-  // Після вставки/оновлення видаляємо всі зайві записи
-  const newIds = newData.map(item => item[identifierKey]);
-  const deleteFilter: Filter<T> = { [identifierKey]: { $nin: newIds } } as Filter<T>;
-  if (preserveQuery) {
-    (deleteFilter as any).$nor = [preserveQuery];
-  }
-  await collection.deleteMany(deleteFilter);
-  logger.info(`Видалено всі зайві записи з ${collectionName}.`);
 
   logger.info(`--- Sync finished for collection: ${collectionName}. ---`);
+}
+
+// Повертає itemNumber документів, які не можна видаляти при синхронізації
+// (товари надходжень: префікси IN-/PRT- або наявний incomingId).
+// Тільки індексні запити — без повного скану колекції.
+async function getPreservedPartKeys(client: MongoClient): Promise<Set<string>> {
+  const parts = client.db('parts-catalog').collection('parts');
+  const keys = new Set<string>();
+
+  const allItemNumbers = await parts.distinct('itemNumber');
+  for (const value of allItemNumbers) {
+    if (/^(IN-|PRT-)/.test(String(value))) keys.add(String(value));
+  }
+
+  const incomingDocs = await parts
+    .find({ incomingId: { $exists: true, $nin: [null, ''] } })
+    .project({ itemNumber: 1 })
+    .toArray();
+  for (const doc of incomingDocs) {
+    if (doc.itemNumber != null) keys.add(String(doc.itemNumber));
+  }
+
+  return keys;
 }
 
 // Додаю функцію для підвантаження словника перекладів з бази
@@ -421,8 +453,9 @@ async function main() {
       }
     }
 
-    await syncCollection(client, 'parts', partsDataWithAvailability, 'itemNumber',
-      { $or: [{ incomingId: { $exists: true, $nin: [null, ''] } }, { itemNumber: /^(IN-|PRT-)/ }] } as Filter<Part>);
+    const preservedKeys = await getPreservedPartKeys(client);
+    logger.info(`Preserved keys: ${preservedKeys.size}`);
+    await syncCollection(client, 'parts', partsDataWithAvailability, 'itemNumber', preservedKeys);
 
     const carsData = await fetchCsvFromUrl<Car>(SHEETS_URL_CARS!, carsMapping, carsNumericFields, carsArrayFields);
     const carsDataProcessed = carsData.filter(c => c.donorNumber).map(car => {

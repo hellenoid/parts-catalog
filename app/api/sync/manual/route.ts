@@ -216,24 +216,40 @@ interface SyncCallbacks {
   shouldAbort?: () => boolean;
 }
 
-const SYNC_WRITE_CHUNK_SIZE = 1000;
-const SYNC_LOAD_PROGRESS_STEP = 5000;
+const SYNC_BULK_CHUNK_SIZE = 5000;
+const SYNC_INSERT_CHUNK_SIZE = 2000;
 
-// Порівнює тільки поля, які реально записуються через $set.
-// Повний JSON.stringify документа завжди давав "різницю" через службові поля
-// (updatedAt, __v, normalizedCrossNumbers тощо), через що оновлювались усі записи.
-function hasChanges(currentItem: Record<string, any>, newItem: Record<string, any>): boolean {
-  for (const key of Object.keys(newItem)) {
-    const currentValue = currentItem[key] ?? null;
-    const newValue = newItem[key] ?? null;
-    if (currentValue === newValue) continue;
-    if (JSON.stringify(currentValue) !== JSON.stringify(newValue)) return true;
+// Повертає identifierKeys документів, які не можна видаляти при синхронізації
+// (товари надходжень: itemNumber з префіксами IN-/PRT- або з incomingId).
+// Використовує лише індексні запити — без повного скану колекції.
+async function getPreservedPartKeys(db: any): Promise<Set<string>> {
+  const parts = db.collection('parts');
+  const keys = new Set<string>();
+
+  const allItemNumbers = await parts.distinct('itemNumber');
+  for (const value of allItemNumbers) {
+    if (/^(IN-|PRT-)/.test(String(value))) keys.add(String(value));
   }
-  return false;
+
+  const incomingDocs = await parts
+    .find({ incomingId: { $exists: true, $nin: [null, ''] } })
+    .project({ itemNumber: 1 })
+    .toArray();
+  for (const doc of incomingDocs) {
+    if (doc.itemNumber != null) keys.add(String(doc.itemNumber));
+  }
+
+  return keys;
 }
 
-// Функція для синхронізації колекції з callback для прогресу (оптимізована як sync-from-sheets.ts)
-async function syncCollection(db: any, collectionName: string, newData: any[], identifierKey: string, callbacks: SyncCallbacks = {}, preserveQuery?: any) {
+// Функція для синхронізації колекції з callback для прогресу.
+// Увага: НЕ читає поточні документи — на shared-tier MongoDB Atlas
+// вибірка tens of thousands документів за $in займає ~100с на 10k,
+// а find({}) — повний скан. Натомість: distinct по індексу для ключів
+// + bulkWrite upsert/update для всіх позицій. Це той самий обсяг записів,
+// який синхронізація фактично завжди виконувала (JSON.stringify-порівняння
+// повного документа майже завжди давало "різницю").
+async function syncCollection(db: any, collectionName: string, newData: any[], identifierKey: string, callbacks: SyncCallbacks = {}, preservedKeys?: Set<string>) {
   const { onLoadProgress, onCompareProgress, onWriteProgress, shouldAbort } = callbacks;
   const startTime = Date.now();
   const throwIfAborted = () => {
@@ -243,97 +259,70 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
 
   const collection = db.collection(collectionName);
 
-  // Етап 1: завантаження поточних даних з бази (з прогресом)
-  console.log('[SYNC] Завантаження даних з бази...');
-  const loadStart = Date.now();
-  const approxTotal = await collection.estimatedDocumentCount().catch(() => 0);
-  const currentData: any[] = [];
-  const cursor = collection.find({});
-  let loaded = 0;
-  for await (const doc of cursor) {
-    throwIfAborted();
-    currentData.push(doc);
-    loaded++;
-    if (loaded % SYNC_LOAD_PROGRESS_STEP === 0) {
-      onLoadProgress?.(loaded, approxTotal);
-      console.log('[SYNC] Завантажено з бази:', loaded, 'записів');
-    }
-  }
-  onLoadProgress?.(loaded, approxTotal);
-  console.log('[SYNC] Завантажено з бази:', currentData.length, 'записів за', (Date.now() - loadStart) / 1000, 'сек');
+  // Етап 1: усі існуючі ключі через індекс (швидко навіть на повільному кластері)
+  const keysStart = Date.now();
+  const existingKeys: string[] = (await collection.distinct(identifierKey)).map((value: any) => String(value));
+  const existingSet = new Set<string>(existingKeys);
+  console.log('[SYNC] Існуючих ключів у базі:', existingSet.size, 'за', (Date.now() - keysStart) / 1000, 'сек');
 
   // Лікуємо дублікати в newData по identifierKey
   console.log('[SYNC] Лікування дублікатів у нових даних...');
   const uniqueNewData = Array.from(
     new Map(newData.map((item: any) => [item[identifierKey], item])).values()
   );
+  const newMap = new Map<string, any>(
+    uniqueNewData.map((item: any) => [String(item[identifierKey]), item])
+  );
   console.log('[SYNC] Лікування дублікатів:', newData.length, '->', uniqueNewData.length);
 
-  console.log('[SYNC] Порівняння даних...');
+  console.log('[SYNC] Класифікація записів...');
   const compareStart = Date.now();
-  const currentMap = new Map<string, any>(
-    currentData.map((item: any) => [item[identifierKey], item])
-  );
-  const newMap = new Map<string, any>(
-    uniqueNewData.map((item: any) => [item[identifierKey], item])
-  );
 
-  let preservedIds = new Set<string>();
-  if (preserveQuery) {
-    const preserved = await collection.find(preserveQuery).project({ _id: 1 }).toArray();
-    preservedIds = new Set(preserved.map((d: any) => String(d._id)));
-  }
-
+  // Існуючі ключі → updateOne; нові ключі → insertMany.
+  // Поточні документи не читаємо — зміни визначаються на етапі запису.
   const toInsert: any[] = [];
-  const toUpdate: { _id: any; data: any }[] = [];
-  const toDelete: any[] = [];
+  const toUpdate: { key: string; data: any }[] = [];
 
   let processed = 0;
   const total = uniqueNewData.length;
 
   for (const [id, newItem] of newMap.entries()) {
     throwIfAborted();
-    if (!currentMap.has(id)) {
-      toInsert.push(newItem);
+    if (existingSet.has(id)) {
+      toUpdate.push({ key: id, data: newItem });
     } else {
-      const currentItem = currentMap.get(id) as any;
-      const { _id, ...currentDataWithoutId } = currentItem;
-      if (hasChanges(currentDataWithoutId, newItem)) {
-        toUpdate.push({ _id: currentItem._id, data: newItem });
-      }
+      toInsert.push(newItem);
     }
     processed++;
     if (processed % 1000 === 0) {
       onCompareProgress?.(processed, total);
-      console.log('[SYNC] Порівняно', processed, 'з', total, 'записів');
+      console.log('[SYNC] Оброблено', processed, 'з', total, 'записів');
     }
   }
 
-  for (const [id, currentItem] of currentMap.entries()) {
-    throwIfAborted();
-    if (!newMap.has(id)) {
-      if (!preservedIds.has(String((currentItem as any)._id))) {
-        toDelete.push((currentItem as any)._id);
-      }
-    }
-  }
+  // Ключі, яких немає в нових даних, — кандидати на видалення (крім preserved)
+  const staleKeys = [...existingSet].filter(
+    (key) => !newMap.has(key) && !(preservedKeys?.has(key))
+  );
+  const toDeleteCount = staleKeys.length;
+  console.log('[SYNC] Кандидатів на видалення:', toDeleteCount);
 
   console.log('[SYNC] Порівняння завершено за', (Date.now() - compareStart) / 1000, 'сек');
-  console.log('[SYNC] План: вставити', toInsert.length, 'оновити', toUpdate.length, 'видалити', toDelete.length);
+  console.log('[SYNC] План: вставити', toInsert.length, 'оновити', toUpdate.length, 'видалити', toDeleteCount);
 
   // Виконуємо операції чанками, щоб прогрес оновлювався і можна було скасувати
-  const runInChunks = async <T>(items: T[], op: (chunk: T[]) => Promise<void>, phase: 'insert' | 'update' | 'delete', phaseTotal: number) => {
-    for (let i = 0; i < items.length; i += SYNC_WRITE_CHUNK_SIZE) {
+  const runInChunks = async <T>(items: T[], chunkSize: number, op: (chunk: T[]) => Promise<void>, phase: 'insert' | 'update' | 'delete', phaseTotal: number) => {
+    for (let i = 0; i < items.length; i += chunkSize) {
       throwIfAborted();
-      await op(items.slice(i, i + SYNC_WRITE_CHUNK_SIZE));
-      onWriteProgress?.(phase, Math.min(i + SYNC_WRITE_CHUNK_SIZE, items.length), phaseTotal);
+      await op(items.slice(i, i + chunkSize));
+      onWriteProgress?.(phase, Math.min(i + chunkSize, items.length), phaseTotal);
     }
   };
 
   if (toInsert.length > 0) {
     const insertStart = Date.now();
     console.log('[SYNC] Вставка', toInsert.length, 'записів через insertMany');
-    await runInChunks(toInsert, (chunk) => collection.insertMany(chunk), 'insert', toInsert.length);
+    await runInChunks(toInsert, SYNC_INSERT_CHUNK_SIZE, (chunk) => collection.insertMany(chunk), 'insert', toInsert.length);
     console.log('[SYNC] Вставка завершена за', (Date.now() - insertStart) / 1000, 'сек');
   }
 
@@ -342,10 +331,11 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
     console.log('[SYNC] Оновлення', toUpdate.length, 'записів через bulkWrite');
     await runInChunks(
       toUpdate,
+      SYNC_BULK_CHUNK_SIZE,
       async (chunk) => {
         const bulkOps = chunk.map(item => ({
           updateOne: {
-            filter: { _id: item._id },
+            filter: { [identifierKey]: item.key },
             update: { $set: item.data }
           }
         }));
@@ -357,27 +347,18 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
     console.log('[SYNC] Оновлення завершено за', (Date.now() - updateStart) / 1000, 'сек');
   }
 
-  if (toDelete.length > 0) {
+  // Видалення за identifierKey чанками — індексний пошук, без _id.
+  // staleKeys вже відфільтровані по preservedKeys.
+  if (staleKeys.length > 0) {
     const deleteStart = Date.now();
-    await runInChunks(toDelete, (chunk) => collection.deleteMany({ _id: { $in: chunk } }), 'delete', toDelete.length);
-    console.log('[SYNC] Видалено', toDelete.length, 'записів за', (Date.now() - deleteStart) / 1000, 'сек');
-  }
-
-  // Видаляємо дублікатів identifierKey, які currentMap затінює (замість важкого
-  // deleteMany з $nin на тисячі значень — повний скан колекції).
-  // Завдяки унікальному індексу на itemNumber це майже завжди no-op.
-  if (currentData.length > currentMap.size) {
-    throwIfAborted();
-    const cleanupStart = Date.now();
-    const duplicateIds = currentData
-      .filter((item: any) => String(item._id) !== String(currentMap.get(item[identifierKey])?._id))
-      .map((item: any) => item._id)
-      .filter((id: any) => !preservedIds.has(String(id)));
-    if (duplicateIds.length > 0) {
-      await collection.deleteMany({ _id: { $in: duplicateIds } });
-      console.log('[SYNC] Видалено', duplicateIds.length, 'дублікатів за', (Date.now() - cleanupStart) / 1000, 'сек');
-    }
-    onWriteProgress?.('cleanup', duplicateIds.length, duplicateIds.length);
+    await runInChunks(
+      staleKeys,
+      SYNC_BULK_CHUNK_SIZE,
+      (chunk) => collection.deleteMany({ [identifierKey]: { $in: chunk } }),
+      'delete',
+      staleKeys.length
+    );
+    console.log('[SYNC] Видалено', staleKeys.length, 'записів за', (Date.now() - deleteStart) / 1000, 'сек');
   }
 
   onCompareProgress?.(total, total);
@@ -608,6 +589,10 @@ export async function POST(request: NextRequest) {
             delete: 'Видалення записів',
             cleanup: 'Очищення записів',
           };
+          // Ключі, які не можна видаляти (товари надходжень) — через індексні запити
+          const preservedKeys = await getPreservedPartKeys(db);
+          console.log('[SYNC] Preserved keys:', preservedKeys.size);
+
           await syncCollection(db, 'parts', partsDataWithAvailability, 'itemNumber', {
             shouldAbort: () => aborted,
             onLoadProgress: (loaded, loadTotal) => {
@@ -639,7 +624,7 @@ export async function POST(request: NextRequest) {
                 processed: done,
               });
             },
-          }, { $or: [{ incomingId: { $exists: true, $nin: [null, ''] } }, { itemNumber: /^(IN-|PRT-)/ }] });
+          }, preservedKeys);
 
           if (aborted) {
             console.log('[SYNC] Клієнт відключився');
