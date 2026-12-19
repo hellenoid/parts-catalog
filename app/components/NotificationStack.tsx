@@ -59,6 +59,11 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, index
   
   // Динамічна тривалість на основі довжини повідомлення
   const calculateDuration = (message: string, customDuration?: number): number => {
+    // Якщо передано customDuration, використовуємо його
+    if (customDuration !== undefined) {
+      return customDuration;
+    }
+    
     // Базовий час + 60 мс на кожен символ для пропорційності
     const baseTime = 1500;
     const charTime = 60;
@@ -66,7 +71,6 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, index
     const maxDuration = 10000;
     
     const calculatedDuration = baseTime + (message.length * charTime);
-    // customDuration тепер не використовується - тривалість залежить тільки від довжини
     return Math.min(Math.max(calculatedDuration, minDuration), maxDuration);
   };
   

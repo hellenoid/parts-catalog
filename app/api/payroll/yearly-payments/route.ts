@@ -40,7 +40,13 @@ export async function GET(request: NextRequest) {
     const yearInt = parseInt(year);
 
     // Отримуємо баланс на початок року (з грудня попереднього року)
-    let balanceAtYearStart = 0;
+    // Баланси рахуємо окремо по типах нарахування, бо користувач може бути
+    // одночасно і на ставці, і на відсотку - це два незалежні баланси:
+    // - salary: balance = UAH, balanceUSD = USD (накопичується, не зберігається)
+    // - percentage: balance = USD
+    let balanceAtYearStartSalaryUAH = 0;
+    let balanceAtYearStartSalaryUSD = 0;
+    let balanceAtYearStartPercentageUSD = 0;
     const previousYear = yearInt - 1;
     const previousDecemberPayroll = await Payroll.findOne({ 
       year: previousYear, 
@@ -64,7 +70,9 @@ export async function GET(request: NextRequest) {
         });
 
         if (userData) {
-          balanceAtYearStart += userData.balance || 0;
+          // balance = UAH баланс. USD баланс не зберігається в БД,
+          // він накопичується з усіх попередніх місяців нижче
+          balanceAtYearStartSalaryUAH += userData.balance || 0;
         }
       }
 
@@ -84,7 +92,8 @@ export async function GET(request: NextRequest) {
         });
 
         if (percentageUserData) {
-          balanceAtYearStart += percentageUserData.balance || 0;
+          // Для користувачів з відсотком balance зберігається в USD
+          balanceAtYearStartPercentageUSD += percentageUserData.balance || 0;
         }
       }
     }
@@ -103,6 +112,9 @@ export async function GET(request: NextRequest) {
       amountUSDFromPercentage: number;
     } } = {};
     const monthlyWorkedDays: { [key: string]: number } = {};
+    // Визначаємо тип користувача: 'salary' (ставка) або 'percentage' (відсоток)
+    let foundAsSalary = false;
+    let foundAsPercentage = false;
 
     for (const payroll of payrolls) {
       // Перевіряємо користувачів зі ставкою
@@ -121,6 +133,7 @@ export async function GET(request: NextRequest) {
         });
 
         if (userData) {
+          foundAsSalary = true;
           // Збираємо нарахування та відпрацьовані дні по місяцях
           const monthKey = `${payroll.year}-${payroll.month}`;
           
@@ -186,6 +199,7 @@ export async function GET(request: NextRequest) {
             for (const payment of userData.payments) {
               allPayments.push({
                 ...payment,
+                sourceType: 'salary',
                 period: {
                   year: payroll.year,
                   month: payroll.month
@@ -212,9 +226,12 @@ export async function GET(request: NextRequest) {
         });
 
         if (percentageUserData) {
+          foundAsPercentage = true;
           // Збираємо нарахування по місяцях (для відсотка це calculatedAmount, завжди в USD)
           const monthKey = `${payroll.year}-${payroll.month}`;
-          if (percentageUserData.calculatedAmount) {
+          const manualPrevBalance = parseFloat(String(percentageUserData.manualPreviousBalance)) || 0;
+          const hasAccrual = percentageUserData.calculatedAmount || manualPrevBalance !== 0;
+          if (hasAccrual) {
             if (!monthlyAccruals[monthKey]) {
               monthlyAccruals[monthKey] = { 
                 amountUAH: 0, 
@@ -227,6 +244,13 @@ export async function GET(request: NextRequest) {
             const percentageAmount = percentageUserData.calculatedAmount || 0;
             monthlyAccruals[monthKey].amountUSD += percentageAmount;
             monthlyAccruals[monthKey].amountUSDFromPercentage += percentageAmount;
+
+            // Враховуємо manualPreviousBalance (залишок за попередні періоди),
+            // який додається до балансу в місячному розрахунку
+            if (manualPrevBalance !== 0) {
+              monthlyAccruals[monthKey].amountUSD += manualPrevBalance;
+              monthlyAccruals[monthKey].amountUSDFromPercentage += manualPrevBalance;
+            }
           }
 
           // Збираємо виплати
@@ -234,6 +258,7 @@ export async function GET(request: NextRequest) {
             for (const payment of percentageUserData.payments) {
               allPayments.push({
                 ...payment,
+                sourceType: 'percentage',
                 period: {
                   year: payroll.year,
                   month: payroll.month
@@ -241,6 +266,65 @@ export async function GET(request: NextRequest) {
               });
             }
           }
+        }
+      }
+    }
+
+    // Для користувачів зі ставкою USD баланс не зберігається в БД - він накопичується
+    // з усіх попередніх місяців (та сама логіка, що в payroll route:
+    // previousBalanceUSD = сума (calculatedAmountUSD - receivedAmountUSD + manualPreviousBalance)).
+    // Працює і для користувачів, які є одночасно на ставці та відсотку.
+    if (foundAsSalary) {
+      const previousPayrolls = await Payroll.find({ year: { $lt: yearInt } })
+        .sort({ year: 1, month: 1 })
+        .lean();
+
+      for (const prevPayroll of previousPayrolls) {
+        const prevUserData = prevPayroll.users?.find((pu: any) => {
+          let puId: string;
+          if (!pu.userId) return false;
+          if (typeof pu.userId === 'object' && pu.userId !== null && '_id' in pu.userId) {
+            puId = (pu.userId as any)._id.toString();
+          } else if (pu.userId instanceof mongoose.Types.ObjectId) {
+            puId = pu.userId.toString();
+          } else {
+            puId = String(pu.userId);
+          }
+          return puId.trim() === normalizedUserId;
+        });
+
+        if (prevUserData && prevUserData.salaryUSD && prevUserData.salaryUSD > 0) {
+          let prevNormalizedSalaryType: 'fixed' | 'daily' = 'fixed';
+          if (prevUserData.salaryType) {
+            const prevSalaryTypeStr = String(prevUserData.salaryType).trim().toLowerCase();
+            if (prevSalaryTypeStr === 'daily' || prevSalaryTypeStr === 'fixed') {
+              prevNormalizedSalaryType = prevSalaryTypeStr;
+            }
+          }
+
+          let prevCalculatedAmountUSD = 0;
+          if (prevNormalizedSalaryType === 'daily') {
+            prevCalculatedAmountUSD = (prevUserData.salaryUSD || 0) * (prevUserData.workedDays || 0);
+          } else {
+            prevCalculatedAmountUSD = prevUserData.salaryUSD > 0 && prevUserData.workingDays > 0
+              ? (prevUserData.salaryUSD / prevUserData.workingDays) * (prevUserData.workedDays || 0)
+              : 0;
+          }
+
+          let prevReceivedAmountUSD = 0;
+          if (prevUserData.payments && Array.isArray(prevUserData.payments)) {
+            prevReceivedAmountUSD = prevUserData.payments.reduce((sum: number, payment: any) => {
+              if (payment.originalCurrency === 'USD' && payment.exchangeRate) {
+                return sum + ((payment.amount || 0) / payment.exchangeRate);
+              } else if (payment.currency === 'USD') {
+                return sum + (payment.amount || 0);
+              }
+              return sum;
+            }, 0);
+          }
+
+          balanceAtYearStartSalaryUSD += prevCalculatedAmountUSD - prevReceivedAmountUSD
+            + (prevUserData.manualPreviousBalance || 0);
         }
       }
     }
@@ -315,8 +399,119 @@ export async function GET(request: NextRequest) {
       .reduce((sum, accrual) => sum + accrual.amountUSD, 0);
     const totalAccruals = totalAccrualsUAH + totalAccrualsUSD; // Для зворотної сумісності
 
-    // Розраховуємо кінцевий баланс: Нарахування за рік + Баланс на початок року - Виплати за рік
-    const finalBalance = totalAccruals + balanceAtYearStart - totalAmount;
+    // Розділяємо виплати за типом нарахування: користувач може бути
+    // одночасно на ставці та на відсотку - це два незалежні баланси
+    const salaryPayments = allPayments.filter(p => (p as any).sourceType === 'salary');
+    const percentagePayments = allPayments.filter(p => (p as any).sourceType === 'percentage');
+
+    // Суми виплат, фактично отримані в кожній валюті (для відображення "Виплачено"):
+    // виплати з originalCurrency === 'USD' або isAutoDeducted отримані в грн
+    const sumDisplayPayments = (payments: any[]) => {
+      let uah = 0;
+      let usd = 0;
+      for (const payment of payments) {
+        const pAny = payment as any;
+        if (pAny.originalCurrency === 'USD' || pAny.isAutoDeducted === true) {
+          if (pAny.originalCurrency === 'USD' && pAny.exchangeRate && pAny.exchangeRate > 0) {
+            uah += (payment.amount || 0) * pAny.exchangeRate;
+          } else if (pAny.isAutoDeducted === true && pAny.relatedUahPayment) {
+            uah += pAny.relatedUahPayment || 0;
+          } else if (pAny.isAutoDeducted === true && pAny.exchangeRate && pAny.exchangeRate > 0) {
+            uah += (payment.amount || 0) * pAny.exchangeRate;
+          } else {
+            uah += payment.amount || 0;
+          }
+        } else if ((pAny.currency || 'UAH') === 'USD') {
+          usd += payment.amount || 0;
+        } else {
+          uah += payment.amount || 0;
+        }
+      }
+      return { uah, usd };
+    };
+
+    // Суми нарахувань за типами (amountUSDFromSalary / amountUSDFromPercentage
+    // вже розділені в monthlyAccruals)
+    const salaryAccrualsUAH = Object.values(monthlyAccruals)
+      .reduce((sum, accrual) => sum + accrual.amountUAH, 0);
+    const salaryAccrualsUSD = Object.values(monthlyAccruals)
+      .reduce((sum, accrual) => sum + accrual.amountUSDFromSalary, 0);
+    const percentageAccrualsUSD = Object.values(monthlyAccruals)
+      .reduce((sum, accrual) => sum + accrual.amountUSDFromPercentage, 0);
+
+    // Суми виплат, які списуються з UAH балансу користувача зі ставкою
+    // (та сама логіка, що calculateUahReceivedAmount в payroll route)
+    const salaryDeductedUAH = salaryPayments.reduce((sum, payment) => {
+      const pAny = payment as any;
+      const paymentCurrency = pAny.currency || 'UAH';
+      if (paymentCurrency === 'UAH' && pAny.originalCurrency !== 'USD') {
+        if (pAny.isAutoDeducted !== true || pAny.relatedUsdPayment) {
+          return sum + (parseFloat(String(payment.amount)) || 0);
+        }
+      }
+      return sum;
+    }, 0);
+
+    // Суми виплат, які списуються з USD балансу користувача зі ставкою
+    // (та сама логіка, що receivedAmountUSD в payroll route)
+    const salaryDeductedUSD = salaryPayments.reduce((sum, payment) => {
+      const pAny = payment as any;
+      if (pAny.originalCurrency === 'USD' && pAny.exchangeRate) {
+        return sum + ((payment.amount || 0) / pAny.exchangeRate);
+      } else if ((pAny.currency || 'UAH') === 'USD') {
+        return sum + (payment.amount || 0);
+      }
+      return sum;
+    }, 0);
+
+    // Для користувачів з відсотком баланс в USD: amount вже в USD
+    // (фронтенд конвертує UAH→USD при створенні), виплати в UAH не зменшують баланс
+    const percentageDeductedUSD = percentagePayments.reduce((sum, payment) => {
+      const pAny = payment as any;
+      if ((pAny.currency || 'UAH') === 'USD') {
+        return sum + (payment.amount || 0);
+      }
+      return sum;
+    }, 0);
+
+    // Підсумки окремо по кожному типу нарахування
+    const report: any = {};
+    if (foundAsSalary) {
+      const salaryDisplay = sumDisplayPayments(salaryPayments);
+      report.salary = {
+        openingUAH: balanceAtYearStartSalaryUAH,
+        openingUSD: balanceAtYearStartSalaryUSD,
+        accrualsUAH: salaryAccrualsUAH,
+        accrualsUSD: salaryAccrualsUSD,
+        paymentsUAH: salaryDisplay.uah,
+        paymentsUSD: salaryDisplay.usd,
+        paymentsCount: salaryPayments.length,
+        finalUAH: balanceAtYearStartSalaryUAH + salaryAccrualsUAH - salaryDeductedUAH,
+        finalUSD: balanceAtYearStartSalaryUSD + salaryAccrualsUSD - salaryDeductedUSD
+      };
+    }
+    if (foundAsPercentage) {
+      const percentageDisplay = sumDisplayPayments(percentagePayments);
+      report.percentage = {
+        openingUSD: balanceAtYearStartPercentageUSD,
+        accrualsUSD: percentageAccrualsUSD,
+        paymentsUAH: percentageDisplay.uah,
+        paymentsUSD: percentageDisplay.usd,
+        paymentsCount: percentagePayments.length,
+        finalUSD: balanceAtYearStartPercentageUSD + percentageAccrualsUSD - percentageDeductedUSD
+      };
+    }
+
+    // Поля для зворотної сумісності: ставку беремо як основну, якщо вона є
+    const finalBalanceUAH = report.salary ? report.salary.finalUAH : 0;
+    const finalBalanceUSD = report.salary
+      ? report.salary.finalUSD
+      : (report.percentage ? report.percentage.finalUSD : 0);
+    const balanceAtYearStartUAH = report.salary ? report.salary.openingUAH : 0;
+    const balanceAtYearStartUSD = report.salary
+      ? report.salary.openingUSD
+      : (report.percentage ? report.percentage.openingUSD : 0);
+    const finalBalance = finalBalanceUAH !== 0 ? finalBalanceUAH : finalBalanceUSD;
 
     return NextResponse.json({ 
       payments: allPayments,
@@ -329,8 +524,13 @@ export async function GET(request: NextRequest) {
       totalAccrualsUAH,
       totalAccrualsUSD,
       monthlyWorkedDays,
-      balanceAtYearStart,
-      finalBalance
+      report,
+      balanceAtYearStart: balanceAtYearStartUAH !== 0 ? balanceAtYearStartUAH : balanceAtYearStartUSD,
+      balanceAtYearStartUAH,
+      balanceAtYearStartUSD,
+      finalBalance,
+      finalBalanceUAH,
+      finalBalanceUSD
     });
   } catch (error: any) {
     console.error('Помилка отримання виплат за рік:', error);

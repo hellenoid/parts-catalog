@@ -49,6 +49,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
+import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import EventIcon from '@mui/icons-material/Event';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
@@ -60,7 +61,7 @@ import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
 import CachedIcon from '@mui/icons-material/Cached';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import SyncIcon from '@mui/icons-material/Sync';
-import DownloadIcon from '@mui/icons-material/Download';
+import PrintIcon from '@mui/icons-material/Print';
 import { useRouter } from 'next/navigation';
 import { useNotificationContext } from '../../contexts/NotificationContext';
 import { hasToolAccess } from '../../lib/tools-permissions';
@@ -94,6 +95,7 @@ interface PaymentRecord {
   originalCurrency?: 'UAH' | 'USD';
   exchangeRate?: number;
   comment?: string;
+  sourceType?: 'salary' | 'percentage';
   period: {
     year: number;
     month: number;
@@ -270,6 +272,7 @@ function PayrollPageContent() {
   const [yearlyPaymentsDialogOpen, setYearlyPaymentsDialogOpen] = useState(false);
   const [yearlyPayments, setYearlyPayments] = useState<PaymentRecord[]>([]);
   const [yearlyPaymentsLoading, setYearlyPaymentsLoading] = useState(false);
+  const [yearlyPaymentsUserType, setYearlyPaymentsUserType] = useState<'salary' | 'percentage'>('salary');
   const [calendarDialogOpen, setCalendarDialogOpen] = useState(false);
   const [yearlyPaymentsTotal, setYearlyPaymentsTotal] = useState(0);
   const [yearlyPaymentsTotalUAH, setYearlyPaymentsTotalUAH] = useState(0);
@@ -285,7 +288,33 @@ function PayrollPageContent() {
   const [yearlyAccrualsTotalUSD, setYearlyAccrualsTotalUSD] = useState(0);
   const [monthlyWorkedDays, setMonthlyWorkedDays] = useState<{ [key: string]: number }>({});
   const [yearlyFinalBalance, setYearlyFinalBalance] = useState(0);
+  const [yearlyFinalBalanceUAH, setYearlyFinalBalanceUAH] = useState<number | undefined>(undefined);
+  const [yearlyFinalBalanceUSD, setYearlyFinalBalanceUSD] = useState<number | undefined>(undefined);
   const [yearlyBalanceAtYearStart, setYearlyBalanceAtYearStart] = useState(0);
+  const [yearlyBalanceAtYearStartUAH, setYearlyBalanceAtYearStartUAH] = useState(0);
+  const [yearlyBalanceAtYearStartUSD, setYearlyBalanceAtYearStartUSD] = useState(0);
+  // Підсумки річного звіту окремо по типах нарахування (ставка / відсоток)
+  const [yearlyReport, setYearlyReport] = useState<{
+    salary?: {
+      openingUAH: number;
+      openingUSD: number;
+      accrualsUAH: number;
+      accrualsUSD: number;
+      paymentsUAH: number;
+      paymentsUSD: number;
+      paymentsCount: number;
+      finalUAH: number;
+      finalUSD: number;
+    } | null;
+    percentage?: {
+      openingUSD: number;
+      accrualsUSD: number;
+      paymentsUAH: number;
+      paymentsUSD: number;
+      paymentsCount: number;
+      finalUSD: number;
+    } | null;
+  } | null>(null);
   const [expandedUsers, setExpandedUsers] = useState<Set<string>>(new Set());
   const [viewMode, setViewMode] = useState<'salary' | 'percentage' | 'auctions'>('salary'); // Режим перегляду: 'salary' - ставка, 'percentage' - відсоток, 'auctions' - аукціони
   const [availableYears, setAvailableYears] = useState<number[]>([]);
@@ -1377,15 +1406,21 @@ function PayrollPageContent() {
         }
 
         try {
-          // Спочатку перевіряємо, чи існує поточний місяць
-          const currentResponse = await fetch(`/api/payroll?year=${selectedYear}&month=${selectedMonth}`, {
-            credentials: 'include',
-          });
-          
+          // Спочатку перевіряємо, чи існує поточний місяць.
+          // Якщо стейт payroll вже відповідає обраному періоду - використовуємо його,
+          // щоб не робити повторний важкий запит
           let currentPayroll = null;
-          if (currentResponse.ok) {
-            const currentData = await currentResponse.json();
-            currentPayroll = currentData.payroll;
+          if (payroll && payroll.year === selectedYear && payroll.month === selectedMonth) {
+            currentPayroll = payroll;
+          } else {
+            const currentResponse = await fetch(`/api/payroll?year=${selectedYear}&month=${selectedMonth}`, {
+              credentials: 'include',
+            });
+
+            if (currentResponse.ok) {
+              const currentData = await currentResponse.json();
+              currentPayroll = currentData.payroll;
+            }
           }
           
           const prevResponse = await fetch(`/api/payroll?year=${previousYear}&month=${previousMonth}`, {
@@ -1500,17 +1535,23 @@ function PayrollPageContent() {
       // При зміні місяця стейт ще може містити користувачів попереднього періоду —
       // тоді здається, що «всі вже додані», хоча UI порожній.
       let currentUsers: UserPayroll[] = [];
-      try {
-        const currentResponse = await fetch(
-          `/api/payroll?year=${selectedYear}&month=${selectedMonth}`,
-          { credentials: 'include' }
-        );
-        if (currentResponse.ok) {
-          const currentData = await currentResponse.json();
-          currentUsers = currentData.payroll?.users || [];
+      // Якщо стейт payroll вже відповідає обраному періоду - використовуємо його,
+      // щоб не робити повторний важкий запит
+      if (payroll && payroll.year === selectedYear && payroll.month === selectedMonth) {
+        currentUsers = payroll.users || [];
+      } else {
+        try {
+          const currentResponse = await fetch(
+            `/api/payroll?year=${selectedYear}&month=${selectedMonth}`,
+            { credentials: 'include' }
+          );
+          if (currentResponse.ok) {
+            const currentData = await currentResponse.json();
+            currentUsers = currentData.payroll?.users || [];
+          }
+        } catch {
+          currentUsers = payroll?.users || [];
         }
-      } catch {
-        currentUsers = payroll?.users || [];
       }
 
       const usersData = usersToAdd.map((u) => {
@@ -3278,6 +3319,7 @@ function PayrollPageContent() {
     try {
       setYearlyPaymentsLoading(true);
       setSelectedUserForPayments(user);
+      setYearlyPaymentsUserType('salary');
       setYearlyPaymentsDialogOpen(true);
       
       // Витягуємо userId правильно
@@ -3304,7 +3346,12 @@ function PayrollPageContent() {
         setYearlyAccrualsTotalUSD(data.totalAccrualsUSD || 0);
         setMonthlyWorkedDays(data.monthlyWorkedDays || {});
         setYearlyFinalBalance(data.finalBalance || 0);
+        setYearlyFinalBalanceUAH(data.finalBalanceUAH);
+        setYearlyFinalBalanceUSD(data.finalBalanceUSD);
         setYearlyBalanceAtYearStart(data.balanceAtYearStart || 0);
+        setYearlyBalanceAtYearStartUAH(data.balanceAtYearStartUAH || 0);
+        setYearlyBalanceAtYearStartUSD(data.balanceAtYearStartUSD || 0);
+        setYearlyReport(data.report || null);
       } else {
         showNotification('Помилка завантаження виплат за рік', 'error');
         setYearlyPayments([]);
@@ -3316,6 +3363,11 @@ function PayrollPageContent() {
         setYearlyAccrualsTotalUAH(0);
         setYearlyAccrualsTotalUSD(0);
         setMonthlyWorkedDays({});
+        setYearlyFinalBalanceUAH(undefined);
+        setYearlyFinalBalanceUSD(undefined);
+        setYearlyBalanceAtYearStartUAH(0);
+        setYearlyBalanceAtYearStartUSD(0);
+        setYearlyReport(null);
       }
     } catch (error) {
       console.error('Помилка завантаження виплат за рік:', error);
@@ -3329,6 +3381,11 @@ function PayrollPageContent() {
       setYearlyAccrualsTotalUAH(0);
       setYearlyAccrualsTotalUSD(0);
       setMonthlyWorkedDays({});
+      setYearlyFinalBalanceUAH(undefined);
+      setYearlyFinalBalanceUSD(undefined);
+      setYearlyBalanceAtYearStartUAH(0);
+      setYearlyBalanceAtYearStartUSD(0);
+      setYearlyReport(null);
     } finally {
       setYearlyPaymentsLoading(false);
     }
@@ -3338,6 +3395,7 @@ function PayrollPageContent() {
     try {
       setYearlyPaymentsLoading(true);
       setSelectedUserForPayments(user);
+      setYearlyPaymentsUserType('percentage');
       setYearlyPaymentsDialogOpen(true);
       
       // Витягуємо userId правильно
@@ -3364,7 +3422,12 @@ function PayrollPageContent() {
         setYearlyAccrualsTotalUSD(data.totalAccrualsUSD || 0);
         setMonthlyWorkedDays(data.monthlyWorkedDays || {});
         setYearlyFinalBalance(data.finalBalance || 0);
+        setYearlyFinalBalanceUAH(data.finalBalanceUAH);
+        setYearlyFinalBalanceUSD(data.finalBalanceUSD);
         setYearlyBalanceAtYearStart(data.balanceAtYearStart || 0);
+        setYearlyBalanceAtYearStartUAH(data.balanceAtYearStartUAH || 0);
+        setYearlyBalanceAtYearStartUSD(data.balanceAtYearStartUSD || 0);
+        setYearlyReport(data.report || null);
       } else {
         showNotification('Помилка завантаження виплат за рік', 'error');
         setYearlyPayments([]);
@@ -3376,6 +3439,11 @@ function PayrollPageContent() {
         setYearlyAccrualsTotalUAH(0);
         setYearlyAccrualsTotalUSD(0);
         setMonthlyWorkedDays({});
+        setYearlyFinalBalanceUAH(undefined);
+        setYearlyFinalBalanceUSD(undefined);
+        setYearlyBalanceAtYearStartUAH(0);
+        setYearlyBalanceAtYearStartUSD(0);
+        setYearlyReport(null);
       }
     } catch (error) {
       console.error('Помилка завантаження виплат за рік:', error);
@@ -3389,6 +3457,11 @@ function PayrollPageContent() {
       setYearlyAccrualsTotalUAH(0);
       setYearlyAccrualsTotalUSD(0);
       setMonthlyWorkedDays({});
+      setYearlyFinalBalanceUAH(undefined);
+      setYearlyFinalBalanceUSD(undefined);
+      setYearlyBalanceAtYearStartUAH(0);
+      setYearlyBalanceAtYearStartUSD(0);
+      setYearlyReport(null);
     } finally {
       setYearlyPaymentsLoading(false);
     }
@@ -3406,6 +3479,28 @@ function PayrollPageContent() {
       // Форматуємо дані для PDF
       const userName = selectedUserForPayments?.userName || 'Невідомий користувач';
       const year = selectedYear;
+
+      // Дані активного типу нарахування (ставка / відсоток) - незалежні баланси
+      const pdfIsPercentage = yearlyPaymentsUserType === 'percentage';
+      const pdfReport: any = pdfIsPercentage
+        ? (yearlyReport?.percentage ?? null)
+        : (yearlyReport?.salary ?? null);
+      const pdfPayments = yearlyReport
+        ? yearlyPayments.filter(p => !p.sourceType || p.sourceType === yearlyPaymentsUserType)
+        : yearlyPayments;
+
+      // Підсумкові значення активного типу (з API) або legacy поля
+      const sumOpeningUAH = pdfReport
+        ? (pdfIsPercentage ? 0 : (pdfReport.openingUAH ?? 0))
+        : (yearlyBalanceAtYearStartUAH !== 0 ? yearlyBalanceAtYearStartUAH : yearlyBalanceAtYearStart);
+      const sumOpeningUSD = pdfReport ? (pdfReport.openingUSD ?? 0) : yearlyBalanceAtYearStartUSD;
+      const sumAccrualsUAH = pdfReport ? (pdfIsPercentage ? 0 : (pdfReport.accrualsUAH ?? 0)) : yearlyAccrualsTotalUAH;
+      const sumAccrualsUSD = pdfReport ? (pdfReport.accrualsUSD ?? 0) : yearlyAccrualsTotalUSD;
+      const sumPaymentsUAH = pdfReport ? (pdfReport.paymentsUAH ?? 0) : yearlyPaymentsTotalUAH;
+      const sumPaymentsUSD = pdfReport ? (pdfReport.paymentsUSD ?? 0) : yearlyPaymentsTotalUSD;
+      const sumFinalUAH = pdfReport ? (pdfIsPercentage ? 0 : (pdfReport.finalUAH ?? 0)) : yearlyFinalBalanceUAH;
+      const sumFinalUSD = pdfReport ? (pdfReport.finalUSD ?? 0) : yearlyFinalBalanceUSD;
+      const sumPaymentsCount = pdfReport ? (pdfReport.paymentsCount ?? pdfPayments.length) : yearlyPayments.length;
       
       // Розраховуємо загальні суми
       const formatCurrencyUAH = (amount: number) => {
@@ -3488,6 +3583,14 @@ function PayrollPageContent() {
               background-color: #1976d2;
               color: white;
               font-weight: bold;
+              white-space: nowrap;
+            }
+            td:nth-child(2) {
+              width: 120px;
+              min-width: 120px;
+              max-width: none;
+              text-align: left;
+              white-space: nowrap;
             }
             tr:nth-child(even) {
               background-color: #f9f9f9;
@@ -3513,6 +3616,31 @@ function PayrollPageContent() {
               .no-print {
                 display: none;
               }
+              thead {
+                display: table-header-group;
+              }
+              table {
+                page-break-inside: auto;
+              }
+              tr {
+                page-break-inside: avoid;
+                break-inside: avoid;
+              }
+              tbody.month-group {
+                page-break-inside: avoid;
+                break-inside: avoid;
+              }
+              tbody.month-group:not(:first-of-type) {
+                page-break-before: always;
+                break-before: page;
+              }
+              tbody.month-separator {
+                page-break-inside: avoid;
+                break-inside: avoid;
+              }
+              .summary-box {
+                page-break-inside: avoid;
+              }
             }
           </style>
         </head>
@@ -3522,25 +3650,47 @@ function PayrollPageContent() {
           <h2>Співробітник: ${userName}</h2>
           
           <div class="summary-box">
-            <div class="summary-row">
-              <span class="summary-label">Залишок на кінець ${year - 1} року:</span>
-              <span class="summary-value">${formatCurrencyUAH(yearlyBalanceAtYearStart)}</span>
-            </div>
-            <div class="summary-row">
-              <span class="summary-label">Нараховано за ${year} рік:</span>
-              <span class="summary-value">${formatCurrencyUAH(yearlyAccrualsTotalUAH)}</span>
-            </div>
-            <div class="summary-row">
-              <span class="summary-label">Виплачено за ${year} рік:</span>
-              <span class="summary-value">${formatCurrencyUAH(yearlyPaymentsTotalUAH)}</span>
-            </div>
+            ${sumOpeningUAH !== 0 || sumOpeningUSD === 0
+              ? `<div class="summary-row">
+              <span class="summary-label">Залишок на кінець ${year - 1} року (UAH):</span>
+              <span class="summary-value">${formatCurrencyUAH(sumOpeningUAH !== 0 ? sumOpeningUAH : yearlyBalanceAtYearStart)}</span>
+            </div>` : ''}
+            ${sumOpeningUSD !== 0
+              ? `<div class="summary-row">
+              <span class="summary-label">Залишок на кінець ${year - 1} року (USD):</span>
+              <span class="summary-value">${formatUSDAmount(sumOpeningUSD)}</span>
+            </div>` : ''}
+            ${sumAccrualsUAH !== 0
+              ? `<div class="summary-row">
+              <span class="summary-label">Нараховано за ${year} рік (UAH):</span>
+              <span class="summary-value">${formatCurrencyUAH(sumAccrualsUAH)}</span>
+            </div>` : ''}
+            ${sumAccrualsUSD !== 0
+              ? `<div class="summary-row">
+              <span class="summary-label">Нараховано за ${year} рік (USD):</span>
+              <span class="summary-value">${formatUSDAmount(sumAccrualsUSD)}</span>
+            </div>` : ''}
+            ${sumPaymentsUAH !== 0
+              ? `<div class="summary-row">
+              <span class="summary-label">Виплачено за ${year} рік (UAH):</span>
+              <span class="summary-value">${formatCurrencyUAH(sumPaymentsUAH)}</span>
+            </div>` : ''}
+            ${sumPaymentsUSD !== 0
+              ? `<div class="summary-row">
+              <span class="summary-label">Виплачено за ${year} рік (USD):</span>
+              <span class="summary-value">${formatUSDAmount(sumPaymentsUSD)}</span>
+            </div>` : ''}
             <div class="summary-row" style="border-top: 2px solid #1976d2; padding-top: 10px; margin-top: 10px;">
               <span class="summary-label" style="font-size: 14px;">Залишок на кінець ${year} року:</span>
-              <span class="summary-value" style="font-size: 14px;">${formatCurrencyUAH(yearlyFinalBalance)}</span>
+              <span class="summary-value" style="font-size: 14px;">${pdfReport
+                ? `${sumFinalUAH !== 0 || sumFinalUSD === 0 ? formatCurrencyUAH(sumFinalUAH) : ''}${sumFinalUAH !== 0 && sumFinalUSD !== 0 ? ' + ' : ''}${sumFinalUSD !== 0 ? formatUSDAmount(sumFinalUSD) : ''}`
+                : (yearlyFinalBalanceUAH !== undefined || yearlyFinalBalanceUSD !== undefined
+                  ? `${yearlyFinalBalanceUAH !== 0 || yearlyFinalBalanceUSD === 0 ? formatCurrencyUAH(yearlyFinalBalanceUAH ?? 0) : ''}${yearlyFinalBalanceUAH !== 0 && yearlyFinalBalanceUSD !== 0 ? ' + ' : ''}${yearlyFinalBalanceUSD !== 0 ? formatUSDAmount(yearlyFinalBalanceUSD ?? 0) : ''}`
+                  : formatCurrencyUAH(yearlyFinalBalance))}</span>
             </div>
             <div class="summary-row">
               <span class="summary-label">Кількість виплат:</span>
-              <span class="summary-value">${yearlyPayments.length}</span>
+              <span class="summary-value">${sumPaymentsCount}</span>
             </div>
             <div class="summary-row">
               <span class="summary-label">Всього відпрацьовано днів:</span>
@@ -3548,23 +3698,25 @@ function PayrollPageContent() {
             </div>
           </div>
 
-          <h2>Деталі виплат за місяцями</h2>
-          <table>
-            <thead>
-              <tr>
-                <th>Місяць</th>
-                <th>Відпрацьовано днів</th>
-                <th>Нараховано</th>
-                <th>Виплачено</th>
-                <th>Залишок</th>
-              </tr>
-            </thead>
-            <tbody>
+          <h2 style="page-break-after: avoid;">Деталі виплат за місяцями</h2>
       `;
 
-      // Групуємо виплати по місяцях
+      htmlContent += `
+        <table>
+          <thead>
+            <tr>
+              <th>Місяць</th>
+              <th style="width: 120px; min-width: 120px; max-width: 120px; text-align: left;">Відпрацьовано днів</th>
+              <th>Нараховано</th>
+              <th>Виплачено</th>
+              <th>Залишок</th>
+            </tr>
+          </thead>
+      `;
+
+      // Групуємо виплати по місяцях (тільки активного типу нарахування)
       const paymentsByMonth: { [key: string]: PaymentRecord[] } = {};
-      yearlyPayments.forEach((payment) => {
+      pdfPayments.forEach((payment) => {
         const monthKey = `${payment.period?.year || year}-${payment.period?.month || 1}`;
         if (!paymentsByMonth[monthKey]) {
           paymentsByMonth[monthKey] = [];
@@ -3577,8 +3729,15 @@ function PayrollPageContent() {
       Object.keys(monthlyAccruals).forEach(key => monthsWithData.add(key));
       Object.keys(paymentsByMonth).forEach(key => monthsWithData.add(key));
 
-      // Сортуємо місяці
-      const sortedMonths = Array.from(monthsWithData).sort((a, b) => {
+      // Сортуємо місяці; лишаємо тільки ті, де є нарахування або виплати активного типу
+      const sortedMonths = Array.from(monthsWithData).filter(monthKey => {
+        if ((paymentsByMonth[monthKey]?.length ?? 0) > 0) return true;
+        const a = monthlyAccruals[monthKey];
+        if (!a) return false;
+        if (pdfIsPercentage) return (a.amountUSDFromPercentage || 0) !== 0;
+        const usdFromSalary = a.amountUSDFromSalary !== undefined ? a.amountUSDFromSalary : (a.amountUSD || 0);
+        return (a.amountUAH || 0) !== 0 || usdFromSalary !== 0;
+      }).sort((a, b) => {
         const [yearA, monthA] = a.split('-').map(Number);
         const [yearB, monthB] = b.split('-').map(Number);
         if (yearA !== yearB) return yearA - yearB;
@@ -3588,41 +3747,203 @@ function PayrollPageContent() {
       const monthNames = ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень',
                           'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'];
 
-      let cumulativeBalance = yearlyBalanceAtYearStart;
+      // Накопичені баланси по валютах (залишок на кінець минулого року)
+      const hasSplitBalances = yearlyBalanceAtYearStartUAH !== 0 || yearlyBalanceAtYearStartUSD !== 0
+        || yearlyFinalBalanceUAH !== undefined || yearlyFinalBalanceUSD !== undefined;
+      const openingBalanceUAH = pdfReport
+        ? (pdfIsPercentage ? 0 : (pdfReport.openingUAH ?? 0))
+        : (hasSplitBalances ? yearlyBalanceAtYearStartUAH : yearlyBalanceAtYearStart);
+      const openingBalanceUSD = pdfReport
+        ? (pdfReport.openingUSD ?? 0)
+        : (hasSplitBalances ? yearlyBalanceAtYearStartUSD : 0);
+      let cumulativeBalanceUAH = openingBalanceUAH;
+      let cumulativeBalanceUSD = openingBalanceUSD;
+      const isPercentageReport = yearlyPaymentsUserType === 'percentage';
 
-      sortedMonths.forEach(monthKey => {
+      // Форматує суму в комірці: UAH та USD з нового рядка, без нульових валют
+      const formatCellAmount = (uah: number, usd: number): string => {
+        const parts: string[] = [];
+        if (uah !== 0 || usd === 0) {
+          parts.push(formatCurrencyUAH(uah));
+        }
+        if (usd !== 0) {
+          parts.push(formatUSDAmount(usd));
+        }
+        return parts.join('<br>');
+      };
+
+      sortedMonths.forEach((monthKey, index) => {
         const [year, month] = monthKey.split('-').map(Number);
         const monthName = monthNames[month - 1] || `Місяць ${month}`;
         const accrual = monthlyAccruals[monthKey] || { amountUAH: 0, amountUSD: 0 };
+        // Нарахування тільки активного типу: ставка (UAH + USD від salaryUSD)
+        // або відсоток (USD)
+        const monthAccrualUAH = pdfIsPercentage ? 0 : (accrual.amountUAH || 0);
+        const monthAccrualUSD = pdfIsPercentage
+          ? (accrual.amountUSDFromPercentage || 0)
+          : (accrual.amountUSDFromSalary !== undefined
+              ? accrual.amountUSDFromSalary
+              : (accrual.amountUSD || 0));
         const payments = paymentsByMonth[monthKey] || [];
         const workedDays = monthlyWorkedDays[monthKey] || 0;
 
-        // Розраховуємо виплати за місяць (тільки UAH, ігноруємо USD для користувачів без USD ставки)
-        const uahPayments = payments.filter(p => (p as any).currency === 'UAH');
-        const uahTotal = uahPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
+        // Додаємо порожній рядок перед кожним місяцем (крім першого)
+        if (index > 0) {
+          htmlContent += `
+            <tbody>
+              <tr class="month-separator" style="border: none; height: 15px;">
+                <td colspan="5" style="border: none; background: transparent;"></td>
+              </tr>
+            </tbody>
+          `;
+        }
 
-        // Оновлюємо накопичений баланс (тільки UAH)
-        cumulativeBalance = cumulativeBalance + accrual.amountUAH - uahTotal;
+        // Починаємо групу місяця
+        htmlContent += `<tbody class="month-group">`;
 
-        // Нарахування: показуємо тільки UAH, якщо немає USD нарахувань
-        const accrualText = accrual.amountUAH > 0 ? formatCurrencyUAH(accrual.amountUAH) : formatCurrencyUAH(0);
+        // Розраховуємо виплати за місяць, списані з UAH та USD балансів
+        const uahTotal = isPercentageReport ? 0 : payments.reduce((sum, p) => {
+          const pAny = p as any;
+          const paymentCurrency = pAny.currency || 'UAH';
+          if (paymentCurrency === 'UAH' && pAny.originalCurrency !== 'USD') {
+            if (pAny.isAutoDeducted !== true || pAny.relatedUsdPayment) {
+              return sum + (p.amount || 0);
+            }
+          }
+          return sum;
+        }, 0);
+        const usdTotal = payments.reduce((sum, p) => {
+          const pAny = p as any;
+          if (isPercentageReport) {
+            // Для відсотків amount вже в USD, originalCurrency 'USD' = "виплачено в грн, знято з USD"
+            if ((pAny.currency || 'UAH') === 'USD') {
+              return sum + (p.amount || 0);
+            }
+            return sum;
+          }
+          if (pAny.originalCurrency === 'USD' && pAny.exchangeRate) {
+            return sum + ((p.amount || 0) / pAny.exchangeRate);
+          }
+          if ((pAny.currency || 'UAH') === 'USD') {
+            return sum + (p.amount || 0);
+          }
+          return sum;
+        }, 0);
 
-        // Виплати: показуємо тільки UAH
-        const paymentsText = formatCurrencyUAH(uahTotal);
+        // Зберігаємо баланс на початок місяця для інформаційного рядка
+        const balanceAtMonthStartUAH = cumulativeBalanceUAH;
+        const balanceAtMonthStartUSD = cumulativeBalanceUSD;
 
+        // Оновлюємо накопичені баланси по валютах
+        cumulativeBalanceUAH = cumulativeBalanceUAH + monthAccrualUAH - uahTotal;
+        cumulativeBalanceUSD = cumulativeBalanceUSD + monthAccrualUSD - usdTotal;
+
+        const accrualText = formatCellAmount(monthAccrualUAH, monthAccrualUSD);
+        const paymentsText = formatCellAmount(uahTotal, usdTotal);
+        const balanceText = formatCellAmount(cumulativeBalanceUAH, cumulativeBalanceUSD);
+
+        // Додаємо рядок місяця
         htmlContent += `
-          <tr>
+          <tr class="month-group">
             <td>${monthName}</td>
-            <td>${workedDays}</td>
-            <td>${accrualText}</td>
-            <td>${paymentsText}</td>
-            <td>${formatCurrencyUAH(cumulativeBalance)}</td>
+            <td style="width: 120px; min-width: 120px; max-width: 120px; text-align: left;">${workedDays}</td>
+            <td style="text-align: right;">${accrualText}</td>
+            <td style="text-align: right;">${paymentsText}</td>
+            <td style="text-align: right;">${balanceText}</td>
           </tr>
         `;
+
+        // Додаємо рядок з залишком на початок місяця (для першого місяця - залишок на кінець минулого року)
+        if (index === 0 && (openingBalanceUAH !== 0 || openingBalanceUSD !== 0)) {
+          const openingText = formatCellAmount(balanceAtMonthStartUAH, balanceAtMonthStartUSD);
+          htmlContent += `
+            <tr class="month-group" style="border: none;">
+              <td style="border: none; background: transparent;"></td>
+              <td colspan="3" style="border: none; text-align: right; padding-right: 10px; color: #666;">Залишок на кінець ${year - 1} року:</td>
+              <td style="border: none; text-align: right; color: #666;">${openingText}</td>
+              <td style="border: none; background: transparent;"></td>
+            </tr>
+          `;
+        } else if (index > 0 && (balanceAtMonthStartUAH !== 0 || balanceAtMonthStartUSD !== 0)) {
+          const [prevYearNum, prevMonthNum] = sortedMonths[index - 1].split('-').map(Number);
+          const prevMonthName = monthNames[prevMonthNum - 1] || 'попереднього';
+          const prevText = formatCellAmount(balanceAtMonthStartUAH, balanceAtMonthStartUSD);
+          htmlContent += `
+            <tr class="month-group" style="border: none;">
+              <td style="border: none; background: transparent;"></td>
+              <td colspan="3" style="border: none; text-align: right; padding-right: 10px; color: #666;">Залишок на кінець ${prevMonthName}:</td>
+              <td style="border: none; text-align: right; color: #666;">${prevText}</td>
+              <td style="border: none; background: transparent;"></td>
+            </tr>
+          `;
+        }
+
+        // Додаємо детальну інформацію про виплати за цей місяць
+        if (payments.length > 0) {
+          htmlContent += `
+            <tr class="month-group">
+              <td style="border: none; background: transparent;"></td>
+              <td style="border: none; background: transparent; text-align: left;">
+                <strong>Деталі виплат за ${monthName}:</strong>
+              </td>
+              <td colspan="3" style="border: none; background: transparent;"></td>
+            </tr>
+          `;
+
+          // Сортуємо виплати за датою
+          const sortedPayments = payments.sort((a, b) => {
+            const dateA = new Date(a.paymentDate).getTime();
+            const dateB = new Date(b.paymentDate).getTime();
+            return dateA - dateB;
+          });
+
+          sortedPayments.forEach((payment) => {
+            const paymentDate = new Date(payment.paymentDate).toLocaleDateString('uk-UA');
+            const paymentAny = payment as any;
+            const paymentCurrency = paymentAny.currency || 'UAH';
+            let paymentAmountText = '';
+            if (paymentCurrency === 'USD') {
+              const usdAmount = formatUSDAmount(payment.amount || 0);
+              // Виплата в грн, але знімалася з USD балансу - показуємо UAH еквівалент
+              const isUAHPaymentFromUSD = (paymentAny.originalCurrency === 'USD' || paymentAny.isAutoDeducted === true)
+                && paymentAny.exchangeRate && paymentAny.exchangeRate > 0;
+              if (isUAHPaymentFromUSD) {
+                const uahEquivalent = Math.round((payment.amount || 0) * paymentAny.exchangeRate)
+                  .toLocaleString('uk-UA', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+                paymentAmountText = `${usdAmount} (${uahEquivalent} грн)`;
+              } else {
+                paymentAmountText = usdAmount;
+              }
+            } else {
+              paymentAmountText = formatCurrencyUAH(payment.amount || 0);
+            }
+
+            htmlContent += `
+              <tr class="month-group">
+                <td style="border: none; background: transparent;"></td>
+                <td style="border: none; background: transparent; text-align: left; color: #666;">${paymentDate}</td>
+                <td style="border: none; background: transparent;"></td>
+                <td style="border: none; background: transparent; text-align: right;">${paymentAmountText}</td>
+                <td style="border: none; background: transparent;"></td>
+              </tr>
+            `;
+          });
+
+          // Додаємо підсумок за місяць
+          htmlContent += `
+            <tr class="month-group" style="border: none;">
+              <td colspan="3" style="border: none; text-align: right; padding-right: 10px; font-weight: bold;">Всього виплачено за ${monthName}:</td>
+              <td style="border: none; text-align: right; font-weight: bold;">${formatCellAmount(uahTotal, usdTotal)}</td>
+              <td style="border: none; background: transparent;"></td>
+            </tr>
+          `;
+        }
+
+        // Закриваємо групу місяця
+        htmlContent += `</tbody>`;
       });
 
       htmlContent += `
-            </tbody>
           </table>
 
           <div class="footer">
@@ -3646,7 +3967,13 @@ function PayrollPageContent() {
       printWindow.document.write(htmlContent);
       printWindow.document.close();
 
-      showNotification('PDF звіт згенеровано. Використовуйте Ctrl+P для збереження.', 'success');
+      // Додаємо слухач для закриття діалогу друку
+      printWindow.addEventListener('afterprint', () => {
+        // Закриваємо вікно після друку
+        printWindow.close();
+      });
+
+      // Не показуємо сповіщення - воно не потрібне, бо відкривається нова вкладка
     } catch (error) {
       console.error('Помилка генерації PDF:', error);
       showNotification('Помилка генерації PDF звіту', 'error');
@@ -4589,6 +4916,17 @@ function PayrollPageContent() {
     );
   }
 
+  // Дані річного звіту для активного типу нарахування (ставка / відсоток).
+  // Користувач може бути одночасно на ставці та відсотку - це два незалежні баланси.
+  const yearlyIsPercentageReport = yearlyPaymentsUserType === 'percentage';
+  const yearlyReportSalary = yearlyReport?.salary ?? null;
+  const yearlyReportPercentage = yearlyReport?.percentage ?? null;
+  const yearlyActiveReport = yearlyIsPercentageReport ? yearlyReportPercentage : yearlyReportSalary;
+  // Виплати активного типу: sourceType приходить з API; якщо його немає (старий формат) - показуємо всі
+  const yearlyActivePayments = yearlyReport
+    ? yearlyPayments.filter(p => !p.sourceType || p.sourceType === yearlyPaymentsUserType)
+    : yearlyPayments;
+
   return (
     <Container maxWidth="xl">
       <Box sx={{ py: 3 }}>
@@ -5087,7 +5425,7 @@ function PayrollPageContent() {
                             color="primary"
                             title="Перегляд виплат за рік"
                           >
-                            <CalendarMonthIcon />
+                            <ReceiptLongIcon />
                           </IconButton>
                           <IconButton
                             size="small"
@@ -5252,7 +5590,7 @@ function PayrollPageContent() {
                                 color="primary"
                                 title="Перегляд виплат за рік"
                               >
-                                <CalendarMonthIcon />
+                                <ReceiptLongIcon />
                               </IconButton>
                               <IconButton
                                 size="small"
@@ -6252,7 +6590,7 @@ function PayrollPageContent() {
                           color="primary"
                           title="Перегляд виплат за рік"
                         >
-                          <CalendarMonthIcon />
+                          <ReceiptLongIcon />
                         </IconButton>
                         <IconButton
                           size="small"
@@ -8041,9 +8379,9 @@ function PayrollPageContent() {
                 }}
                 size="small"
                 disabled={yearlyPaymentsLoading || (yearlyPayments.length === 0 && Object.keys(monthlyAccruals).length === 0)}
-                title="Завантажити PDF"
+                title="Друк звіту"
               >
-                <DownloadIcon />
+                <PrintIcon />
               </IconButton>
               <IconButton
                 onClick={() => setYearlyPaymentsDialogOpen(false)}
@@ -8060,243 +8398,287 @@ function PayrollPageContent() {
               </Box>
             ) : (yearlyPayments.length > 0 || Object.keys(monthlyAccruals).length > 0) ? (
               <Box>
+                {(() => {
+                  const rep = yearlyActiveReport;
+                  const formatUAHSummary = (amount: number) => new Intl.NumberFormat('uk-UA', {
+                    style: 'currency',
+                    currency: 'UAH',
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2
+                  }).format(amount);
+
+                  if (rep) {
+                    // Підсумки з API, розділені за типом нарахування
+                    const openingUAH = yearlyIsPercentageReport ? 0 : ((rep as any).openingUAH ?? 0);
+                    const openingUSD = (rep as any).openingUSD ?? 0;
+                    const accrualsUAH = yearlyIsPercentageReport ? 0 : ((rep as any).accrualsUAH ?? 0);
+                    const accrualsUSD = (rep as any).accrualsUSD ?? 0;
+                    const payUAH = (rep as any).paymentsUAH ?? 0;
+                    const payUSD = (rep as any).paymentsUSD ?? 0;
+                    const finalUAH = yearlyIsPercentageReport ? 0 : ((rep as any).finalUAH ?? 0);
+                    const finalUSD = (rep as any).finalUSD ?? 0;
+                    const paymentsCount = (rep as any).paymentsCount ?? yearlyActivePayments.length;
+
+                    return (
+                      <Box sx={{ mb: 2, p: 2, backgroundColor: 'primary.light', borderRadius: 1 }}>
+                        {(openingUAH !== 0 || openingUSD !== 0) && (
+                          <>
+                            <Typography variant="subtitle2" color="primary.contrastText" sx={{ mb: 0.5 }}>
+                              Залишок на кінець {selectedYear - 1} року:
+                            </Typography>
+                            {openingUAH !== 0 && (
+                              <Typography variant="body2" color="primary.contrastText" sx={{ mb: 0.5 }}>
+                                (UAH): {formatUAHSummary(openingUAH)}
+                              </Typography>
+                            )}
+                            {openingUSD !== 0 && (
+                              <Typography variant="body2" color="primary.contrastText" sx={{ mb: 0.5 }}>
+                                (USD): {formatUSDAmount(openingUSD)}
+                              </Typography>
+                            )}
+                          </>
+                        )}
+                        {accrualsUAH !== 0 && (
+                          <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
+                            Нараховано (UAH): {formatUAHSummary(accrualsUAH)}
+                          </Typography>
+                        )}
+                        {accrualsUSD !== 0 && (
+                          <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
+                            Нараховано (USD): {formatUSDAmount(accrualsUSD)}
+                          </Typography>
+                        )}
+                        {payUAH !== 0 && (
+                          <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
+                            Виплачено (UAH): {formatUAHSummary(payUAH)}
+                          </Typography>
+                        )}
+                        {payUSD !== 0 && (
+                          <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
+                            Виплачено (USD): {formatUSDAmount(payUSD)}
+                          </Typography>
+                        )}
+                        {(finalUAH !== 0 || finalUSD === 0) && (
+                          <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
+                            Залишок (UAH): {formatUAHSummary(finalUAH)}
+                          </Typography>
+                        )}
+                        {finalUSD !== 0 && (
+                          <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
+                            Залишок (USD): {formatUSDAmount(finalUSD)}
+                          </Typography>
+                        )}
+                        <Typography variant="body2" color="primary.contrastText">
+                          Кількість виплат: {paymentsCount}
+                        </Typography>
+                      </Box>
+                    );
+                  }
+
+                  return (
+                    <>
                 <Box sx={{ mb: 2, p: 2, backgroundColor: 'primary.light', borderRadius: 1 }}>
                   <Typography variant="subtitle2" color="primary.contrastText" sx={{ mb: 0.5 }}>
-                    Залишок на кінець {selectedYear - 1} року: {(() => {
-                      return new Intl.NumberFormat('uk-UA', {
+                    Залишок на кінець {selectedYear - 1} року
+                    {yearlyBalanceAtYearStartUSD !== 0 && yearlyBalanceAtYearStartUAH === 0
+                      ? ` (USD): ${formatUSDAmount(yearlyBalanceAtYearStartUSD)}`
+                      : yearlyBalanceAtYearStartUAH !== 0 && yearlyBalanceAtYearStartUSD !== 0
+                        ? ` (UAH): ${new Intl.NumberFormat('uk-UA', { style: 'currency', currency: 'UAH', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(yearlyBalanceAtYearStartUAH)} + (USD): ${formatUSDAmount(yearlyBalanceAtYearStartUSD)}`
+                        : `: ${new Intl.NumberFormat('uk-UA', { style: 'currency', currency: 'UAH', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(yearlyBalanceAtYearStartUAH !== 0 ? yearlyBalanceAtYearStartUAH : yearlyBalanceAtYearStart)}`}
+                  </Typography>
+                  {yearlyAccrualsTotalUAH > 0 && (
+                    <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
+                      Нараховано (UAH): {new Intl.NumberFormat('uk-UA', {
                         style: 'currency',
                         currency: 'UAH',
                         minimumFractionDigits: 2,
                         maximumFractionDigits: 2
-                      }).format(yearlyBalanceAtYearStart);
-                    })()}
-                  </Typography>
-                  <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
-                    Нараховано: {yearlyAccrualsTotalUAH > 0 && yearlyAccrualsTotalUSD > 0 ? (
-                      <>
-                        {new Intl.NumberFormat('uk-UA', {
-                          style: 'currency',
-                          currency: 'UAH',
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2
-                        }).format(yearlyAccrualsTotalUAH)} + {formatUSDAmount(yearlyAccrualsTotalUSD)}
-                      </>
-                    ) : yearlyAccrualsTotalUAH > 0 ? (
-                      new Intl.NumberFormat('uk-UA', {
+                      }).format(yearlyAccrualsTotalUAH)}
+                    </Typography>
+                  )}
+                  {yearlyAccrualsTotalUSD > 0 && (
+                    <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
+                      Нараховано (USD): {formatUSDAmount(yearlyAccrualsTotalUSD)}
+                    </Typography>
+                  )}
+                  {yearlyPaymentsTotalUAH > 0 && (
+                    <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
+                      Виплачено (UAH): {new Intl.NumberFormat('uk-UA', {
                         style: 'currency',
                         currency: 'UAH',
                         minimumFractionDigits: 2,
                         maximumFractionDigits: 2
-                      }).format(yearlyAccrualsTotalUAH)
-                    ) : (
-                      `${formatUSDAmount(yearlyAccrualsTotalUSD)}`
-                    )}
-                  </Typography>
-                  <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
-                    Виплачено: {yearlyPaymentsTotalUAH > 0 && yearlyPaymentsTotalUSD > 0 ? (
-                      <>
-                        {new Intl.NumberFormat('uk-UA', {
-                          style: 'currency',
-                          currency: 'UAH',
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2
-                        }).format(yearlyPaymentsTotalUAH)} + {formatUSDAmount(yearlyPaymentsTotalUSD)}
-                      </>
-                    ) : yearlyPaymentsTotalUAH > 0 ? (
-                      new Intl.NumberFormat('uk-UA', {
+                      }).format(yearlyPaymentsTotalUAH)}
+                    </Typography>
+                  )}
+                  {yearlyPaymentsTotalUSD > 0 && (
+                    <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
+                      Виплачено (USD): {formatUSDAmount(yearlyPaymentsTotalUSD)}
+                    </Typography>
+                  )}
+                  {(() => {
+                    // Використовуємо розділені баланси з API (finalBalanceUAH / finalBalanceUSD),
+                    // які враховують залишок на початок року окремо по валютах
+                    if (yearlyFinalBalanceUAH !== undefined || yearlyFinalBalanceUSD !== undefined) {
+                      const uah = yearlyFinalBalanceUAH ?? 0;
+                      const usd = yearlyFinalBalanceUSD ?? 0;
+                      const formatUAH = (amount: number) => new Intl.NumberFormat('uk-UA', {
                         style: 'currency',
                         currency: 'UAH',
                         minimumFractionDigits: 2,
                         maximumFractionDigits: 2
-                      }).format(yearlyPaymentsTotalUAH)
-                    ) : (
-                      `${formatUSDAmount(yearlyPaymentsTotalUSD)}`
-                    )}
-                  </Typography>
-                  <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
-                    Залишок: {(() => {
-                      // Використовуємо finalBalance з API, який враховує залишок на початок року
-                      if (yearlyFinalBalance !== undefined && yearlyFinalBalance !== null) {
-                        return new Intl.NumberFormat('uk-UA', {
-                          style: 'currency',
-                          currency: 'UAH',
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2
-                        }).format(yearlyFinalBalance);
-                      }
-                      
-                      // Fallback: старий розрахунок якщо finalBalance не доступний
-                      // Розраховуємо виплати, які знімаються з UAH балансу (не з USD балансу)
-                      const paymentsFromUAHBalance = yearlyPayments
-                        .filter(payment => {
-                          const pAny = payment as any;
-                          // Виплата знімається з UAH балансу, якщо:
-                          // - currency === 'UAH' і НЕ (originalCurrency === 'USD' або isAutoDeducted === true)
-                          if ((pAny.currency || 'UAH') === 'UAH') {
-                            // Якщо це UAH виплата, але знімається з USD балансу - не рахуємо
-                            if (pAny.originalCurrency === 'USD' || pAny.isAutoDeducted === true) {
-                              return false;
-                            }
-                            return true;
-                          }
-                          return false;
-                        })
-                        .reduce((sum, payment) => sum + (payment.amount || 0), 0);
-                      
-                      // Розраховуємо виплати, які знімаються з USD балансу
-                      const paymentsFromUSDBalance = yearlyPayments
-                        .filter(payment => {
-                          const pAny = payment as any;
-                          const paymentCurrency = pAny.currency || 'UAH';
-                          
-                          // Виплата знімається з USD балансу, якщо:
-                          // 1. currency === 'USD' (пряма USD виплата)
-                          // 2. currency === 'UAH' але (originalCurrency === 'USD' або isAutoDeducted === true) - UAH виплата з USD балансу
-                          if (paymentCurrency === 'USD') {
-                            return true; // Пряма USD виплата
-                          }
-                          // UAH виплата, але знімається з USD балансу
+                      }).format(amount);
+                      return (
+                        <>
+                          {(uah !== 0 || usd === 0) && (
+                            <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
+                              Залишок (UAH): {formatUAH(uah)}
+                            </Typography>
+                          )}
+                          {usd !== 0 && (
+                            <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
+                              Залишок (USD): {formatUSDAmount(usd)}
+                            </Typography>
+                          )}
+                        </>
+                      );
+                    }
+
+                    // Fallback для старого API: єдине значення finalBalance
+                    if (yearlyFinalBalance !== undefined && yearlyFinalBalance !== null) {
+                      return (
+                        <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
+                          Залишок: {new Intl.NumberFormat('uk-UA', {
+                            style: 'currency',
+                            currency: 'UAH',
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2
+                          }).format(yearlyFinalBalance)}
+                        </Typography>
+                      );
+                    }
+
+                    // Fallback: старий розрахунок якщо finalBalance не доступний
+                    const isPercentageReport = yearlyPaymentsUserType === 'percentage';
+                    // Розраховуємо виплати, які знімаються з UAH балансу (не з USD балансу)
+                    const paymentsFromUAHBalance = isPercentageReport ? 0 : yearlyPayments
+                      .filter(payment => {
+                        const pAny = payment as any;
+                        if ((pAny.currency || 'UAH') === 'UAH') {
                           if (pAny.originalCurrency === 'USD' || pAny.isAutoDeducted === true) {
-                            return true;
+                            return false;
                           }
-                          return false;
-                        })
-                        .reduce((sum, payment) => {
-                          const pAny = payment as any;
-                          const paymentCurrency = pAny.currency || 'UAH';
-                          
-                          // Якщо це USD виплата, amount вже в USD
-                          if (paymentCurrency === 'USD') {
-                            return sum + (payment.amount || 0);
-                          }
-                          
-                          // Якщо це UAH виплата з USD балансу, конвертуємо в USD
-                          // Використовуємо exchangeRate або relatedUahPayment для конвертації
-                          if (pAny.exchangeRate && pAny.exchangeRate > 0) {
-                            // amount в UAH, конвертуємо в USD
-                            return sum + (payment.amount / pAny.exchangeRate);
-                          }
-                          // Якщо немає exchangeRate, але є relatedUahPayment, це означає що amount вже в USD
-                          // Але зазвичай для UAH виплат з USD балансу має бути exchangeRate
+                          return true;
+                        }
+                        return false;
+                      })
+                      .reduce((sum, payment) => sum + (payment.amount || 0), 0);
+
+                    // Розраховуємо виплати, які знімаються з USD балансу
+                    const paymentsFromUSDBalance = yearlyPayments
+                      .filter(payment => {
+                        const pAny = payment as any;
+                        const paymentCurrency = pAny.currency || 'UAH';
+                        if (paymentCurrency === 'USD') {
+                          return true;
+                        }
+                        if (!isPercentageReport && (pAny.originalCurrency === 'USD' || pAny.isAutoDeducted === true)) {
+                          return true;
+                        }
+                        return false;
+                      })
+                      .reduce((sum, payment) => {
+                        const pAny = payment as any;
+                        const paymentCurrency = pAny.currency || 'UAH';
+                        if (paymentCurrency === 'USD') {
                           return sum + (payment.amount || 0);
-                        }, 0);
-                      
-                      // Додаємо поточні нарахування, якщо поточний місяць відповідає обраному року та місяцю
-                      const currentDate = new Date();
-                      const currentYear = currentDate.getFullYear();
-                      const currentMonth = currentDate.getMonth() + 1;
-                      const isCurrentMonth = selectedYear === currentYear && selectedMonth === currentMonth;
-                      
-                      let currentAccrualsUAH = 0;
-                      let currentAccrualsUSD = 0;
-                      
-                      if (isCurrentMonth && selectedUserForPayments) {
-                        // Перевіряємо, чи це користувач зі ставкою
-                        if ('salaryType' in selectedUserForPayments) {
-                          const user = selectedUserForPayments as UserPayroll;
-                          
-                          // Додаємо нарахування в основній валюті
-                          if (user.calculatedAmount) {
-                            const accrualCurrency = (user.salaryCurrency || 'UAH') === 'USD' ? 'USD' : 'UAH';
-                            if (accrualCurrency === 'USD') {
-                              currentAccrualsUSD += user.calculatedAmount;
-                            } else {
-                              currentAccrualsUAH += user.calculatedAmount;
-                            }
-                          }
-                          
-                          // Додаємо нарахування в USD від базової ставки USD
-                          if (user.salaryUSD && user.salaryUSD > 0) {
-                            // Нормалізуємо salaryType
-                            let normalizedSalaryType: 'fixed' | 'daily' = 'fixed';
-                            if (user.salaryType) {
-                              const salaryTypeStr = String(user.salaryType).trim().toLowerCase();
-                              if (salaryTypeStr === 'daily' || salaryTypeStr === 'fixed') {
-                                normalizedSalaryType = salaryTypeStr as 'fixed' | 'daily';
-                              }
-                            }
-                            
-                            // Розраховуємо calculatedAmountUSD
-                            let calculatedAmountUSD = 0;
-                            if (normalizedSalaryType === 'daily') {
-                              calculatedAmountUSD = (user.salaryUSD || 0) * (user.workedDays || 0);
-                            } else {
-                              calculatedAmountUSD = user.salaryUSD > 0 && user.workingDays > 0 
-                                ? (user.salaryUSD / user.workingDays) * (user.workedDays || 0) 
-                                : 0;
-                            }
-                            
-                            // USD суми не округлюємо - залишаємо точне значення
-                            // Округлення до 10 застосовується тільки для UAH
-                            
-                            currentAccrualsUSD += calculatedAmountUSD;
-                          }
-                        } else {
-                          // Користувач з відсотком
-                          const pUser = selectedUserForPayments as PercentageUserPayroll;
-                          if (pUser.calculatedAmount) {
-                            // Для відсотка завжди USD
-                            currentAccrualsUSD += pUser.calculatedAmount;
+                        }
+                        if (pAny.exchangeRate && pAny.exchangeRate > 0) {
+                          return sum + (payment.amount / pAny.exchangeRate);
+                        }
+                        return sum + (payment.amount || 0);
+                      }, 0);
+
+                    // Додаємо поточні нарахування, якщо поточний місяць відповідає обраному року та місяцю
+                    const currentDate = new Date();
+                    const currentYear = currentDate.getFullYear();
+                    const currentMonth = currentDate.getMonth() + 1;
+                    const isCurrentMonth = selectedYear === currentYear && selectedMonth === currentMonth;
+
+                    let currentAccrualsUAH = 0;
+                    let currentAccrualsUSD = 0;
+
+                    if (isCurrentMonth && selectedUserForPayments) {
+                      if ('salaryType' in selectedUserForPayments) {
+                        const user = selectedUserForPayments as UserPayroll;
+                        if (user.calculatedAmount) {
+                          const accrualCurrency = (user.salaryCurrency || 'UAH') === 'USD' ? 'USD' : 'UAH';
+                          if (accrualCurrency === 'USD') {
+                            currentAccrualsUSD += user.calculatedAmount;
+                          } else {
+                            currentAccrualsUAH += user.calculatedAmount;
                           }
                         }
-                      }
-                      
-                      // Розраховуємо залишок на основі валюти балансу з урахуванням поточних нарахувань
-                      const totalAccrualsUAH = yearlyAccrualsTotalUAH + currentAccrualsUAH;
-                      const totalAccrualsUSD = yearlyAccrualsTotalUSD + currentAccrualsUSD;
-                      const balanceUAH = totalAccrualsUAH - paymentsFromUAHBalance;
-                      const balanceUSD = totalAccrualsUSD - paymentsFromUSDBalance;
-                      
-                      if (balanceUAH > 0 && balanceUSD > 0) {
-                        return (
-                          <>
-                            {new Intl.NumberFormat('uk-UA', {
-                              style: 'currency',
-                              currency: 'UAH',
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2
-                            }).format(balanceUAH)} + {formatUSDAmount(balanceUSD)}
-                          </>
-                        );
-                      } else if (balanceUAH > 0) {
-                        return new Intl.NumberFormat('uk-UA', {
-                          style: 'currency',
-                          currency: 'UAH',
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2
-                        }).format(balanceUAH);
-                      } else if (balanceUSD > 0) {
-                        return `${formatUSDAmount(balanceUSD)}`;
-                      } else if (balanceUAH < 0 && balanceUSD < 0) {
-                        // Переплата в обох валютах
-                        return (
-                          <>
-                            {new Intl.NumberFormat('uk-UA', {
-                              style: 'currency',
-                              currency: 'UAH',
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2
-                            }).format(balanceUAH)} + {formatUSDAmount(balanceUSD)}
-                          </>
-                        );
-                      } else if (balanceUAH < 0) {
-                        return new Intl.NumberFormat('uk-UA', {
-                          style: 'currency',
-                          currency: 'UAH',
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2
-                        }).format(balanceUAH);
-                      } else if (balanceUSD < 0) {
-                        return `${formatUSDAmount(balanceUSD)}`;
+                        if (user.salaryUSD && user.salaryUSD > 0) {
+                          let normalizedSalaryType: 'fixed' | 'daily' = 'fixed';
+                          if (user.salaryType) {
+                            const salaryTypeStr = String(user.salaryType).trim().toLowerCase();
+                            if (salaryTypeStr === 'daily' || salaryTypeStr === 'fixed') {
+                              normalizedSalaryType = salaryTypeStr as 'fixed' | 'daily';
+                            }
+                          }
+                          let calculatedAmountUSD = 0;
+                          if (normalizedSalaryType === 'daily') {
+                            calculatedAmountUSD = (user.salaryUSD || 0) * (user.workedDays || 0);
+                          } else {
+                            calculatedAmountUSD = user.salaryUSD > 0 && user.workingDays > 0
+                              ? (user.salaryUSD / user.workingDays) * (user.workedDays || 0)
+                              : 0;
+                          }
+                          currentAccrualsUSD += calculatedAmountUSD;
+                        }
                       } else {
-                        return '0,00 грн';
+                        const pUser = selectedUserForPayments as PercentageUserPayroll;
+                        if (pUser.calculatedAmount) {
+                          currentAccrualsUSD += pUser.calculatedAmount;
+                        }
                       }
-                    })()}
-                  </Typography>
+                    }
+
+                    const totalAccrualsUAH = yearlyAccrualsTotalUAH + currentAccrualsUAH;
+                    const totalAccrualsUSD = yearlyAccrualsTotalUSD + currentAccrualsUSD;
+                    const balanceUAH = totalAccrualsUAH - paymentsFromUAHBalance;
+                    const balanceUSD = totalAccrualsUSD - paymentsFromUSDBalance;
+
+                    const formatUAH = (amount: number) => new Intl.NumberFormat('uk-UA', {
+                      style: 'currency',
+                      currency: 'UAH',
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2
+                    }).format(amount);
+
+                    return (
+                      <>
+                        {(balanceUAH !== 0 || balanceUSD === 0) && (
+                          <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
+                            Залишок (UAH): {formatUAH(balanceUAH)}
+                          </Typography>
+                        )}
+                        {balanceUSD !== 0 && (
+                          <Typography variant="h6" color="primary.contrastText" sx={{ mb: 1 }}>
+                            Залишок (USD): {formatUSDAmount(balanceUSD)}
+                          </Typography>
+                        )}
+                      </>
+                    );
+                  })()}
                   <Typography variant="body2" color="primary.contrastText">
                     Кількість виплат: {yearlyPayments.length}
                   </Typography>
                 </Box>
+                    </>
+                  );
+                })()}
                 <TableContainer>
                   <Table>
                     <TableHead>
@@ -8307,9 +8689,9 @@ function PayrollPageContent() {
                     </TableHead>
                     <TableBody>
                       {(() => {
-                        // Групуємо виплати по місяцях
+                        // Групуємо виплати по місяцях (тільки активного типу нарахування)
                         const paymentsByMonth: { [key: string]: PaymentRecord[] } = {};
-                        yearlyPayments.forEach((payment) => {
+                        yearlyActivePayments.forEach((payment) => {
                           const monthKey = `${payment.period?.year || selectedYear}-${payment.period?.month || 1}`;
                           if (!paymentsByMonth[monthKey]) {
                             paymentsByMonth[monthKey] = [];
@@ -8340,10 +8722,15 @@ function PayrollPageContent() {
                             amountUSDFromSalary: 0, 
                             amountUSDFromPercentage: 0 
                           };
-                          const accrualAmountUAH = accrualData.amountUAH || 0;
-                          const accrualAmountUSD = accrualData.amountUSD || 0;
-                          const accrualUSDFromSalary = accrualData.amountUSDFromSalary || 0;
-                          const accrualUSDFromPercentage = accrualData.amountUSDFromPercentage || 0;
+                          // Нарахування тільки активного типу: ставка або відсоток
+                          const accrualAmountUAH = yearlyIsPercentageReport ? 0 : (accrualData.amountUAH || 0);
+                          const accrualUSDFromSalary = yearlyIsPercentageReport ? 0 : (accrualData.amountUSDFromSalary || 0);
+                          const accrualUSDFromPercentage = yearlyIsPercentageReport ? (accrualData.amountUSDFromPercentage || 0) : 0;
+                          const accrualAmountUSD = yearlyIsPercentageReport
+                            ? accrualUSDFromPercentage
+                            : (accrualData.amountUSDFromSalary !== undefined
+                                ? accrualUSDFromSalary
+                                : (accrualData.amountUSD || 0));
                           const payments = paymentsByMonth[monthKey] || [];
 
                           // Додаємо заголовок місяця з нарахуванням (якщо є нарахування або виплати)
@@ -8458,23 +8845,27 @@ function PayrollPageContent() {
                             const usdTotal = usdPayments.reduce((sum, payment) => sum + (payment.amount || 0), 0);
                             
                             rows.push(
-                               <TableRow key={`month-total-${monthKey}`} sx={{ backgroundColor: isDarkMode ? 'action.hover' : 'grey.50' }}>
-                                 <TableCell sx={{ fontWeight: 'bold', pr: 2 }}>
-                                   Всього:
-                                 </TableCell>
-                                 <TableCell align="right" sx={{ fontWeight: 'bold' }}>
-                                   {uahTotal > 0 && usdTotal > 0 ? (
-                                     <>
-                                       {formatCurrency(uahTotal)} + {formatUSDAmount(usdTotal)}
-                                     </>
-                                   ) : uahTotal > 0 ? (
-                                     formatCurrency(uahTotal)
-                                   ) : (
-                                     `${formatUSDAmount(usdTotal)}`
-                                   )}
-                                 </TableCell>
-                               </TableRow>
+                              <TableRow key={`month-total-${monthKey}`} sx={{ backgroundColor: isDarkMode ? 'action.hover' : 'grey.50' }}>
+                                <TableCell sx={{ fontWeight: 'bold', pr: 2 }}>
+                                  Всього (UAH):
+                                </TableCell>
+                                <TableCell align="right" sx={{ fontWeight: 'bold' }}>
+                                  {formatCurrency(uahTotal)}
+                                </TableCell>
+                              </TableRow>
                             );
+                            if (usdTotal > 0) {
+                              rows.push(
+                                <TableRow key={`month-total-usd-${monthKey}`} sx={{ backgroundColor: isDarkMode ? 'action.hover' : 'grey.50' }}>
+                                  <TableCell sx={{ fontWeight: 'bold', pr: 2 }}>
+                                    Всього (USD):
+                                  </TableCell>
+                                  <TableCell align="right" sx={{ fontWeight: 'bold' }}>
+                                    {formatUSDAmount(usdTotal)}
+                                  </TableCell>
+                                </TableRow>
+                              );
+                            }
                           }
                         });
 

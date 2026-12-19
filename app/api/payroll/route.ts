@@ -86,18 +86,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ payroll: null });
       }
       
-      console.log('GET: Payroll знайдено, перевіряємо percentageUsers:', {
-        year,
-        month,
-        hasPercentageUsers: !!payrollRaw.percentageUsers,
-        percentageUsersCount: payrollRaw.percentageUsers?.length || 0,
-        percentageUsersSample: payrollRaw.percentageUsers?.slice(0, 2).map((u: any) => ({
-          userId: u.userId,
-          userName: u.userName,
-          calculatedAmount: u.calculatedAmount,
-          balance: u.balance
-        }))
-      });
+      console.log('GET: Payroll знайдено:', { year, month });
       
       // Переконуємося, що salaryType правильно відображається для всіх користувачів
       const payroll: any = { ...payrollRaw };
@@ -112,20 +101,27 @@ export async function GET(request: NextRequest) {
         previousYear = payrollYear - 1;
       }
       
-      const previousPayrollRaw = await Payroll.findOne({ 
-        year: previousYear, 
-        month: previousMonth 
-      }).lean();
-      
+      // Для балансу попереднього місяця потрібні лише userId та balance
+      const previousPayrollRaw = await Payroll.findOne({
+        year: previousYear,
+        month: previousMonth
+      }).select('users.userId users.balance percentageUsers.userId percentageUsers.balance')
+        .lean();
+
       const previousPayroll: any = previousPayrollRaw;
-      
-      // Отримуємо всі зарплатні відомості до попереднього місяця для правильного накопичення USD балансу
+
+      // Для накопичення USD балансу потрібні лише поля, які беруть участь у розрахунку.
+      // Повні документи з усіма payments та markedDates значно сповільнюють запит.
       const allPreviousPayrolls = await Payroll.find({
         $or: [
           { year: { $lt: previousYear } },
           { year: previousYear, month: { $lte: previousMonth } }
         ]
-      }).sort({ year: 1, month: 1 }).lean();
+      }).select(
+        'year month users.userId users.salaryUSD users.salaryType users.workedDays users.workingDays ' +
+        'users.payments.amount users.payments.currency users.payments.originalCurrency ' +
+        'users.payments.exchangeRate users.manualPreviousBalance'
+      ).sort({ year: 1, month: 1 }).lean();
       
       // Імпортуємо mongoose для порівняння ObjectId
       const mongoose = await import('mongoose');
@@ -371,22 +367,6 @@ export async function GET(request: NextRequest) {
             balanceUSD = calculatedAmountUSD + totalPreviousBalanceUSD - receivedAmountUSD;
           }
           
-          console.log('GET: Перерахунок для користувача:', {
-            userName: u.userName || 'невідомо',
-            payrollYear,
-            payrollMonth,
-            isCurrentMonth: payrollYear === currentYear && payrollMonth === currentMonth,
-            currentDay,
-            originalWorkedDays: u.workedDays,
-            originalAbsentDays: u.absentDays,
-            recalculatedWorkedDays,
-            recalculatedAbsentDays,
-            originalCalculatedAmount: u.calculatedAmount,
-            recalculatedAmount,
-            originalBalance: u.balance,
-            recalculatedBalance,
-            markedDatesCount: Object.keys(markedDatesObj).length
-          });
           
           // Переконуємося, що payments зберігаються з усіма полями, включаючи exchangeRate
           const paymentsWithExchangeRate = (u.payments || []).map((p: any) => ({
@@ -459,27 +439,9 @@ export async function GET(request: NextRequest) {
             if (!dbUser.userName && u.userName) {
               dbUser.userName = u.userName;
               needsUpdate = true;
-              console.log('GET: Оновлюємо userName в базі для користувача:', {
-                userId: uId,
-                userName: u.userName
-              });
             }
 
             if (balanceDiff > 0.01 || calculatedAmountDiff > 0.01 || receivedAmountDiff > 0.01 || workedDaysDiff > 0.01 || absentDaysDiff > 0.01) {
-              console.log('GET: Оновлюємо дані в базі для користувача:', {
-                userName: u.userName || 'невідомо',
-                oldBalance: dbUser.balance,
-                newBalance: u.balance,
-                oldCalculatedAmount: dbUser.calculatedAmount,
-                newCalculatedAmount: u.calculatedAmount,
-                oldReceivedAmount: dbUser.receivedAmount,
-                newReceivedAmount: u.receivedAmount,
-                oldWorkedDays: dbUser.workedDays,
-                newWorkedDays: u.workedDays,
-                oldAbsentDays: dbUser.absentDays,
-                newAbsentDays: u.absentDays
-              });
-
               dbUser.balance = u.balance;
               dbUser.calculatedAmount = u.calculatedAmount;
               dbUser.receivedAmount = u.receivedAmount;
@@ -597,10 +559,6 @@ export async function GET(request: NextRequest) {
                 if (!dbUser.userName && u.userName) {
                   dbUser.userName = u.userName;
                   needsPercentageUpdate = true;
-                  console.log('GET: Оновлюємо userName в базі для percentageUser:', {
-                    userId: uId,
-                    userName: u.userName
-                  });
                 }
 
                 // Оновлюємо баланс, якщо він відрізняється
