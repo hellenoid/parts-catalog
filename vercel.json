@@ -2,6 +2,9 @@
   "functions": {
     "app/api/xml-feed-generator/route.ts": {
       "maxDuration": 300
+    },
+    "app/api/sync/manual/route.ts": {
+      "maxDuration": 800
     }
   }
 }

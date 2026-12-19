@@ -432,41 +432,47 @@ export async function POST(request: NextRequest) {
       }, { status: 400 });
     }
 
-    // Перевірка на активну синхронізацію (тільки якщо не force)
+    // Атомарний lock на syncsettings: працює і між різними serverless-інстансами.
+    // Фільтр пропускає лише якщо синхронізації немає або її старт старіший за таймаут.
     if (!force) {
-      const syncInProgress = settings?.syncInProgress;
-      const syncStartedAt = settings?.syncStartedAt;
-      
-      if (syncInProgress && syncStartedAt) {
-        const syncDuration = Date.now() - new Date(syncStartedAt).getTime();
-        const syncTimeout = 10 * 60 * 1000; // 10 хвилин
-        
-        if (syncDuration < syncTimeout) {
-          console.error('[SYNC] Синхронізація вже активна, почата', syncDuration / 1000, 'секунд тому');
-          return NextResponse.json({
-            error: 'Синхронізація вже активна',
-            details: `Синхронізація почата ${Math.floor(syncDuration / 1000)} секунд тому. Використовуйте параметр force=true для примусового запуску.`,
-            canForce: true,
-            syncDuration: Math.floor(syncDuration / 1000)
-          }, { status: 409 });
-        } else {
-          // Синхронізація зависла більше 10 хвилин - скидання прапора
-          console.warn('[SYNC] Виявлено завислу синхронізацію, скидання прапора');
-          await db.collection('syncsettings').updateOne(
-            { _id: (settings as any)._id },
-            { $set: { syncInProgress: false, syncStartedAt: null } }
-          );
-        }
+      const syncTimeout = 10 * 60 * 1000; // 10 хвилин
+      const staleBefore = new Date(Date.now() - syncTimeout);
+
+      const lockFilter: any = {
+        _id: (settings as any)._id,
+        $or: [
+          { syncInProgress: { $ne: true } },
+          { syncStartedAt: null },
+          { syncStartedAt: { $lt: staleBefore } },
+        ],
+      };
+
+      const locked = await db.collection('syncsettings').findOneAndUpdate(
+        lockFilter,
+        { $set: { syncInProgress: true, syncStartedAt: new Date() } },
+        { returnDocument: 'after' }
+      );
+
+      if (!locked) {
+        const syncDuration = settings?.syncStartedAt
+          ? Math.floor((Date.now() - new Date(settings.syncStartedAt).getTime()) / 1000)
+          : 0;
+        console.error('[SYNC] Синхронізація вже активна, почата', syncDuration, 'секунд тому');
+        return NextResponse.json({
+          error: 'Синхронізація вже активна',
+          details: `Синхронізація почата ${syncDuration} секунд тому. Використовуйте параметр force=true для примусового запуску.`,
+          canForce: true,
+          syncDuration
+        }, { status: 409 });
       }
+      console.log('[SYNC] Lock на синхронізацію отримано');
     } else {
       console.log('[SYNC] Примусовий запуск, ігноруємо перевірку активної синхронізації');
+      await db.collection('syncsettings').updateOne(
+        { _id: (settings as any)._id },
+        { $set: { syncInProgress: true, syncStartedAt: new Date() } }
+      );
     }
-
-    // Встановлюємо прапор активної синхронізації
-    await db.collection('syncsettings').updateOne(
-      { _id: (settings as any)._id },
-      { $set: { syncInProgress: true, syncStartedAt: new Date() } }
-    );
 
     // Створюємо стрімінг відповідь
     const encoder = new TextEncoder();
