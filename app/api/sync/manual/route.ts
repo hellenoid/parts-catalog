@@ -204,15 +204,62 @@ async function fetchTranslationsFromDb(db: any): Promise<Record<string, string>>
   return dict;
 }
 
+// Прапор реальної синхронізації в цьому процесі. На відміну від syncInProgress
+// у БД, він не дозволяє запустити паралельну синхронізацію, поки попередня
+// ще виконується (наприклад, довго чекає на MongoDB).
+let syncInFlight = false;
+
+interface SyncCallbacks {
+  onLoadProgress?: (loaded: number, total: number) => void;
+  onCompareProgress?: (processed: number, total: number) => void;
+  onWriteProgress?: (phase: 'insert' | 'update' | 'delete' | 'cleanup', done: number, total: number) => void;
+  shouldAbort?: () => boolean;
+}
+
+const SYNC_WRITE_CHUNK_SIZE = 1000;
+const SYNC_LOAD_PROGRESS_STEP = 5000;
+
+// Порівнює тільки поля, які реально записуються через $set.
+// Повний JSON.stringify документа завжди давав "різницю" через службові поля
+// (updatedAt, __v, normalizedCrossNumbers тощо), через що оновлювались усі записи.
+function hasChanges(currentItem: Record<string, any>, newItem: Record<string, any>): boolean {
+  for (const key of Object.keys(newItem)) {
+    const currentValue = currentItem[key] ?? null;
+    const newValue = newItem[key] ?? null;
+    if (currentValue === newValue) continue;
+    if (JSON.stringify(currentValue) !== JSON.stringify(newValue)) return true;
+  }
+  return false;
+}
+
 // Функція для синхронізації колекції з callback для прогресу (оптимізована як sync-from-sheets.ts)
-async function syncCollection(db: any, collectionName: string, newData: any[], identifierKey: string, onProgress?: (processed: number, total: number) => void, preserveQuery?: any) {
+async function syncCollection(db: any, collectionName: string, newData: any[], identifierKey: string, callbacks: SyncCallbacks = {}, preserveQuery?: any) {
+  const { onLoadProgress, onCompareProgress, onWriteProgress, shouldAbort } = callbacks;
   const startTime = Date.now();
+  const throwIfAborted = () => {
+    if (shouldAbort?.()) throw new Error('Клієнт відключився');
+  };
   console.log('[SYNC] syncCollection почалася, колекція:', collectionName, 'записів:', newData.length);
 
   const collection = db.collection(collectionName);
+
+  // Етап 1: завантаження поточних даних з бази (з прогресом)
   console.log('[SYNC] Завантаження даних з бази...');
   const loadStart = Date.now();
-  const currentData = await collection.find({}).toArray();
+  const approxTotal = await collection.estimatedDocumentCount().catch(() => 0);
+  const currentData: any[] = [];
+  const cursor = collection.find({});
+  let loaded = 0;
+  for await (const doc of cursor) {
+    throwIfAborted();
+    currentData.push(doc);
+    loaded++;
+    if (loaded % SYNC_LOAD_PROGRESS_STEP === 0) {
+      onLoadProgress?.(loaded, approxTotal);
+      console.log('[SYNC] Завантажено з бази:', loaded, 'записів');
+    }
+  }
+  onLoadProgress?.(loaded, approxTotal);
   console.log('[SYNC] Завантажено з бази:', currentData.length, 'записів за', (Date.now() - loadStart) / 1000, 'сек');
 
   // Лікуємо дублікати в newData по identifierKey
@@ -245,23 +292,25 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
   const total = uniqueNewData.length;
 
   for (const [id, newItem] of newMap.entries()) {
+    throwIfAborted();
     if (!currentMap.has(id)) {
       toInsert.push(newItem);
     } else {
       const currentItem = currentMap.get(id) as any;
       const { _id, ...currentDataWithoutId } = currentItem;
-      if (JSON.stringify(currentDataWithoutId) !== JSON.stringify(newItem)) {
+      if (hasChanges(currentDataWithoutId, newItem)) {
         toUpdate.push({ _id: currentItem._id, data: newItem });
       }
     }
     processed++;
-    if (processed % 1000 === 0 && onProgress) {
-      onProgress(processed, total);
+    if (processed % 1000 === 0) {
+      onCompareProgress?.(processed, total);
       console.log('[SYNC] Порівняно', processed, 'з', total, 'записів');
     }
   }
 
   for (const [id, currentItem] of currentMap.entries()) {
+    throwIfAborted();
     if (!newMap.has(id)) {
       if (!preservedIds.has(String((currentItem as any)._id))) {
         toDelete.push((currentItem as any)._id);
@@ -272,50 +321,84 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
   console.log('[SYNC] Порівняння завершено за', (Date.now() - compareStart) / 1000, 'сек');
   console.log('[SYNC] План: вставити', toInsert.length, 'оновити', toUpdate.length, 'видалити', toDelete.length);
 
-  // Використовуємо insertMany для вставки (як у sync-from-sheets.ts) - набагато швидше
+  // Виконуємо операції чанками, щоб прогрес оновлювався і можна було скасувати
+  const runInChunks = async <T>(items: T[], op: (chunk: T[]) => Promise<void>, phase: 'insert' | 'update' | 'delete', phaseTotal: number) => {
+    for (let i = 0; i < items.length; i += SYNC_WRITE_CHUNK_SIZE) {
+      throwIfAborted();
+      await op(items.slice(i, i + SYNC_WRITE_CHUNK_SIZE));
+      onWriteProgress?.(phase, Math.min(i + SYNC_WRITE_CHUNK_SIZE, items.length), phaseTotal);
+    }
+  };
+
   if (toInsert.length > 0) {
     const insertStart = Date.now();
     console.log('[SYNC] Вставка', toInsert.length, 'записів через insertMany');
-    await collection.insertMany(toInsert);
+    await runInChunks(toInsert, (chunk) => collection.insertMany(chunk), 'insert', toInsert.length);
     console.log('[SYNC] Вставка завершена за', (Date.now() - insertStart) / 1000, 'сек');
   }
 
-  // Використовуємо bulkWrite для оновлення (як у sync-from-sheets.ts)
   if (toUpdate.length > 0) {
     const updateStart = Date.now();
     console.log('[SYNC] Оновлення', toUpdate.length, 'записів через bulkWrite');
-    const bulkOps = toUpdate.map(item => ({
-      updateOne: {
-        filter: { _id: item._id },
-        update: { $set: item.data }
-      }
-    }));
-    await collection.bulkWrite(bulkOps);
+    await runInChunks(
+      toUpdate,
+      async (chunk) => {
+        const bulkOps = chunk.map(item => ({
+          updateOne: {
+            filter: { _id: item._id },
+            update: { $set: item.data }
+          }
+        }));
+        await collection.bulkWrite(bulkOps);
+      },
+      'update',
+      toUpdate.length
+    );
     console.log('[SYNC] Оновлення завершено за', (Date.now() - updateStart) / 1000, 'сек');
   }
 
   if (toDelete.length > 0) {
     const deleteStart = Date.now();
-    await collection.deleteMany({ _id: { $in: toDelete } });
+    await runInChunks(toDelete, (chunk) => collection.deleteMany({ _id: { $in: chunk } }), 'delete', toDelete.length);
     console.log('[SYNC] Видалено', toDelete.length, 'записів за', (Date.now() - deleteStart) / 1000, 'сек');
   }
 
-  // Видаляємо всі зайві записи (останній захист від дублікатів)
-  if (uniqueNewData.length > 0) {
+  // Видаляємо дублікатів identifierKey, які currentMap затінює (замість важкого
+  // deleteMany з $nin на тисячі значень — повний скан колекції).
+  // Завдяки унікальному індексу на itemNumber це майже завжди no-op.
+  if (currentData.length > currentMap.size) {
+    throwIfAborted();
     const cleanupStart = Date.now();
-    const newIds = uniqueNewData.map((item: any) => item[identifierKey]);
-    const deleteFilter: any = { [identifierKey]: { $nin: newIds } };
-    if (preserveQuery) deleteFilter.$nor = [preserveQuery];
-    await collection.deleteMany(deleteFilter);
-    console.log('[SYNC] Видалено всі зайві записи з', collectionName, 'за', (Date.now() - cleanupStart) / 1000, 'сек');
+    const duplicateIds = currentData
+      .filter((item: any) => String(item._id) !== String(currentMap.get(item[identifierKey])?._id))
+      .map((item: any) => item._id)
+      .filter((id: any) => !preservedIds.has(String(id)));
+    if (duplicateIds.length > 0) {
+      await collection.deleteMany({ _id: { $in: duplicateIds } });
+      console.log('[SYNC] Видалено', duplicateIds.length, 'дублікатів за', (Date.now() - cleanupStart) / 1000, 'сек');
+    }
+    onWriteProgress?.('cleanup', duplicateIds.length, duplicateIds.length);
   }
 
-  if (onProgress) onProgress(total, total);
+  onCompareProgress?.(total, total);
 
   console.log('[SYNC] syncCollection завершено за', (Date.now() - startTime) / 1000, 'сек');
 }
 
 export async function POST(request: NextRequest) {
+  // Реальний lock у процесі: не дозволяємо паралельні синхронізації,
+  // навіть якщо попередня "зависла" в очікуванні на MongoDB.
+  if (syncInFlight) {
+    console.error('[SYNC] Синхронізація вже виконується в цьому процесі');
+    return NextResponse.json({
+      error: 'Синхронізація вже виконується',
+      details: 'На сервері вже виконується синхронізація. Дочекайтеся її завершення або перезапустіть сервер, якщо вона зависла.',
+      canForce: false
+    }, { status: 409 });
+  }
+  syncInFlight = true;
+  let handoffToStream = false;
+
   try {
     console.log('[SYNC] Початок синхронізації');
     const token = request.cookies.get('token')?.value;
@@ -513,17 +596,43 @@ export async function POST(request: NextRequest) {
           sendEvent({ type: 'syncing', message: 'Синхронізація...', total: partsDataWithAvailability.length, processed: 0 });
 
           let lastProgressUpdate = 0;
-          await syncCollection(db, 'parts', partsDataWithAvailability, 'itemNumber', (processed, total) => {
-            if (aborted) {
-              console.log('[SYNC] Клієнт відключився під час синхронізації');
-              throw new Error('Клієнт відключився');
-            }
-            console.log('[SYNC] Прогрес callback:', processed, '/', total);
-            // Відправляємо подію тільки якщо значення змінилося
-            if (processed !== lastProgressUpdate) {
-              lastProgressUpdate = processed;
-              sendEvent({ type: 'syncing', message: 'Синхронізація...', total: total, processed: processed });
-            }
+          const writePhaseLabels: Record<string, string> = {
+            insert: 'Вставка нових записів',
+            update: 'Оновлення записів',
+            delete: 'Видалення записів',
+            cleanup: 'Очищення записів',
+          };
+          await syncCollection(db, 'parts', partsDataWithAvailability, 'itemNumber', {
+            shouldAbort: () => aborted,
+            onLoadProgress: (loaded, loadTotal) => {
+              sendEvent({
+                type: 'syncing',
+                message: `Завантаження даних з бази: ${loaded}${loadTotal > 0 ? ` / ${loadTotal}` : ''}`,
+                total: 0,
+                processed: 0,
+              });
+            },
+            onCompareProgress: (processed, total) => {
+              if (aborted) {
+                console.log('[SYNC] Клієнт відключився під час синхронізації');
+                throw new Error('Клієнт відключився');
+              }
+              console.log('[SYNC] Прогрес callback:', processed, '/', total);
+              // Відправляємо подію тільки якщо значення змінилося
+              if (processed !== lastProgressUpdate) {
+                lastProgressUpdate = processed;
+                sendEvent({ type: 'syncing', message: 'Порівняння даних...', total: total, processed: processed });
+              }
+            },
+            onWriteProgress: (phase, done, total) => {
+              if (aborted) return;
+              sendEvent({
+                type: 'syncing',
+                message: `${writePhaseLabels[phase] ?? phase}: ${done} / ${total}`,
+                total: total,
+                processed: done,
+              });
+            },
           }, { $or: [{ incomingId: { $exists: true, $nin: [null, ''] } }, { itemNumber: /^(IN-|PRT-)/ }] });
 
           if (aborted) {
@@ -580,6 +689,11 @@ export async function POST(request: NextRequest) {
             sendEvent({ type: 'error', error: 'Помилка під час синхронізації', details: error.message });
           }
           controller.close();
+        } finally {
+          // Звільняємо lock лише коли стрім дійсно завершився.
+          // Якщо cancel() спрацював, але Mongo-запит ще висить — lock
+          // лишається, бо синхронізація фактично ще виконується.
+          syncInFlight = false;
         }
       },
       cancel() {
@@ -594,6 +708,7 @@ export async function POST(request: NextRequest) {
       }
     });
 
+    handoffToStream = true;
     return new Response(stream, {
       headers: {
         'Content-Type': 'text/event-stream',
@@ -607,5 +722,11 @@ export async function POST(request: NextRequest) {
       error: 'Помилка під час синхронізації',
       details: error.message
     }, { status: 500 });
+  } finally {
+    // Якщо до створення стріму сталася помилка/ранній return — знімаємо lock.
+    // Після handoffToStream lock керується finalize-логікою стріму.
+    if (!handoffToStream) {
+      syncInFlight = false;
+    }
   }
 }

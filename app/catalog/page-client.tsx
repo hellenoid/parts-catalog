@@ -7947,6 +7947,7 @@ const CatalogPageContent = () => {
                 fetchParts(0, filters, universalNumberSearch, inStockOnly);
                 setIsSyncing(false);
                 setSyncProgress({ message: '', total: 0, processed: 0, elapsed: 0 });
+                return;
               } else {
                 console.log('[SYNC CLIENT] Отримано подію:', data);
                 setSyncProgress(prev => ({
@@ -7962,6 +7963,16 @@ const CatalogPageContent = () => {
           }
         }
       }
+
+      // Якщо стрім завершився без фінальної події (completed/error/cancelled) —
+      // з'єднання обірвалося, синхронізація на сервері могла продовжитися.
+      if (syncTimerRef.current) {
+        clearInterval(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      showNotification('Синхронізація перервана: з\'єднання із сервером втрачено. Перевірте статус у налаштуваннях.', 'warning');
+      setIsSyncing(false);
+      setSyncProgress({ message: '', total: 0, processed: 0, elapsed: 0 });
     } catch (error: any) {
       if (syncTimerRef.current) clearInterval(syncTimerRef.current);
       console.error('Помилка синхронізації:', error);
