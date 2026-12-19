@@ -37,9 +37,60 @@ export async function GET(request: NextRequest) {
     const mongoose = await import('mongoose');
     const userIdObjectId = new mongoose.Types.ObjectId(userId);
     const normalizedUserId = userId.trim();
+    const yearInt = parseInt(year);
+
+    // Отримуємо баланс на початок року (з грудня попереднього року)
+    let balanceAtYearStart = 0;
+    const previousYear = yearInt - 1;
+    const previousDecemberPayroll = await Payroll.findOne({ 
+      year: previousYear, 
+      month: 12 
+    }).lean();
+
+    if (previousDecemberPayroll) {
+      // Перевіряємо користувачів зі ставкою
+      if (previousDecemberPayroll.users && Array.isArray(previousDecemberPayroll.users)) {
+        const userData = previousDecemberPayroll.users.find((u: any) => {
+          let uId: string;
+          if (!u.userId) return false;
+          if (typeof u.userId === 'object' && u.userId !== null && '_id' in u.userId) {
+            uId = (u.userId as any)._id.toString();
+          } else if (u.userId instanceof mongoose.Types.ObjectId) {
+            uId = u.userId.toString();
+          } else {
+            uId = String(u.userId);
+          }
+          return uId.trim() === normalizedUserId;
+        });
+
+        if (userData) {
+          balanceAtYearStart += userData.balance || 0;
+        }
+      }
+
+      // Перевіряємо користувачів з відсотком
+      if (previousDecemberPayroll.percentageUsers && Array.isArray(previousDecemberPayroll.percentageUsers)) {
+        const percentageUserData = previousDecemberPayroll.percentageUsers.find((u: any) => {
+          let uId: string;
+          if (!u.userId) return false;
+          if (typeof u.userId === 'object' && u.userId !== null && '_id' in u.userId) {
+            uId = (u.userId as any)._id.toString();
+          } else if (u.userId instanceof mongoose.Types.ObjectId) {
+            uId = u.userId.toString();
+          } else {
+            uId = String(u.userId);
+          }
+          return uId.trim() === normalizedUserId;
+        });
+
+        if (percentageUserData) {
+          balanceAtYearStart += percentageUserData.balance || 0;
+        }
+      }
+    }
 
     // Отримуємо всі відомості за рік
-    const payrolls = await Payroll.find({ year: parseInt(year) })
+    const payrolls = await Payroll.find({ year: yearInt })
       .sort({ month: 1 })
       .lean();
 
@@ -264,6 +315,9 @@ export async function GET(request: NextRequest) {
       .reduce((sum, accrual) => sum + accrual.amountUSD, 0);
     const totalAccruals = totalAccrualsUAH + totalAccrualsUSD; // Для зворотної сумісності
 
+    // Розраховуємо кінцевий баланс: Нарахування за рік + Баланс на початок року - Виплати за рік
+    const finalBalance = totalAccruals + balanceAtYearStart - totalAmount;
+
     return NextResponse.json({ 
       payments: allPayments,
       totalAmount,
@@ -274,7 +328,9 @@ export async function GET(request: NextRequest) {
       totalAccruals,
       totalAccrualsUAH,
       totalAccrualsUSD,
-      monthlyWorkedDays
+      monthlyWorkedDays,
+      balanceAtYearStart,
+      finalBalance
     });
   } catch (error: any) {
     console.error('Помилка отримання виплат за рік:', error);
