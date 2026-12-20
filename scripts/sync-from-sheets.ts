@@ -1,5 +1,6 @@
 import { MongoClient } from 'mongodb';
 import axios from 'axios';
+import { createHash } from 'crypto';
 import { parse } from 'csv-parse/sync';
 import { createLogger, format, transports } from 'winston';
 import {
@@ -140,35 +141,136 @@ async function fetchCsvFromUrl<T>(url: string, mapping: Record<string, keyof T>,
 const SYNC_BULK_CHUNK_SIZE = 5000;
 const SYNC_INSERT_CHUNK_SIZE = 2000;
 
-// Синхронізація без читання поточних документів: distinct по індексу для ключів,
-// потім bulkWrite/insertMany/deleteMany чанками. На повільному shared-tier
-// MongoDB Atlas вибірка десятків тисяч документів займає надто багато часу.
+// Хеш вмісту запису для визначення змін без читання документів з БД.
+// excludeFields — поля, що не впливають на хеш (напр. conditionAssessment).
+function hashSyncItem(item: Record<string, any>, excludeFields?: string[]): string {
+  let target = item;
+  if (excludeFields?.length) {
+    target = { ...item };
+    for (const field of excludeFields) delete target[field];
+  }
+  return createHash('sha1').update(JSON.stringify(target)).digest('hex').slice(0, 16);
+}
+
+interface SyncOptions {
+  hashExcludeFields?: string[];
+  // Викликається для кожного чанку перед update — post-write логіка
+  // (напр. захист conditionAssessment), що потребує читання БД.
+  prepareUpdateChunk?: (items: { key: string; data: any; hash: string }[]) => Promise<void>;
+  // Одноразовий режим: записати hashes для всіх нових даних, не чіпаючи parts.
+  // Використовується для ініціалізації hashes-колекції (HASH_BACKFILL=1).
+  backfillHashes?: boolean;
+}
+
+// Синхронізація без читання поточних документів: distinct по індексу для ключів
+// + колекція hashes ({identifierKey, hash} з покритим індексом). Оновлюються
+// лише записи зі зміненим hash — якщо дані не змінились, синхронізація швидка.
+// Hashes оновлюються по чанках разом із записами — прогрес зберігається при обриві.
 async function syncCollection<T extends { [key: string]: any }>(
   client: MongoClient,
   collectionName: string,
   newData: T[],
   identifierKey: keyof T,
-  preservedKeys?: Set<string>
+  preservedKeys?: Set<string>,
+  options: SyncOptions = {}
 ) {
   logger.info(`--- Starting sync for collection: ${collectionName} ---`);
-  const collection = client.db('parts-catalog').collection<T>(collectionName);
+  const db = client.db('parts-catalog');
+  const collection = db.collection<T>(collectionName);
+  const hashCollection = db.collection(`${collectionName}SyncHashes`);
+
+  await hashCollection.createIndex({ [identifierKey as string]: 1 }, { unique: true }).catch(() => {});
+  await hashCollection.createIndex({ [identifierKey as string]: 1, hash: 1 }).catch(() => {});
 
   const existingKeys = new Set<string>(
     (await collection.distinct(identifierKey as string)).map((value: any) => String(value))
   );
   logger.info(`Found ${existingKeys.size} existing keys in DB collection.`);
 
+  const hashDocs = await hashCollection
+    .find({})
+    .project({ [identifierKey as string]: 1, hash: 1, _id: 0 })
+    .toArray();
+  const hashMap = new Map<string, string>(
+    hashDocs.map((d: any) => [String(d[identifierKey]), d.hash])
+  );
+  logger.info(`Hashes loaded: ${hashMap.size}`);
+
   const newMap = new Map<string, T>(
     newData.map(item => [String(item[identifierKey]), item])
   );
 
-  const toInsert: T[] = [];
-  const toUpdate: { key: string; data: T }[] = [];
+  const upsertHashes = async (items: { key: string; hash: string }[]) => {
+    if (items.length === 0) return;
+    await hashCollection.bulkWrite(items.map(item => ({
+      updateOne: {
+        filter: { [identifierKey]: item.key } as any,
+        update: { $set: { hash: item.hash } },
+        upsert: true,
+      },
+    })) as any[]);
+  };
+
+  // Backfill: записуємо hashes для нових даних без запису в parts.
+  // Перед цим перевіряємо зразок реальних документів — якщо дані в БД
+  // розійшлися з CSV, відповідні ключі виключаються з backfill і підуть
+  // звичайним шляхом оновлення.
+  if (options.backfillHashes) {
+    const excludeFields = new Set(options.hashExcludeFields ?? []);
+    const sampleKeys = [...newMap.keys()].filter(key => existingKeys.has(key)).slice(0, 500);
+    const mismatched = new Set<string>();
+
+    if (sampleKeys.length > 0) {
+      const sampleDocs = await collection
+        .find({ [identifierKey]: { $in: sampleKeys } } as any)
+        .toArray();
+      const docMap = new Map<string, any>(
+        sampleDocs.map(doc => [String((doc as any)[identifierKey]), doc])
+      );
+      for (const key of sampleKeys) {
+        const doc = docMap.get(key);
+        const item = newMap.get(key);
+        if (!doc || !item) {
+          mismatched.add(key);
+          continue;
+        }
+        for (const [field, value] of Object.entries(item)) {
+          if (excludeFields.has(field)) continue;
+          if (JSON.stringify((doc as any)[field]) !== JSON.stringify(value)) {
+            mismatched.add(key);
+            break;
+          }
+        }
+      }
+      logger.info(`Backfill: перевірено ${sampleKeys.length} зразків, розбіжностей: ${mismatched.size}`);
+    }
+
+    const allItems = [...newMap.entries()]
+      .filter(([key]) => !mismatched.has(key))
+      .map(([key, item]) => ({
+        key,
+        hash: hashSyncItem(item, options.hashExcludeFields),
+      }));
+    for (let i = 0; i < allItems.length; i += SYNC_BULK_CHUNK_SIZE) {
+      const chunk = allItems.slice(i, i + SYNC_BULK_CHUNK_SIZE);
+      await upsertHashes(chunk);
+      logger.info(`Backfilled hashes: ${Math.min(i + SYNC_BULK_CHUNK_SIZE, allItems.length)}/${allItems.length}`);
+    }
+    for (const item of allItems) hashMap.set(item.key, item.hash);
+    logger.info(`Backfill завершено: ${allItems.length} hashes записано, ${mismatched.size} ключів піде на звичайне оновлення.`);
+  }
+
+  const toInsert: { key: string; data: T; hash: string }[] = [];
+  const toUpdate: { key: string; data: T; hash: string }[] = [];
+  let unchangedCount = 0;
   for (const [key, item] of newMap.entries()) {
-    if (existingKeys.has(key)) {
-      toUpdate.push({ key, data: item });
+    const hash = hashSyncItem(item, options.hashExcludeFields);
+    if (!existingKeys.has(key)) {
+      toInsert.push({ key, data: item, hash });
+    } else if (hashMap.get(key) !== hash) {
+      toUpdate.push({ key, data: item, hash });
     } else {
-      toInsert.push(item);
+      unchangedCount++;
     }
   }
 
@@ -176,17 +278,25 @@ async function syncCollection<T extends { [key: string]: any }>(
     key => !newMap.has(key) && !preservedKeys?.has(key)
   );
 
-  logger.info(`Plan: insert ${toInsert.length}, update ${toUpdate.length}, delete ${staleKeys.length}.`);
+  logger.info(`Unchanged: ${unchangedCount}, plan: insert ${toInsert.length}, update ${toUpdate.length}, delete ${staleKeys.length}.`);
 
-  const runInChunks = async <X>(items: X[], chunkSize: number, op: (chunk: X[]) => Promise<unknown>, label: string) => {
+  const runInChunks = async <X>(items: X[], chunkSize: number, op: (chunk: X[]) => Promise<unknown>, label: string, hashItems?: (chunk: X[]) => { key: string; hash: string }[]) => {
     for (let i = 0; i < items.length; i += chunkSize) {
-      await op(items.slice(i, i + chunkSize));
+      const chunk = items.slice(i, i + chunkSize);
+      await op(chunk);
+      if (hashItems) await upsertHashes(hashItems(chunk));
       logger.info(`${label}: ${Math.min(i + chunkSize, items.length)}/${items.length}`);
     }
   };
 
   if (toInsert.length > 0) {
-    await runInChunks(toInsert, SYNC_INSERT_CHUNK_SIZE, chunk => collection.insertMany(chunk as any[]), 'Inserted');
+    await runInChunks(
+      toInsert,
+      SYNC_INSERT_CHUNK_SIZE,
+      chunk => collection.insertMany(chunk.map(item => item.data) as any[]),
+      'Inserted',
+      chunk => chunk.map(item => ({ key: item.key, hash: item.hash }))
+    );
     logger.info(`Inserted ${toInsert.length} new items.`);
   }
   if (toUpdate.length > 0) {
@@ -194,6 +304,7 @@ async function syncCollection<T extends { [key: string]: any }>(
       toUpdate,
       SYNC_BULK_CHUNK_SIZE,
       async chunk => {
+        await options.prepareUpdateChunk?.(chunk);
         await collection.bulkWrite(
           chunk.map(item => ({
             updateOne: {
@@ -203,7 +314,8 @@ async function syncCollection<T extends { [key: string]: any }>(
           })) as any[]
         );
       },
-      'Updated'
+      'Updated',
+      chunk => chunk.map(item => ({ key: item.key, hash: item.hash }))
     );
     logger.info(`Updated ${toUpdate.length} items.`);
   }
@@ -211,7 +323,10 @@ async function syncCollection<T extends { [key: string]: any }>(
     await runInChunks(
       staleKeys,
       SYNC_BULK_CHUNK_SIZE,
-      chunk => collection.deleteMany({ [identifierKey]: { $in: chunk } } as any),
+      async chunk => {
+        await collection.deleteMany({ [identifierKey]: { $in: chunk } } as any);
+        await hashCollection.deleteMany({ [identifierKey]: { $in: chunk } } as any);
+      },
       'Deleted'
     );
     logger.info(`Deleted ${staleKeys.length} items.`);
@@ -434,28 +549,31 @@ async function main() {
       if ('availabilityExpected' in p) delete p.availabilityExpected;
     });
 
-    // Захищаємо вручну встановлені conditionAssessment від перезапису з Google Sheets.
-    // Якщо в каталозі вже є непорожнє значення, яке відрізняється від CSV — зберігаємо каталожне.
-    const itemNumbers = partsDataWithAvailability.map(p => p.itemNumber);
-    const existingAssessments = await client.db('parts-catalog').collection('parts')
-      .find({ itemNumber: { $in: itemNumbers } })
-      .project({ itemNumber: 1, conditionAssessment: 1 })
-      .toArray();
-    const assessmentMap = new Map<string, string>(
-      existingAssessments.map((doc: any) => [doc.itemNumber, doc.conditionAssessment || ''])
-    );
-
-    for (const part of partsDataWithAvailability) {
-      const current = assessmentMap.get(part.itemNumber) || '';
-      const csvValue = part.conditionAssessment || '';
-      if (current && current !== csvValue) {
-        part.conditionAssessment = current;
-      }
-    }
-
     const preservedKeys = await getPreservedPartKeys(client);
     logger.info(`Preserved keys: ${preservedKeys.size}`);
-    await syncCollection(client, 'parts', partsDataWithAvailability, 'itemNumber', preservedKeys);
+    await syncCollection(client, 'parts', partsDataWithAvailability, 'itemNumber', preservedKeys, {
+      // conditionAssessment не входить у хеш — захист застосовується
+      // лише для реально записуваних чанків (prepareUpdateChunk).
+      hashExcludeFields: ['conditionAssessment'],
+      prepareUpdateChunk: async (chunk) => {
+        const keys = chunk.map(item => item.key);
+        const docs = await client.db('parts-catalog').collection('parts')
+          .find({ itemNumber: { $in: keys } })
+          .project({ itemNumber: 1, conditionAssessment: 1 })
+          .toArray();
+        const map = new Map<string, string>(
+          docs.map((doc: any) => [doc.itemNumber, doc.conditionAssessment || ''])
+        );
+        for (const item of chunk) {
+          const current = map.get(item.key) || '';
+          const csvValue = item.data.conditionAssessment || '';
+          if (current && current !== csvValue) {
+            item.data.conditionAssessment = current;
+          }
+        }
+      },
+      backfillHashes: process.env.HASH_BACKFILL === '1' || process.env.HASH_BACKFILL === 'true',
+    });
 
     const carsData = await fetchCsvFromUrl<Car>(SHEETS_URL_CARS!, carsMapping, carsNumericFields, carsArrayFields);
     const carsDataProcessed = carsData.filter(c => c.donorNumber).map(car => {

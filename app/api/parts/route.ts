@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { connectToDatabase } from '../lib/mongodb';
+import { connectToDatabase, invalidateSyncHashes } from '../lib/mongodb';
 import Part from '../models/Part';
 import PartNameDirectory from '../models/PartNameDirectory';
 import PartReference from '../models/PartReference';
@@ -772,7 +772,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
 
-    await connectToDatabase();
+    const db = await connectToDatabase();
 
     // Нормалізація даних перед збереженням
     if (body.crossNumbers) {
@@ -784,6 +784,11 @@ export async function POST(request: Request) {
     }
 
     const part = await Part.create(body);
+
+    // Інвалідуємо sync-hash — наступна синхронізація перезапише запис з Google Sheets
+    if (part?.itemNumber) {
+      await invalidateSyncHashes(db, 'parts', 'itemNumber', [part.itemNumber]);
+    }
 
     return new NextResponse(JSON.stringify(part), {
       status: 201,

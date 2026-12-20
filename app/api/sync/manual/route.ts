@@ -7,6 +7,7 @@ import {
 } from '../../lib/condition-assessments';
 import axios from 'axios';
 import { parse } from 'csv-parse/sync';
+import { createHash } from 'crypto';
 
 // Функція для перекладу conditionAssessment з RU на UA при імпорті.
 // Використовує довідник conditionAssessments (завантажується через ensureConditionAssessmentDictionary).
@@ -242,14 +243,34 @@ async function getPreservedPartKeys(db: any): Promise<Set<string>> {
   return keys;
 }
 
+// Хеш вмісту запису для швидкого визначення змін без читання документів з БД.
+// JSON.stringify детермінований, бо newItem завжди будується в одному порядку полів.
+// excludeFields — поля, що не впливають на хеш (напр. conditionAssessment,
+// яке захищається від перезапису і застосовується лише при реальному записі).
+function hashSyncItem(item: Record<string, any>, excludeFields?: string[]): string {
+  let target = item;
+  if (excludeFields?.length) {
+    target = { ...item };
+    for (const field of excludeFields) delete target[field];
+  }
+  return createHash('sha1').update(JSON.stringify(target)).digest('hex').slice(0, 16);
+}
+
+interface SyncOptions {
+  hashExcludeFields?: string[];
+  // Викликається для кожного чанку перед update — для post-write логіки
+  // (напр. захист conditionAssessment), яка потребує читання БД.
+  prepareUpdateChunk?: (items: { key: string; data: any; hash: string }[]) => Promise<void>;
+}
+
 // Функція для синхронізації колекції з callback для прогресу.
-// Увага: НЕ читає поточні документи — на shared-tier MongoDB Atlas
-// вибірка tens of thousands документів за $in займає ~100с на 10k,
-// а find({}) — повний скан. Натомість: distinct по індексу для ключів
-// + bulkWrite upsert/update для всіх позицій. Це той самий обсяг записів,
-// який синхронізація фактично завжди виконувала (JSON.stringify-порівняння
-// повного документа майже завжди давало "різницю").
-async function syncCollection(db: any, collectionName: string, newData: any[], identifierKey: string, callbacks: SyncCallbacks = {}, preservedKeys?: Set<string>) {
+// Алгоритм: distinct по індексу для ключів + окрема колекція hashes
+// ({identifierKey, hash} з покритим індексом). Поточні документи НЕ читаються —
+// оновлюються лише записи, у яких hash відрізняється. Якщо дані не змінились,
+// записів немає і синхронізація займає секунди.
+// Увага: hashes оновлюються по чанках разом із записами — при обриві
+// (таймаут serverless) наступний запуск продовжить з місця обриву.
+async function syncCollection(db: any, collectionName: string, newData: any[], identifierKey: string, callbacks: SyncCallbacks = {}, preservedKeys?: Set<string>, options: SyncOptions = {}) {
   const { onLoadProgress, onCompareProgress, onWriteProgress, shouldAbort } = callbacks;
   const startTime = Date.now();
   const throwIfAborted = () => {
@@ -258,15 +279,26 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
   console.log('[SYNC] syncCollection почалася, колекція:', collectionName, 'записів:', newData.length);
 
   const collection = db.collection(collectionName);
+  const hashCollection = db.collection(`${collectionName}SyncHashes`);
 
-  // Етап 1: усі існуючі ключі через індекс (швидко навіть на повільному кластері)
+  // Індекси для hashes: унікальний по ключу + покритий для швидкого читання
+  await hashCollection.createIndex({ [identifierKey]: 1 }, { unique: true }).catch(() => {});
+  await hashCollection.createIndex({ [identifierKey]: 1, hash: 1 }).catch(() => {});
+
+  // Етап 1: усі існуючі ключі та hashes через індекси
   const keysStart = Date.now();
   const existingKeys: string[] = (await collection.distinct(identifierKey)).map((value: any) => String(value));
   const existingSet = new Set<string>(existingKeys);
-  console.log('[SYNC] Існуючих ключів у базі:', existingSet.size, 'за', (Date.now() - keysStart) / 1000, 'сек');
+  const hashDocs = await hashCollection
+    .find({})
+    .project({ [identifierKey]: 1, hash: 1, _id: 0 })
+    .toArray();
+  const hashMap = new Map<string, string>(
+    hashDocs.map((d: any) => [String(d[identifierKey]), d.hash])
+  );
+  console.log('[SYNC] Ключів у базі:', existingSet.size, ', hashes:', hashMap.size, 'за', (Date.now() - keysStart) / 1000, 'сек');
 
   // Лікуємо дублікати в newData по identifierKey
-  console.log('[SYNC] Лікування дублікатів у нових даних...');
   const uniqueNewData = Array.from(
     new Map(newData.map((item: any) => [item[identifierKey], item])).values()
   );
@@ -278,20 +310,22 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
   console.log('[SYNC] Класифікація записів...');
   const compareStart = Date.now();
 
-  // Існуючі ключі → updateOne; нові ключі → insertMany.
-  // Поточні документи не читаємо — зміни визначаються на етапі запису.
-  const toInsert: any[] = [];
-  const toUpdate: { key: string; data: any }[] = [];
+  const toInsert: { key: string; data: any; hash: string }[] = [];
+  const toUpdate: { key: string; data: any; hash: string }[] = [];
+  let unchangedCount = 0;
 
   let processed = 0;
   const total = uniqueNewData.length;
 
   for (const [id, newItem] of newMap.entries()) {
     throwIfAborted();
-    if (existingSet.has(id)) {
-      toUpdate.push({ key: id, data: newItem });
+    const hash = hashSyncItem(newItem, options.hashExcludeFields);
+    if (!existingSet.has(id)) {
+      toInsert.push({ key: id, data: newItem, hash });
+    } else if (hashMap.get(id) !== hash) {
+      toUpdate.push({ key: id, data: newItem, hash });
     } else {
-      toInsert.push(newItem);
+      unchangedCount++;
     }
     processed++;
     if (processed % 1000 === 0) {
@@ -304,17 +338,30 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
   const staleKeys = [...existingSet].filter(
     (key) => !newMap.has(key) && !(preservedKeys?.has(key))
   );
-  const toDeleteCount = staleKeys.length;
-  console.log('[SYNC] Кандидатів на видалення:', toDeleteCount);
-
+  console.log('[SYNC] Без змін:', unchangedCount, '| вставити:', toInsert.length, '| оновити:', toUpdate.length, '| видалити:', staleKeys.length);
   console.log('[SYNC] Порівняння завершено за', (Date.now() - compareStart) / 1000, 'сек');
-  console.log('[SYNC] План: вставити', toInsert.length, 'оновити', toUpdate.length, 'видалити', toDeleteCount);
 
-  // Виконуємо операції чанками, щоб прогрес оновлювався і можна було скасувати
-  const runInChunks = async <T>(items: T[], chunkSize: number, op: (chunk: T[]) => Promise<void>, phase: 'insert' | 'update' | 'delete', phaseTotal: number) => {
+  // Допоміжна функція: upsert hashes для чанка записів
+  const upsertHashes = async (items: { key: string; hash: string }[]) => {
+    if (items.length === 0) return;
+    const ops = items.map(item => ({
+      updateOne: {
+        filter: { [identifierKey]: item.key },
+        update: { $set: { hash: item.hash } },
+        upsert: true,
+      }
+    }));
+    await hashCollection.bulkWrite(ops);
+  };
+
+  // Виконуємо операції чанками, щоб прогрес оновлювався і можна було скасувати.
+  // Після кожного чанку оновлюємо hashes — прогрес зберігається навіть при обриві.
+  const runInChunks = async <T>(items: T[], chunkSize: number, op: (chunk: T[]) => Promise<void>, phase: 'insert' | 'update' | 'delete', phaseTotal: number, hashItems?: (chunk: T[]) => { key: string; hash: string }[]) => {
     for (let i = 0; i < items.length; i += chunkSize) {
       throwIfAborted();
-      await op(items.slice(i, i + chunkSize));
+      const chunk = items.slice(i, i + chunkSize);
+      await op(chunk);
+      if (hashItems) await upsertHashes(hashItems(chunk));
       onWriteProgress?.(phase, Math.min(i + chunkSize, items.length), phaseTotal);
     }
   };
@@ -322,7 +369,14 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
   if (toInsert.length > 0) {
     const insertStart = Date.now();
     console.log('[SYNC] Вставка', toInsert.length, 'записів через insertMany');
-    await runInChunks(toInsert, SYNC_INSERT_CHUNK_SIZE, (chunk) => collection.insertMany(chunk), 'insert', toInsert.length);
+    await runInChunks(
+      toInsert,
+      SYNC_INSERT_CHUNK_SIZE,
+      (chunk) => collection.insertMany(chunk.map(item => item.data)),
+      'insert',
+      toInsert.length,
+      (chunk) => chunk.map(item => ({ key: item.key, hash: item.hash }))
+    );
     console.log('[SYNC] Вставка завершена за', (Date.now() - insertStart) / 1000, 'сек');
   }
 
@@ -333,6 +387,7 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
       toUpdate,
       SYNC_BULK_CHUNK_SIZE,
       async (chunk) => {
+        await options.prepareUpdateChunk?.(chunk);
         const bulkOps = chunk.map(item => ({
           updateOne: {
             filter: { [identifierKey]: item.key },
@@ -342,19 +397,23 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
         await collection.bulkWrite(bulkOps);
       },
       'update',
-      toUpdate.length
+      toUpdate.length,
+      (chunk) => chunk.map(item => ({ key: item.key, hash: item.hash }))
     );
     console.log('[SYNC] Оновлення завершено за', (Date.now() - updateStart) / 1000, 'сек');
   }
 
   // Видалення за identifierKey чанками — індексний пошук, без _id.
-  // staleKeys вже відфільтровані по preservedKeys.
+  // staleKeys вже відфільтровані по preservedKeys. Видаляємо і з hashes.
   if (staleKeys.length > 0) {
     const deleteStart = Date.now();
     await runInChunks(
       staleKeys,
       SYNC_BULK_CHUNK_SIZE,
-      (chunk) => collection.deleteMany({ [identifierKey]: { $in: chunk } }),
+      async (chunk) => {
+        await collection.deleteMany({ [identifierKey]: { $in: chunk } });
+        await hashCollection.deleteMany({ [identifierKey]: { $in: chunk } });
+      },
       'delete',
       staleKeys.length
     );
@@ -560,25 +619,6 @@ export async function POST(request: NextRequest) {
             if ('availabilityExpected' in p) delete p.availabilityExpected;
           });
 
-          // Захищаємо вручну встановлені conditionAssessment від перезапису з Google Sheets.
-          // Якщо в каталозі вже є непорожнє значення, яке відрізняється від CSV — зберігаємо каталожне.
-          const itemNumbers = partsDataWithAvailability.map((p: any) => p.itemNumber);
-          const existingAssessments = await db.collection('parts')
-            .find({ itemNumber: { $in: itemNumbers } })
-            .project({ itemNumber: 1, conditionAssessment: 1 })
-            .toArray();
-          const assessmentMap = new Map<string, string>(
-            existingAssessments.map((doc: any) => [doc.itemNumber, doc.conditionAssessment || ''])
-          );
-
-          for (const part of partsDataWithAvailability as any[]) {
-            const current = assessmentMap.get(part.itemNumber) || '';
-            const csvValue = part.conditionAssessment || '';
-            if (current && current !== csvValue) {
-              part.conditionAssessment = current;
-            }
-          }
-
           console.log('[SYNC] Синхронізація', partsDataWithAvailability.length, 'запчастин...');
           sendEvent({ type: 'syncing', message: 'Синхронізація...', total: partsDataWithAvailability.length, processed: 0 });
 
@@ -624,7 +664,28 @@ export async function POST(request: NextRequest) {
                 processed: done,
               });
             },
-          }, preservedKeys);
+          }, preservedKeys, {
+            // conditionAssessment не входить у хеш — захист застосовується
+            // лише для реально записуваних чанків (prepareUpdateChunk).
+            hashExcludeFields: ['conditionAssessment'],
+            prepareUpdateChunk: async (chunk) => {
+              const keys = chunk.map(item => item.key);
+              const docs = await db.collection('parts')
+                .find({ itemNumber: { $in: keys } })
+                .project({ itemNumber: 1, conditionAssessment: 1 })
+                .toArray();
+              const map = new Map<string, string>(
+                docs.map((doc: any) => [doc.itemNumber, doc.conditionAssessment || ''])
+              );
+              for (const item of chunk) {
+                const current = map.get(item.key) || '';
+                const csvValue = item.data.conditionAssessment || '';
+                if (current && current !== csvValue) {
+                  item.data.conditionAssessment = current;
+                }
+              }
+            },
+          });
 
           if (aborted) {
             console.log('[SYNC] Клієнт відключився');
