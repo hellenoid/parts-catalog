@@ -123,12 +123,24 @@ export async function storeXmlFile(
       cacheControlMaxAge: 0,
     });
 
-    console.log(`[blob-store] Stored successfully: ${blob.url}, size: ${blob.size} bytes`);
+    // Для stream-upload put() не повертає size — дістаємо реальний через head()
+    let actualSize = blob.size;
+    if (!actualSize) {
+      try {
+        const info = await head(pathname);
+        actualSize = info?.size ?? 0;
+      } catch {
+        actualSize = 0;
+      }
+    }
+    fullMetadata.size = actualSize;
+
+    console.log(`[blob-store] Stored successfully: ${blob.url}, size: ${actualSize} bytes`);
 
     return {
       url: blob.url,
       pathname: blob.pathname,
-      size: blob.size,
+      size: actualSize,
       uploadedAt: blob.uploadedAt,
       metadata: fullMetadata,
     };
