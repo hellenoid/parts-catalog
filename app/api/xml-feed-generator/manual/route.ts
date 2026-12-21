@@ -272,11 +272,17 @@ export async function GET(req: Request) {
       );
     }
 
-    // Знаходимо джоб (найновіший для configId)
-    const job = await db.collection('xmlExportJobs').findOne(
-      { configId },
-      { sort: { createdAt: -1 } }
-    );
+    // Пріоритет — активний джоб: auto-cleaned старі job-и мають finishedAt=now
+    // і інакше "обганяють" свіжий queued/running у сортуванні по finishedAt.
+    const job =
+      (await db.collection('xmlExportJobs').findOne(
+        { configId, status: { $in: ['queued', 'running'] } },
+        { sort: { createdAt: -1 } }
+      )) ??
+      (await db.collection('xmlExportJobs').findOne(
+        { configId },
+        { sort: { finishedAt: -1, createdAt: -1, updatedAt: -1 } }
+      ));
 
     return NextResponse.json({
       job,

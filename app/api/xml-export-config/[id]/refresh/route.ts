@@ -559,12 +559,21 @@ export async function GET(
       return NextResponse.json({ error: 'Database connection failed' }, { status: 500 });
     }
 
-    const job = await db
-      .collection('xmlExportJobs')
-      .find({ configId: id })
-      .sort({ finishedAt: -1, createdAt: -1, updatedAt: -1 })
-      .limit(1)
-      .next();
+    // Пріоритет — активний джоб: auto-cleaned старі job-и мають finishedAt=now
+    // і інакше "обганяють" свіжий queued/running у сортуванні по finishedAt.
+    const job =
+      (await db
+        .collection('xmlExportJobs')
+        .find({ configId: id, status: { $in: ['queued', 'running'] } })
+        .sort({ createdAt: -1 })
+        .limit(1)
+        .next()) ??
+      (await db
+        .collection('xmlExportJobs')
+        .find({ configId: id })
+        .sort({ finishedAt: -1, createdAt: -1, updatedAt: -1 })
+        .limit(1)
+        .next());
 
     if (light) {
       return NextResponse.json({
