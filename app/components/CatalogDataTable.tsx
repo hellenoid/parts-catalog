@@ -179,6 +179,8 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
 
   // Перетягування таблиці мишею (drag-to-scroll)
   const [isDragging, setIsDragging] = useState(false);
+  // Після реального drag треба придушити наступний click, інакше відкриється картка товару
+  const suppressClickRef = useRef(false);
   const [dragStart, setDragStart] = useState<{
     x: number;
     y: number;
@@ -186,8 +188,20 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
     scrollLeft: number;
   }>({ x: 0, y: 0, scrollTop: 0, scrollLeft: 0 });
 
+  const DRAG_CLICK_THRESHOLD = 4;
+
+  const markDragIfMoved = (clientX: number, clientY: number) => {
+    if (
+      Math.abs(clientX - dragStart.x) > DRAG_CLICK_THRESHOLD ||
+      Math.abs(clientY - dragStart.y) > DRAG_CLICK_THRESHOLD
+    ) {
+      suppressClickRef.current = true;
+    }
+  };
+
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button === 0 && scrollContainerRef.current) {
+      suppressClickRef.current = false;
       setIsDragging(true);
       setDragStart({
         x: e.clientX,
@@ -201,6 +215,7 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
 
   const handleMouseMove = (e: React.MouseEvent) => {
     if (isDragging && scrollContainerRef.current) {
+      markDragIfMoved(e.clientX, e.clientY);
       const deltaX = e.clientX - dragStart.x;
       const deltaY = e.clientY - dragStart.y;
       scrollContainerRef.current.scrollLeft = dragStart.scrollLeft - deltaX;
@@ -210,12 +225,18 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
 
   const handleMouseUp = () => {
     setIsDragging(false);
+    // click спрацьовує одразу після mouseup — скидаємо прапорець із затримкою,
+    // щоб встигнути його придушити, але не блокувати наступний клік
+    setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 0);
   };
 
   useEffect(() => {
     if (isDragging) {
       const handleGlobalMouseMove = (e: MouseEvent) => {
         if (scrollContainerRef.current) {
+          markDragIfMoved(e.clientX, e.clientY);
           const deltaX = e.clientX - dragStart.x;
           const deltaY = e.clientY - dragStart.y;
           scrollContainerRef.current.scrollLeft = dragStart.scrollLeft - deltaX;
@@ -224,6 +245,9 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
       };
       const handleGlobalMouseUp = () => {
         setIsDragging(false);
+        setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 0);
       };
       document.addEventListener('mousemove', handleGlobalMouseMove);
       document.addEventListener('mouseup', handleGlobalMouseUp);
@@ -252,9 +276,12 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
     const isOutOfStock = !!part?.availability && (part.availability.free ?? 0) === 0;
     const cellOpacity = isOutOfStock && column.field !== 'preview' ? 0.7 : 1;
 
+    const isStickyColumn = column.field === 'itemNumber';
+
     return (
       <TableCell
         key={`cell-${part?._id ?? `loading-${rowIndex}`}-${column.field}-${colIndex}`}
+        data-sticky-left={isStickyColumn ? 'true' : undefined}
         onMouseDown={(e) => {
           if (stopForEdit) {
             e.stopPropagation();
@@ -267,7 +294,11 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
         }}
         sx={{
           p: 1,
-          backgroundColor: column.field === 'itemNumber' ? 'action.hover' : 'transparent',
+          // Для sticky-стовпця фон має бути непрозорим, інакше контент "просвічуватиме"
+          backgroundColor: isStickyColumn ? 'background.paper' : 'transparent',
+          backgroundImage: isStickyColumn
+            ? `linear-gradient(${theme.palette.action.hover}, ${theme.palette.action.hover})`
+            : 'none',
           width: `${size}px !important`,
           minWidth: `${size}px !important`,
           maxWidth: `${size}px !important`,
@@ -350,11 +381,32 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
                     borderColor: theme.palette.mode === 'light' ? 'rgba(0, 0, 0, 0.23)' : 'rgba(255, 255, 255, 0.23)',
                   },
                 },
+                // Кутова комірка: sticky і по вертикалі (top), і по горизонталі (left)
+                'th[data-sticky-left]': {
+                  left: 0,
+                  zIndex: 12,
+                },
+              },
+            },
+            tbody: {
+              // Закріплений стовпець itemNumber при горизонтальному скролі
+              'td[data-sticky-left]': {
+                position: 'sticky',
+                left: 0,
+                zIndex: 5,
               },
             },
           },
         }}
         onScroll={onScroll}
+        onClickCapture={(e) => {
+          // Після drag-to-scroll ігноруємо click, щоб не відкривалась картка товару
+          if (suppressClickRef.current) {
+            suppressClickRef.current = false;
+            e.stopPropagation();
+            e.preventDefault();
+          }
+        }}
         onClick={(e) => {
           const target = e.target as HTMLElement;
           const isEditingCellClick =
@@ -440,6 +492,7 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
                     <TableCell
                       key={`header-${meta.field}`}
                       data-filter-cell={activeFilter === meta.field ? 'true' : 'false'}
+                      data-sticky-left={meta.field === 'itemNumber' ? 'true' : undefined}
                       sx={{
                         width: `${size}px !important`,
                         minWidth: `${size}px !important`,
@@ -666,12 +719,14 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
                       {columns.map((column) => {
                         const tableColumn = table.getColumn(column.field);
                         const size = tableColumn?.getSize() ?? column.minWidth;
+                        const isStickyColumn = column.field === 'itemNumber';
                         return (
                           <TableCell
                             key={`loading-cell-${index}-${column.field}`}
+                            data-sticky-left={isStickyColumn ? 'true' : undefined}
                             sx={{
                               p: 1,
-                              backgroundColor: 'transparent',
+                              backgroundColor: isStickyColumn ? 'background.paper' : 'transparent',
                               width: `${size}px !important`,
                               minWidth: `${size}px !important`,
                               maxWidth: 'none',
