@@ -388,6 +388,29 @@ Cron Job та manual trigger повертають JSON з результатам
 - Hobby план: достатньо для тестування та неактивних маркетплейсів
 - Pro план: рекомендовано для production з частими оновленнями
 
+## 🧩 Інкрементальна генерація (chunked feeds)
+
+GitHub Actions скрипт (`scripts/generate-xml-feeds.ts`) використовує
+`app/api/lib/xml-feed-chunks.ts`:
+
+- Кожен фід = 40 чанків `xml-feeds/{configId}-{name}/chunk-XX.xml` +
+  `manifest.json`; моноліт `{base}.xml` перезбирається конкатенацією чанків.
+- Приналежність товару до чанку: `sha1(itemNumber) % 40` — стабільна.
+- Маніфест зберігає `watermark`, `configHash`, `oeVersion`,
+  `pricedOeSignature`, `revision`/`compiledRevision` і список
+  відрендерених `itemNumber` по чанках.
+- При run: diff по `includedNow` vs маніфест + `updatedAt > watermark`
+  → перерендерюються лише stale-чанки; якщо їх немає — конфіг пропускається.
+- Зміна `fieldMappings`/фільтрів конфіга, OE-даних (`partreferences`) або
+  `pricedOeKeys` ⇒ повна регенерація чанків конфіга.
+- Спільні на run: індекс `parts` (itemNumber/price/availability), OE-мапа,
+  `pricedOeKeys` — вантажаться один раз для всіх конфігів.
+- Якщо колекція `parts` порожня (каталог = `partreferences`) — fallback
+  на старий `generateXmlStream`.
+- Вимога: sync-шляхи проставляють `updatedAt` у `parts`
+  (manual route, sync-from-sheets, sheets-webhook); Mongoose timestamps
+  покривають решту. Індекс `parts.updatedAt` створюється скриптом.
+
 ## 🎯 Подальші оптимізації
 
 ### 1. Edge Functions для віддачі файлу

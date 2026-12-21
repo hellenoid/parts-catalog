@@ -48,19 +48,31 @@ export interface StoredXmlFile {
 }
 
 const BLOB_PREFIX = 'xml-feeds/';
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 хвилин (для видалення застарілих файлів в cleanupOldFiles)
+// TTL для прибирання orphan-файлів у cleanupOldFiles.
+// Має бути більшим за інтервал cron — інакше файли видалятимуться
+// до перевірки актуальності і skip-логіка ніколи не спрацює.
+const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 днів
 
 /**
- * Генерує унікальний ім'я файлу для XML фіду
+ * Базовий шлях фіда в Blob Storage (без розширення).
+ * Чанки інкрементальної генерації зберігаються як `${base}/chunk-XX.xml`,
+ * маніфест — `${base}/manifest.json`, моноліт — `${base}.xml`.
  */
-export function getBlobPathname(configId: string, configName: string): string {
+export function getFeedBasePath(configId: string, configName: string): string {
   const safeName = configName
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
 
-  return `${BLOB_PREFIX}${configId}-${safeName}.xml`;
+  return `${BLOB_PREFIX}${configId}-${safeName}`;
+}
+
+/**
+ * Генерує унікальний ім'я файлу для XML фіду
+ */
+export function getBlobPathname(configId: string, configName: string): string {
+  return `${getFeedBasePath(configId, configName)}.xml`;
 }
 
 /**

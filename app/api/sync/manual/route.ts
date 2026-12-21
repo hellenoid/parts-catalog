@@ -281,6 +281,10 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
   const collection = db.collection(collectionName);
   const hashCollection = db.collection(`${collectionName}SyncHashes`);
 
+  // Для parts проставляємо updatedAt вручну — native bulkWrite/insertMany
+  // обходять Mongoose timestamps, а XML-версія даних залежить від цього поля.
+  const stampUpdatedAt = collectionName === 'parts';
+
   // Індекси для hashes: унікальний по ключу + покритий для швидкого читання
   await hashCollection.createIndex({ [identifierKey]: 1 }, { unique: true }).catch(() => {});
   await hashCollection.createIndex({ [identifierKey]: 1, hash: 1 }).catch(() => {});
@@ -372,7 +376,11 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
     await runInChunks(
       toInsert,
       SYNC_INSERT_CHUNK_SIZE,
-      (chunk) => collection.insertMany(chunk.map(item => item.data)),
+      (chunk) => collection.insertMany(
+        chunk.map(item =>
+          stampUpdatedAt ? { ...item.data, updatedAt: new Date() } : item.data
+        )
+      ),
       'insert',
       toInsert.length,
       (chunk) => chunk.map(item => ({ key: item.key, hash: item.hash }))
@@ -391,7 +399,9 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
         const bulkOps = chunk.map(item => ({
           updateOne: {
             filter: { [identifierKey]: item.key },
-            update: { $set: item.data }
+            update: {
+              $set: stampUpdatedAt ? { ...item.data, updatedAt: new Date() } : item.data
+            }
           }
         }));
         await collection.bulkWrite(bulkOps);

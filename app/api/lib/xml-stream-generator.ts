@@ -13,6 +13,7 @@ import {
   ensureConditionAssessmentDictionary,
   translateConditionAssessment,
 } from './condition-assessments';
+import { getCatalogDataVersion } from './catalog-data-version';
 
 /**
  * Streaming XML Generator
@@ -29,6 +30,9 @@ interface StreamGeneratorOptions {
   chunkSize?: number; // Розмір чанку для stream (в байтах)
   signal?: AbortSignal;
   onProgress?: (processed: number, total: number) => void;
+  // Готова версія даних (напр., обчислена один раз для кількох конфігів).
+  // Якщо не передана — обчислюється через getCatalogDataVersion.
+  dataVersion?: string;
 }
 
 interface XmlStreamGenerator {
@@ -182,7 +186,7 @@ export async function generateXmlStream(
     }
   })();
 
-  const dataVersion = await getDataVersion(db);
+  const dataVersion = options.dataVersion ?? (await getCatalogDataVersion(db));
 
   return {
     stream,
@@ -197,7 +201,7 @@ export async function generateXmlStream(
 /**
  * Отримує dataVersion для OE даних (залежить від останнього оновлення partreferences)
  */
-async function getOeDataVersion(db: Db): Promise<string> {
+export async function getOeDataVersion(db: Db): Promise<string> {
   try {
     const newest = await db.collection('partreferences')
       .find({}, { projection: { _id: 1, updatedAt: 1 } })
@@ -254,7 +258,7 @@ async function loadOePartsFromCache(db: Db, dataVersion: string): Promise<Map<st
  * Батчами по 5000 записів для зменшення споживання пам'яті
  * Спочатку перевіряє кеш (який заповнюється lookup-cache endpoint), якщо немає - завантажує з БД
  */
-async function loadOePartsMapStreaming(
+export async function loadOePartsMapStreaming(
   db: Db,
   sourceFields: string[],
   signal?: AbortSignal
@@ -334,7 +338,7 @@ function throwIfAborted(signal?: AbortSignal) {
   }
 }
 
-function collectSourceFields(fieldMappings: FieldMapping[]): string[] {
+export function collectSourceFields(fieldMappings: FieldMapping[]): string[] {
   const fields = new Set<string>();
   for (const mapping of fieldMappings) {
     if (mapping.sourceFields?.length) {
@@ -346,11 +350,11 @@ function collectSourceFields(fieldMappings: FieldMapping[]): string[] {
   return Array.from(fields);
 }
 
-function needsOeData(sourceFields: string[]): boolean {
+export function needsOeData(sourceFields: string[]): boolean {
   return sourceFields.some((field) => field.startsWith('oe_'));
 }
 
-function buildPartsProjection(sourceFields: string[]): Document {
+export function buildPartsProjection(sourceFields: string[]): Document {
   const hasAvailabilityFree = sourceFields.includes('availability.free');
 
   const projection: Document = {
@@ -578,7 +582,7 @@ function resolveMappingValue(
   return value == null ? '' : value;
 }
 
-function renderPartXml(
+export function renderPartXml(
   part: any,
   oePartsMap: Map<string, any> | null,
   fieldMappings: FieldMapping[],
@@ -627,37 +631,3 @@ function renderPartXml(
   return xml;
 }
 
-async function getDataVersion(db: Db): Promise<string> {
-  const partsCol = db.collection('parts');
-  const sample = await partsCol.findOne({}, { projection: { _id: 1 } });
-  const target = sample ? partsCol : db.collection('partreferences');
-
-  const [count, newestInserted, newestUpdated] = await Promise.all([
-    target.estimatedDocumentCount(),
-    target
-      .find({}, { projection: { _id: 1, itemNumber: 1, createdAt: 1 } })
-      .sort({ _id: -1 })
-      .limit(1)
-      .toArray(),
-    target
-      .find(
-        { updatedAt: { $exists: true, $ne: null } },
-        { projection: { updatedAt: 1, itemNumber: 1 } }
-      )
-      .sort({ _id: -1 })
-      .limit(1)
-      .toArray(),
-  ]);
-
-  const inserted = newestInserted[0];
-  const updated = newestUpdated[0];
-  const version = [
-    count,
-    String(inserted?._id || ''),
-    inserted?.itemNumber || '',
-    inserted?.createdAt || '',
-    updated?.updatedAt || '',
-    updated?.itemNumber || '',
-  ].join('|');
-  return version;
-}

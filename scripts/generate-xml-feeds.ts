@@ -8,46 +8,12 @@ import { MongoClient, Db, ObjectId } from 'mongodb';
 import { Readable } from 'stream';
 import { createWriteStream, promises as fs } from 'fs';
 import { pipeline } from 'stream/promises';
-import { generateXmlStream } from '../app/api/lib/xml-stream-generator';
+import { generateXmlStream, collectSourceFields } from '../app/api/lib/xml-stream-generator';
+import { generateFeedChunked, type ChunkedFeedContext } from '../app/api/lib/xml-feed-chunks';
+import { ensureConditionAssessmentDictionary } from '../app/api/lib/condition-assessments';
+import { getCatalogDataVersion } from '../app/api/lib/catalog-data-version';
 import { cleanupUnusedXmlData } from '../app/api/lib/xml-export-generator';
 import { storeXmlFile, hasValidXmlFile, cleanupOldFiles } from '../app/api/lib/blob-storage';
-
-/**
- * Отримує dataVersion для бази даних (залежить від останнього оновлення товарів)
- */
-async function getDataVersion(db: Db): Promise<string> {
-  const partsCol = db.collection('parts');
-  const sample = await partsCol.findOne({}, { projection: { _id: 1 } });
-  const target = sample ? partsCol : db.collection('partreferences');
-
-  const [count, newestInserted, newestUpdated] = await Promise.all([
-    target.estimatedDocumentCount(),
-    target
-      .find({}, { projection: { _id: 1, itemNumber: 1, createdAt: 1 } })
-      .sort({ _id: -1 })
-      .limit(1)
-      .toArray(),
-    target
-      .find(
-        { updatedAt: { $exists: true, $ne: null } },
-        { projection: { updatedAt: 1, itemNumber: 1 } }
-      )
-      .sort({ _id: -1 })
-      .limit(1)
-      .toArray(),
-  ]);
-
-  const inserted = newestInserted[0];
-  const updated = newestUpdated[0];
-  const version = [
-    count,
-    String(inserted?._id || ''),
-    inserted?.itemNumber || '',
-    inserted?.createdAt || '',
-    updated?.updatedAt || '',
-  ].join('|');
-  return version;
-}
 
 // Environment variables
 const MONGODB_URI = process.env.MONGODB_URI;
@@ -91,8 +57,10 @@ async function streamToFile(stream: Readable, filePath: string): Promise<void> {
 async function generateXmlForConfig(
   db: Db,
   config: any,
-  forceRefresh: boolean
-): Promise<{ status: string; configId: string; configName: string; error?: string; url?: string; size?: number; totalItems?: number; reason?: string }> {
+  forceRefresh: boolean,
+  currentDataVersion: string,
+  ctx: ChunkedFeedContext
+): Promise<{ status: string; configId: string; configName: string; error?: string; url?: string; size?: number; totalItems?: number; reason?: string; staleChunks?: number }> {
   const configId = String(config._id);
   const configName = config.name || 'unnamed';
 
@@ -117,9 +85,89 @@ async function generateXmlForConfig(
   console.log(`[github-actions] Created job: ${jobId}`);
 
   try {
-    // Get current data version from database
-    const currentDataVersion = await getDataVersion(db);
-    console.log(`[github-actions] Current data version: ${currentDataVersion.slice(0, 50)}...`);
+    console.log(`[github-actions] Current data version: ${currentDataVersion.slice(0, 80)}...`);
+
+    // Спроба інкрементальної генерації по чанках.
+    // Повертає 'fallback', якщо каталог не з колекції parts — тоді йде legacy-шлях.
+    try {
+      const chunked = await generateFeedChunked(db, config, {
+        forceRefresh,
+        dataVersion: currentDataVersion,
+        ctx,
+        onChunkProgress: async (done, total, label) => {
+          await db.collection('xmlExportJobs').updateOne(
+            { _id: jobId },
+            {
+              $set: {
+                progress: `Чанк ${done}/${total} (${label})`,
+                updatedAt: new Date(),
+              },
+            }
+          );
+        },
+      });
+
+      if (chunked.status === 'skipped') {
+        await db.collection('xmlExportJobs').updateOne(
+          { _id: jobId },
+          {
+            $set: {
+              status: 'done',
+              progress: 'Пропущено (без змін)',
+              finishedAt: new Date(),
+              updatedAt: new Date(),
+              dataVersion: currentDataVersion,
+              partsCount: chunked.totalItems,
+              lastDataUpdate: new Date().toISOString(),
+            },
+          }
+        );
+        return {
+          status: 'skipped',
+          configId,
+          configName,
+          totalItems: chunked.totalItems,
+          reason: 'no_changes',
+        };
+      }
+
+      if (chunked.status === 'success') {
+        const jobDuration = Date.now() - jobStartTime;
+        await db.collection('xmlExportJobs').updateOne(
+          { _id: jobId },
+          {
+            $set: {
+              status: 'done',
+              progress: 'Завершено',
+              finishedAt: new Date(),
+              updatedAt: new Date(),
+              duration: jobDuration,
+              size: chunked.size,
+              url: chunked.url,
+              bytes: chunked.size,
+              dataVersion: currentDataVersion,
+              partsCount: chunked.totalItems,
+              staleChunks: chunked.staleChunks,
+              lastDataUpdate: new Date().toISOString(),
+            },
+          }
+        );
+        console.log(`[github-actions] Job ${jobId} (chunked) completed in ${jobDuration}ms, stale chunks: ${chunked.staleChunks}`);
+        return {
+          status: 'success',
+          configId,
+          configName,
+          url: chunked.url,
+          size: chunked.size,
+          totalItems: chunked.totalItems,
+          staleChunks: chunked.staleChunks,
+        };
+      }
+
+      console.log(`[github-actions] Chunked mode unavailable for ${configName} (${chunked.reason}), falling back to full generation`);
+    } catch (chunkedError) {
+      console.error(`[github-actions] Chunked generation failed for ${configName}, falling back:`, chunkedError);
+    }
 
     // Check if valid file exists (unless force refresh)
     if (!forceRefresh) {
@@ -165,6 +213,7 @@ async function generateXmlForConfig(
     console.log(`[github-actions] Memory before generation: ${Math.round(process.memoryUsage().heapUsed / 1024 / 1024)}MB`);
     const { stream, metadata } = await generateXmlStream(db, {
       config,
+      dataVersion: currentDataVersion,
       onProgress: async (processed: number, total: number) => {
         console.log(`[github-actions] Progress for ${configName}: ${processed}/${total} (${Math.round((processed / total) * 100)}%)`);
         // Update job progress in MongoDB
@@ -383,11 +432,43 @@ async function main() {
 
     console.log(`[github-actions] Processing ${configsToProcess.length} configurations`);
 
+    // Індекс для швидкого пошуку змінених товарів за updatedAt (інкрементальна генерація)
+    try {
+      await db.collection('parts').createIndex({ updatedAt: 1 }, { name: 'parts_updatedAt_idx' });
+    } catch (indexError) {
+      console.warn('[github-actions] Could not ensure parts.updatedAt index:', indexError);
+    }
+
+    // Довідник оцінок стану потрібен для рендеру — забезпечуємо один раз на run
+    try {
+      await ensureConditionAssessmentDictionary(db);
+    } catch (error) {
+      console.warn('[github-actions] Condition assessment dictionary ensure failed:', error);
+    }
+
+    // Обчислюємо версію даних один раз для всіх конфігів —
+    // вона однакова, бо фіди будуються з одних колекцій.
+    const currentDataVersion = await getCatalogDataVersion(db);
+    console.log(`[github-actions] Catalog data version: ${currentDataVersion.slice(0, 80)}...`);
+
+    // Спільний контекст інкрементальної генерації: індекс товарів і OE-мапа
+    // завантажуються один раз на run для всіх конфігів.
+    const chunkedCtx: ChunkedFeedContext = {
+      scanStartedAt: new Date(),
+      sourceFieldsUnion: Array.from(
+        new Set(
+          configsToProcess.flatMap((config: any) =>
+            collectSourceFields(config.fieldMappings || [])
+          )
+        )
+      ),
+    };
+
     const results = [];
     const generationStartTime = Date.now();
 
     for (const config of configsToProcess) {
-      const result = await generateXmlForConfig(db, config, FORCE_REFRESH);
+      const result = await generateXmlForConfig(db, config, FORCE_REFRESH, currentDataVersion, chunkedCtx);
       results.push(result);
     }
 
@@ -402,6 +483,9 @@ async function main() {
         console.log(`  URL: ${result.url}`);
         console.log(`  Size: ${result.size} bytes`);
         console.log(`  Items: ${result.totalItems}`);
+        if (result.staleChunks != null) {
+          console.log(`  Stale chunks: ${result.staleChunks}`);
+        }
       } else if (result.status === 'error') {
         console.log(`  Error: ${result.error}`);
       } else if (result.status === 'skipped' && result.reason === 'no_active_links') {

@@ -2,8 +2,8 @@ name: XML Feeds Generation
 
 on:
   schedule:
-    # Виконується кожні 2 години
-    - cron: '0 */2 * * *'
+    # Виконується кожні 3 години (пропускає генерацію, якщо дані не змінились)
+    - cron: '0 */3 * * *'
   workflow_dispatch: # Можна запустити вручну
     inputs:
       force_refresh:

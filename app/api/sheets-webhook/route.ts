@@ -49,7 +49,9 @@ async function updateDatabase(parts: any[]) {
     // Оновлюємо запчастини (товари надходжень і PRT- позиції не чіпаємо)
     await db.collection('parts').deleteMany({ itemNumber: { $not: /^(IN-|PRT-)/ } });
     if (parts.length > 0) {
-      await db.collection('parts').insertMany(parts);
+      // updatedAt потрібен для dataVersion XML-фідів — insertMany йде повз Mongoose timestamps
+      const stampedParts = parts.map(part => ({ ...part, updatedAt: new Date() }));
+      await db.collection('parts').insertMany(stampedParts);
     }
 
     // Оновлюємо бренди

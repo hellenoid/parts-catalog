@@ -8,43 +8,6 @@ import { generateXmlStream } from '../../lib/xml-stream-generator';
 import { getXmlFileUrl, storeXmlFile } from '../../lib/blob-storage';
 
 /**
- * Отримує dataVersion для бази даних (залежить від останнього оновлення товарів)
- */
-async function getDataVersion(db: any): Promise<string> {
-  const partsCol = db.collection('parts');
-  const sample = await partsCol.findOne({}, { projection: { _id: 1 } });
-  const target = sample ? partsCol : db.collection('partreferences');
-
-  const [count, newestInserted, newestUpdated] = await Promise.all([
-    target.estimatedDocumentCount(),
-    target
-      .find({}, { projection: { _id: 1, itemNumber: 1, createdAt: 1 } })
-      .sort({ _id: -1 })
-      .limit(1)
-      .toArray(),
-    target
-      .find(
-        { updatedAt: { $exists: true, $ne: null } },
-        { projection: { updatedAt: 1, itemNumber: 1 } }
-      )
-      .sort({ _id: -1 })
-      .limit(1)
-      .toArray(),
-  ]);
-
-  const inserted = newestInserted[0];
-  const updated = newestUpdated[0];
-  const version = [
-    count,
-    String(inserted?._id || ''),
-    inserted?.itemNumber || '',
-    inserted?.createdAt || '',
-    updated?.updatedAt || '',
-  ].join('|');
-  return version;
-}
-
-/**
  * Генерує XML на вимогу і зберігає в Blob Storage
  * Запускається в фоні через after()
  */

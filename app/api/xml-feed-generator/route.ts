@@ -3,6 +3,7 @@ import { connectToDatabase } from '../lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { Readable } from 'stream';
 import { generateXmlStream } from '../lib/xml-stream-generator';
+import { getCatalogDataVersion } from '../lib/catalog-data-version';
 import { storeXmlFile, hasValidXmlFile, cleanupOldFiles } from '../lib/blob-storage';
 import { buildCacheKey, cleanupUnusedXmlData } from '../lib/xml-export-generator';
 
@@ -109,6 +110,9 @@ export async function GET(req: Request) {
 
     console.log(`[xml-feed-gen] Processing ${configsToProcess.length} configurations`);
 
+    // Єдина версія для перевірки актуальності та метаданих згенерованих файлів
+    const currentDataVersion = await getCatalogDataVersion(db);
+
     const results = [];
     const generationStartTime = Date.now();
 
@@ -138,7 +142,7 @@ export async function GET(req: Request) {
 
         // Перевіряємо, чи існує актуальний файл
         if (!forceRefresh) {
-          const hasValid = await hasValidXmlFile(configIdStr, configName);
+          const hasValid = await hasValidXmlFile(configIdStr, configName, currentDataVersion);
           if (hasValid) {
             console.log(`[xml-feed-gen] Skipping ${configName} - valid file exists`);
             await db.collection('xmlExportJobs').updateOne(
@@ -166,6 +170,7 @@ export async function GET(req: Request) {
         console.log(`[xml-feed-gen] Starting XML generation for ${configName} at ${new Date().toISOString()}`);
         const { stream, metadata } = await generateXmlStream(db, {
           config,
+          dataVersion: currentDataVersion,
           onProgress: async (processed: number, total: number) => {
             console.log(`[xml-feed-gen] Progress for ${configName}: ${processed}/${total} at ${new Date().toISOString()}`);
             // Оновлюємо прогрес в створеному джобі
