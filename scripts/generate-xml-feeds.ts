@@ -10,6 +10,13 @@ import { createWriteStream, promises as fs } from 'fs';
 import { pipeline } from 'stream/promises';
 import { generateXmlStream, collectSourceFields } from '../app/api/lib/xml-stream-generator';
 import { generateFeedChunked, type ChunkedFeedContext } from '../app/api/lib/xml-feed-chunks';
+import {
+  computeUnionSourceFields,
+  createValuesContext,
+  ensureValuesChunks,
+  generateConfigFeedValues,
+  type ValuesRunContext,
+} from '../app/api/lib/xml-feed-values';
 import { ensureConditionAssessmentDictionary } from '../app/api/lib/condition-assessments';
 import { getCatalogDataVersion } from '../app/api/lib/catalog-data-version';
 import { cleanupUnusedXmlData } from '../app/api/lib/xml-export-generator';
@@ -59,7 +66,8 @@ async function generateXmlForConfig(
   config: any,
   forceRefresh: boolean,
   currentDataVersion: string,
-  ctx: ChunkedFeedContext
+  ctx: ChunkedFeedContext,
+  valuesCtx: ValuesRunContext
 ): Promise<{ status: string; configId: string; configName: string; error?: string; url?: string; size?: number; totalItems?: number; reason?: string; staleChunks?: number }> {
   const configId = String(config._id);
   const configName = config.name || 'unnamed';
@@ -86,6 +94,85 @@ async function generateXmlForConfig(
 
   try {
     console.log(`[github-actions] Current data version: ${currentDataVersion.slice(0, 80)}...`);
+
+    // Спроба shared-values генерації: спільні values-чанки + компіляція моноліту.
+    // 'fallback' або помилка → chunked v1 → legacy.
+    try {
+      const values = await generateConfigFeedValues(db, config, valuesCtx, {
+        forceRefresh,
+        dataVersion: currentDataVersion,
+        onProgress: async (done, total, label) => {
+          await db.collection('xmlExportJobs').updateOne(
+            { _id: jobId },
+            {
+              $set: {
+                progress: `Значення ${done}/${total} (${label})`,
+                updatedAt: new Date(),
+              },
+            }
+          );
+        },
+      });
+
+      if (values.status === 'skipped') {
+        await db.collection('xmlExportJobs').updateOne(
+          { _id: jobId },
+          {
+            $set: {
+              status: 'done',
+              progress: 'Пропущено (без змін)',
+              finishedAt: new Date(),
+              updatedAt: new Date(),
+              dataVersion: currentDataVersion,
+              partsCount: values.totalItems,
+              lastDataUpdate: new Date().toISOString(),
+            },
+          }
+        );
+        return {
+          status: 'skipped',
+          configId,
+          configName,
+          totalItems: values.totalItems,
+          reason: 'no_changes',
+        };
+      }
+
+      if (values.status === 'success') {
+        const jobDuration = Date.now() - jobStartTime;
+        await db.collection('xmlExportJobs').updateOne(
+          { _id: jobId },
+          {
+            $set: {
+              status: 'done',
+              progress: 'Завершено',
+              finishedAt: new Date(),
+              updatedAt: new Date(),
+              duration: jobDuration,
+              size: values.size,
+              url: values.url,
+              bytes: values.size,
+              dataVersion: currentDataVersion,
+              partsCount: values.totalItems,
+              lastDataUpdate: new Date().toISOString(),
+            },
+          }
+        );
+        console.log(`[github-actions] Job ${jobId} (values) completed in ${jobDuration}ms, items: ${values.totalItems}`);
+        return {
+          status: 'success',
+          configId,
+          configName,
+          url: values.url,
+          size: values.size,
+          totalItems: values.totalItems,
+        };
+      }
+
+      console.log(`[github-actions] Values mode unavailable for ${configName} (${values.reason}), trying chunked`);
+    } catch (valuesError) {
+      console.error(`[github-actions] Values generation failed for ${configName}, falling back:`, valuesError);
+    }
 
     // Спроба інкрементальної генерації по чанках.
     // Повертає 'fallback', якщо каталог не з колекції parts — тоді йде legacy-шлях.
@@ -464,11 +551,21 @@ async function main() {
       ),
     };
 
+    // Shared-values пайплайн: union полів по ВСІХ конфігах колекції
+    // (values-чанки спільні — новий конфіг не має ламати fieldsHash).
+    const valuesCtx = createValuesContext(await computeUnionSourceFields(db));
+    const valuesReady = await ensureValuesChunks(db, valuesCtx, {
+      forceRefresh: FORCE_REFRESH,
+    });
+    if (!valuesReady.ready) {
+      console.log(`[github-actions] Values chunks unavailable (${valuesReady.reason}), per-config fallback`);
+    }
+
     const results = [];
     const generationStartTime = Date.now();
 
     for (const config of configsToProcess) {
-      const result = await generateXmlForConfig(db, config, FORCE_REFRESH, currentDataVersion, chunkedCtx);
+      const result = await generateXmlForConfig(db, config, FORCE_REFRESH, currentDataVersion, chunkedCtx, valuesCtx);
       results.push(result);
     }
 

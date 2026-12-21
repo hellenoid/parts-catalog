@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import connectDB, { connectToDatabase, invalidateSyncHashes } from '../../lib/mongodb';
+import connectDB from '../../lib/mongodb';
 import Part from '../../models/Part';
 import PartReference from '../../models/PartReference';
 import { enrichPartWithOeNames } from '../../lib/part-reference-enrichment';
@@ -33,7 +33,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const partId = resolvedParams.id;
     const body = await request.json();
     
-    const db = await connectToDatabase();
+    await connectDB();
     
     // Перевіряємо чи існує запчастина
     const existingPart = await Part.findById(partId);
@@ -92,11 +92,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       updateData,
       { new: true, runValidators: true }
     );
-
-    // Інвалідуємо sync-hash — наступна синхронізація перезапише запис з Google Sheets
-    if (updatedPart?.itemNumber) {
-      await invalidateSyncHashes(db, 'parts', 'itemNumber', [updatedPart.itemNumber]);
-    }
     
     // Автоматичне заповнення назв з part-references, якщо manufacturerNumber відповідає partNumber
     if (updatedPart && updatedPart.manufacturerNumber && (!updatedPart.nameUa || !updatedPart.name)) {

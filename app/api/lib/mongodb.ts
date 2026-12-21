@@ -264,25 +264,3 @@ async function connectDB() {
 }
 
 export default connectDB;
-
-/**
- * Видаляє hashes синхронізації для вказаних ключів. Наступний sync
- * побачить відсутність hash і перезапише ці записи даними з Google Sheets —
- * таблиця залишається джерелом істини для редагованих у каталозі товарів.
- */
-export async function invalidateSyncHashes(
-  db: Db,
-  collectionName: string,
-  identifierKey: string,
-  keys: (string | null | undefined)[]
-): Promise<void> {
-  const validKeys = keys.filter((k): k is string => typeof k === 'string' && k.length > 0);
-  if (validKeys.length === 0) return;
-  try {
-    await db.collection(`${collectionName}SyncHashes`).deleteMany({
-      [identifierKey]: { $in: validKeys },
-    });
-  } catch (error) {
-    console.error('[SYNC-HASH] Failed to invalidate hashes:', error);
-  }
-}

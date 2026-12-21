@@ -1,0 +1,818 @@
+/**
+ * Shared-values XML feed pipeline (v2).
+ *
+ * Архітектура "одна таблиця — багато вигодів":
+ *  - ЕТАП 1 (спільний, 1 раз на run): для КОЖНОГО товару один раз обчислюються
+ *    значення всіх sourceFields усіх конфігів (з урахуванням OE-мапи) і
+ *    зберігаються у спільні values-чанки `xml-values/chunk-XX.json`.
+ *    Інкрементальність — diff по `updatedAt` + склад ключів, як у chunked v1.
+ *  - ЕТАП 2 (per config): конфіг лише фільтрує рядки (onlyInStock/skipZeroPrice/
+ *    skipUnpricedOeDuplicates) і компонує значення у свої XML-теги —
+ *    без повторного читання parts і без OE-lookup. Результат — той самий
+ *    моноліт `xml-feeds/{configId}-{name}.xml`, URL незмінний.
+ *
+ * Переваги vs per-config chunks: O(1) спільних чанків на весь каталог
+ * (менше диска), diff рахується один раз, CPU на конфіг — лише templating.
+ */
+
+import { createHash } from 'crypto';
+import { Readable } from 'stream';
+import { del, head, put } from '@vercel/blob';
+import { ObjectId } from 'mongodb';
+import type { Db, Document } from 'mongodb';
+import {
+  buildPartsProjection,
+  collectSourceFields,
+  escapeXml,
+  findOePart,
+  getOeDataVersion,
+  loadOePartsMapStreaming,
+  needsOeData,
+  resolveSourceFieldValues,
+  xmlElement,
+} from './xml-stream-generator';
+import {
+  getPricedOeKeys,
+  isUnpricedOeDuplicate,
+  normalizeOeNumber,
+  type FieldMapping,
+  type XmlExportConfigLike,
+} from './xml-export-generator';
+import { chunkIdFor, type ChunkedGenerateResult } from './xml-feed-chunks';
+import { getFeedBasePath, getXmlFileUrl, storeXmlFile } from './blob-storage';
+
+const VALUES_VERSION = 1;
+const VALUES_CHUNK_COUNT = 40;
+const VALUES_DIR = 'xml-values';
+const CHUNK_FETCH_BATCH = 2000;
+const MONOLITH_CHUNK_BYTES = 64 * 1024;
+
+// ---------- shared types ----------
+
+interface PartsIndexEntry {
+  key: string;
+  price: number;
+  availFree: number;
+}
+
+interface ValuesChunkEntry {
+  bytes: number;
+  count: number;
+  /** Інкрементується при кожному перерендері чанку — конфіги порівнюють ревізії. */
+  rev: number;
+  /** Усі ключі каталогу в чанку (до фільтрів конфігів). */
+  keys: string[];
+}
+
+interface ValuesManifest {
+  version: number;
+  fieldsHash: string;
+  oeVersion: string;
+  watermark: string;
+  revision: number;
+  fields: string[];
+  chunks: Record<string, ValuesChunkEntry>;
+}
+
+/** Запис товару в values-чанку: [key, createdAtMs, price, availFree, mfrNumber, values[]] */
+type ValuesItemTuple = [string, number, number, number, string, unknown[]];
+
+interface ValuesChunkDoc {
+  items: ValuesItemTuple[];
+}
+
+interface ConfigValuesManifest {
+  version: number;
+  configHash: string;
+  pricedOeSignature: string;
+  includedKeys: string[];
+  totalItems: number;
+  /** Ревізії values-чанків, з яких зібрано поточний моноліт. */
+  chunkRevs: Record<string, number>;
+  revision: number;
+}
+
+export interface ValuesRunContext {
+  /** Час початку run — новий watermark. */
+  scanStartedAt: Date;
+  /** Union sourceFields УСІХ конфігів у колекції (не лише поточної вибірки). */
+  unionSourceFields: string[];
+  partsIndexPromise?: Promise<{ entries: PartsIndexEntry[] } | null>;
+  oeLoadPromise?: Promise<Map<string, any>>;
+  valuesCache?: Map<string, ValuesChunkDoc | null>;
+  catalogManifest?: ValuesManifest | null;
+  pricedKeysPromise?: Promise<Set<string>>;
+}
+
+export interface ValuesGenerateResult extends ChunkedGenerateResult {
+  compiledChunks?: number;
+}
+
+// ---------- blob helpers ----------
+
+function sha1(input: string): string {
+  return createHash('sha1').update(input).digest('hex');
+}
+
+function valuesChunkPath(chunkId: string): string {
+  return `${VALUES_DIR}/chunk-${chunkId}.json`;
+}
+
+function valuesManifestPath(): string {
+  return `${VALUES_DIR}/manifest.json`;
+}
+
+function configManifestPath(basePath: string): string {
+  return `${basePath}/values-manifest.json`;
+}
+
+function allChunkIds(): string[] {
+  return Array.from({ length: VALUES_CHUNK_COUNT }, (_, i) =>
+    String(i).padStart(2, '0')
+  );
+}
+
+async function loadJsonBlob<T>(pathname: string): Promise<T | null> {
+  try {
+    const blob = await head(pathname);
+    if (!blob) return null;
+    const res = await fetch(blob.url);
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function saveJsonBlob(pathname: string, value: unknown): Promise<void> {
+  await put(pathname, JSON.stringify(value), {
+    access: 'public',
+    addRandomSuffix: false,
+    cacheControlMaxAge: 0,
+  });
+}
+
+async function putBlob(pathname: string, content: string | Readable): Promise<void> {
+  try {
+    await del(pathname);
+  } catch {
+    // файл може не існувати
+  }
+  await put(pathname, content, {
+    access: 'public',
+    addRandomSuffix: false,
+    cacheControlMaxAge: 0,
+  });
+}
+
+async function deleteBlobQuiet(pathname: string): Promise<void> {
+  try {
+    await del(pathname);
+  } catch {
+    // ігноруємо
+  }
+}
+
+// ---------- shared stage helpers ----------
+
+function keyOf(doc: any): string {
+  return doc.itemNumber != null && doc.itemNumber !== ''
+    ? String(doc.itemNumber)
+    : `~${doc._id}`;
+}
+
+function compareByCreatedAtDesc(a: any, b: any): number {
+  const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+  const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+  if (bTime !== aTime) return bTime - aTime;
+  return String(b._id).localeCompare(String(a._id));
+}
+
+/** Один легкий прохід по parts: ключ + поля фільтрів для дифу та includedKeys. */
+async function buildPartsIndex(db: Db) {
+  const partsCol = db.collection('parts');
+  const sample = await partsCol.findOne({}, { projection: { _id: 1 } });
+  if (!sample) return null;
+
+  const docs = await partsCol
+    .find({}, { projection: { itemNumber: 1, price: 1, availability: 1 } })
+    .toArray();
+
+  const entries: PartsIndexEntry[] = [];
+  for (const doc of docs) {
+    entries.push({
+      key: keyOf(doc),
+      price: typeof doc.price === 'number' ? doc.price : 0,
+      availFree: typeof doc.availability?.free === 'number' ? doc.availability.free : 0,
+    });
+  }
+  return { entries };
+}
+
+function getPartsIndex(ctx: ValuesRunContext, db: Db) {
+  if (!ctx.partsIndexPromise) {
+    ctx.partsIndexPromise = buildPartsIndex(db);
+  }
+  return ctx.partsIndexPromise;
+}
+
+async function getUpdatedKeys(db: Db, watermarkIso: string): Promise<Set<string>> {
+  const docs = await db
+    .collection('parts')
+    .find(
+      { updatedAt: { $gt: new Date(watermarkIso) } },
+      { projection: { itemNumber: 1 } }
+    )
+    .toArray();
+  return new Set(docs.map((d) => keyOf(d)));
+}
+
+function getOeMap(ctx: ValuesRunContext, db: Db): Promise<Map<string, any>> {
+  if (!ctx.oeLoadPromise) {
+    ctx.oeLoadPromise = loadOePartsMapStreaming(db, ctx.unionSourceFields);
+  }
+  return ctx.oeLoadPromise;
+}
+
+function getPricedKeys(ctx: ValuesRunContext, db: Db): Promise<Set<string>> {
+  if (!ctx.pricedKeysPromise) {
+    ctx.pricedKeysPromise = getPricedOeKeys(db, 'parts');
+  }
+  return ctx.pricedKeysPromise;
+}
+
+function fieldsHashFor(fields: string[]): string {
+  return sha1([...fields].sort().join('|'));
+}
+
+// ---------- ЕТАП 1: shared values chunks ----------
+
+async function fetchPartsDocs(
+  db: Db,
+  keys: string[],
+  projection: Document
+): Promise<any[]> {
+  const docs: any[] = [];
+  for (let i = 0; i < keys.length; i += CHUNK_FETCH_BATCH) {
+    const batchKeys = keys.slice(i, i + CHUNK_FETCH_BATCH);
+    const batchItemKeys = batchKeys.filter((k) => !k.startsWith('~'));
+    const batchIdKeys = batchKeys
+      .filter((k) => k.startsWith('~'))
+      .map((k) => {
+        try {
+          return new ObjectId(k.slice(1));
+        } catch {
+          return null;
+        }
+      })
+      .filter((v): v is ObjectId => v !== null);
+
+    const clauses: Document[] = [];
+    if (batchItemKeys.length) clauses.push({ itemNumber: { $in: batchItemKeys } });
+    if (batchIdKeys.length) clauses.push({ _id: { $in: batchIdKeys } });
+    if (!clauses.length) continue;
+
+    const batchDocs = await db
+      .collection('parts')
+      .find(clauses.length === 1 ? clauses[0] : { $or: clauses }, { projection })
+      .toArray();
+    docs.push(...batchDocs);
+  }
+  return docs;
+}
+
+async function renderValuesChunk(
+  db: Db,
+  memberKeys: string[],
+  projection: Document,
+  fields: string[],
+  oePartsMap: Map<string, any> | null
+): Promise<{ doc: ValuesChunkDoc; keys: string[] }> {
+  const docs = await fetchPartsDocs(db, memberKeys, projection);
+  docs.sort(compareByCreatedAtDesc);
+
+  const items: ValuesItemTuple[] = [];
+  const keys: string[] = [];
+
+  for (const part of docs) {
+    const key = keyOf(part);
+    const oePart = findOePart(part, oePartsMap);
+    const values = resolveSourceFieldValues(part, oePart, fields);
+    const valueArray = fields.map((f) => values[f]);
+    const createdMs = part.createdAt ? new Date(part.createdAt).getTime() : 0;
+    items.push([
+      key,
+      createdMs,
+      typeof part.price === 'number' ? part.price : 0,
+      typeof part.availability?.free === 'number' ? part.availability.free : 0,
+      part.manufacturerNumber != null ? String(part.manufacturerNumber) : '',
+      valueArray,
+    ]);
+    keys.push(key);
+  }
+
+  return { doc: { items }, keys };
+}
+
+/**
+ * Гарантує, що shared values-чанки актуальні.
+ * Повертає маніфест або { ready:false }, якщо каталог не з колекції parts.
+ */
+export async function ensureValuesChunks(
+  db: Db,
+  ctx: ValuesRunContext,
+  options: { forceRefresh?: boolean } = {}
+): Promise<{ ready: boolean; manifest?: ValuesManifest; reason?: string }> {
+  const { forceRefresh = false } = options;
+  const fieldsHash = fieldsHashFor(ctx.unionSourceFields);
+  const usesOe = needsOeData(ctx.unionSourceFields);
+
+  const manifest = ctx.catalogManifest !== undefined
+    ? ctx.catalogManifest
+    : await loadJsonBlob<ValuesManifest>(valuesManifestPath());
+  ctx.catalogManifest = manifest && manifest.version === VALUES_VERSION ? manifest : null;
+
+  let fullRegen =
+    forceRefresh ||
+    !ctx.catalogManifest ||
+    ctx.catalogManifest.fieldsHash !== fieldsHash;
+
+  if (ctx.catalogManifest && !fullRegen && usesOe) {
+    const oeVersion = await getOeDataVersion(db);
+    if (ctx.catalogManifest.oeVersion !== oeVersion) {
+      console.log('[values] OE data changed, full values regen');
+      fullRegen = true;
+    }
+  }
+
+  const index = await getPartsIndex(ctx, db);
+  if (!index) {
+    return { ready: false, reason: 'parts collection is empty' };
+  }
+
+  const allKeys = new Set(index.entries.map((e) => e.key));
+  const prevKeys = new Set<string>();
+  if (ctx.catalogManifest) {
+    for (const entry of Object.values(ctx.catalogManifest.chunks)) {
+      for (const k of entry.keys) prevKeys.add(k);
+    }
+  }
+
+  let staleChunkIds: string[];
+  if (fullRegen) {
+    staleChunkIds = allChunkIds();
+  } else {
+    const affected = new Set<string>();
+    for (const key of allKeys) {
+      if (!prevKeys.has(key)) affected.add(key);
+    }
+    for (const key of prevKeys) {
+      if (!allKeys.has(key)) affected.add(key);
+    }
+
+    const updatedKeys = await getUpdatedKeys(db, ctx.catalogManifest!.watermark);
+    let updatedHits = 0;
+    for (const key of updatedKeys) {
+      if (allKeys.has(key) || prevKeys.has(key)) {
+        affected.add(key);
+        updatedHits++;
+      }
+    }
+
+    staleChunkIds = Array.from(
+      new Set(Array.from(affected).map((key) => chunkIdFor(key)))
+    ).sort();
+    console.log(
+      `[values] catalog diff: ${staleChunkIds.length} stale chunks (${affected.size} affected keys, ${updatedHits} updated since watermark)`
+    );
+  }
+
+  // Групуємо ключі по чанках для рендеру
+  const keysByChunk = new Map<string, string[]>();
+  for (const key of allKeys) {
+    const id = chunkIdFor(key);
+    const list = keysByChunk.get(id);
+    if (list) list.push(key);
+    else keysByChunk.set(id, [key]);
+  }
+
+  const newManifest: ValuesManifest = ctx.catalogManifest
+    ? { ...ctx.catalogManifest, chunks: { ...ctx.catalogManifest.chunks } }
+    : {
+        version: VALUES_VERSION,
+        fieldsHash,
+        oeVersion: '',
+        watermark: ctx.scanStartedAt.toISOString(),
+        revision: 0,
+        fields: ctx.unionSourceFields,
+        chunks: {},
+      };
+
+  newManifest.fieldsHash = fieldsHash;
+  newManifest.fields = ctx.unionSourceFields;
+  newManifest.watermark = ctx.scanStartedAt.toISOString();
+  if (usesOe) newManifest.oeVersion = await getOeDataVersion(db);
+
+  if (staleChunkIds.length === 0 && ctx.catalogManifest) {
+    // Зберігаємо оновлений watermark, щоб наступний diff не сканував старе вікно
+    await saveJsonBlob(valuesManifestPath(), newManifest).catch((e) =>
+      console.warn('[values] Failed to persist manifest watermark:', e)
+    );
+    ctx.catalogManifest = newManifest;
+    return { ready: true, manifest: newManifest };
+  }
+
+  const projection = buildPartsProjection(ctx.unionSourceFields);
+  projection.createdAt = 1;
+  projection.itemNumber = 1;
+  projection.catalogNumber = 1;
+
+  const oePartsMap = staleChunkIds.length > 0 && usesOe
+    ? await getOeMap(ctx, db)
+    : null;
+
+  for (const chunkId of staleChunkIds) {
+    const memberKeys = keysByChunk.get(chunkId) || [];
+    const { doc, keys } = await renderValuesChunk(
+      db, memberKeys, projection, ctx.unionSourceFields, oePartsMap
+    );
+
+    await putBlob(valuesChunkPath(chunkId), JSON.stringify(doc));
+
+    const prev = ctx.catalogManifest?.chunks[chunkId];
+    newManifest.chunks[chunkId] = {
+      bytes: Buffer.byteLength(JSON.stringify(doc)),
+      count: keys.length,
+      rev: (prev?.rev ?? 0) + 1,
+      keys,
+    };
+    console.log(`[values] chunk-${chunkId}: ${keys.length} items`);
+  }
+
+  // Видаляємо осиротілі чанки поза маніфестом
+  for (const chunkId of allChunkIds()) {
+    if (!newManifest.chunks[chunkId]) {
+      await deleteBlobQuiet(valuesChunkPath(chunkId));
+    }
+  }
+
+  newManifest.revision = (ctx.catalogManifest?.revision ?? 0) + 1;
+  await saveJsonBlob(valuesManifestPath(), newManifest);
+  ctx.catalogManifest = newManifest;
+
+  console.log(`[values] catalog ready: revision ${newManifest.revision}, ${staleChunkIds.length} chunks rendered`);
+  return { ready: true, manifest: newManifest };
+}
+
+// ---------- per-config compile ----------
+
+function configHashFor(config: XmlExportConfigLike): string {
+  return sha1(
+    JSON.stringify({
+      fieldMappings: config.fieldMappings || [],
+      onlyInStock: Boolean(config.onlyInStock),
+      skipZeroPrice: Boolean(config.skipZeroPrice),
+      skipUnpricedOeDuplicates: Boolean(config.skipUnpricedOeDuplicates),
+      rootElement: config.rootElement || 'catalog',
+      itemElement: config.itemElement || 'item',
+    })
+  );
+}
+
+function pricedOeSignature(keys: Set<string>): string {
+  return sha1(Array.from(keys).sort().join(','));
+}
+
+function includedKeysFor(
+  entries: PartsIndexEntry[],
+  config: XmlExportConfigLike
+): Set<string> {
+  const result = new Set<string>();
+  for (const entry of entries) {
+    if (config.onlyInStock && entry.availFree <= 0) continue;
+    if (config.skipZeroPrice && entry.price <= 0) continue;
+    result.add(entry.key);
+  }
+  return result;
+}
+
+function isEmptyValue(v: unknown): boolean {
+  if (v == null) return true;
+  if (typeof v === 'string') return v.trim() === '';
+  return false;
+}
+
+/** Той самий resolveMappingValue, але читає готові значення замість getValue. */
+function resolveMappingFromValues(
+  mapping: FieldMapping,
+  fieldIndex: Map<string, number>,
+  valueArray: unknown[]
+): unknown {
+  let value: unknown = '';
+
+  const readField = (sourceField: string): unknown => {
+    const idx = fieldIndex.get(sourceField);
+    return idx === undefined ? undefined : valueArray[idx];
+  };
+
+  if (mapping.sourceFields?.length) {
+    const values: unknown[] = [];
+    const seenFields = new Set<string>();
+
+    for (const sourceField of mapping.sourceFields) {
+      if (seenFields.has(sourceField)) continue;
+      seenFields.add(sourceField);
+
+      const v = readField(sourceField);
+      if (!isEmptyValue(v)) values.push(v);
+    }
+    if (values.length > 0) {
+      value =
+        mapping.mergeStrategy === 'concat'
+          ? values.join('')
+          : mapping.mergeStrategy === 'concat-space'
+            ? values.join(' ')
+            : values[0];
+    }
+  } else if (mapping.sourceField) {
+    value = readField(mapping.sourceField);
+  }
+
+  if (mapping.dataType === 'number' && !isEmptyValue(value)) {
+    const numValue = parseFloat(String(value));
+    if (!isNaN(numValue)) value = String(numValue);
+  }
+
+  return value == null ? '' : value;
+}
+
+async function loadValuesChunk(ctx: ValuesRunContext, chunkId: string): Promise<ValuesChunkDoc | null> {
+  if (!ctx.valuesCache) ctx.valuesCache = new Map();
+  if (ctx.valuesCache.has(chunkId)) return ctx.valuesCache.get(chunkId) ?? null;
+  const doc = await loadJsonBlob<ValuesChunkDoc>(valuesChunkPath(chunkId));
+  ctx.valuesCache.set(chunkId, doc);
+  return doc;
+}
+
+function renderItemXml(
+  tuple: ValuesItemTuple,
+  fieldIndex: Map<string, number>,
+  fieldMappings: FieldMapping[],
+  itemElement: string
+): string {
+  const valueArray = tuple[5];
+  let xml = `  <${itemElement}>\n`;
+
+  for (const mapping of fieldMappings) {
+    if (mapping.skipField) continue;
+
+    const value = resolveMappingFromValues(mapping, fieldIndex, valueArray);
+
+    if (mapping.targetField === 'condition' && value) {
+      const lower = String(value).toLowerCase();
+      if (lower.includes('нова') || lower.includes('new')) continue;
+    }
+
+    xml += `    ${xmlElement(mapping.targetField, value)}\n`;
+  }
+
+  xml += `  </${itemElement}>\n`;
+  return xml;
+}
+
+/**
+ * Компілює моноліт конфігу зі shared values-чанків.
+ * Конфіг читає лише свої рядки — без повторного доступу до parts/OE.
+ */
+export async function generateConfigFeedValues(
+  db: Db,
+  config: XmlExportConfigLike & { _id: any; name?: string },
+  ctx: ValuesRunContext,
+  options: {
+    forceRefresh?: boolean;
+    dataVersion?: string;
+    onProgress?: (done: number, total: number, label: string) => void;
+  } = {}
+): Promise<ValuesGenerateResult> {
+  const { forceRefresh = false, dataVersion = '', onProgress } = options;
+  const manifest = ctx.catalogManifest;
+  if (!manifest) {
+    return { status: 'fallback', reason: 'values manifest missing' };
+  }
+
+  const index = await getPartsIndex(ctx, db);
+  if (!index) {
+    return { status: 'fallback', reason: 'parts collection is empty' };
+  }
+
+  const configId = String(config._id);
+  const configName = config.name || 'unnamed';
+  const basePath = getFeedBasePath(configId, configName);
+  const monolithPath = `${basePath}.xml`;
+  const manifestPath = configManifestPath(basePath);
+
+  const fieldMappings = (config.fieldMappings || []) as FieldMapping[];
+  const configHash = configHashFor(config);
+  const rootElement = config.rootElement || 'catalog';
+  const itemElement = config.itemElement || 'item';
+  const usesPricedOe = Boolean(config.skipUnpricedOeDuplicates);
+
+  const includedNow = includedKeysFor(index.entries, config);
+  const includedList = Array.from(includedNow);
+
+  let pricedSignature = '';
+  let pricedOeKeys: Set<string> | null = null;
+  if (usesPricedOe) {
+    pricedOeKeys = await getPricedKeys(ctx, db);
+    pricedSignature = pricedOeSignature(pricedOeKeys);
+  }
+
+  const prevManifest = await loadJsonBlob<ConfigValuesManifest>(manifestPath);
+  const validPrev =
+    prevManifest &&
+    prevManifest.version === VALUES_VERSION &&
+    !forceRefresh;
+
+  if (validPrev) {
+    const sameConfig = prevManifest.configHash === configHash;
+    const samePriced = prevManifest.pricedOeSignature === pricedSignature;
+    const prevIncluded = new Set(prevManifest.includedKeys);
+    const sameIncluded =
+      prevIncluded.size === includedNow.size &&
+      includedList.every((k) => prevIncluded.has(k));
+    const sameChunks = allChunkIds().every(
+      (id) => (manifest.chunks[id]?.rev ?? -1) === (prevManifest!.chunkRevs[id] ?? -2)
+    );
+
+    if (sameConfig && samePriced && sameIncluded && sameChunks) {
+      const existing = await getXmlFileUrl(configId, configName).catch(() => null);
+      if (existing?.url) {
+        console.log(`[values] ${configName}: no changes, skipping (items: ${prevManifest.totalItems})`);
+        return { status: 'skipped', totalItems: prevManifest.totalItems, url: existing.url };
+      }
+    }
+  }
+
+  // Компіляція моноліту зі shared чанків
+  const fieldIndex = new Map<string, number>();
+  manifest.fields.forEach((f, i) => fieldIndex.set(f, i));
+
+  const skipUnpriced = usesPricedOe ? pricedOeKeys : null;
+
+  // Pre-count: точна кількість items для metadata до старту стріму.
+  // Дешево — без побудови XML, лише фільтри.
+  let expectedTotal = 0;
+  for (const chunkId of allChunkIds()) {
+    const chunkDoc = await loadValuesChunk(ctx, chunkId);
+    if (!chunkDoc) continue;
+    for (const tuple of chunkDoc.items) {
+      if (!includedNow.has(tuple[0])) continue;
+      if (skipUnpriced && isUnpricedOeDuplicate(
+        { price: tuple[2], manufacturerNumber: tuple[4] },
+        skipUnpriced
+      )) continue;
+      expectedTotal++;
+    }
+  }
+
+  const stream = new Readable({
+    read() {
+      // заповнюється генератором нижче
+    },
+  });
+
+  let rendered = 0;
+  let totalRendered = 0;
+
+  (async () => {
+    try {
+      stream.push('<?xml version="1.0" encoding="UTF-8"?>\n');
+      stream.push(`<${rootElement}>\n`);
+
+      let buffer = '';
+      const flush = () => {
+        if (buffer.length >= MONOLITH_CHUNK_BYTES) {
+          stream.push(buffer);
+          buffer = '';
+        }
+      };
+
+      for (const chunkId of allChunkIds()) {
+        const chunkDoc = await loadValuesChunk(ctx, chunkId);
+        if (!chunkDoc) {
+          throw new Error(`Missing values chunk: chunk-${chunkId}.json`);
+        }
+
+        for (const tuple of chunkDoc.items) {
+          const key = tuple[0];
+          if (!includedNow.has(key)) continue;
+
+          // skipUnpricedOeDuplicates: товар без ціни, чий OE вже є з ціною
+          if (skipUnpriced) {
+            const pseudoPart = { price: tuple[2], manufacturerNumber: tuple[4] };
+            if (isUnpricedOeDuplicate(pseudoPart, skipUnpriced)) continue;
+          }
+
+          buffer += renderItemXml(tuple, fieldIndex, fieldMappings, itemElement);
+          totalRendered++;
+          rendered++;
+          flush();
+
+          if (rendered % 5000 === 0) {
+            onProgress?.(rendered, expectedTotal, `chunk-${chunkId}`);
+          }
+        }
+      }
+
+      if (buffer) stream.push(buffer);
+      stream.push(`</${rootElement}>\n`);
+      stream.push(null);
+      console.log(`[values] ${configName}: compiled ${totalRendered} items`);
+    } catch (error) {
+      stream.destroy(error as Error);
+    }
+  })();
+
+  let stored;
+  try {
+    stored = await storeXmlFile(configId, configName, stream, {
+      dataVersion,
+      totalItems: expectedTotal,
+      onlyInStock: config.onlyInStock || false,
+      skipZeroPrice: config.skipZeroPrice || false,
+      skipUnpricedOeDuplicates: config.skipUnpricedOeDuplicates || false,
+    });
+  } catch (error) {
+    console.error(`[values] Failed to store monolith for ${configName}:`, error);
+    return { status: 'fallback', reason: `blob store failed: ${error instanceof Error ? error.message : 'unknown'}` };
+  }
+
+  // Одноразова чисткаlegacy per-config чанків v1 — values-архітектура
+  // їх більше не використовує, а вони займають ~16МБ на конфіг.
+  try {
+    const legacyManifest = `${basePath}/manifest.json`;
+    if (await head(legacyManifest)) {
+      for (const id of allChunkIds()) {
+        await deleteBlobQuiet(`${basePath}/chunk-${id}.xml`);
+      }
+      await deleteBlobQuiet(legacyManifest);
+      console.log(`[values] Cleaned up legacy chunks for ${configName}`);
+    }
+  } catch {
+    // чистка не критична — ігноруємо
+  }
+
+  const chunkRevs: Record<string, number> = {};
+  for (const id of allChunkIds()) {
+    chunkRevs[id] = manifest.chunks[id]?.rev ?? 0;
+  }
+
+  const newConfigManifest: ConfigValuesManifest = {
+    version: VALUES_VERSION,
+    configHash,
+    pricedOeSignature: pricedSignature,
+    includedKeys: includedList,
+    totalItems: totalRendered,
+    chunkRevs,
+    revision: (prevManifest?.revision ?? 0) + 1,
+  };
+  await saveJsonBlob(manifestPath, newConfigManifest).catch((e) =>
+    console.warn(`[values] Failed to save config manifest for ${configName}:`, e)
+  );
+
+  return {
+    status: 'success',
+    totalItems: totalRendered,
+    size: stored.size,
+    url: stored.url,
+    compiledChunks: allChunkIds().filter((id) => (manifest.chunks[id]?.rev ?? 0) > 0).length,
+  };
+}
+
+// ---------- orchestrator helpers ----------
+
+/**
+ * Union sourceFields по ВСІХ конфігах колекції — потрібно, бо values-чанки
+ * спільні, а fieldsHash маніфесту має покривати потенційні конфіги.
+ */
+export async function computeUnionSourceFields(db: Db): Promise<string[]> {
+  const configs = await db
+    .collection('xmlExportConfigs')
+    .find({}, { projection: { fieldMappings: 1 } })
+    .toArray();
+  return Array.from(
+    new Set(
+      configs.flatMap((c: any) => collectSourceFields(c.fieldMappings || []))
+    )
+  );
+}
+
+export function createValuesContext(unionSourceFields: string[]): ValuesRunContext {
+  return {
+    scanStartedAt: new Date(),
+    // Канонічний порядок полів — tuples у чанках індексуються позиційно,
+    // тому порядок має бути детермінованим між запусками.
+    unionSourceFields: [...unionSourceFields].sort(),
+    valuesCache: new Map(),
+  };
+}

@@ -1308,20 +1308,12 @@ function XmlExportConfigPage() {
     showNotification('Посилання скопійовано', 'success');
   };
 
-  const handleOpenLinkXml = async (exportUrl: string) => {
-    if (!exportUrl) {
-      showNotification('URL посилання відсутній', 'error');
-      return;
-    }
-    window.open(exportUrl, '_blank');
-  };
-
   const handleDownloadXmlByUrl = async (exportUrl: string, linkName?: string) => {
     try {
       const response = await fetch(exportUrl);
       if (response.status === 503) {
         showNotification(
-          "XML ще не готовий. Зачекайте завершення генерації або натисніть «Оновити XML (увесь каталог)».",
+          "XML ще не готовий. Зачекайте завершення генерації або натисніть «Оновити XML цього фіда».",
           'info'
         );
         return;
@@ -1523,7 +1515,7 @@ function XmlExportConfigPage() {
                       {isMobile ? (
                         <Grid container spacing={0.5} justifyContent="flex-end">
                           <Grid item>
-                            <Tooltip title="Оновити XML (увесь каталог)">
+                            <Tooltip title="Оновити XML цього фіда">
                               <span>
                                 <IconButton
                                   onClick={() => handleRefreshXml(config._id!)}
@@ -1607,7 +1599,7 @@ function XmlExportConfigPage() {
                         </Grid>
                       ) : (
                         <>
-                          <Tooltip title="Оновити XML (увесь каталог)">
+                          <Tooltip title="Оновити XML цього фіда">
                             <span>
                               <IconButton
                                 onClick={() => handleRefreshXml(config._id!)}
@@ -2181,7 +2173,7 @@ function XmlExportConfigPage() {
               </Typography>
               <Typography variant={isMobile ? 'caption' : 'body2'} color="text.secondary" component="div">
                 1. Створіть посилання нижче і скопіюйте повний URL.<br />
-                2. <strong>Важливо:</strong> спочатку натисніть «Оновити XML (увесь каталог)» на плитці конфігурації для генерації повного фіду.<br />
+                2. <strong>Важливо:</strong> спочатку натисніть «Оновити XML цього фіда» на плитці конфігурації для генерації повного фіду.<br />
                 3. Вставте URL в налаштуваннях маркетплейсу як «посилання на прайс / XML / автооновлення».<br />
                 4. Маркетплейс сам періодично звертатиметься до цього URL і отримуватиме актуальний каталог.<br />
                 5. Після синхронізації товарів фід оновлюється автоматично у фоні.<br />
@@ -2253,7 +2245,10 @@ function XmlExportConfigPage() {
                             <Tooltip title="Відкрити XML фід">
                               <IconButton
                                 size="small"
-                                onClick={() => handleOpenLinkXml(url)}
+                                component="a"
+                                href={url || undefined}
+                                target="_blank"
+                                rel="noopener noreferrer"
                                 disabled={!url}
                               >
                                 <OpenInNewIcon fontSize="small" />
@@ -2350,7 +2345,10 @@ function XmlExportConfigPage() {
                               <Tooltip title="Відкрити XML фід">
                                 <IconButton
                                   size="small"
-                                  onClick={() => handleOpenLinkXml(url)}
+                                  component="a"
+                                  href={url || undefined}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
                                   disabled={!url}
                                 >
                                   <OpenInNewIcon fontSize="small" />

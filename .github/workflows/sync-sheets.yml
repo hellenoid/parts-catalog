@@ -2,12 +2,6 @@ name: Sync Google Sheets to MongoDB
 
 on:
   workflow_dispatch:
-    inputs:
-      backfill:
-        description: 'Backfill sync hashes only (no parts writes)'
-        required: false
-        default: false
-        type: boolean
   # Автоматичну синхронізацію вимкнено — запуск лише вручну через workflow_dispatch.
   # schedule:
   #   - cron: '0 6-10,18-23 * * *'
@@ -60,5 +54,4 @@ jobs:
           SHEETS_URL_CARS: ${{ secrets.SHEETS_URL_CARS }}
           SHEETS_URL_UARU: ${{ secrets.SHEETS_URL_UARU }}
           SCHEDULED_SYNC: ${{ steps.timecheck.outputs.scheduled }}
-          HASH_BACKFILL: ${{ github.event.inputs.backfill }}
         run: npx ts-node scripts/sync-from-sheets.ts

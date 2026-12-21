@@ -8,6 +8,12 @@ import { createWriteStream, promises as fs } from 'fs';
 import { pipeline } from 'stream/promises';
 import { generateXmlStream, collectSourceFields } from '../../../lib/xml-stream-generator';
 import { generateFeedChunked, type ChunkedFeedContext } from '../../../lib/xml-feed-chunks';
+import {
+  computeUnionSourceFields,
+  createValuesContext,
+  ensureValuesChunks,
+  generateConfigFeedValues,
+} from '../../../lib/xml-feed-values';
 import { ensureConditionAssessmentDictionary } from '../../../lib/condition-assessments';
 import { getCatalogDataVersion } from '../../../lib/catalog-data-version';
 import { storeXmlFile } from '../../../lib/blob-storage';
@@ -207,12 +213,86 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
       }
     );
 
+    // Спроба shared-values генерації: спільні values-чанки + компіляція моноліту.
+    // 'fallback' або помилка → chunked v1 → legacy-шлях нижче.
+    let valuesHandled = false;
+    let currentDataVersion = '';
+    try {
+      await ensureConditionAssessmentDictionary(db);
+      currentDataVersion = await getCatalogDataVersion(db);
+      const valuesCtx = createValuesContext(await computeUnionSourceFields(db));
+      const valuesReady = await ensureValuesChunks(db, valuesCtx);
+      if (valuesReady.ready) {
+        const values = await generateConfigFeedValues(db, config, valuesCtx, {
+          forceRefresh: false,
+          dataVersion: currentDataVersion,
+          onProgress: async (done, total, label) => {
+            await db.collection('xmlExportJobs').updateOne(
+              { _id: jobId, status: 'running' },
+              {
+                $set: {
+                  progress: `Значення ${done}/${total} (${label})`,
+                  updatedAt: new Date(),
+                },
+              }
+            );
+          },
+        });
+
+        if (values.status === 'skipped') {
+          await db.collection('xmlExportJobs').updateOne(
+            { _id: jobId, status: 'running' },
+            {
+              $set: {
+                status: 'done' as JobStatus,
+                finishedAt: new Date(),
+                updatedAt: new Date(),
+                progress: null,
+                partsCount: values.totalItems,
+                dataVersion: currentDataVersion,
+                lastDataUpdate: new Date().toISOString(),
+                error: null,
+              },
+            }
+          );
+          console.log(`[xml-refresh] done job=${jobKey} (values skipped, no changes)`);
+          valuesHandled = true;
+        } else if (values.status === 'success') {
+          await db.collection('xmlExportJobs').updateOne(
+            { _id: jobId, status: 'running' },
+            {
+              $set: {
+                status: 'done' as JobStatus,
+                finishedAt: new Date(),
+                updatedAt: new Date(),
+                progress: null,
+                bytes: values.size,
+                partsCount: values.totalItems,
+                dataVersion: currentDataVersion,
+                lastDataUpdate: new Date().toISOString(),
+                error: null,
+              },
+            }
+          );
+          console.log(`[xml-refresh] done job=${jobKey} (values compiled)`);
+          valuesHandled = true;
+        } else {
+          console.log(`[xml-refresh] Values unavailable (${values.reason}), trying chunked`);
+        }
+      }
+    } catch (valuesError) {
+      console.error(`[xml-refresh] Values generation failed, falling back:`, valuesError);
+    }
+
+    if (valuesHandled) return;
+
     // Спроба інкрементальної генерації по чанках (швидко при малих змінах).
     // 'fallback' або помилка → legacy-шлях нижче.
     let chunkedHandled = false;
     try {
       await ensureConditionAssessmentDictionary(db);
-      const chunkedDataVersion = await getCatalogDataVersion(db);
+      if (!currentDataVersion) currentDataVersion = await getCatalogDataVersion(db);
+      const chunkedDataVersion = currentDataVersion;
       const chunkedCtx: ChunkedFeedContext = {
         scanStartedAt: new Date(),
         sourceFieldsUnion: collectSourceFields(config.fieldMappings || []),

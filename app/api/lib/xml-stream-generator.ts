@@ -440,7 +440,7 @@ function normalizeNumber(num: string): string {
 
 const XML_SPECIAL = /[&<>"']/;
 
-function escapeXml(unsafe: unknown): string {
+export function escapeXml(unsafe: unknown): string {
   if (unsafe === null || unsafe === undefined) return '';
   const str = typeof unsafe === 'string' ? unsafe : String(unsafe);
   if (!XML_SPECIAL.test(str)) return str;
@@ -452,7 +452,7 @@ function escapeXml(unsafe: unknown): string {
     .replace(/'/g, '&apos;');
 }
 
-function xmlElement(tag: string, content: unknown): string {
+export function xmlElement(tag: string, content: unknown): string {
   return `<${tag}>${escapeXml(content)}</${tag}>`;
 }
 
@@ -582,32 +582,53 @@ function resolveMappingValue(
   return value == null ? '' : value;
 }
 
+/** Знаходить OE-запис для товару за manufacturerNumber/partNumber/catalogNumber. */
+export function findOePart(part: any, oePartsMap: Map<string, any> | null): any {
+  if (!oePartsMap || oePartsMap.size === 0) return null;
+  const manufacturerNumber = part.manufacturerNumber || '';
+  const partNumber = part.partNumber || '';
+  const catalogNumber = part.catalogNumber || '';
+
+  const numbersToTry = [
+    manufacturerNumber,
+    partNumber,
+    catalogNumber,
+    normalizeNumber(manufacturerNumber),
+    normalizeNumber(partNumber),
+    normalizeNumber(catalogNumber),
+  ].filter(Boolean);
+
+  for (const num of numbersToTry) {
+    const oePart = oePartsMap.get(num);
+    if (oePart) return oePart;
+  }
+  return null;
+}
+
+/**
+ * Резолвить значення для списку sourceFields одного товару.
+ * Використовується shared-values шаром: обчислюється один раз на товар,
+ * а конфіги лише компонують ці значення у свої XML-теги.
+ */
+export function resolveSourceFieldValues(
+  part: any,
+  oePart: any,
+  sourceFields: string[]
+): Record<string, unknown> {
+  const values: Record<string, unknown> = {};
+  for (const field of sourceFields) {
+    values[field] = getValue(field, part, oePart);
+  }
+  return values;
+}
+
 export function renderPartXml(
   part: any,
   oePartsMap: Map<string, any> | null,
   fieldMappings: FieldMapping[],
   itemElement: string
 ): string {
-  const manufacturerNumber = part.manufacturerNumber || '';
-  const partNumber = part.partNumber || '';
-  const catalogNumber = part.catalogNumber || '';
-
-  let oePart: any = null;
-  if (oePartsMap && oePartsMap.size > 0) {
-    const numbersToTry = [
-      manufacturerNumber,
-      partNumber,
-      catalogNumber,
-      normalizeNumber(manufacturerNumber),
-      normalizeNumber(partNumber),
-      normalizeNumber(catalogNumber),
-    ].filter(Boolean);
-
-    for (const num of numbersToTry) {
-      oePart = oePartsMap.get(num);
-      if (oePart) break;
-    }
-  }
+  const oePart = findOePart(part, oePartsMap);
 
   let xml = `  <${itemElement}>\n`;
 

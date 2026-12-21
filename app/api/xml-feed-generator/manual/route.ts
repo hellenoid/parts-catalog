@@ -7,6 +7,13 @@ import { createWriteStream, promises as fs } from 'fs';
 import { pipeline } from 'stream/promises';
 import { generateXmlStream, collectSourceFields } from '../../lib/xml-stream-generator';
 import { generateFeedChunked, type ChunkedFeedContext } from '../../lib/xml-feed-chunks';
+import {
+  computeUnionSourceFields,
+  createValuesContext,
+  ensureValuesChunks,
+  generateConfigFeedValues,
+  type ValuesRunContext,
+} from '../../lib/xml-feed-values';
 import { ensureConditionAssessmentDictionary } from '../../lib/condition-assessments';
 import { getCatalogDataVersion } from '../../lib/catalog-data-version';
 import { storeXmlFile, cleanupOldFiles } from '../../lib/blob-storage';
@@ -297,6 +304,7 @@ async function runGenerationInBackground(
 
   // Спільний контекст інкрементальної генерації + версія даних (один раз на run)
   let chunkedCtx: ChunkedFeedContext | null = null;
+  let valuesCtx: ValuesRunContext | null = null;
   let currentDataVersion = '';
   try {
     await ensureConditionAssessmentDictionary(db);
@@ -311,8 +319,15 @@ async function runGenerationInBackground(
         )
       ),
     };
+    // Shared-values пайплайн: union по всіх конфігах колекції
+    valuesCtx = createValuesContext(await computeUnionSourceFields(db));
+    const valuesReady = await ensureValuesChunks(db, valuesCtx);
+    if (!valuesReady.ready) {
+      console.log(`[xml-feed-gen-manual-bg] Values chunks unavailable (${valuesReady.reason})`);
+      valuesCtx = null;
+    }
   } catch (error) {
-    console.warn('[xml-feed-gen-manual-bg] Chunked context init failed, will use legacy path:', error);
+    console.warn('[xml-feed-gen-manual-bg] Incremental context init failed, will use legacy path:', error);
   }
 
   for (let i = 0; i < configsToProcess.length; i++) {
@@ -347,6 +362,85 @@ async function runGenerationInBackground(
           },
         }
       );
+
+      // Спроба shared-values генерації (спільні чанки + компіляція моноліту).
+      if (valuesCtx) {
+        try {
+          const values = await generateConfigFeedValues(db, config, valuesCtx, {
+            forceRefresh,
+            dataVersion: currentDataVersion,
+            onProgress: async (done, total, label) => {
+              await db.collection('xmlExportJobs').updateOne(
+                { _id: jobId },
+                {
+                  $set: {
+                    progress: `Значення ${done}/${total} (${label})`,
+                    updatedAt: new Date(),
+                  },
+                }
+              );
+            },
+          });
+
+          if (values.status === 'skipped') {
+            await db.collection('xmlExportJobs').updateOne(
+              { _id: jobId },
+              {
+                $set: {
+                  status: 'done' as JobStatus,
+                  finishedAt: new Date(),
+                  updatedAt: new Date(),
+                  progress: null,
+                  partsCount: values.totalItems,
+                  dataVersion: currentDataVersion,
+                  lastDataUpdate: new Date().toISOString(),
+                  error: null,
+                },
+              }
+            );
+            results.push({
+              configId: configIdStr,
+              configName,
+              status: 'skipped',
+              reason: 'no_changes',
+              totalItems: values.totalItems,
+            });
+            continue;
+          }
+
+          if (values.status === 'success') {
+            await db.collection('xmlExportJobs').updateOne(
+              { _id: jobId },
+              {
+                $set: {
+                  status: 'done' as JobStatus,
+                  finishedAt: new Date(),
+                  updatedAt: new Date(),
+                  progress: null,
+                  bytes: values.size,
+                  dataVersion: currentDataVersion,
+                  partsCount: values.totalItems,
+                  lastDataUpdate: new Date().toISOString(),
+                  error: null,
+                },
+              }
+            );
+            results.push({
+              configId: configIdStr,
+              configName,
+              status: 'success',
+              size: values.size,
+              totalItems: values.totalItems,
+              url: values.url,
+            });
+            continue;
+          }
+
+          console.log(`[xml-feed-gen-manual-bg] Values unavailable for ${configName} (${values.reason}), trying chunked`);
+        } catch (valuesError) {
+          console.error(`[xml-feed-gen-manual-bg] Values generation failed for ${configName}, falling back:`, valuesError);
+        }
+      }
 
       // Спроба інкрементальної генерації по чанках (швидко при малих змінах).
       // 'fallback' або помилка → legacy-шлях нижче.
