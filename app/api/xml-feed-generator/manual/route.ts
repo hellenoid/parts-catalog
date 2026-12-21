@@ -5,7 +5,10 @@ import { ObjectId } from 'mongodb';
 import { Readable } from 'stream';
 import { createWriteStream, promises as fs } from 'fs';
 import { pipeline } from 'stream/promises';
-import { generateXmlStream } from '../../lib/xml-stream-generator';
+import { generateXmlStream, collectSourceFields } from '../../lib/xml-stream-generator';
+import { generateFeedChunked, type ChunkedFeedContext } from '../../lib/xml-feed-chunks';
+import { ensureConditionAssessmentDictionary } from '../../lib/condition-assessments';
+import { getCatalogDataVersion } from '../../lib/catalog-data-version';
 import { storeXmlFile, cleanupOldFiles } from '../../lib/blob-storage';
 import { buildCacheKey, cleanupUnusedXmlData } from '../../lib/xml-export-generator';
 
@@ -292,6 +295,26 @@ async function runGenerationInBackground(
 ) {
   const results = [];
 
+  // Спільний контекст інкрементальної генерації + версія даних (один раз на run)
+  let chunkedCtx: ChunkedFeedContext | null = null;
+  let currentDataVersion = '';
+  try {
+    await ensureConditionAssessmentDictionary(db);
+    currentDataVersion = await getCatalogDataVersion(db);
+    chunkedCtx = {
+      scanStartedAt: new Date(),
+      sourceFieldsUnion: Array.from(
+        new Set(
+          configsToProcess.flatMap((config: any) =>
+            collectSourceFields(config.fieldMappings || [])
+          )
+        )
+      ),
+    };
+  } catch (error) {
+    console.warn('[xml-feed-gen-manual-bg] Chunked context init failed, will use legacy path:', error);
+  }
+
   for (let i = 0; i < configsToProcess.length; i++) {
     const config = configsToProcess[i];
     const jobId = jobIds[i];
@@ -324,6 +347,88 @@ async function runGenerationInBackground(
           },
         }
       );
+
+      // Спроба інкрементальної генерації по чанках (швидко при малих змінах).
+      // 'fallback' або помилка → legacy-шлях нижче.
+      if (chunkedCtx) {
+        try {
+          const chunked = await generateFeedChunked(db, config, {
+            forceRefresh,
+            dataVersion: currentDataVersion,
+            ctx: chunkedCtx,
+            onChunkProgress: async (done, total, label) => {
+              await db.collection('xmlExportJobs').updateOne(
+                { _id: jobId },
+                {
+                  $set: {
+                    progress: `Чанк ${done}/${total} (${label})`,
+                    updatedAt: new Date(),
+                  },
+                }
+              );
+            },
+          });
+
+          if (chunked.status === 'skipped') {
+            await db.collection('xmlExportJobs').updateOne(
+              { _id: jobId },
+              {
+                $set: {
+                  status: 'done' as JobStatus,
+                  finishedAt: new Date(),
+                  updatedAt: new Date(),
+                  progress: null,
+                  partsCount: chunked.totalItems,
+                  dataVersion: currentDataVersion,
+                  lastDataUpdate: new Date().toISOString(),
+                  error: null,
+                },
+              }
+            );
+            results.push({
+              configId: configIdStr,
+              configName,
+              status: 'skipped',
+              reason: 'no_changes',
+              totalItems: chunked.totalItems,
+            });
+            continue;
+          }
+
+          if (chunked.status === 'success') {
+            await db.collection('xmlExportJobs').updateOne(
+              { _id: jobId },
+              {
+                $set: {
+                  status: 'done' as JobStatus,
+                  finishedAt: new Date(),
+                  updatedAt: new Date(),
+                  progress: null,
+                  bytes: chunked.size,
+                  dataVersion: currentDataVersion,
+                  partsCount: chunked.totalItems,
+                  staleChunks: chunked.staleChunks,
+                  lastDataUpdate: new Date().toISOString(),
+                  error: null,
+                },
+              }
+            );
+            results.push({
+              configId: configIdStr,
+              configName,
+              status: 'success',
+              size: chunked.size,
+              totalItems: chunked.totalItems,
+              url: chunked.url,
+            });
+            continue;
+          }
+
+          console.log(`[xml-feed-gen-manual-bg] Chunked unavailable for ${configName} (${chunked.reason}), using legacy path`);
+        } catch (chunkedError) {
+          console.error(`[xml-feed-gen-manual-bg] Chunked generation failed for ${configName}, falling back:`, chunkedError);
+        }
+      }
 
       // Генеруємо XML stream з AbortSignal
       const { stream, metadata } = await generateXmlStream(db, {

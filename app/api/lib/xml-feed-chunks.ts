@@ -55,6 +55,10 @@ export interface FeedManifest {
   compiledRevision: number;
   totalItems: number;
   chunks: Record<string, FeedChunkEntry>;
+  // Усі itemNumber, що проходять mongo-фільтри конфіга (до skipUnpricedOeDuplicates).
+  // Використовується для diff — інакше відфільтровані дублікати виглядають
+  // як "added" на кожному run і чанки перерендерюються без потреби.
+  includedKeys?: string[];
 }
 
 interface PartsIndexEntry {
@@ -435,12 +439,12 @@ export async function generateFeedChunked(
   }
 
   const includedNow = includedKeysFor(partsIndex.entries, config);
-  const prevIncluded = new Set<string>();
-  if (manifest) {
-    for (const entry of Object.values(manifest.chunks)) {
-      for (const key of entry.itemNumbers) prevIncluded.add(key);
-    }
-  }
+  // Базис для diff — includedKeys з маніфесту (до skipUnpricedOe),
+  // а для старих маніфестів без нього — об'єднання відрендерених ключів.
+  const prevIncluded = new Set<string>(
+    manifest?.includedKeys ??
+      Object.values(manifest?.chunks ?? {}).flatMap((entry) => entry.itemNumbers)
+  );
 
   let staleChunkIds: string[];
   let chunksChanged = fullRegen;
@@ -459,14 +463,21 @@ export async function generateFeedChunked(
 
     const updatedKeys = await getUpdatedKeys(db, manifest!.watermark);
     const affected = new Set<string>([...added, ...removed]);
+    let updatedHits = 0;
     for (const key of updatedKeys) {
-      if (includedNow.has(key) || prevIncluded.has(key)) affected.add(key);
+      if (includedNow.has(key) || prevIncluded.has(key)) {
+        affected.add(key);
+        updatedHits++;
+      }
     }
 
     staleChunkIds = Array.from(
       new Set(Array.from(affected).map((key) => chunkIdFor(key)))
     ).sort();
     chunksChanged = staleChunkIds.length > 0;
+    console.log(
+      `[chunks] ${configName} diff: +${added.size} added, -${removed.size} removed, ~${updatedHits} updated (of ${updatedKeys.size} since watermark) -> ${staleChunkIds.length} stale chunks`
+    );
   }
 
   const monolithExists = await blobExists(monolithPath);
@@ -514,6 +525,7 @@ export async function generateFeedChunked(
   if (usesOe) newManifest.oeVersion = await getOeDataVersion(db);
   if (usesPricedOe) newManifest.pricedOeSignature = pricedOeSignature(pricedOeKeys!);
   newManifest.watermark = ctx.scanStartedAt.toISOString();
+  newManifest.includedKeys = Array.from(includedNow);
 
   // Рендеримо stale-чанки
   let renderedChunks = 0;

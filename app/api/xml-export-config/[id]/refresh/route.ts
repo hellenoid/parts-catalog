@@ -6,7 +6,10 @@ import { ObjectId } from 'mongodb';
 import { Readable } from 'stream';
 import { createWriteStream, promises as fs } from 'fs';
 import { pipeline } from 'stream/promises';
-import { generateXmlStream } from '../../../lib/xml-stream-generator';
+import { generateXmlStream, collectSourceFields } from '../../../lib/xml-stream-generator';
+import { generateFeedChunked, type ChunkedFeedContext } from '../../../lib/xml-feed-chunks';
+import { ensureConditionAssessmentDictionary } from '../../../lib/condition-assessments';
+import { getCatalogDataVersion } from '../../../lib/catalog-data-version';
 import { storeXmlFile } from '../../../lib/blob-storage';
 import {
   XmlExportAbortedError,
@@ -203,6 +206,81 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
         },
       }
     );
+
+    // Спроба інкрементальної генерації по чанках (швидко при малих змінах).
+    // 'fallback' або помилка → legacy-шлях нижче.
+    let chunkedHandled = false;
+    try {
+      await ensureConditionAssessmentDictionary(db);
+      const chunkedDataVersion = await getCatalogDataVersion(db);
+      const chunkedCtx: ChunkedFeedContext = {
+        scanStartedAt: new Date(),
+        sourceFieldsUnion: collectSourceFields(config.fieldMappings || []),
+      };
+
+      const chunked = await generateFeedChunked(db, config, {
+        forceRefresh: false,
+        dataVersion: chunkedDataVersion,
+        ctx: chunkedCtx,
+        onChunkProgress: async (done, total, label) => {
+          await db.collection('xmlExportJobs').updateOne(
+            { _id: jobId, status: 'running' },
+            {
+              $set: {
+                progress: `Чанк ${done}/${total} (${label})`,
+                updatedAt: new Date(),
+              },
+            }
+          );
+        },
+      });
+
+      if (chunked.status === 'skipped') {
+        await db.collection('xmlExportJobs').updateOne(
+          { _id: jobId, status: 'running' },
+          {
+            $set: {
+              status: 'done' as JobStatus,
+              finishedAt: new Date(),
+              updatedAt: new Date(),
+              progress: null,
+              partsCount: chunked.totalItems,
+              dataVersion: chunkedDataVersion,
+              lastDataUpdate: new Date().toISOString(),
+              error: null,
+            },
+          }
+        );
+        console.log(`[xml-refresh] done job=${jobKey} (chunked skipped, no changes)`);
+        chunkedHandled = true;
+      } else if (chunked.status === 'success') {
+        await db.collection('xmlExportJobs').updateOne(
+          { _id: jobId, status: 'running' },
+          {
+            $set: {
+              status: 'done' as JobStatus,
+              finishedAt: new Date(),
+              updatedAt: new Date(),
+              progress: null,
+              bytes: chunked.size,
+              dataVersion: chunkedDataVersion,
+              partsCount: chunked.totalItems,
+              staleChunks: chunked.staleChunks,
+              lastDataUpdate: new Date().toISOString(),
+              error: null,
+            },
+          }
+        );
+        console.log(`[xml-refresh] done job=${jobKey} (chunked, stale=${chunked.staleChunks})`);
+        chunkedHandled = true;
+      } else {
+        console.log(`[xml-refresh] Chunked unavailable (${chunked.reason}), using legacy path`);
+      }
+    } catch (chunkedError) {
+      console.error(`[xml-refresh] Chunked generation failed, falling back to legacy:`, chunkedError);
+    }
+
+    if (chunkedHandled) return;
 
     // Використовуємо streaming генератор для генерації XML з нуля з актуальних даних БД
     const { stream, metadata } = await generateXmlStream(db, {
