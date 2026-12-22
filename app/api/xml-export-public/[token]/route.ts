@@ -12,10 +12,71 @@ import {
 import { acquireFeedLock, releaseFeedLock, renewFeedLock } from '../../lib/xml-feed-lock';
 import { getFeedState } from '../../lib/xml-feed-state';
 
+const DISPATCH_COLLECTION = 'xmlFeedDispatches';
+// Мінімальний інтервал між dispatch-запитами на один конфіг: бот може
+// вдаряти у публічний URL часто — не можна спамити GitHub Actions.
+const DISPATCH_MIN_INTERVAL_MS = 20 * 60 * 1000;
+
+/**
+ * Делегує перегенерацію GitHub Actions замість локальної генерації на Vercel.
+ * Vercel-функція вмирає по maxDuration=300s посеред values-рендеру, залишаючи
+ * зомбі-lock, який блокує GH-run. GH не має ліміту часу — там values-шар
+ * добудовується за один прохід.
+ *
+ * Повертає true, якщо регенерацію запитано (або запит нещодавно надсилався) —
+ * локальну генерацію запускати не треба. False — fallback на локальний run.
+ */
+async function tryDispatchGitHubActions(db: any, configId: string): Promise<boolean> {
+  const githubToken = process.env.GITHUB_TOKEN;
+  if (!githubToken) return false;
+
+  const now = new Date();
+  const coll = db.collection(DISPATCH_COLLECTION);
+  const existing = await coll.findOne({ key: configId }).catch(() => null);
+  if (
+    existing?.lastDispatchAt &&
+    now.getTime() - new Date(existing.lastDispatchAt).getTime() < DISPATCH_MIN_INTERVAL_MS
+  ) {
+    return true; // вже запросували нещодавно — GH або ще працює, або щойно впав
+  }
+  await coll
+    .updateOne({ key: configId }, { $set: { key: configId, lastDispatchAt: now } }, { upsert: true })
+    .catch(() => {});
+
+  const githubRepo = process.env.GITHUB_REPO || 'hellenoid/parts-catalog';
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${githubRepo}/actions/workflows/xml-feeds-sync.yml/dispatches`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${githubToken}`,
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          ref: 'main',
+          inputs: { force_refresh: 'false', config_id: configId },
+        }),
+      }
+    );
+    if (res.status === 204) {
+      console.log(`[public-feed] Dispatched config=${configId} to GitHub Actions`);
+      return true;
+    }
+    console.error(`[public-feed] GitHub dispatch failed: ${res.status} ${await res.text()}`);
+  } catch (error) {
+    console.error('[public-feed] GitHub dispatch error:', error);
+  }
+  return false;
+}
+
 /**
  * Генерує XML на вимогу через values-пайплайн (спільні значення + компіляція).
  * Запускається в фоні через after(). Якщо інший entry point вже генерує —
  * пропускаємо: мета (свіжий фід) буде досягнута тим процесом.
+ * Fallback, коли GitHub Actions недоступний (немає GITHUB_TOKEN).
  */
 async function generateXmlOnDemand(db: any, configId: string, configName: string, config: any): Promise<void> {
   const jobId = new ObjectId();
@@ -299,15 +360,19 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
 
     console.log(`[public-feed] Filter comparison: config=${JSON.stringify(configFlags)}, state=${feedState ? JSON.stringify({ onlyInStock: feedState.onlyInStock, skipZeroPrice: feedState.skipZeroPrice, skipUnpricedOeDuplicates: feedState.skipUnpricedOeDuplicates }) : 'missing'}, filtersChanged=${filtersChanged}`);
 
-    // Якщо фільтри змінилися — тригеримо перегенерацію в фоні, але повертаємо існуючий файл
+    // Якщо фільтри змінилися — делегуємо перегенерацію GitHub Actions
+    // (без Vercel-ліміту 300s), fallback — локальна генерація в фоні.
+    // В обох випадках повертаємо існуючий файл.
     if (filtersChanged) {
-      console.log(`[public-feed] Filters changed, triggering regeneration in background`);
+      console.log(`[public-feed] Filters changed, requesting regeneration`);
 
-      // Якщо немає активного джоба, запускаємо генерацію в фоні
       if (!activeJob) {
-        console.log(`[public-feed] No active job, starting generation in background`);
-        const generationPromise = generateXmlOnDemand(db, configIdStr, configName, config);
-        after(() => generationPromise);
+        const delegated = await tryDispatchGitHubActions(db, configIdStr);
+        if (!delegated) {
+          console.log(`[public-feed] GitHub unavailable, starting local on-demand generation`);
+          const generationPromise = generateXmlOnDemand(db, configIdStr, configName, config);
+          after(() => generationPromise);
+        }
       } else {
         console.log(`[public-feed] Active job exists, will wait for completion`);
       }
@@ -373,9 +438,12 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
     console.log(`[public-feed] No valid file found in Blob Storage`);
   }
 
-  // Якщо файлу немає в Blob Storage або застарів - повертаємо 503
-  // Генерація має відбуватися через GitHub Actions або кнопку "Оновити XML"
-  console.log(`[public-feed] No valid Blob file, returning 503 - XML needs to be generated first`);
+  // Якщо файлу немає в Blob Storage — просимо GH згенерувати і повертаємо 503.
+  // Наступні запити бота підхоплять готовий файл.
+  console.log(`[public-feed] No valid Blob file, requesting generation, returning 503`);
+  if (!activeJob) {
+    await tryDispatchGitHubActions(db, configIdStr).catch(() => {});
+  }
   return coldCacheResponse(req);
 }
 

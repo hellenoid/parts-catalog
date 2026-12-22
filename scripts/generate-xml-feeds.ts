@@ -469,7 +469,7 @@ async function main() {
     // Розподілений lock: не запускаємо pipeline паралельно з Vercel/іншими запусками
     lockAcquired = await acquireFeedLock(db, {
       owner: lockOwner,
-      waitMs: 10 * 60 * 1000, // до 10 хв чекати звільнення
+      waitMs: 20 * 60 * 1000, // до 20 хв чекати звільнення (зомбі-lock живе ≤10 хв)
     });
     if (!lockAcquired) {
       console.log('[github-actions] Another feed generation is in progress (lock held), skipping this run');
