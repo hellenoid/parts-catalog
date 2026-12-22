@@ -19,6 +19,7 @@ import { getCatalogDataVersion } from '../../../lib/catalog-data-version';
 import { storeXmlFile } from '../../../lib/blob-storage';
 import { recordFeedState } from '../../../lib/xml-feed-state';
 import { acquireFeedLock, releaseFeedLock, renewFeedLock } from '../../../lib/xml-feed-lock';
+import { enqueueFeedConfig } from '../../../lib/xml-feed-queue';
 import {
   XmlExportAbortedError,
   abortXmlGenerationsForConfig,
@@ -148,16 +149,18 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
   const lockOwner = `refresh-${jobKey}`;
   const lockAcquired = await acquireFeedLock(db, { owner: lockOwner, waitMs: 0 });
   if (!lockAcquired) {
-    console.log(`[xml-refresh] Feed lock held by another process, job=${jobKey} skipped`);
+    // Lock зайнятий — ставимо конфіг у чергу: наступний GH run обробить її
+    // після основних конфігів. Джоб лишається 'queued' (не помилка).
+    console.log(`[xml-refresh] Feed lock held by another process, queueing config=${configIdStr} job=${jobKey}`);
+    await enqueueFeedConfig(db, configIdStr).catch((e) =>
+      console.error('[xml-refresh] Failed to enqueue config:', e)
+    );
     await db.collection('xmlExportJobs').updateOne(
       { _id: jobId, status: { $in: ['queued', 'running'] } },
       {
         $set: {
-          status: 'error' as JobStatus,
-          finishedAt: new Date(),
+          progress: 'В черзі на генерацію',
           updatedAt: new Date(),
-          progress: null,
-          error: 'Інший процес генерації XML активний. Спробуйте пізніше.',
         },
       }
     );

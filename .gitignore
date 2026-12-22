@@ -63,3 +63,7 @@ certs/
 
 # Windows reserved name artifacts
 nul
+
+# Diagnostic feed dumps
+feed-*.xml
+scripts/_check-*.cjs

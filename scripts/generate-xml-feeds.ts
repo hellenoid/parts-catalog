@@ -21,6 +21,7 @@ import { ensureConditionAssessmentDictionary } from '../app/api/lib/condition-as
 import { getCatalogDataVersion } from '../app/api/lib/catalog-data-version';
 import { cleanupUnusedXmlData } from '../app/api/lib/xml-export-generator';
 import { acquireFeedLock, releaseFeedLock, renewFeedLock } from '../app/api/lib/xml-feed-lock';
+import { listFeedQueue, dequeueFeedConfig, completeQueuedJobs } from '../app/api/lib/xml-feed-queue';
 import { storeXmlFile, hasValidXmlFile, cleanupOldFiles } from '../app/api/lib/blob-storage';
 import { recordFeedState } from '../app/api/lib/xml-feed-state';
 
@@ -597,6 +598,48 @@ async function main() {
       await renewFeedLock(db, lockOwner).catch(() => {});
       const result = await generateXmlForConfig(db, config, FORCE_REFRESH, currentDataVersion, chunkedCtx, valuesCtx, lockOwner);
       results.push(result);
+    }
+
+    // Черга запитів з Vercel-кнопок: конфіги, що не влізли в цей run
+    // (lock був зайнятий), обробляємо в кінці — вони "встигли почекати".
+    try {
+      const processedIds = new Set(configsToProcess.map((c: any) => String(c._id)));
+      const queued = await listFeedQueue(db);
+      for (const item of queued) {
+        if (processedIds.has(item.configId)) {
+          // Конфіг уже оброблено в цьому run — просто закриваємо чергу
+          await dequeueFeedConfig(db, item._id);
+          await completeQueuedJobs(db, item.configId, 'done');
+          continue;
+        }
+        const qConfig = await db.collection('xmlExportConfigs').findOne({
+          _id: new ObjectId(item.configId),
+        });
+        const activeLinks = qConfig
+          ? await db.collection('xmlExportLinks').countDocuments({
+              configId: item.configId,
+              active: true,
+            })
+          : 0;
+        if (!qConfig || activeLinks === 0) {
+          await dequeueFeedConfig(db, item._id);
+          continue;
+        }
+        console.log(`[github-actions] Processing queued config: ${item.configId}`);
+        await renewFeedLock(db, lockOwner).catch(() => {});
+        const result = await generateXmlForConfig(db, qConfig, FORCE_REFRESH, currentDataVersion, chunkedCtx, valuesCtx, lockOwner);
+        results.push(result);
+        processedIds.add(item.configId);
+        await dequeueFeedConfig(db, item._id);
+        await completeQueuedJobs(
+          db,
+          item.configId,
+          result.status === 'error' ? 'error' : 'done',
+          result.status === 'error' ? result.error : undefined
+        );
+      }
+    } catch (queueError) {
+      console.error('[github-actions] Queue drain failed:', queueError);
     }
 
     const totalDuration = Date.now() - generationStartTime;
