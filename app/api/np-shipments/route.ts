@@ -181,6 +181,7 @@ async function processShipments(allShipments: any[], sender: any) {
   const savedShipments = [];
   const updatedShipments = [];
   let senderNeedsSave = false;
+  const discoveredNumbers = new Set<string>();
 
   for (const shipmentData of allShipments) {
     // Витягуємо дані з TrackingDocument API
@@ -191,6 +192,8 @@ async function processShipments(allShipments: any[], sender: any) {
     if (!docNumber || docNumber.trim() === '') {
       continue;
     }
+
+    discoveredNumbers.add(docNumber);
 
     // Якщо немає documentRef, генеруємо його
     const finalDocRef = docRef || `temp_${docNumber}_${Date.now()}`;
@@ -801,6 +804,18 @@ async function processShipments(allShipments: any[], sender: any) {
     }
   }
 
+  // Додаємо знайдені номери ЕН до списку відправника, щоб «Синхронізувати всі ЕН» і лічильник працювали
+  if (discoveredNumbers.size > 0) {
+    const excludedSet = new Set(sender.excludedDocumentNumbers || []);
+    const existingSet = new Set(sender.documentNumbers || []);
+    const newNumbers = Array.from(discoveredNumbers).filter(
+      (num: string) => !existingSet.has(num) && !excludedSet.has(num)
+    );
+    if (newNumbers.length > 0) {
+      sender.documentNumbers = [...(sender.documentNumbers || []), ...newNumbers];
+    }
+  }
+
   // Оновлюємо час останньої синхронізації
   sender.lastSyncAt = new Date();
   await sender.save();
@@ -870,7 +885,9 @@ export async function POST(request: NextRequest) {
       );
     }
     
-    if (!sender.isActive) {
+    // Явний запит за діапазоном дат не потребує isActive — він не залежить від documentNumbers
+    const isDateRangeRequest = !!(dateFrom && dateTo);
+    if (!sender.isActive && !isDateRangeRequest) {
       return NextResponse.json(
         { error: 'Відправник неактивний' },
         { status: 400 }

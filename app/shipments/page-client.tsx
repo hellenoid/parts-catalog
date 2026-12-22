@@ -559,7 +559,6 @@ export default function ShipmentsPage() {
 
     setPage(0);
     setHasMore(true);
-    setHasLoadedOnce(false);
     setLoading(true);
 
     // Плавне оновлення даних при зміні фільтрів
@@ -3681,7 +3680,6 @@ export default function ShipmentsPage() {
 
                       setPage(0);
                       setHasMore(true);
-                      setHasLoadedOnce(false);
                       await loadShipments({ softRefresh: true, pageOverride: 0 });
                       await loadStats();
                       await loadSenders();
@@ -4166,11 +4164,15 @@ export default function ShipmentsPage() {
                               <IconButton
                                 onClick={(e) => {
                                   e.stopPropagation();
+                                  const today = new Date();
+                                  const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+                                  setDateFrom(todayStr);
+                                  setDateTo(todayStr);
                                   setDateRangeSender(sender);
                                   setDateRangeDialogOpen(true);
                                   setSendersMenuOpen(false);
                                 }}
-                                disabled={syncing === sender._id || !sender.isActive}
+                                disabled={syncing === sender._id}
                                 color="info"
                                 size="small"
                               >
@@ -4219,11 +4221,11 @@ export default function ShipmentsPage() {
       {/* Плитки відправлень */}
       <Card>
         <CardContent>
-          {loading || !hasLoadedOnce ? (
+          {!hasLoadedOnce || (loading && shipments.length === 0) ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
               <CircularProgress sx={ANIMATIONS.fadeIn} />
             </Box>
-          ) : !loading && shipments.length === 0 ? (
+          ) : shipments.length === 0 ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
               <Typography color="text.secondary">
                 {showIncomingMessage ? 'Для перегляду вхідних відправок виберіть відправника' : 'Відправлень не знайдено'}

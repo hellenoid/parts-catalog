@@ -319,6 +319,41 @@ export async function GET(request: NextRequest) {
       }
     }
     
+    // Фільтр прав доступу застосовуємо ДО пагінації:
+    // інакше сторінка зі 100 відправлень може містити 0 дозволених,
+    // і фронт показує «Відправлень не знайдено» при total > 0
+    if (!canViewAllShipments && !isIdsRequest) {
+      // Знаходимо всі замовлення, де поточний користувач є відповідальним
+      const userSales = await Sale.find({
+        responsibleUserId: currentUserId
+      } as any).select('_id invoiceIds').lean();
+
+      // Збираємо всі ID відправлень з цих замовлень
+      const allowedShipmentIds = new Set<string>();
+      userSales.forEach((sale: any) => {
+        if (sale.invoiceIds && Array.isArray(sale.invoiceIds)) {
+          sale.invoiceIds.forEach((invoiceId: any) => {
+            const idStr = invoiceId?.toString?.() || String(invoiceId);
+            allowedShipmentIds.add(idStr);
+          });
+        }
+      });
+
+      const allowedObjectIds = Array.from(allowedShipmentIds).map(id => {
+        if (id.length === 24 && /^[0-9a-fA-F]{24}$/.test(id)) {
+          try {
+            return new ObjectId(id);
+          } catch {
+            return id;
+          }
+        }
+        return id;
+      });
+
+      // filter._id тут не може бути встановлений (isIdsRequest виключено вище)
+      filter._id = { $in: allowedObjectIds };
+    }
+
     // Отримання загальної кількості для пагінації
     const total = await Shipment.countDocuments(filter);
     
@@ -341,7 +376,7 @@ export async function GET(request: NextRequest) {
             }
           }
         },
-        { $sort: { sortDate: sortOrderValue } }
+        { $sort: { sortDate: sortOrderValue, _id: 1 } }
       ];
       
       // Додаємо пагінацію тільки якщо потрібно
@@ -361,6 +396,7 @@ export async function GET(request: NextRequest) {
       // Для інших полів використовуємо звичайне сортування
       const sort: any = {};
       sort[sortBy] = sortOrder === 'asc' ? 1 : -1;
+      sort._id = 1; // стабільний tiebreaker для пагінації
       
       const query = Shipment.find(filter).sort(sort).lean();
       
@@ -376,32 +412,6 @@ export async function GET(request: NextRequest) {
     
     // Додаємо інформацію про замовлення та відповідальних для кожного відправлення
     if (shipments && shipments.length > 0) {
-      // Якщо користувач не може бачити всі відправки і це не запит за конкретними ID,
-      // фільтруємо відправлення, щоб показати тільки ті, де він відповідальний
-      if (!canViewAllShipments && !isIdsRequest) {
-        // Знаходимо всі замовлення, де поточний користувач є відповідальним
-        const userSales = await Sale.find({
-          responsibleUserId: currentUserId
-        } as any).select('_id invoiceIds').lean();
-        
-        // Збираємо всі ID відправлень з цих замовлень
-        const allowedShipmentIds = new Set<string>();
-        userSales.forEach((sale: any) => {
-          if (sale.invoiceIds && Array.isArray(sale.invoiceIds)) {
-            sale.invoiceIds.forEach((invoiceId: any) => {
-              const idStr = invoiceId?.toString?.() || String(invoiceId);
-              allowedShipmentIds.add(idStr);
-            });
-          }
-        });
-        
-        // Фільтруємо відправлення
-        shipments = shipments.filter((shipment: any) => {
-          const shipmentIdStr = shipment._id.toString();
-          return allowedShipmentIds.has(shipmentIdStr);
-        });
-      }
-      
       const shipmentIds = shipments.map((s: any) => s._id.toString());
       const shipmentObjectIds = shipments.map((s: any) => {
         try {
