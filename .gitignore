@@ -60,3 +60,6 @@ certs/
 *.pem
 *.key 
 .vercel
+
+# Windows reserved name artifacts
+nul

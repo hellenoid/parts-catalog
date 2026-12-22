@@ -17,6 +17,8 @@ import {
 import { ensureConditionAssessmentDictionary } from '../../../lib/condition-assessments';
 import { getCatalogDataVersion } from '../../../lib/catalog-data-version';
 import { storeXmlFile } from '../../../lib/blob-storage';
+import { recordFeedState } from '../../../lib/xml-feed-state';
+import { acquireFeedLock, releaseFeedLock, renewFeedLock } from '../../../lib/xml-feed-lock';
 import {
   XmlExportAbortedError,
   abortXmlGenerationsForConfig,
@@ -142,6 +144,28 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
     return;
   }
 
+  // Розподілений lock: не запускаємо генерацію паралельно з GH Actions/іншими запусками
+  const lockOwner = `refresh-${jobKey}`;
+  const lockAcquired = await acquireFeedLock(db, { owner: lockOwner, waitMs: 0 });
+  if (!lockAcquired) {
+    console.log(`[xml-refresh] Feed lock held by another process, job=${jobKey} skipped`);
+    await db.collection('xmlExportJobs').updateOne(
+      { _id: jobId, status: { $in: ['queued', 'running'] } },
+      {
+        $set: {
+          status: 'error' as JobStatus,
+          finishedAt: new Date(),
+          updatedAt: new Date(),
+          progress: null,
+          error: 'Інший процес генерації XML активний. Спробуйте пізніше.',
+        },
+      }
+    );
+    if (controller) clearAbortRegistration(jobId, configIdStr, controller);
+    return;
+  }
+  console.log(`[xml-refresh] Feed lock acquired, job=${jobKey}`);
+
   let heartbeat: ReturnType<typeof setInterval> | null = null;
   const jobStartTime = Date.now();
 
@@ -169,6 +193,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
         { _id: jobId, status: 'running' },
         { $set: { updatedAt: new Date() } }
       );
+      void renewFeedLock(db, lockOwner);
     }, HEARTBEAT_MS);
 
     const jobDoc = await db.collection('xmlExportJobs').findOne({ _id: jobId });
@@ -218,11 +243,19 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
     let valuesHandled = false;
     let currentDataVersion = '';
     try {
+      await db.collection('xmlExportJobs').updateOne(
+        { _id: jobId, status: 'running' },
+        { $set: { progress: 'Етап 1/2: спільні значення каталогу', updatedAt: new Date() } }
+      );
       await ensureConditionAssessmentDictionary(db);
       currentDataVersion = await getCatalogDataVersion(db);
       const valuesCtx = createValuesContext(await computeUnionSourceFields(db));
       const valuesReady = await ensureValuesChunks(db, valuesCtx);
       if (valuesReady.ready) {
+        await db.collection('xmlExportJobs').updateOne(
+          { _id: jobId, status: 'running' },
+          { $set: { progress: 'Етап 2/2: компіляція XML цього фіда', updatedAt: new Date() } }
+        );
         const values = await generateConfigFeedValues(db, config, valuesCtx, {
           forceRefresh: false,
           dataVersion: currentDataVersion,
@@ -451,6 +484,14 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
       return;
     }
 
+    await recordFeedState(db, configIdStr, {
+      onlyInStock: Boolean(config.onlyInStock),
+      skipZeroPrice: Boolean(config.skipZeroPrice),
+      skipUnpricedOeDuplicates: Boolean(config.skipUnpricedOeDuplicates),
+      dataVersion: metadata.dataVersion,
+      totalItems: metadata.totalItems,
+    });
+
     const done = await db.collection('xmlExportJobs').updateOne(
       { _id: jobId, status: 'running' },
       {
@@ -515,6 +556,8 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
     );
   } finally {
     if (heartbeat) clearInterval(heartbeat);
+    await releaseFeedLock(db, lockOwner).catch(() => {});
+    console.log(`[xml-refresh] Feed lock released, job=${jobKey}`);
     if (controller) {
       clearAbortRegistration(jobId, configIdStr, controller);
     } else {
@@ -673,6 +716,58 @@ export async function POST(
         message: 'Оновлення вже виконується на сервері',
         job: { ...existing, _id: existing._id.toString() },
       });
+    }
+
+    // Якщо налаштовано GitHub token — делегуємо генерацію GitHub Actions:
+    // там немає Vercel-ліміту 300s (актуально при повній регенерації values-шару).
+    // Job-статуси пише GH-скрипт у ту саму колекцію — polling працює без змін.
+    const githubToken = process.env.GITHUB_TOKEN;
+    const githubRepo = process.env.GITHUB_REPO || 'hellenoid/parts-catalog';
+    if (githubToken) {
+      try {
+        const res = await fetch(
+          `https://api.github.com/repos/${githubRepo}/actions/workflows/xml-feeds-sync.yml/dispatches`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${githubToken}`,
+              Accept: 'application/vnd.github+json',
+              'X-GitHub-Api-Version': '2022-11-28',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              ref: 'main',
+              inputs: { force_refresh: 'false', config_id: id },
+            }),
+          }
+        );
+
+        if (res.status === 204) {
+          console.log(`[xml-refresh] Dispatched config=${id} to GitHub Actions`);
+          return NextResponse.json({
+            success: true,
+            alreadyRunning: false,
+            dispatched: true,
+            message: 'Оновлення XML запущено в GitHub Actions. Статус з\'явиться за 1-2 хв.',
+          });
+        }
+
+        const details = await res.text();
+        console.error(`[xml-refresh] GitHub dispatch failed: ${res.status} ${details}`);
+        return NextResponse.json(
+          { error: 'GitHub Actions dispatch failed', details },
+          { status: 502 }
+        );
+      } catch (dispatchError) {
+        console.error('[xml-refresh] GitHub dispatch error:', dispatchError);
+        return NextResponse.json(
+          {
+            error: 'GitHub Actions dispatch failed',
+            details: dispatchError instanceof Error ? dispatchError.message : 'Unknown error',
+          },
+          { status: 502 }
+        );
+      }
     }
 
     const now = new Date();

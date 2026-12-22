@@ -1,21 +1,34 @@
 import { NextResponse, after } from 'next/server';
 import { connectToDatabase } from '../../../lib/mongodb';
 import { ObjectId } from 'mongodb';
-import { Readable } from 'stream';
-import { createWriteStream, promises as fs } from 'fs';
-import { pipeline } from 'stream/promises';
-import { generateXmlStream } from '../../lib/xml-stream-generator';
-import { getXmlFileUrl, storeXmlFile } from '../../lib/blob-storage';
+import { getXmlFileUrl } from '../../lib/blob-storage';
+import { getCatalogDataVersion } from '../../lib/catalog-data-version';
+import {
+  computeUnionSourceFields,
+  createValuesContext,
+  ensureValuesChunks,
+  generateConfigFeedValues,
+} from '../../lib/xml-feed-values';
+import { acquireFeedLock, releaseFeedLock, renewFeedLock } from '../../lib/xml-feed-lock';
+import { getFeedState } from '../../lib/xml-feed-state';
 
 /**
- * Генерує XML на вимогу і зберігає в Blob Storage
- * Запускається в фоні через after()
+ * Генерує XML на вимогу через values-пайплайн (спільні значення + компіляція).
+ * Запускається в фоні через after(). Якщо інший entry point вже генерує —
+ * пропускаємо: мета (свіжий фід) буде досягнута тим процесом.
  */
 async function generateXmlOnDemand(db: any, configId: string, configName: string, config: any): Promise<void> {
   const jobId = new ObjectId();
   const jobStartTime = Date.now();
+  const owner = `public-feed-${String(jobId)}`;
 
   console.log(`[public-feed-gen] Starting on-demand generation for ${configName}`);
+
+  const updateJob = (fields: Record<string, any>) =>
+    db.collection('xmlExportJobs').updateOne(
+      { _id: jobId, status: 'running' },
+      { $set: { ...fields, updatedAt: new Date() } }
+    );
 
   try {
     // Створюємо джоб для відстеження
@@ -23,73 +36,82 @@ async function generateXmlOnDemand(db: any, configId: string, configName: string
       _id: jobId,
       configId,
       status: 'running',
-      progress: 'Генерація XML',
+      progress: 'Етап 1/2: спільні значення',
       startedAt: new Date(),
       updatedAt: new Date(),
       source: 'on-demand',
     });
 
-    // Генеруємо XML stream
-    const { stream, metadata } = await generateXmlStream(db, {
-      config,
-      onProgress: async (processed: number, total: number) => {
-        console.log(`[public-feed-gen] Progress for ${configName}: ${processed}/${total}`);
-        await db.collection('xmlExportJobs').updateOne(
-          { _id: jobId },
-          {
-            $set: {
-              progress: `${processed}/${total}`,
-              partsCount: total,
-              updatedAt: new Date(),
-            },
-          }
-        );
-      },
-    });
-
-    // Зберігаємо в тимчасовий файл
-    const tempFilePath = `/tmp/xml-on-demand-${String(jobId)}.xml`;
-    await streamToFile(stream, tempFilePath);
-    const xmlContent = await fs.readFile(tempFilePath, 'utf-8');
-
-    // Очищаємо тимчасовий файл
-    try {
-      await fs.unlink(tempFilePath);
-    } catch (error) {
-      console.warn(`[public-feed-gen] Failed to delete temp file: ${tempFilePath}`);
+    // Розподілений lock: якщо GH cron / кнопка адмінки вже генерує — не дублюємо
+    const locked = await acquireFeedLock(db, { owner, waitMs: 0 });
+    if (!locked) {
+      console.log(`[public-feed-gen] Feed lock busy, skipping on-demand generation for ${configName}`);
+      await db.collection('xmlExportJobs').updateOne(
+        { _id: jobId, status: 'running' },
+        {
+          $set: {
+            status: 'done',
+            progress: 'Пропущено — генерація вже виконується',
+            finishedAt: new Date(),
+            updatedAt: new Date(),
+          },
+        }
+      );
+      return;
     }
 
-    // Зберігаємо в Blob Storage
-    const stored = await storeXmlFile(configId, configName, xmlContent, {
-      dataVersion: metadata.dataVersion,
-      totalItems: metadata.totalItems,
-      onlyInStock: config.onlyInStock || false,
-      skipZeroPrice: config.skipZeroPrice || false,
-      skipUnpricedOeDuplicates: config.skipUnpricedOeDuplicates || false,
-    });
+    const heartbeat = setInterval(() => {
+      renewFeedLock(db, owner).catch(() => {});
+    }, 60_000);
 
-    const jobDuration = Date.now() - jobStartTime;
-    console.log(`[public-feed-gen] Generated ${configName}: ${stored.size} bytes, ${metadata.totalItems} items, duration: ${jobDuration}ms`);
+    try {
+      const unionSourceFields = await computeUnionSourceFields(db);
+      const ctx = createValuesContext(unionSourceFields);
 
-    // Оновлюємо джоб
-    await db.collection('xmlExportJobs').updateOne(
-      { _id: jobId },
-      {
-        $set: {
-          status: 'done',
-          progress: 'Завершено',
-          finishedAt: new Date(),
-          updatedAt: new Date(),
-          duration: jobDuration,
-          size: stored.size,
-          url: stored.url,
-          bytes: stored.size,
-          dataVersion: metadata.dataVersion,
-          partsCount: metadata.totalItems,
-          lastDataUpdate: new Date().toISOString(),
-        },
+      await updateJob({ progress: 'Етап 1/2: оновлення спільних значень каталогу' });
+      const ensured = await ensureValuesChunks(db, ctx);
+      if (!ensured.ready) {
+        throw new Error(`Values layer unavailable: ${ensured.reason || 'unknown'}`);
       }
-    );
+
+      await updateJob({ progress: 'Етап 2/2: компіляція XML' });
+      const dataVersion = await getCatalogDataVersion(db);
+      const result = await generateConfigFeedValues(db, config, ctx, {
+        dataVersion,
+        onProgress: async (done: number, total: number) => {
+          await updateJob({ progress: `Значення ${done}/${total}` });
+        },
+      });
+
+      if (result.status === 'fallback') {
+        throw new Error(`Values pipeline fallback: ${result.reason || 'unknown'}`);
+      }
+
+      const jobDuration = Date.now() - jobStartTime;
+      console.log(`[public-feed-gen] ${configName}: ${result.status}, ${result.totalItems ?? 0} items, ${jobDuration}ms`);
+
+      await db.collection('xmlExportJobs').updateOne(
+        { _id: jobId, status: 'running' },
+        {
+          $set: {
+            status: 'done',
+            progress: 'Завершено',
+            finishedAt: new Date(),
+            updatedAt: new Date(),
+            duration: jobDuration,
+            size: result.size,
+            url: result.url,
+            bytes: result.size,
+            dataVersion,
+            partsCount: result.totalItems,
+            lastDataUpdate: new Date().toISOString(),
+          },
+        }
+      );
+    } finally {
+      clearInterval(heartbeat);
+      await releaseFeedLock(db, owner);
+    }
 
     console.log(`[public-feed-gen] Generation completed for ${configName}`);
   } catch (error) {
@@ -178,14 +200,6 @@ async function resolveFeed(token: string) {
   return { db, link, config, activeJob };
 }
 
-/**
- * Helper: конвертує Node.js Readable stream в файл (для уникнення вичерпання пам'яті)
- */
-async function streamToFile(stream: Readable, filePath: string): Promise<void> {
-  const writeStream = createWriteStream(filePath);
-  await pipeline(stream, writeStream);
-}
-
 function coldCacheResponse(req: Request) {
   const accept = req.headers.get('accept') || '';
   const wantsHtml = accept.includes('text/html');
@@ -267,19 +281,22 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
   console.log(`[public-feed] Attempting to fetch from Blob Storage for configId=${configIdStr}, configName=${configName}`);
   const blobResult = await getXmlFileUrl(configIdStr, configName);
   if (blobResult) {
-    // Перевіряємо, чи збігаються налаштування фільтрів
-    const configOnlyInStock = Boolean(config.onlyInStock);
-    const configSkipZeroPrice = Boolean(config.skipZeroPrice);
-    const configSkipUnpricedOe = Boolean(config.skipUnpricedOeDuplicates);
-    const metadataOnlyInStock = Boolean(blobResult.metadata.onlyInStock);
-    const metadataSkipZeroPrice = Boolean(blobResult.metadata.skipZeroPrice);
-    const metadataSkipUnpricedOe = Boolean(blobResult.metadata.skipUnpricedOeDuplicates);
+    // Перевіряємо, чи збігаються налаштування фільтрів з останньою генерацією.
+    // Стан зберігається в Mongo (xmlFeedState) — Vercel Blob SDK не підтримує
+    // custom metadata, тому blob.metadata недоступний.
+    const configFlags = {
+      onlyInStock: Boolean(config.onlyInStock),
+      skipZeroPrice: Boolean(config.skipZeroPrice),
+      skipUnpricedOeDuplicates: Boolean(config.skipUnpricedOeDuplicates),
+    };
+    const feedState = await getFeedState(db, configIdStr);
 
-    const filtersChanged = configOnlyInStock !== metadataOnlyInStock
-      || configSkipZeroPrice !== metadataSkipZeroPrice
-      || configSkipUnpricedOe !== metadataSkipUnpricedOe;
+    const filtersChanged = !feedState
+      || feedState.onlyInStock !== configFlags.onlyInStock
+      || feedState.skipZeroPrice !== configFlags.skipZeroPrice
+      || feedState.skipUnpricedOeDuplicates !== configFlags.skipUnpricedOeDuplicates;
 
-    console.log(`[public-feed] Filter comparison: configOnlyInStock=${configOnlyInStock}, metadataOnlyInStock=${metadataOnlyInStock}, configSkipZeroPrice=${configSkipZeroPrice}, metadataSkipZeroPrice=${metadataSkipZeroPrice}, filtersChanged=${filtersChanged}`);
+    console.log(`[public-feed] Filter comparison: config=${JSON.stringify(configFlags)}, state=${feedState ? JSON.stringify({ onlyInStock: feedState.onlyInStock, skipZeroPrice: feedState.skipZeroPrice, skipUnpricedOeDuplicates: feedState.skipUnpricedOeDuplicates }) : 'missing'}, filtersChanged=${filtersChanged}`);
 
     // Якщо фільтри змінилися — тригеримо перегенерацію в фоні, але повертаємо існуючий файл
     if (filtersChanged) {

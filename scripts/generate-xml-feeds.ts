@@ -20,7 +20,9 @@ import {
 import { ensureConditionAssessmentDictionary } from '../app/api/lib/condition-assessments';
 import { getCatalogDataVersion } from '../app/api/lib/catalog-data-version';
 import { cleanupUnusedXmlData } from '../app/api/lib/xml-export-generator';
+import { acquireFeedLock, releaseFeedLock, renewFeedLock } from '../app/api/lib/xml-feed-lock';
 import { storeXmlFile, hasValidXmlFile, cleanupOldFiles } from '../app/api/lib/blob-storage';
+import { recordFeedState } from '../app/api/lib/xml-feed-state';
 
 // Environment variables
 const MONGODB_URI = process.env.MONGODB_URI;
@@ -368,6 +370,14 @@ async function generateXmlForConfig(
     const actualSize = stored.size || Buffer.byteLength(xmlContent);
     console.log(`[github-actions] Generated ${configName}: ${actualSize} bytes, ${metadata.totalItems} items, url: ${stored.url}`);
 
+    await recordFeedState(db, configId, {
+      onlyInStock: Boolean(config.onlyInStock),
+      skipZeroPrice: Boolean(config.skipZeroPrice),
+      skipUnpricedOeDuplicates: Boolean(config.skipUnpricedOeDuplicates),
+      dataVersion: metadata.dataVersion,
+      totalItems: metadata.totalItems,
+    });
+
     // Clean up temporary file
     try {
       await fs.unlink(tempFilePath);
@@ -446,10 +456,23 @@ async function main() {
   console.log(`[github-actions] Memory: ${Math.round(process.memoryUsage().heapUsed / 1024 / 1024)}MB / ${Math.round(process.memoryUsage().heapTotal / 1024 / 1024)}MB`);
 
   let db: Db | null = null;
+  const lockOwner = `gh-${Date.now()}`;
+  let lockAcquired = false;
 
   try {
     // Connect to database
     db = await connectToDatabase();
+
+    // Розподілений lock: не запускаємо pipeline паралельно з Vercel/іншими запусками
+    lockAcquired = await acquireFeedLock(db, {
+      owner: lockOwner,
+      waitMs: 10 * 60 * 1000, // до 10 хв чекати звільнення
+    });
+    if (!lockAcquired) {
+      console.log('[github-actions] Another feed generation is in progress (lock held), skipping this run');
+      return;
+    }
+    console.log('[github-actions] Feed lock acquired');
 
     // Cleanup old files before generation
     try {
@@ -565,6 +588,8 @@ async function main() {
     const generationStartTime = Date.now();
 
     for (const config of configsToProcess) {
+      // Продовжуємо TTL lock під час довгого run
+      await renewFeedLock(db, lockOwner).catch(() => {});
       const result = await generateXmlForConfig(db, config, FORCE_REFRESH, currentDataVersion, chunkedCtx, valuesCtx);
       results.push(result);
     }
@@ -603,6 +628,10 @@ async function main() {
     console.error('[github-actions] Fatal error:', error);
     process.exit(1);
   } finally {
+    if (db && lockAcquired) {
+      await releaseFeedLock(db, lockOwner).catch(() => {});
+      console.log('[github-actions] Feed lock released');
+    }
     if (db) {
       await db.client?.close();
       console.log('[github-actions] MongoDB connection closed');

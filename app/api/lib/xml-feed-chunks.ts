@@ -34,6 +34,7 @@ import {
 } from './xml-export-generator';
 import type { FieldMapping, XmlExportConfigLike } from './xml-export-generator';
 import { getFeedBasePath, getXmlFileUrl, storeXmlFile } from './blob-storage';
+import { recordFeedState } from './xml-feed-state';
 
 export const CHUNK_COUNT = 40;
 const CHUNK_FETCH_BATCH = 2000;
@@ -600,6 +601,13 @@ export async function generateFeedChunked(
     storedSize = stored.size || 0;
     storedUrl = stored.url;
     newManifest.compiledRevision = newManifest.revision;
+    await recordFeedState(db, configId, {
+      onlyInStock: Boolean(config.onlyInStock),
+      skipZeroPrice: Boolean(config.skipZeroPrice),
+      skipUnpricedOeDuplicates: Boolean(config.skipUnpricedOeDuplicates),
+      dataVersion,
+      totalItems: newManifest.totalItems,
+    });
     console.log(`[chunks] ${configName}: monolith recompiled, ${storedSize} bytes, ${newManifest.totalItems} items`);
   } else {
     console.log(`[chunks] ${configName}: chunks unchanged, monolith kept`);

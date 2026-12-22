@@ -17,6 +17,8 @@ import {
 import { ensureConditionAssessmentDictionary } from '../../lib/condition-assessments';
 import { getCatalogDataVersion } from '../../lib/catalog-data-version';
 import { storeXmlFile, cleanupOldFiles } from '../../lib/blob-storage';
+import { recordFeedState } from '../../lib/xml-feed-state';
+import { acquireFeedLock, releaseFeedLock, renewFeedLock } from '../../lib/xml-feed-lock';
 import { buildCacheKey, cleanupUnusedXmlData } from '../../lib/xml-export-generator';
 
 export const maxDuration = 300; // 5 хвилин для Hobby плану
@@ -57,8 +59,67 @@ export async function POST(req: Request) {
 
   console.log('[xml-feed-gen-manual] Starting manual generation task');
 
+  // Якщо налаштовано GitHub token — делегуємо генерацію GitHub Actions:
+  // там немає Vercel-ліміту 300s, а job-статуси пише той самий скрипт,
+  // тож UI polling працює без змін.
+  const githubToken = process.env.GITHUB_TOKEN;
+  const githubRepo = process.env.GITHUB_REPO || 'hellenoid/parts-catalog';
+  if (githubToken) {
+    try {
+      const res = await fetch(
+        `https://api.github.com/repos/${githubRepo}/actions/workflows/xml-feeds-sync.yml/dispatches`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${githubToken}`,
+            Accept: 'application/vnd.github+json',
+            'X-GitHub-Api-Version': '2022-11-28',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            ref: 'main',
+            inputs: {
+              force_refresh: forceRefresh ? 'true' : 'false',
+              config_id: configId || '',
+            },
+          }),
+        }
+      );
+
+      if (res.status === 204) {
+        console.log('[xml-feed-gen-manual] Dispatched to GitHub Actions');
+        return NextResponse.json({
+          success: true,
+          dispatched: true,
+          message: 'Генерацію запущено в GitHub Actions. Можна закрити сторінку — статус оновиться автоматично.',
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      const details = await res.text();
+      console.error(`[xml-feed-gen-manual] GitHub dispatch failed: ${res.status} ${details}`);
+      return NextResponse.json(
+        { error: 'GitHub Actions dispatch failed', details },
+        { status: 502 }
+      );
+    } catch (dispatchError) {
+      console.error('[xml-feed-gen-manual] GitHub dispatch error:', dispatchError);
+      return NextResponse.json(
+        {
+          error: 'GitHub Actions dispatch failed',
+          details: dispatchError instanceof Error ? dispatchError.message : 'Unknown error',
+        },
+        { status: 502 }
+      );
+    }
+  }
+
+  let lockOwner: string | null = null;
+  let dbForRelease: any = null;
+
   try {
     const db = await connectToDatabase();
+    dbForRelease = db;
     if (!db) {
       return NextResponse.json(
         { error: 'Database connection failed' },
@@ -114,6 +175,20 @@ export async function POST(req: Request) {
 
     console.log(`[xml-feed-gen-manual] Processing ${configsToProcess.length} configurations`);
 
+    // Розподілений lock: не запускаємо генерацію паралельно з GH Actions/іншими запусками
+    lockOwner = `manual-${Date.now()}`;
+    const lockAcquired = await acquireFeedLock(db, { owner: lockOwner, waitMs: 0 });
+    if (!lockAcquired) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'GENERATION_IN_PROGRESS',
+          message: 'Генерація XML вже виконується (інший процес). Зачекайте завершення.',
+        },
+        { status: 409 }
+      );
+    }
+
     // Створюємо джоби для кожної конфігурації для відстеження
     const jobIds: ObjectId[] = [];
     const now = new Date();
@@ -152,7 +227,7 @@ export async function POST(req: Request) {
     }
 
     // Запускаємо генерацію в фоні з after()
-    const promise = runGenerationInBackground(db, configsToProcess, jobIds, forceRefresh, generationStartTime);
+    const promise = runGenerationInBackground(db, configsToProcess, jobIds, forceRefresh, generationStartTime, lockOwner);
     after(() => promise);
 
     return NextResponse.json({
@@ -163,6 +238,10 @@ export async function POST(req: Request) {
     });
   } catch (error) {
     console.error('[xml-feed-gen-manual] Fatal error:', error);
+    // Якщо lock захоплено, але генерацію не запущено — звільняємо
+    if (dbForRelease && lockOwner) {
+      await releaseFeedLock(dbForRelease, lockOwner).catch(() => {});
+    }
     return NextResponse.json(
       {
         error: 'Generation failed',
@@ -304,15 +383,26 @@ async function runGenerationInBackground(
   configsToProcess: any[],
   jobIds: ObjectId[],
   forceRefresh: boolean,
-  generationStartTime: number
+  generationStartTime: number,
+  lockOwner: string
 ) {
   const results = [];
 
+  // Прогрес по етапах для всіх джобів
+  const setAllProgress = async (text: string) => {
+    await db.collection('xmlExportJobs').updateMany(
+      { _id: { $in: jobIds }, status: { $in: ['queued', 'running'] } },
+      { $set: { progress: text, updatedAt: new Date() } }
+    );
+  };
+
+  try {
   // Спільний контекст інкрементальної генерації + версія даних (один раз на run)
   let chunkedCtx: ChunkedFeedContext | null = null;
   let valuesCtx: ValuesRunContext | null = null;
   let currentDataVersion = '';
   try {
+    await setAllProgress('Етап 1/2: оновлення спільних значень каталогу');
     await ensureConditionAssessmentDictionary(db);
     currentDataVersion = await getCatalogDataVersion(db);
     chunkedCtx = {
@@ -342,6 +432,20 @@ async function runGenerationInBackground(
     const configIdStr = String(config._id);
     const configName = config.name || 'unnamed';
     const configStartTime = Date.now();
+
+    // Продовжуємо TTL lock та інформуємо про етап
+    await renewFeedLock(db, lockOwner).catch(() => {});
+    if (jobId) {
+      await db.collection('xmlExportJobs').updateOne(
+        { _id: jobId },
+        {
+          $set: {
+            progress: `Етап 2/2: конфігурація ${i + 1}/${configsToProcess.length} — ${configName}`,
+            updatedAt: new Date(),
+          },
+        }
+      );
+    }
 
     if (!jobId) {
       console.log(`[xml-feed-gen-manual-bg] Skipping ${configName} - no job created`);
@@ -582,6 +686,17 @@ async function runGenerationInBackground(
         };
       }
 
+      // Оновлюємо стан фіда в Mongo (Blob metadata не підтримується SDK)
+      if (stored.url) {
+        await recordFeedState(db, configIdStr, {
+          onlyInStock: Boolean(config.onlyInStock),
+          skipZeroPrice: Boolean(config.skipZeroPrice),
+          skipUnpricedOeDuplicates: Boolean(config.skipUnpricedOeDuplicates),
+          dataVersion: metadata.dataVersion,
+          totalItems: metadata.totalItems,
+        });
+      }
+
       // Оновлюємо кеш в MongoDB (для сумісності з існуючою системою)
       // Тільки якщо Blob Storage налаштований, оскільки MongoDB має ліміт 16MB на документ
       if (stored.url) {
@@ -685,6 +800,10 @@ async function runGenerationInBackground(
 
   const totalDuration = Date.now() - generationStartTime;
   console.log(`[xml-feed-gen-manual-bg] Completed: ${results.length} configurations processed, total duration: ${totalDuration}ms`);
+  } finally {
+    await releaseFeedLock(db, lockOwner).catch(() => {});
+    console.log('[xml-feed-gen-manual-bg] Feed lock released');
+  }
 }
 
 /**

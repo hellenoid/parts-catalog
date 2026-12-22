@@ -40,6 +40,7 @@ import {
 } from './xml-export-generator';
 import { chunkIdFor, type ChunkedGenerateResult } from './xml-feed-chunks';
 import { getFeedBasePath, getXmlFileUrl, storeXmlFile } from './blob-storage';
+import { recordFeedState } from './xml-feed-state';
 
 const VALUES_VERSION = 1;
 const VALUES_CHUNK_COUNT = 40;
@@ -659,19 +660,24 @@ export async function generateConfigFeedValues(
 
   const skipUnpriced = usesPricedOe ? pricedOeKeys : null;
 
-  // Pre-count: точна кількість items для metadata до старту стріму.
-  // Дешево — без побудови XML, лише фільтри.
-  let expectedTotal = 0;
-  for (const chunkId of allChunkIds()) {
-    const chunkDoc = await loadValuesChunk(ctx, chunkId);
-    if (!chunkDoc) continue;
-    for (const tuple of chunkDoc.items) {
-      if (!includedNow.has(tuple[0])) continue;
-      if (skipUnpriced && isUnpricedOeDuplicate(
-        { price: tuple[2], manufacturerNumber: tuple[4] },
-        skipUnpriced
-      )) continue;
-      expectedTotal++;
+  // Pre-count потрібен лише для skipUnpricedOeDuplicates — там частина
+  // included-товарів відсіюється і totalItems відомий лише після проходу.
+  // Без нього expectedTotal = includedNow.size (pre-count пропускаємо —
+  // це половина ітерацій compile).
+  let expectedTotal = includedNow.size;
+  if (skipUnpriced) {
+    expectedTotal = 0;
+    for (const chunkId of allChunkIds()) {
+      const chunkDoc = await loadValuesChunk(ctx, chunkId);
+      if (!chunkDoc) continue;
+      for (const tuple of chunkDoc.items) {
+        if (!includedNow.has(tuple[0])) continue;
+        if (isUnpricedOeDuplicate(
+          { price: tuple[2], manufacturerNumber: tuple[4] },
+          skipUnpriced
+        )) continue;
+        expectedTotal++;
+      }
     }
   }
 
@@ -746,6 +752,14 @@ export async function generateConfigFeedValues(
     console.error(`[values] Failed to store monolith for ${configName}:`, error);
     return { status: 'fallback', reason: `blob store failed: ${error instanceof Error ? error.message : 'unknown'}` };
   }
+
+  await recordFeedState(db, configId, {
+    onlyInStock: Boolean(config.onlyInStock),
+    skipZeroPrice: Boolean(config.skipZeroPrice),
+    skipUnpricedOeDuplicates: Boolean(config.skipUnpricedOeDuplicates),
+    dataVersion,
+    totalItems: totalRendered,
+  });
 
   // Одноразова чисткаlegacy per-config чанків v1 — values-архітектура
   // їх більше не використовує, а вони займають ~16МБ на конфіг.

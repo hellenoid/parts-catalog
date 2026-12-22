@@ -5,6 +5,7 @@ import { Readable } from 'stream';
 import { generateXmlStream } from '../lib/xml-stream-generator';
 import { getCatalogDataVersion } from '../lib/catalog-data-version';
 import { storeXmlFile, hasValidXmlFile, cleanupOldFiles } from '../lib/blob-storage';
+import { recordFeedState } from '../lib/xml-feed-state';
 import { buildCacheKey, cleanupUnusedXmlData } from '../lib/xml-export-generator';
 
 export const maxDuration = 60; // 60 секунд для Pro плану (максимум дозволений Vercel)
@@ -212,6 +213,17 @@ export async function GET(req: Request) {
             size: Buffer.byteLength(xmlContent),
             url: null,
           };
+        }
+
+        // Оновлюємо стан фіда в Mongo (Blob metadata не підтримується SDK)
+        if (stored.url) {
+          await recordFeedState(db, configIdStr, {
+            onlyInStock: Boolean(config.onlyInStock),
+            skipZeroPrice: Boolean(config.skipZeroPrice),
+            skipUnpricedOeDuplicates: Boolean(config.skipUnpricedOeDuplicates),
+            dataVersion: metadata.dataVersion,
+            totalItems: metadata.totalItems,
+          });
         }
 
         // Оновлюємо кеш в MongoDB (для сумісності з існуючою системою)
