@@ -205,7 +205,7 @@ async function buildPartsIndex(db: Db) {
   if (!sample) return null;
 
   const docs = await partsCol
-    .find({}, { projection: { itemNumber: 1, price: 1, availability: 1 } })
+    .find({}, { projection: { itemNumber: 1, price: 1, 'availability.free': 1 } })
     .toArray();
 
   const entries: PartsIndexEntry[] = [];

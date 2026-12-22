@@ -54,6 +54,8 @@ interface PartsIndexEntry {
   key: string;
   price: number;
   availFree: number;
+  /** updatedAt у ms (0 якщо поля немає — як у getUpdatedKeys, такі документи не детектуються). */
+  updatedAtMs: number;
 }
 
 interface ValuesChunkEntry {
@@ -63,6 +65,8 @@ interface ValuesChunkEntry {
   rev: number;
   /** Усі ключі каталогу в чанку (до фільтрів конфігів). */
   keys: string[];
+  /** Час сканування run, що відрендерив чанк (ISO). Перша версія без поля — stale. */
+  coveredAt?: string;
 }
 
 interface ValuesManifest {
@@ -196,7 +200,7 @@ async function buildPartsIndex(db: Db) {
   if (!sample) return null;
 
   const docs = await partsCol
-    .find({}, { projection: { itemNumber: 1, price: 1, availability: 1 } })
+    .find({}, { projection: { itemNumber: 1, price: 1, 'availability.free': 1, updatedAt: 1 } })
     .toArray();
 
   const entries: PartsIndexEntry[] = [];
@@ -205,6 +209,7 @@ async function buildPartsIndex(db: Db) {
       key: keyOf(doc),
       price: typeof doc.price === 'number' ? doc.price : 0,
       availFree: typeof doc.availability?.free === 'number' ? doc.availability.free : 0,
+      updatedAtMs: doc.updatedAt ? new Date(doc.updatedAt).getTime() : 0,
     });
   }
   return { entries };
@@ -215,17 +220,6 @@ function getPartsIndex(ctx: ValuesRunContext, db: Db) {
     ctx.partsIndexPromise = buildPartsIndex(db);
   }
   return ctx.partsIndexPromise;
-}
-
-async function getUpdatedKeys(db: Db, watermarkIso: string): Promise<Set<string>> {
-  const docs = await db
-    .collection('parts')
-    .find(
-      { updatedAt: { $gt: new Date(watermarkIso) } },
-      { projection: { itemNumber: 1 } }
-    )
-    .toArray();
-  return new Set(docs.map((d) => keyOf(d)));
 }
 
 function getOeMap(ctx: ValuesRunContext, db: Db): Promise<Map<string, any>> {
@@ -352,39 +346,72 @@ export async function ensureValuesChunks(
   }
 
   const allKeys = new Set(index.entries.map((e) => e.key));
-  const prevKeys = new Set<string>();
-  if (ctx.catalogManifest) {
-    for (const entry of Object.values(ctx.catalogManifest.chunks)) {
-      for (const k of entry.keys) prevKeys.add(k);
-    }
-  }
 
   let staleChunkIds: string[];
   if (fullRegen) {
     staleChunkIds = allChunkIds();
   } else {
-    const affected = new Set<string>();
-    for (const key of allKeys) {
-      if (!prevKeys.has(key)) affected.add(key);
-    }
-    for (const key of prevKeys) {
-      if (!allKeys.has(key)) affected.add(key);
-    }
+    // Per-chunk freshness: чанк stale, якщо
+    //  - відсутній у маніфесті або без coveredAt (міграція);
+    //  - містить ключ, якого немає серед його keys (новий товар);
+    //  - має ключ, видалений з каталогу;
+    //  - має товар з updatedAt пізніше за coveredAt (оновлений товар).
+    // Точність на рівні чанку — на відміну від watermark-вікна, яка
+    // вимагала окремого запиту updatedAt>watermark по всіх документах.
+    const prevChunks = ctx.catalogManifest!.chunks;
+    const prevKeySets = new Map<string, Set<string>>();
+    const coveredAtMs = new Map<string, number>();
+    const keySetFor = (chunkId: string): Set<string> => {
+      let set = prevKeySets.get(chunkId);
+      if (!set) {
+        set = new Set(prevChunks[chunkId]?.keys || []);
+        prevKeySets.set(chunkId, set);
+      }
+      return set;
+    };
+    const coveredMsFor = (chunkId: string): number => {
+      let ms = coveredAtMs.get(chunkId);
+      if (ms === undefined) {
+        ms = Date.parse(prevChunks[chunkId]?.coveredAt || '') || 0;
+        coveredAtMs.set(chunkId, ms);
+      }
+      return ms;
+    };
 
-    const updatedKeys = await getUpdatedKeys(db, ctx.catalogManifest!.watermark);
+    const stale = new Set<string>();
     let updatedHits = 0;
-    for (const key of updatedKeys) {
-      if (allKeys.has(key) || prevKeys.has(key)) {
-        affected.add(key);
+    for (const entry of index.entries) {
+      const chunkId = chunkIdFor(entry.key);
+      const prev = prevChunks[chunkId];
+      if (!prev || !prev.coveredAt) {
+        stale.add(chunkId);
+        continue;
+      }
+      if (!keySetFor(chunkId).has(entry.key)) {
+        stale.add(chunkId);
+        continue;
+      }
+      if (entry.updatedAtMs > coveredMsFor(chunkId)) {
+        stale.add(chunkId);
         updatedHits++;
       }
     }
+    // Видалені ключі: були в маніфесті, але відсутні в поточному індексі
+    let deletedHits = 0;
+    for (const [chunkId, prev] of Object.entries(prevChunks)) {
+      const set = keySetFor(chunkId);
+      for (const key of set) {
+        if (!allKeys.has(key)) {
+          stale.add(chunkId);
+          deletedHits++;
+          break;
+        }
+      }
+    }
 
-    staleChunkIds = Array.from(
-      new Set(Array.from(affected).map((key) => chunkIdFor(key)))
-    ).sort();
+    staleChunkIds = Array.from(stale).sort();
     console.log(
-      `[values] catalog diff: ${staleChunkIds.length} stale chunks (${affected.size} affected keys, ${updatedHits} updated since watermark)`
+      `[values] catalog diff: ${staleChunkIds.length} stale chunks (${updatedHits} updated parts, ${deletedHits} chunks with deletions)`
     );
   }
 
@@ -432,6 +459,7 @@ export async function ensureValuesChunks(
     ? await getOeMap(ctx, db)
     : null;
 
+  const coveredAt = ctx.scanStartedAt.toISOString();
   for (const chunkId of staleChunkIds) {
     const memberKeys = keysByChunk.get(chunkId) || [];
     const { doc, keys } = await renderValuesChunk(
@@ -441,12 +469,20 @@ export async function ensureValuesChunks(
     await putBlob(valuesChunkPath(chunkId), JSON.stringify(doc));
 
     const prev = ctx.catalogManifest?.chunks[chunkId];
+    const chunkJson = JSON.stringify(doc);
     newManifest.chunks[chunkId] = {
-      bytes: Buffer.byteLength(JSON.stringify(doc)),
+      bytes: Buffer.byteLength(chunkJson),
       count: keys.length,
       rev: (prev?.rev ?? 0) + 1,
       keys,
+      coveredAt,
     };
+    // Progressive save: якщо процес вмре (Vercel 300s), наступний run
+    // побачить вже відрендерені чанки як свіжі і добудує лише решту.
+    await saveJsonBlob(valuesManifestPath(), newManifest).catch((e) =>
+      console.warn(`[values] Failed to persist manifest after chunk-${chunkId}:`, e)
+    );
+    ctx.catalogManifest = newManifest;
     console.log(`[values] chunk-${chunkId}: ${keys.length} items`);
   }
 
