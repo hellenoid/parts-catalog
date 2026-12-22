@@ -167,6 +167,7 @@ async function saveManifest(basePath: string, manifest: FeedManifest): Promise<v
   await put(manifestPath(basePath), JSON.stringify(manifest), {
     access: 'public',
     addRandomSuffix: false,
+    allowOverwrite: true,
     cacheControlMaxAge: 0,
   });
 }
@@ -184,6 +185,7 @@ async function putBlob(pathname: string, content: string | Readable): Promise<vo
   await put(pathname, content, {
     access: 'public',
     addRandomSuffix: false,
+    allowOverwrite: true,
     cacheControlMaxAge: 0,
   });
 }

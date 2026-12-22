@@ -159,6 +159,7 @@ async function saveJsonBlob(pathname: string, value: unknown): Promise<void> {
   await put(pathname, JSON.stringify(value), {
     access: 'public',
     addRandomSuffix: false,
+    allowOverwrite: true,
     cacheControlMaxAge: 0,
   });
 }
@@ -172,6 +173,7 @@ async function putBlob(pathname: string, content: string | Readable): Promise<vo
   await put(pathname, content, {
     access: 'public',
     addRandomSuffix: false,
+    allowOverwrite: true,
     cacheControlMaxAge: 0,
   });
 }

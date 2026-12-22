@@ -118,7 +118,7 @@ export async function storeXmlFile(
     const blob = await put(pathname, xmlContent, {
       access: 'public',
       addRandomSuffix: false,
-      metadata: fullMetadata as Record<string, any>,
+      allowOverwrite: true,
       // Вимикаємо кешування на рівні Blob Storage
       cacheControlMaxAge: 0,
     });
