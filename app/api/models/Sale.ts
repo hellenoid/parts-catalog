@@ -59,6 +59,7 @@ export interface ISale extends Document {
     controlAmount?: number;
     fopSenderId?: string;
     fopSenderName?: string;
+    fopAmount?: number;
     cashCurrency?: string;
   };
   notes?: string;

@@ -12,9 +12,57 @@ const normalizePartNumber = (partNumber: string): string => {
   return partNumber.replace(/[-\s]/g, '').toUpperCase();
 };
 
+// Кешування результату: обчислення потребує сканування всієї колекції parts
+// (десятки тисяч документів), тому повторюємо його лише при зміні даних.
+const CACHE_COLLECTION = 'missingNumbersCache';
+const MAX_CACHE_PAYLOAD_BYTES = 15 * 1024 * 1024; // ліміт документа MongoDB — 16MB
+
+const maxUpdatedAt = async (collectionName: string): Promise<string> => {
+  const db = await connectToDatabase();
+  const doc = await db
+    .collection(collectionName)
+    .findOne({}, { projection: { updatedAt: 1 }, sort: { updatedAt: -1 } });
+  const value = doc?.updatedAt;
+  return value instanceof Date ? value.toISOString() : value ? String(value) : '';
+};
+
+// Сигнатура покриває всі колекції, що впливають на результат
+const getCacheSignature = async (): Promise<string> => {
+  const db = await connectToDatabase();
+  const [partsCount, refsCount, translationsCount, partsMax, refsMax, translationsMax] =
+    await Promise.all([
+      db.collection('parts').estimatedDocumentCount(),
+      db.collection('partreferences').estimatedDocumentCount(),
+      db.collection('translations').estimatedDocumentCount(),
+      maxUpdatedAt('parts'),
+      maxUpdatedAt('partreferences'),
+      maxUpdatedAt('translations'),
+    ]);
+
+  return [
+    `parts:${partsCount}:${partsMax}`,
+    `refs:${refsCount}:${refsMax}`,
+    `translations:${translationsCount}:${translationsMax}`,
+  ].join('|');
+};
+
 export async function GET(request: Request) {
   try {
-    await connectToDatabase();
+    const db = await connectToDatabase();
+
+    // Перевіряємо кеш — повторне обчислення займає десятки секунд
+    const signature = await getCacheSignature();
+    const cacheCollection = db.collection(CACHE_COLLECTION);
+    const cached = await cacheCollection.findOne({ signature });
+    if (cached?.payload) {
+      return new NextResponse(JSON.stringify(cached.payload), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store, max-age=0'
+        }
+      });
+    }
 
     // Отримуємо всі унікальні manufacturerNumber з каталогу
     const catalogParts = await Part.aggregate([
@@ -66,21 +114,15 @@ export async function GET(request: Request) {
       }));
 
     // Отримуємо переклади для російських назв (name -> ua)
-    const nameRuList = missingNumbersRaw.map((item: any) => item.name).filter((name: string) => name !== '-');
-    let translationsMap: Record<string, string> = {};
-
-    if (nameRuList.length > 0) {
-      const db = await connectToDatabase();
-      const translations = await db.collection('translations')
-        .find({ ru: { $in: nameRuList } })
-        .toArray();
-      
-      translations.forEach((t: any) => {
-        if (t.ru && t.ua) {
-          translationsMap[t.ru.toLowerCase()] = t.ua;
-        }
-      });
-    }
+    // Колекція translations невелика — ефективніше завантажити її повністю,
+    // ніж виконувати $in із ~20 тис. значень
+    const translations = await db.collection('translations').find({}).toArray();
+    const translationsMap: Record<string, string> = {};
+    translations.forEach((t: any) => {
+      if (t.ru && t.ua) {
+        translationsMap[t.ru.toLowerCase()] = t.ua;
+      }
+    });
 
     // Додаємо українські назви до результату
     const missingNumbers = missingNumbersRaw.map((item: any) => ({
@@ -90,12 +132,27 @@ export async function GET(request: Request) {
       inStock: item.inStock
     })).sort((a: any, b: any) => a.manufacturerNumber.localeCompare(b.manufacturerNumber));
 
-    return new NextResponse(JSON.stringify({
+    const payload = {
       missingNumbers,
       total: missingNumbers.length,
       catalogTotal: catalogParts.length,
       partReferencesTotal: partReferences.length
-    }), {
+    };
+
+    // Зберігаємо результат у кеш (захист від перевищення ліміту документа 16MB)
+    try {
+      if (JSON.stringify(payload).length < MAX_CACHE_PAYLOAD_BYTES) {
+        await cacheCollection.updateOne(
+          { signature },
+          { $set: { payload, computedAt: new Date() } },
+          { upsert: true }
+        );
+      }
+    } catch (cacheError) {
+      console.error('Failed to cache missing numbers:', cacheError);
+    }
+
+    return new NextResponse(JSON.stringify(payload), {
       status: 200,
       headers: {
         'Content-Type': 'application/json',
