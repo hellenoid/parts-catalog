@@ -414,9 +414,11 @@ async function runGenerationInBackground(
           )
         )
       ),
+      heartbeat: () => renewFeedLock(db, lockOwner).catch(() => {}),
     };
     // Shared-values пайплайн: union по всіх конфігах колекції
     valuesCtx = createValuesContext(await computeUnionSourceFields(db));
+    valuesCtx.heartbeat = () => renewFeedLock(db, lockOwner).catch(() => {});
     const valuesReady = await ensureValuesChunks(db, valuesCtx);
     if (!valuesReady.ready) {
       console.log(`[xml-feed-gen-manual-bg] Values chunks unavailable (${valuesReady.reason})`);

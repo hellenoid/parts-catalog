@@ -82,6 +82,8 @@ export interface ChunkedFeedContext {
   oeLoadPromise?: Promise<Map<string, any>>;
   pricedOeKeys?: Set<string> | null;
   pricedLoadPromise?: Promise<Set<string>>;
+  /** Heartbeat для довгих run — поновлює розподілений lock після кожного чанку. */
+  heartbeat?: () => void | Promise<void>;
 }
 
 export interface ChunkedGenerateOptions {
@@ -560,6 +562,7 @@ export async function generateFeedChunked(
 
     renderedChunks++;
     onChunkProgress?.(renderedChunks, totalToRender, `chunk-${chunkId}`);
+    await ctx?.heartbeat?.();
     console.log(
       `[chunks] ${configName} chunk-${chunkId}: ${itemNumbers.length} items, ${Buffer.byteLength(xml)} bytes`
     );

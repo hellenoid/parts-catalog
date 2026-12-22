@@ -69,7 +69,8 @@ async function generateXmlForConfig(
   forceRefresh: boolean,
   currentDataVersion: string,
   ctx: ChunkedFeedContext,
-  valuesCtx: ValuesRunContext
+  valuesCtx: ValuesRunContext,
+  lockOwner: string
 ): Promise<{ status: string; configId: string; configName: string; error?: string; url?: string; size?: number; totalItems?: number; reason?: string; staleChunks?: number }> {
   const configId = String(config._id);
   const configName = config.name || 'unnamed';
@@ -305,6 +306,8 @@ async function generateXmlForConfig(
       dataVersion: currentDataVersion,
       onProgress: async (processed: number, total: number) => {
         console.log(`[github-actions] Progress for ${configName}: ${processed}/${total} (${Math.round((processed / total) * 100)}%)`);
+        // Продовжуємо TTL lock під час довгої legacy-генерації
+        await renewFeedLock(db, lockOwner).catch(() => {});
         // Update job progress in MongoDB
         await db.collection('xmlExportJobs').updateOne(
           { _id: jobId },
@@ -572,11 +575,13 @@ async function main() {
           )
         )
       ),
+      heartbeat: () => (db ? renewFeedLock(db, lockOwner).catch(() => {}) : undefined),
     };
 
     // Shared-values пайплайн: union полів по ВСІХ конфігах колекції
     // (values-чанки спільні — новий конфіг не має ламати fieldsHash).
     const valuesCtx = createValuesContext(await computeUnionSourceFields(db));
+    valuesCtx.heartbeat = () => (db ? renewFeedLock(db, lockOwner).catch(() => {}) : undefined);
     const valuesReady = await ensureValuesChunks(db, valuesCtx, {
       forceRefresh: FORCE_REFRESH,
     });
@@ -590,7 +595,7 @@ async function main() {
     for (const config of configsToProcess) {
       // Продовжуємо TTL lock під час довгого run
       await renewFeedLock(db, lockOwner).catch(() => {});
-      const result = await generateXmlForConfig(db, config, FORCE_REFRESH, currentDataVersion, chunkedCtx, valuesCtx);
+      const result = await generateXmlForConfig(db, config, FORCE_REFRESH, currentDataVersion, chunkedCtx, valuesCtx, lockOwner);
       results.push(result);
     }
 

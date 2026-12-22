@@ -250,6 +250,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
       await ensureConditionAssessmentDictionary(db);
       currentDataVersion = await getCatalogDataVersion(db);
       const valuesCtx = createValuesContext(await computeUnionSourceFields(db));
+      valuesCtx.heartbeat = () => renewFeedLock(db, lockOwner).catch(() => {});
       const valuesReady = await ensureValuesChunks(db, valuesCtx);
       if (valuesReady.ready) {
         await db.collection('xmlExportJobs').updateOne(
@@ -329,6 +330,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
       const chunkedCtx: ChunkedFeedContext = {
         scanStartedAt: new Date(),
         sourceFieldsUnion: collectSourceFields(config.fieldMappings || []),
+        heartbeat: () => renewFeedLock(db, lockOwner).catch(() => {}),
       };
 
       const chunked = await generateFeedChunked(db, config, {

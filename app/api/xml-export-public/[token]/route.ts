@@ -67,6 +67,7 @@ async function generateXmlOnDemand(db: any, configId: string, configName: string
     try {
       const unionSourceFields = await computeUnionSourceFields(db);
       const ctx = createValuesContext(unionSourceFields);
+      ctx.heartbeat = () => renewFeedLock(db, owner).catch(() => {});
 
       await updateJob({ progress: 'Етап 1/2: оновлення спільних значень каталогу' });
       const ensured = await ensureValuesChunks(db, ctx);

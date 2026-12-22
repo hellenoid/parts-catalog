@@ -15,8 +15,12 @@ import type { Db } from 'mongodb';
 
 const LOCK_COLLECTION = 'xmlFeedLocks';
 const LOCK_KEY = 'xml-feeds-generation';
-const DEFAULT_TTL_MS = 30 * 60 * 1000; // 30 хв — перекриває типовий run
-const RENEW_TTL_MS = 30 * 60 * 1000;
+// 10 хв: коротший TTL звільняє lock після падіння процесу (Vercel timeout
+// вбиває функцію без finally). Усі довгі run поновлюють lock частіше
+// (heartbeat 10-60с + per-chunk у values-рендері), тому живий run не
+// втрачає lock. Мертвий — звільняється максимум за 10 хв.
+const DEFAULT_TTL_MS = 10 * 60 * 1000;
+const RENEW_TTL_MS = 10 * 60 * 1000;
 
 export interface FeedLockOptions {
   /** Ідентифікатор власника (gh-run, manual-job, refresh-job). */

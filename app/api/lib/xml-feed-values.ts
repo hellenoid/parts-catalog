@@ -107,6 +107,12 @@ export interface ValuesRunContext {
   valuesCache?: Map<string, ValuesChunkDoc | null>;
   catalogManifest?: ValuesManifest | null;
   pricedKeysPromise?: Promise<Set<string>>;
+  /**
+   * Опційний heartbeat для довгих run — викликається після кожного
+   * відрендереного values-чанку, щоб розподілений lock не протух
+   * під час ensureValuesChunks (40 чанків ≈ 5-10 хв).
+   */
+  heartbeat?: () => void | Promise<void>;
 }
 
 export interface ValuesGenerateResult extends ChunkedGenerateResult {
@@ -483,6 +489,7 @@ export async function ensureValuesChunks(
       console.warn(`[values] Failed to persist manifest after chunk-${chunkId}:`, e)
     );
     ctx.catalogManifest = newManifest;
+    await ctx.heartbeat?.();
     console.log(`[values] chunk-${chunkId}: ${keys.length} items`);
   }
 
