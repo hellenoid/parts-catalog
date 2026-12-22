@@ -69,6 +69,14 @@ interface PartsIndexEntry {
   availFree: number;
 }
 
+/** Кидається, коли run скасовано (ctx.isCancelled повернув true). */
+export class FeedCancelledError extends Error {
+  constructor() {
+    super('Generation cancelled');
+    this.name = 'FeedCancelledError';
+  }
+}
+
 export interface ChunkedFeedContext {
   /** Час початку run — новий watermark для маніфестів. */
   scanStartedAt: Date;
@@ -84,6 +92,11 @@ export interface ChunkedFeedContext {
   pricedLoadPromise?: Promise<Set<string>>;
   /** Heartbeat для довгих run — поновлює розподілений lock після кожного чанку. */
   heartbeat?: () => void | Promise<void>;
+  /**
+   * Перевірка скасування — викликається перед рендером кожного чанку.
+   * Повертає true → кидається FeedCancelledError.
+   */
+  isCancelled?: () => Promise<boolean>;
 }
 
 export interface ChunkedGenerateOptions {
@@ -537,6 +550,7 @@ export async function generateFeedChunked(
   const totalToRender = staleChunkIds.length;
 
   for (const chunkId of staleChunkIds) {
+    if (await ctx?.isCancelled?.()) throw new FeedCancelledError();
     const memberKeys = partsIndex.byChunk.get(chunkId) || [];
     const { xml, itemNumbers } = await renderChunk(
       db,

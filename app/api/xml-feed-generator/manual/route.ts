@@ -6,7 +6,7 @@ import { Readable } from 'stream';
 import { createWriteStream, promises as fs } from 'fs';
 import { pipeline } from 'stream/promises';
 import { generateXmlStream, collectSourceFields } from '../../lib/xml-stream-generator';
-import { generateFeedChunked, type ChunkedFeedContext } from '../../lib/xml-feed-chunks';
+import { generateFeedChunked, FeedCancelledError, type ChunkedFeedContext } from '../../lib/xml-feed-chunks';
 import {
   computeUnionSourceFields,
   createValuesContext,
@@ -388,6 +388,20 @@ async function runGenerationInBackground(
 ) {
   const results = [];
 
+  // Скасування через DELETE працює крос-інстансно: перевіряємо, чи лишився
+  // хоча б один активний (queued/running) джоб цього run. Якщо всі скасовано —
+  // зупиняємо генерацію на межі наступного чанку/конфігу.
+  const isCancelled = async (): Promise<boolean> => {
+    const active = await db
+      .collection('xmlExportJobs')
+      .countDocuments({
+        _id: { $in: jobIds },
+        status: { $in: ['queued', 'running'] },
+      })
+      .catch(() => 1); // при помилці не перериваємо генерацію
+    return active === 0;
+  };
+
   // Прогрес по етапах для всіх джобів
   const setAllProgress = async (text: string) => {
     await db.collection('xmlExportJobs').updateMany(
@@ -415,20 +429,25 @@ async function runGenerationInBackground(
         )
       ),
       heartbeat: () => renewFeedLock(db, lockOwner).catch(() => {}),
+      isCancelled,
     };
     // Shared-values пайплайн: union по всіх конфігах колекції
     valuesCtx = createValuesContext(await computeUnionSourceFields(db));
     valuesCtx.heartbeat = () => renewFeedLock(db, lockOwner).catch(() => {});
+    valuesCtx.isCancelled = isCancelled;
     const valuesReady = await ensureValuesChunks(db, valuesCtx);
     if (!valuesReady.ready) {
       console.log(`[xml-feed-gen-manual-bg] Values chunks unavailable (${valuesReady.reason})`);
       valuesCtx = null;
     }
   } catch (error) {
+    // Скасування не маскуємо під помилку ініціалізації — пропускаємо нагору
+    if (error instanceof FeedCancelledError) throw error;
     console.warn('[xml-feed-gen-manual-bg] Incremental context init failed, will use legacy path:', error);
   }
 
   for (let i = 0; i < configsToProcess.length; i++) {
+    if (await isCancelled()) throw new FeedCancelledError();
     const config = configsToProcess[i];
     const jobId = jobIds[i];
     const configIdStr = String(config._id);
@@ -474,6 +493,13 @@ async function runGenerationInBackground(
           },
         }
       );
+
+      // Скасування могло прийти поки джоб чекав у черзі — не генеруємо марно
+      const jobDoc = await db.collection('xmlExportJobs').findOne(
+        { _id: jobId },
+        { projection: { status: 1 } }
+      );
+      if (!jobDoc || jobDoc.status === 'cancelled') throw new FeedCancelledError();
 
       // Спроба shared-values генерації (спільні чанки + компіляція моноліту).
       if (valuesCtx) {
@@ -758,8 +784,8 @@ async function runGenerationInBackground(
     } catch (error) {
       console.error(`[xml-feed-gen-manual-bg] Error processing ${configName}:`, error);
 
-      // Перевіряємо, чи помилка через abort
-      if (error instanceof Error && error.name === 'AbortError') {
+      // Перевіряємо, чи помилка через abort/скасування
+      if (error instanceof FeedCancelledError || (error instanceof Error && error.name === 'AbortError')) {
         await db.collection('xmlExportJobs').updateOne(
           { _id: jobId },
           {
@@ -802,6 +828,23 @@ async function runGenerationInBackground(
 
   const totalDuration = Date.now() - generationStartTime;
   console.log(`[xml-feed-gen-manual-bg] Completed: ${results.length} configurations processed, total duration: ${totalDuration}ms`);
+  } catch (error) {
+    // Фатальна помилка або скасування поза per-config try (наприклад, Етап 1).
+    // Закриваємо активні джоби цього run, щоб вони не висіли 'running' до stale-timeout.
+    const cancelled = error instanceof FeedCancelledError;
+    console.error(`[xml-feed-gen-manual-bg] ${cancelled ? 'Cancelled' : 'Fatal error'}:`, error);
+    await db.collection('xmlExportJobs').updateMany(
+      { _id: { $in: jobIds }, status: { $in: ['queued', 'running'] } },
+      {
+        $set: {
+          status: cancelled ? ('cancelled' as JobStatus) : ('error' as JobStatus),
+          finishedAt: new Date(),
+          updatedAt: new Date(),
+          progress: null,
+          ...(cancelled ? {} : { error: error instanceof Error ? error.message : 'Unknown error' }),
+        },
+      }
+    );
   } finally {
     await releaseFeedLock(db, lockOwner).catch(() => {});
     console.log('[xml-feed-gen-manual-bg] Feed lock released');

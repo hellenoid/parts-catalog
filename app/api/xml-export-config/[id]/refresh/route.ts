@@ -7,7 +7,7 @@ import { Readable } from 'stream';
 import { createWriteStream, promises as fs } from 'fs';
 import { pipeline } from 'stream/promises';
 import { generateXmlStream, collectSourceFields } from '../../../lib/xml-stream-generator';
-import { generateFeedChunked, type ChunkedFeedContext } from '../../../lib/xml-feed-chunks';
+import { generateFeedChunked, FeedCancelledError, type ChunkedFeedContext } from '../../../lib/xml-feed-chunks';
 import {
   computeUnionSourceFields,
   createValuesContext,
@@ -238,6 +238,15 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
       }
     );
 
+    // Скасування з адмінки — крос-інстансно через статус джоба в Mongo
+    const jobCancelled = async (): Promise<boolean> => {
+      const job = await db.collection('xmlExportJobs').findOne(
+        { _id: jobId },
+        { projection: { status: 1 } }
+      );
+      return !job || (job.status !== 'queued' && job.status !== 'running');
+    };
+
     // Спроба shared-values генерації: спільні values-чанки + компіляція моноліту.
     // 'fallback' або помилка → chunked v1 → legacy-шлях нижче.
     let valuesHandled = false;
@@ -251,6 +260,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
       currentDataVersion = await getCatalogDataVersion(db);
       const valuesCtx = createValuesContext(await computeUnionSourceFields(db));
       valuesCtx.heartbeat = () => renewFeedLock(db, lockOwner).catch(() => {});
+      valuesCtx.isCancelled = jobCancelled;
       const valuesReady = await ensureValuesChunks(db, valuesCtx);
       if (valuesReady.ready) {
         await db.collection('xmlExportJobs').updateOne(
@@ -315,6 +325,8 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
         }
       }
     } catch (valuesError) {
+      // Скасування не маскуємо під помилку — пропускаємо у outer catch
+      if (valuesError instanceof FeedCancelledError) throw valuesError;
       console.error(`[xml-refresh] Values generation failed, falling back:`, valuesError);
     }
 
@@ -331,6 +343,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
         scanStartedAt: new Date(),
         sourceFieldsUnion: collectSourceFields(config.fieldMappings || []),
         heartbeat: () => renewFeedLock(db, lockOwner).catch(() => {}),
+        isCancelled: jobCancelled,
       };
 
       const chunked = await generateFeedChunked(db, config, {
@@ -392,6 +405,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
         console.log(`[xml-refresh] Chunked unavailable (${chunked.reason}), using legacy path`);
       }
     } catch (chunkedError) {
+      if (chunkedError instanceof FeedCancelledError) throw chunkedError;
       console.error(`[xml-refresh] Chunked generation failed, falling back to legacy:`, chunkedError);
     }
 
@@ -521,6 +535,7 @@ async function runRefreshJob(jobId: ObjectId, configId: string, signal: AbortSig
   } catch (error) {
     const isCancelled =
       error instanceof JobCancelledError ||
+      error instanceof FeedCancelledError ||
       error instanceof XmlExportAbortedError ||
       (error instanceof Error && error.name === 'AbortError') ||
       signal.aborted;

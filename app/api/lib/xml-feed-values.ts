@@ -38,7 +38,7 @@ import {
   type FieldMapping,
   type XmlExportConfigLike,
 } from './xml-export-generator';
-import { chunkIdFor, type ChunkedGenerateResult } from './xml-feed-chunks';
+import { chunkIdFor, FeedCancelledError, type ChunkedGenerateResult } from './xml-feed-chunks';
 import { getFeedBasePath, getXmlFileUrl, storeXmlFile } from './blob-storage';
 import { recordFeedState } from './xml-feed-state';
 
@@ -113,6 +113,11 @@ export interface ValuesRunContext {
    * під час ensureValuesChunks (40 чанків ≈ 5-10 хв).
    */
   heartbeat?: () => void | Promise<void>;
+  /**
+   * Перевірка скасування — викликається перед рендером кожного чанку.
+   * Повертає true → кидається FeedCancelledError.
+   */
+  isCancelled?: () => Promise<boolean>;
 }
 
 export interface ValuesGenerateResult extends ChunkedGenerateResult {
@@ -469,6 +474,7 @@ export async function ensureValuesChunks(
 
   const coveredAt = ctx.scanStartedAt.toISOString();
   for (const chunkId of staleChunkIds) {
+    if (await ctx.isCancelled?.()) throw new FeedCancelledError();
     const memberKeys = keysByChunk.get(chunkId) || [];
     const { doc, keys } = await renderValuesChunk(
       db, memberKeys, projection, ctx.unionSourceFields, oePartsMap
