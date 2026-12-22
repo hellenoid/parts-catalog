@@ -736,11 +736,23 @@ export function normalizeOeNumber(value: unknown): string {
  * Множина нормалізованих manufacturerNumber, для яких існує хоч один товар з ціною > 0.
  * Використовується для пропуску безціночних дублікатів за OE.
  */
-export async function getPricedOeKeys(db: Db, collectionName: string): Promise<Set<string>> {
-  const values = await db.collection(collectionName).distinct('manufacturerNumber', {
+export async function getPricedOeKeys(
+  db: Db,
+  collectionName: string,
+  onlyInStock: boolean = false
+): Promise<Set<string>> {
+  const filter: Document = {
     price: { $gt: 0 },
     manufacturerNumber: { $exists: true, $nin: [null, ''] },
-  });
+  };
+  // Якщо експорт показує лише складські залишки, "представлений з ціною" OE
+  // має рахуватись лише по товарах, які реально потраплять у фід — інакше
+  // безціночний дубль відкидається, а його єдиний ціновий аналог (не в наявності)
+  // у фід не потрапляє взагалі.
+  if (onlyInStock) {
+    filter['availability.free'] = { $gt: 0 };
+  }
+  const values = await db.collection(collectionName).distinct('manufacturerNumber', filter);
   const keys = new Set<string>();
   for (const value of values) {
     const key = normalizeOeNumber(value);
@@ -794,7 +806,7 @@ async function fetchPartsLimited(
     result = result.filter((part) => part.price > 0);
   }
   if (config.skipUnpricedOeDuplicates) {
-    const pricedOeKeys = await getPricedOeKeys(db, collectionName);
+    const pricedOeKeys = await getPricedOeKeys(db, collectionName, Boolean(config.onlyInStock));
     result = result.filter((part) => !isUnpricedOeDuplicate(part, pricedOeKeys));
   }
   return result;
@@ -874,7 +886,7 @@ async function fetchPartsParallel(
   throwIfAborted(signal);
   let parts = batches.flat();
   if (skipUnpricedOeDuplicates) {
-    const pricedOeKeys = await getPricedOeKeys(db, collectionName);
+    const pricedOeKeys = await getPricedOeKeys(db, collectionName, onlyInStock);
     parts = parts.filter((part) => !isUnpricedOeDuplicate(part, pricedOeKeys));
   }
   // Нові товари зверху — той самий порядок, що в /catalog (createdAt desc)

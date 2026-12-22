@@ -76,7 +76,9 @@ export async function generateXmlStream(
 
   // Множина OE-номерів, для яких є товар з ціною — для пропуску безціночних дублікатів
   const skipUnpricedOe = Boolean(config.skipUnpricedOeDuplicates);
-  const pricedOeKeys = skipUnpricedOe ? await getPricedOeKeys(db, partsCollection) : null;
+  const pricedOeKeys = skipUnpricedOe
+    ? await getPricedOeKeys(db, partsCollection, Boolean(config.onlyInStock))
+    : null;
   throwIfAborted(signal);
 
   // Будуємо query фільтри

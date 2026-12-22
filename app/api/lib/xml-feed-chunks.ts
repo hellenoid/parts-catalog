@@ -89,7 +89,7 @@ export interface ChunkedFeedContext {
   oePartsMap?: Map<string, any> | null;
   oeLoadPromise?: Promise<Map<string, any>>;
   pricedOeKeys?: Set<string> | null;
-  pricedLoadPromise?: Promise<Set<string>>;
+  pricedLoadPromises?: Map<string, Promise<Set<string>>>;
   /** Heartbeat для довгих run — поновлює розподілений lock після кожного чанку. */
   heartbeat?: () => void | Promise<void>;
   /**
@@ -287,11 +287,20 @@ function getOeMap(ctx: ChunkedFeedContext, db: Db): Promise<Map<string, any>> {
   return ctx.oeLoadPromise;
 }
 
-function getPricedKeys(ctx: ChunkedFeedContext, db: Db): Promise<Set<string>> {
-  if (!ctx.pricedLoadPromise) {
-    ctx.pricedLoadPromise = getPricedOeKeys(db, 'parts');
+function getPricedKeys(
+  ctx: ChunkedFeedContext,
+  db: Db,
+  onlyInStock: boolean
+): Promise<Set<string>> {
+  // Ключ кешу — прапорець onlyInStock: priced-множина залежить від фільтрів конфіга
+  const cacheKey = onlyInStock ? 'stock' : 'all';
+  if (!ctx.pricedLoadPromises) ctx.pricedLoadPromises = new Map();
+  let p = ctx.pricedLoadPromises.get(cacheKey);
+  if (!p) {
+    p = getPricedOeKeys(db, 'parts', onlyInStock);
+    ctx.pricedLoadPromises.set(cacheKey, p);
   }
-  return ctx.pricedLoadPromise;
+  return p;
 }
 
 async function fetchPartsByKeys(
@@ -448,7 +457,7 @@ export async function generateFeedChunked(
   }
 
   if (manifest && !fullRegen && usesPricedOe) {
-    const keys = await getPricedKeys(ctx, db);
+    const keys = await getPricedKeys(ctx, db, Boolean(config.onlyInStock));
     const signature = pricedOeSignature(keys);
     if (manifest.pricedOeSignature !== signature) {
       console.log(`[chunks] pricedOeKeys changed for ${configName}, full regen`);
@@ -521,7 +530,7 @@ export async function generateFeedChunked(
 
   // pricedOeKeys — один distinct-запит на run (кешується в ctx);
   // OE-мапу вантажимо лише коли реально треба рендерити чанки.
-  const pricedOeKeys = usesPricedOe ? await getPricedKeys(ctx, db) : null;
+  const pricedOeKeys = usesPricedOe ? await getPricedKeys(ctx, db, Boolean(config.onlyInStock)) : null;
   const oePartsMap =
     staleChunkIds.length > 0 && usesOe ? await getOeMap(ctx, db) : null;
 

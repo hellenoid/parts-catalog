@@ -106,7 +106,7 @@ export interface ValuesRunContext {
   oeLoadPromise?: Promise<Map<string, any>>;
   valuesCache?: Map<string, ValuesChunkDoc | null>;
   catalogManifest?: ValuesManifest | null;
-  pricedKeysPromise?: Promise<Set<string>>;
+  pricedKeysPromises?: Map<string, Promise<Set<string>>>;
   /**
    * Опційний heartbeat для довгих run — викликається після кожного
    * відрендереного values-чанку, щоб розподілений lock не протух
@@ -242,11 +242,20 @@ function getOeMap(ctx: ValuesRunContext, db: Db): Promise<Map<string, any>> {
   return ctx.oeLoadPromise;
 }
 
-function getPricedKeys(ctx: ValuesRunContext, db: Db): Promise<Set<string>> {
-  if (!ctx.pricedKeysPromise) {
-    ctx.pricedKeysPromise = getPricedOeKeys(db, 'parts');
+function getPricedKeys(
+  ctx: ValuesRunContext,
+  db: Db,
+  onlyInStock: boolean
+): Promise<Set<string>> {
+  // Ключ кешу — прапорець onlyInStock: priced-множина залежить від фільтрів конфіга
+  const cacheKey = onlyInStock ? 'stock' : 'all';
+  if (!ctx.pricedKeysPromises) ctx.pricedKeysPromises = new Map();
+  let p = ctx.pricedKeysPromises.get(cacheKey);
+  if (!p) {
+    p = getPricedOeKeys(db, 'parts', onlyInStock);
+    ctx.pricedKeysPromises.set(cacheKey, p);
   }
-  return ctx.pricedKeysPromise;
+  return p;
 }
 
 function fieldsHashFor(fields: string[]): string {
@@ -675,7 +684,7 @@ export async function generateConfigFeedValues(
   let pricedSignature = '';
   let pricedOeKeys: Set<string> | null = null;
   if (usesPricedOe) {
-    pricedOeKeys = await getPricedKeys(ctx, db);
+    pricedOeKeys = await getPricedKeys(ctx, db, Boolean(config.onlyInStock));
     pricedSignature = pricedOeSignature(pricedOeKeys);
   }
 
@@ -754,15 +763,17 @@ export async function generateConfigFeedValues(
         }
       };
 
+      // Збираємо всі tuple'и та сортуємо ГЛОБАЛЬНО за createdAt desc —
+      // як у legacy generateXmlStream (нові товари зверху). Інакше порядок
+      // був би chunk-order (00→39), а не часовий.
+      const allTuples: ValuesItemTuple[] = [];
       for (const chunkId of allChunkIds()) {
         const chunkDoc = await loadValuesChunk(ctx, chunkId);
         if (!chunkDoc) {
           throw new Error(`Missing values chunk: chunk-${chunkId}.json`);
         }
-
         for (const tuple of chunkDoc.items) {
-          const key = tuple[0];
-          if (!includedNow.has(key)) continue;
+          if (!includedNow.has(tuple[0])) continue;
 
           // skipUnpricedOeDuplicates: товар без ціни, чий OE вже є з ціною
           if (skipUnpriced) {
@@ -770,14 +781,19 @@ export async function generateConfigFeedValues(
             if (isUnpricedOeDuplicate(pseudoPart, skipUnpriced)) continue;
           }
 
-          buffer += renderItemXml(tuple, fieldIndex, fieldMappings, itemElement);
-          totalRendered++;
-          rendered++;
-          flush();
+          allTuples.push(tuple);
+        }
+      }
+      allTuples.sort((a, b) => b[1] - a[1] || String(b[0]).localeCompare(String(a[0])));
 
-          if (rendered % 5000 === 0) {
-            onProgress?.(rendered, expectedTotal, `chunk-${chunkId}`);
-          }
+      for (const tuple of allTuples) {
+        buffer += renderItemXml(tuple, fieldIndex, fieldMappings, itemElement);
+        totalRendered++;
+        rendered++;
+        flush();
+
+        if (rendered % 5000 === 0) {
+          onProgress?.(rendered, expectedTotal, 'compile');
         }
       }
 
