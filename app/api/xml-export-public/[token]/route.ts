@@ -1,15 +1,7 @@
-import { NextResponse, after } from 'next/server';
+import { NextResponse } from 'next/server';
 import { connectToDatabase } from '../../../lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { getXmlFileUrl } from '../../lib/blob-storage';
-import { getCatalogDataVersion } from '../../lib/catalog-data-version';
-import {
-  computeUnionSourceFields,
-  createValuesContext,
-  ensureValuesChunks,
-  generateConfigFeedValues,
-} from '../../lib/xml-feed-values';
-import { acquireFeedLock, releaseFeedLock, renewFeedLock } from '../../lib/xml-feed-lock';
 import { getFeedState } from '../../lib/xml-feed-state';
 
 const DISPATCH_COLLECTION = 'xmlFeedDispatches';
@@ -23,8 +15,9 @@ const DISPATCH_MIN_INTERVAL_MS = 20 * 60 * 1000;
  * зомбі-lock, який блокує GH-run. GH не має ліміту часу — там values-шар
  * добудовується за один прохід.
  *
- * Повертає true, якщо регенерацію запитано (або запит нещодавно надсилався) —
- * локальну генерацію запускати не треба. False — fallback на локальний run.
+ * Повертає true, якщо регенерацію запитано (або запит нещодавно надсилався).
+ * False — GITHUB_TOKEN не заданий або dispatch впав; локальної генерації
+ * на Vercel немає, тож нічого не запускаємо — віддаємо наявний файл.
  */
 async function tryDispatchGitHubActions(db: any, configId: string): Promise<boolean> {
   const githubToken = process.env.GITHUB_TOKEN;
@@ -70,128 +63,6 @@ async function tryDispatchGitHubActions(db: any, configId: string): Promise<bool
     console.error('[public-feed] GitHub dispatch error:', error);
   }
   return false;
-}
-
-/**
- * Генерує XML на вимогу через values-пайплайн (спільні значення + компіляція).
- * Запускається в фоні через after(). Якщо інший entry point вже генерує —
- * пропускаємо: мета (свіжий фід) буде досягнута тим процесом.
- * Fallback, коли GitHub Actions недоступний (немає GITHUB_TOKEN).
- */
-async function generateXmlOnDemand(db: any, configId: string, configName: string, config: any): Promise<void> {
-  const jobId = new ObjectId();
-  const jobStartTime = Date.now();
-  const owner = `public-feed-${String(jobId)}`;
-
-  console.log(`[public-feed-gen] Starting on-demand generation for ${configName}`);
-
-  const updateJob = (fields: Record<string, any>) =>
-    db.collection('xmlExportJobs').updateOne(
-      { _id: jobId, status: 'running' },
-      { $set: { ...fields, updatedAt: new Date() } }
-    );
-
-  try {
-    // Створюємо джоб для відстеження
-    await db.collection('xmlExportJobs').insertOne({
-      _id: jobId,
-      configId,
-      status: 'running',
-      progress: 'Етап 1/2: спільні значення',
-      startedAt: new Date(),
-      updatedAt: new Date(),
-      source: 'on-demand',
-    });
-
-    // Розподілений lock: якщо GH cron / кнопка адмінки вже генерує — не дублюємо
-    const locked = await acquireFeedLock(db, { owner, waitMs: 0 });
-    if (!locked) {
-      console.log(`[public-feed-gen] Feed lock busy, skipping on-demand generation for ${configName}`);
-      await db.collection('xmlExportJobs').updateOne(
-        { _id: jobId, status: 'running' },
-        {
-          $set: {
-            status: 'done',
-            progress: 'Пропущено — генерація вже виконується',
-            finishedAt: new Date(),
-            updatedAt: new Date(),
-          },
-        }
-      );
-      return;
-    }
-
-    const heartbeat = setInterval(() => {
-      renewFeedLock(db, owner).catch(() => {});
-    }, 60_000);
-
-    try {
-      const unionSourceFields = await computeUnionSourceFields(db);
-      const ctx = createValuesContext(unionSourceFields);
-      ctx.heartbeat = () => renewFeedLock(db, owner).catch(() => {});
-
-      await updateJob({ progress: 'Етап 1/2: оновлення спільних значень каталогу' });
-      const ensured = await ensureValuesChunks(db, ctx);
-      if (!ensured.ready) {
-        throw new Error(`Values layer unavailable: ${ensured.reason || 'unknown'}`);
-      }
-
-      await updateJob({ progress: 'Етап 2/2: компіляція XML' });
-      const dataVersion = await getCatalogDataVersion(db);
-      const result = await generateConfigFeedValues(db, config, ctx, {
-        dataVersion,
-        onProgress: async (done: number, total: number) => {
-          await updateJob({ progress: `Значення ${done}/${total}` });
-        },
-      });
-
-      if (result.status === 'fallback') {
-        throw new Error(`Values pipeline fallback: ${result.reason || 'unknown'}`);
-      }
-
-      const jobDuration = Date.now() - jobStartTime;
-      console.log(`[public-feed-gen] ${configName}: ${result.status}, ${result.totalItems ?? 0} items, ${jobDuration}ms`);
-
-      await db.collection('xmlExportJobs').updateOne(
-        { _id: jobId, status: 'running' },
-        {
-          $set: {
-            status: 'done',
-            progress: 'Завершено',
-            finishedAt: new Date(),
-            updatedAt: new Date(),
-            duration: jobDuration,
-            size: result.size,
-            url: result.url,
-            bytes: result.size,
-            dataVersion,
-            partsCount: result.totalItems,
-            lastDataUpdate: new Date().toISOString(),
-          },
-        }
-      );
-    } finally {
-      clearInterval(heartbeat);
-      await releaseFeedLock(db, owner);
-    }
-
-    console.log(`[public-feed-gen] Generation completed for ${configName}`);
-  } catch (error) {
-    console.error(`[public-feed-gen] Error generating ${configName}:`, error);
-
-    await db.collection('xmlExportJobs').updateOne(
-      { _id: jobId },
-      {
-        $set: {
-          status: 'error',
-          progress: 'Помилка',
-          error: error instanceof Error ? error.message : 'Unknown error',
-          finishedAt: new Date(),
-          updatedAt: new Date(),
-        },
-      }
-    );
-  }
 }
 
 export const maxDuration = 300; // 5 хвилин (максимум для hobby плану Vercel)
@@ -360,19 +231,17 @@ async function handleFeed(req: Request, token: string, withBody: boolean) {
 
     console.log(`[public-feed] Filter comparison: config=${JSON.stringify(configFlags)}, state=${feedState ? JSON.stringify({ onlyInStock: feedState.onlyInStock, skipZeroPrice: feedState.skipZeroPrice, skipUnpricedOeDuplicates: feedState.skipUnpricedOeDuplicates }) : 'missing'}, filtersChanged=${filtersChanged}`);
 
-    // Якщо фільтри змінилися — делегуємо перегенерацію GitHub Actions
-    // (без Vercel-ліміту 300s), fallback — локальна генерація в фоні.
-    // В обох випадках повертаємо існуючий файл.
+    // Якщо фільтри змінилися — делегуємо перегенерацію GitHub Actions.
+    // Локальної генерації на Vercel немає: функція вмирає по 300с посеред
+    // values-рендеру, палячи ліміт і залишаючи зомбі-lock. Без GITHUB_TOKEN
+    // просто віддаємо існуючий файл — GH cron оновить за розкладом.
     if (filtersChanged) {
       console.log(`[public-feed] Filters changed, requesting regeneration`);
 
       if (!activeJob) {
-        const delegated = await tryDispatchGitHubActions(db, configIdStr);
-        if (!delegated) {
-          console.log(`[public-feed] GitHub unavailable, starting local on-demand generation`);
-          const generationPromise = generateXmlOnDemand(db, configIdStr, configName, config);
-          after(() => generationPromise);
-        }
+        await tryDispatchGitHubActions(db, configIdStr).catch((e) =>
+          console.error('[public-feed] Dispatch failed:', e)
+        );
       } else {
         console.log(`[public-feed] Active job exists, will wait for completion`);
       }

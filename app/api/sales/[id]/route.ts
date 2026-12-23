@@ -372,7 +372,10 @@ export async function PUT(
                 update: {
                   $inc: {
                     'availability.free': stockDiff
-                  }
+                  },
+                  // bulkWrite не оновлює Mongoose timestamps — без цього
+                  // інкрементальна генерація XML не бачить зміну наявності.
+                  $set: { updatedAt: new Date() },
                 }
               }
             });

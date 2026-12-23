@@ -473,7 +473,10 @@ export async function POST(request: NextRequest) {
               update: {
                 $inc: {
                   'availability.free': -item.quantity
-                }
+                },
+                // bulkWrite не оновлює Mongoose timestamps — без цього
+                // інкрементальна генерація XML не бачить зміну наявності.
+                $set: { updatedAt: new Date() },
               }
             }
           });

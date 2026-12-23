@@ -7,14 +7,16 @@ import type { Db, Collection, Document } from 'mongodb';
  *
  * Версія чутлива до реальних змін:
  * - кількість документів (insert/delete)
- * - max(updatedAt/priceChangedAt/createdAt) — sync проставляє updatedAt
- *   при записі, Mongoose timestamps покривають решту шляхів
+ * - max(updatedAt) — лише серверний stamp (sync/sales/Mongoose).
+ *   createdAt/priceChangedAt з Google Sheets навмисно НЕ входять:
+ *   їхній парсинг/таймзона нестабільні і давали б «нову» версію без
+ *   реальних змін каталогу → зайвий повний перезапис XML.
  * - partreferences (OE-дані потрапляють у фід через oe_* поля)
  * - conditionAssessments (довідник перекладів впливає на вивід)
  * - xmlExportConfigs (зміна маппінгів/фільтрів має інвалідовувати фід)
  */
 
-const PARTS_VERSION_FIELDS = ['updatedAt', 'priceChangedAt', 'createdAt'];
+const PARTS_VERSION_FIELDS = ['updatedAt'];
 const REFERENCES_VERSION_FIELDS = ['updatedAt', 'createdAt'];
 const CONFIGS_VERSION_FIELDS = ['updatedAt', 'createdAt'];
 
