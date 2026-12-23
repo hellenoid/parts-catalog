@@ -1,0 +1,1232 @@
+{
+  "divergent": [
+    {
+      "key": "71652",
+      "fields": [
+        "brand",
+        "model",
+        "body",
+        "engine",
+        "year",
+        "donorNumber",
+        "price",
+        "manufacturer",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "71604",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "71548",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "71547",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "71546",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "71545",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "71541",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "71540",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "71539",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "71538",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "71537",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "71536",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "71316",
+      "fields": [
+        "name",
+        "price",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "71235",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "70822",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "70821",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "70397",
+      "fields": [
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "70394",
+      "fields": [
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "70350",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "70349",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "70348",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "70347",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "70142",
+      "fields": [
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "70141",
+      "fields": [
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "70140",
+      "fields": [
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "70139",
+      "fields": [
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "70138",
+      "fields": [
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "69809",
+      "fields": [
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "69683",
+      "fields": [
+        "name",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "69682",
+      "fields": [
+        "name",
+        "price",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "69619",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "69329",
+      "fields": [
+        "price",
+        "manufacturerNumber",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "69313",
+      "fields": [
+        "price",
+        "manufacturerNumber",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "69312",
+      "fields": [
+        "price",
+        "manufacturerNumber",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "69311",
+      "fields": [
+        "price",
+        "manufacturerNumber",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "69310",
+      "fields": [
+        "price",
+        "manufacturerNumber",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "68802",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "68662",
+      "fields": [
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "68630",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "67883",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "67565",
+      "fields": [
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "67563",
+      "fields": [
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "67300",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "67299",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "67284",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "67243",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "66947",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "66615",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "66614",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "66611",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "66610",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "66609",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "66608",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "66481",
+      "fields": [
+        "name",
+        "price",
+        "crossNumbers",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "66480",
+      "fields": [
+        "name",
+        "price",
+        "crossNumbers",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "66475",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "66474",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "66347",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "66301",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "66300",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "65467",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "65239",
+      "fields": [
+        "price",
+        "manufacturerNumber",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "65233",
+      "fields": [
+        "name",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "65232",
+      "fields": [
+        "name",
+        "price",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "65230",
+      "fields": [
+        "name",
+        "price",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "65229",
+      "fields": [
+        "name",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "65226",
+      "fields": [
+        "name",
+        "price",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "65225",
+      "fields": [
+        "name",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "65098",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "65024",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "64603",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "64601",
+      "fields": [
+        "position"
+      ]
+    },
+    {
+      "key": "64599",
+      "fields": [
+        "position"
+      ]
+    },
+    {
+      "key": "64598",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "64596",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "64594",
+      "fields": [
+        "price",
+        "color",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "64592",
+      "fields": [
+        "position"
+      ]
+    },
+    {
+      "key": "64590",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "64589",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "64588",
+      "fields": [
+        "position"
+      ]
+    },
+    {
+      "key": "64586",
+      "fields": [
+        "price",
+        "color",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "64585",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "64566",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "64565",
+      "fields": [
+        "price",
+        "color",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "64563",
+      "fields": [
+        "position"
+      ]
+    },
+    {
+      "key": "64562",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "64545",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "64544",
+      "fields": [
+        "price",
+        "color",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "64542",
+      "fields": [
+        "price",
+        "color",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "64540",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "63490",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "63142",
+      "fields": [
+        "availability"
+      ]
+    },
+    {
+      "key": "62698",
+      "fields": [
+        "images",
+        "year",
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "58762",
+      "fields": [
+        "position"
+      ]
+    },
+    {
+      "key": "58761",
+      "fields": [
+        "color"
+      ]
+    },
+    {
+      "key": "58672",
+      "fields": [
+        "name",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "58227",
+      "fields": [
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "58226",
+      "fields": [
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "58214",
+      "fields": [
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "57962",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "57668",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "57650",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "57288",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "56972",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "56946",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "56716",
+      "fields": [
+        "position"
+      ]
+    },
+    {
+      "key": "56715",
+      "fields": [
+        "position",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "56712",
+      "fields": [
+        "position"
+      ]
+    },
+    {
+      "key": "56707",
+      "fields": [
+        "position",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "56706",
+      "fields": [
+        "position"
+      ]
+    },
+    {
+      "key": "56329",
+      "fields": [
+        "name",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "56328",
+      "fields": [
+        "name",
+        "price",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "56211",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "56208",
+      "fields": [
+        "name",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "56207",
+      "fields": [
+        "name",
+        "price",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "56096",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "55962",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "55934",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "55914",
+      "fields": [
+        "name",
+        "price",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "55912",
+      "fields": [
+        "name",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "55812",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "55810",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "55456",
+      "fields": [
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "55454",
+      "fields": [
+        "price",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "53843",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "52487",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "52435",
+      "fields": [
+        "position",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "52426",
+      "fields": [
+        "position",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "51721",
+      "fields": [
+        "name",
+        "price",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "51545",
+      "fields": [
+        "name",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "51544",
+      "fields": [
+        "name",
+        "price",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "50851",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "50694",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "50014",
+      "fields": [
+        "name",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "50011",
+      "fields": [
+        "name",
+        "price",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "49362",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "49268",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "48254",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "46625",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "46229",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "46220",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "46214",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "45387",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "45381",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "45086",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "44876",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "44874",
+      "fields": [
+        "name",
+        "price",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "44873",
+      "fields": [
+        "name",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "44529",
+      "fields": [
+        "body"
+      ]
+    },
+    {
+      "key": "44528",
+      "fields": [
+        "body"
+      ]
+    },
+    {
+      "key": "44527",
+      "fields": [
+        "body"
+      ]
+    },
+    {
+      "key": "42486",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "42485",
+      "fields": [
+        "name",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "42484",
+      "fields": [
+        "name",
+        "price",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "42163",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "41268",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "41128",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "40274",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "40109",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "38819",
+      "fields": [
+        "body",
+        "year"
+      ]
+    },
+    {
+      "key": "38810",
+      "fields": [
+        "body"
+      ]
+    },
+    {
+      "key": "38778",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "38777",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "38776",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "38775",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "38736",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "36185",
+      "fields": [
+        "body",
+        "year",
+        "price",
+        "manufacturerNumber",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "34574",
+      "fields": [
+        "position",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "34572",
+      "fields": [
+        "position"
+      ]
+    },
+    {
+      "key": "33553",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "32975",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "32853",
+      "fields": [
+        "price",
+        "manufacturerNumber",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "32850",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "32622",
+      "fields": [
+        "name",
+        "price",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "32618",
+      "fields": [
+        "images",
+        "price",
+        "manufacturerNumber",
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "32611",
+      "fields": [
+        "name",
+        "nameUa"
+      ]
+    },
+    {
+      "key": "32601",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "31395",
+      "fields": [
+        "price"
+      ]
+    },
+    {
+      "key": "31337",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "27375",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "27374",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "26030",
+      "fields": [
+        "crossNumbers"
+      ]
+    },
+    {
+      "key": "24336",
+      "fields": [
+        "price"
+      ]
+    }
+  ],
+  "inDbNotCsv": [],
+  "fieldHits": {
+    "brand": 1,
+    "model": 1,
+    "body": 7,
+    "engine": 1,
+    "year": 4,
+    "donorNumber": 1,
+    "price": 107,
+    "manufacturer": 1,
+    "crossNumbers": 56,
+    "color": 30,
+    "name": 29,
+    "nameUa": 29,
+    "manufacturerNumber": 9,
+    "position": 15,
+    "availability": 1,
+    "images": 2
+  }
+}

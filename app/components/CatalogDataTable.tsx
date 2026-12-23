@@ -272,6 +272,7 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
     const isActiveCell = activeCell?.partId === part?._id && activeCell?.field === column.field;
     const isEditable = !nonEditableFields.includes(column.field)
       && !(!!part?.donorNumber && vehicleFields.includes(column.field));
+    const isEditingCell = isEditMode && isActiveCell && isEditable;
     const stopForEdit = isEditMode && (isActiveCell || isEditable);
     const isOutOfStock = !!part?.availability && (part.availability.free ?? 0) === 0;
     const cellOpacity = isOutOfStock && column.field !== 'preview' ? 0.7 : 1;
@@ -303,9 +304,9 @@ const CatalogDataTable: React.FC<CatalogDataTableProps> = ({
           minWidth: `${size}px !important`,
           maxWidth: `${size}px !important`,
           overflow: isEditMode || column.field === 'preview' ? 'visible' : 'hidden',
-          position: 'static',
-          zIndex: column.field === 'preview' ? 10 : 'auto',
-          opacity: cellOpacity,
+          position: isEditingCell ? 'relative' : 'static',
+          zIndex: isEditingCell ? 30 : column.field === 'preview' ? 10 : 'auto',
+          opacity: isEditingCell ? 1 : cellOpacity,
           transition: 'opacity 0.2s',
           '&:hover': {
             backgroundColor:

@@ -49,7 +49,7 @@ const getSenderKeyExpression = () => ({
   }
 });
 
-const getDateKeyExpression = (field: string, timeZone: string) => ({
+const getDateKeyExpression = (field: any, timeZone: string) => ({
   $dateToString: {
     format: '%Y-%m-%d',
     date: field,
@@ -62,6 +62,15 @@ const isEarlierDate = (candidate: Date, current?: Date) => {
   return new Date(candidate).getTime() < new Date(current).getTime();
 };
 
+// Parse 'YYYY-MM-DD' as a server-local date (consistent with /api/shipments dateFrom/dateTo)
+const parseLocalDate = (value: string, endOfDay = false) => {
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(
+    year, month - 1, day,
+    endOfDay ? 23 : 0, endOfDay ? 59 : 0, endOfDay ? 59 : 0, endOfDay ? 999 : 0
+  );
+};
+
 export async function GET(request: NextRequest) {
   try {
     await connectToDatabase();
@@ -70,9 +79,9 @@ export async function GET(request: NextRequest) {
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
 
-    if (!startDate || !endDate) {
+    if (!startDate && !endDate) {
       return NextResponse.json(
-        { error: 'Потрібно вказати startDate та endDate' },
+        { error: 'Потрібно вказати startDate та/або endDate' },
         { status: 400 }
       );
     }
@@ -80,18 +89,38 @@ export async function GET(request: NextRequest) {
     const timeZone = getServerTimeZone();
     const senderKeyExpression = getSenderKeyExpression();
 
-    // Extend endDate to the end of the day
-    const endDateTime = new Date(endDate + 'T23:59:59.999Z');
+    // Server-local day bounds, matching the shipments list date filter
+    const dateRange: { $gte?: Date; $lte?: Date } = {};
+    if (startDate) dateRange.$gte = parseLocalDate(startDate);
+    if (endDate) dateRange.$lte = parseLocalDate(endDate, true);
+
+    // Effective shipment date: dateCreated, fallback to createdAt (same as list)
+    const effectiveDateExpression = { $ifNull: ['$dateCreated', '$createdAt'] };
 
     // Shipments for the period (count and declared value)
     const shipmentsFilter = {
-      dateCreated: { $gte: new Date(startDate), $lte: endDateTime },
+      $or: [
+        {
+          dateCreated: {
+            $exists: true,
+            $ne: null,
+            ...dateRange
+          }
+        },
+        {
+          $or: [
+            { dateCreated: { $exists: false } },
+            { dateCreated: null }
+          ],
+          createdAt: dateRange
+        }
+      ],
       status: { $ne: 'Відмова від отримання' }
     };
 
     // Money transfers for the period (recipient date)
     const transfersFilter = {
-      recipientDateTime: { $gte: new Date(startDate), $lte: endDateTime },
+      recipientDateTime: dateRange,
       afterpaymentOnGoodsCost: { $gt: 0 },
       status: { $ne: 'Відмова від отримання' }
     };
@@ -102,13 +131,13 @@ export async function GET(request: NextRequest) {
         {
           $group: {
             _id: {
-              dateKey: getDateKeyExpression('$dateCreated', timeZone),
+              dateKey: getDateKeyExpression(effectiveDateExpression, timeZone),
               senderId: '$senderId',
               senderKey: senderKeyExpression
             },
             shipments: { $sum: 1 },
             declaredValue: { $sum: { $ifNull: ['$announcedPrice', 0] } },
-            originalDate: { $min: '$dateCreated' }
+            originalDate: { $min: effectiveDateExpression }
           }
         }
       ]),
@@ -173,6 +202,7 @@ export async function GET(request: NextRequest) {
     let totalShipments = 0;
 
     shipmentGroups.forEach((group: any) => {
+      if (!group._id.dateKey) return;
       const senderName = resolveSenderName(group._id.senderId, group._id.senderKey);
       const cell = ensureCell(formatReportDateKey(group._id.dateKey), senderName);
 
@@ -186,6 +216,7 @@ export async function GET(request: NextRequest) {
     });
 
     transferGroups.forEach((group: any) => {
+      if (!group._id.dateKey) return;
       const senderName = resolveSenderName(group._id.senderId, group._id.senderKey);
       const cell = ensureCell(formatReportDateKey(group._id.dateKey), senderName);
 

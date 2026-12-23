@@ -339,9 +339,11 @@ async function syncCollection(db: any, collectionName: string, newData: any[], i
     }
   }
 
-  // Ключі, яких немає в нових даних, — кандидати на видалення (крім preserved)
+  // Ключі, яких немає в нових даних, — кандидати на видалення (крім preserved).
+  // Видаляємо лише ключі з hash-записом: товари, створені через сайт/адмінку,
+  // у Sheets відсутні, hash не мають — sync їх не чіпає.
   const staleKeys = [...existingSet].filter(
-    (key) => !newMap.has(key) && !(preservedKeys?.has(key))
+    (key) => !newMap.has(key) && !(preservedKeys?.has(key)) && hashMap.has(key)
   );
   console.log('[SYNC] Без змін:', unchangedCount, '| вставити:', toInsert.length, '| оновити:', toUpdate.length, '| видалити:', staleKeys.length);
   console.log('[SYNC] Порівняння завершено за', (Date.now() - compareStart) / 1000, 'сек');

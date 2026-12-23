@@ -50,6 +50,7 @@ import {
   Badge,
   Zoom,
   Popover,
+  Popper,
   Alert,
   Collapse
 } from '@mui/material';
@@ -440,6 +441,27 @@ const generatePartShareUrl = (itemNumber: string): string => {
   params.append('itemNumber', itemNumber);
   const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
   return `${baseUrl}/catalog?${params.toString()}`;
+};
+
+const copyTextToClipboard = async (text: string): Promise<void> => {
+  try {
+    await navigator.clipboard.writeText(text);
+    return;
+  } catch (error) {
+    const textArea = document.createElement('textarea');
+    textArea.value = text;
+    textArea.style.position = 'fixed';
+    textArea.style.opacity = '0';
+    document.body.appendChild(textArea);
+    textArea.focus();
+    textArea.select();
+    textArea.setSelectionRange(0, text.length);
+    const copied = document.execCommand('copy');
+    document.body.removeChild(textArea);
+    if (!copied) {
+      throw error;
+    }
+  }
 };
 
 // Функція для застосування параметрів з URL до фільтрів
@@ -1193,6 +1215,135 @@ const CellText = memo(({ children, color, fontWeight = 'normal', onClick, title,
   ) : typographyElement;
 });
 
+const CellEditActions: React.FC<{
+  anchorEl: HTMLElement | null;
+  onSave: () => void;
+  disabled?: boolean;
+}> = ({ anchorEl, onSave, disabled = false }) => {
+  if (!anchorEl) return null;
+
+  return (
+    <Popper
+      open
+      anchorEl={anchorEl}
+      placement="bottom-start"
+      modifiers={[{ name: 'offset', options: { offset: [0, 4] } }]}
+      sx={{ zIndex: 1400 }}
+    >
+      <Box
+        data-editing-actions
+        sx={{
+          backgroundColor: 'background.paper',
+          border: '1px solid',
+          borderColor: 'divider',
+          borderRadius: '4px',
+          p: 0.5,
+          display: 'flex',
+          justifyContent: 'center',
+          gap: 0.5,
+          boxShadow: '0 2px 8px rgba(0,0,0,0.15)'
+        }}
+      >
+        <Button
+          variant="contained"
+          size="small"
+          disabled={disabled}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSave();
+          }}
+          onMouseDown={(e) => {
+            e.stopPropagation();
+          }}
+          sx={{
+            minWidth: 'auto',
+            px: 1.5,
+            py: 0.5,
+            fontSize: '0.75rem'
+          }}
+        >
+          Зберегти
+        </Button>
+      </Box>
+    </Popper>
+  );
+};
+
+const CellTextEditor: React.FC<{
+  value: string;
+  fieldType?: 'text' | 'number';
+  onChange: (value: string) => void;
+  onSave: (value: string) => void;
+  onCancel: () => void;
+}> = ({ value, fieldType = 'text', onChange, onSave, onCancel }) => {
+  const theme = useTheme();
+  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      onSave(valueRef.current);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      onCancel();
+    }
+  };
+
+  return (
+    <Box
+      ref={setAnchorEl}
+      sx={{ position: 'relative' }}
+      onKeyDown={handleKeyDown}
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onFocus={(e) => e.stopPropagation()}
+      data-editing-cell="true"
+    >
+      <TextField
+        type={fieldType}
+        size="small"
+        variant="outlined"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={(e) => e.stopPropagation()}
+        autoFocus={true}
+        inputProps={
+          fieldType === 'number'
+            ? {
+                inputMode: 'decimal',
+                step: '0.01',
+                min: '0'
+              }
+            : undefined
+        }
+        sx={{
+          '& .MuiOutlinedInput-root': {
+            height: '34px',
+            fontSize: '0.875rem',
+            backgroundColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#f5f5f5',
+            '& input[type=number]': {
+              MozAppearance: 'textfield',
+              WebkitAppearance: 'none',
+            },
+            '& input[type=number]::-webkit-outer-spin-button, & input[type=number]::-webkit-inner-spin-button': {
+              WebkitAppearance: 'none',
+              margin: 0,
+            },
+            '& input[type=number]::-moz-number-spin-box': {
+              MozAppearance: 'textfield',
+            }
+          }
+        }}
+      />
+      <CellEditActions anchorEl={anchorEl} onSave={() => onSave(valueRef.current)} />
+    </Box>
+  );
+};
+
 // Inline-редактор колонки "Назва": autocomplete з повним списком українських
 // назв, що відкривається одразу та прокручується до поточного значення
 const NameCellEditor: React.FC<{
@@ -1208,6 +1359,7 @@ const NameCellEditor: React.FC<{
   const [inputValue, setInputValue] = useState(initialValue);
   const [query, setQuery] = useState('');
   const [dirty, setDirty] = useState(false);
+  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const valueRef = useRef(initialValue);
 
   const applyValue = (newValue: string) => {
@@ -1250,7 +1402,7 @@ const NameCellEditor: React.FC<{
   };
 
   return (
-    <Box sx={{ position: 'relative' }} onKeyDown={handleKeyDown}>
+    <Box ref={setAnchorEl} sx={{ position: 'relative' }} onKeyDown={handleKeyDown}>
       <Autocomplete
         freeSolo
         size="small"
@@ -1327,49 +1479,14 @@ const NameCellEditor: React.FC<{
       />
 
       {dirty && (
-        <Box
-          data-editing-actions
-          sx={{
-            position: 'absolute',
-            top: '100%',
-            left: 0,
-            right: 0,
-            zIndex: 1000,
-            backgroundColor: 'background.paper',
-            border: '1px solid',
-            borderColor: 'divider',
-            borderRadius: '4px',
-            p: 0.5,
-            display: 'flex',
-            justifyContent: 'center',
-            gap: 0.5,
-            boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-            mt: 0.5
+        <CellEditActions
+          anchorEl={anchorEl}
+          disabled={!inputValue.trim()}
+          onSave={() => {
+            const v = valueRef.current.trim();
+            if (v) onSave(v);
           }}
-        >
-          <Button
-            variant="contained"
-            size="small"
-            disabled={!inputValue.trim()}
-            onClick={(e) => {
-              e.stopPropagation();
-              const v = valueRef.current.trim();
-              if (!v) return;
-              onSave(v);
-            }}
-            onMouseDown={(e) => {
-              e.stopPropagation();
-            }}
-            sx={{
-              minWidth: 'auto',
-              px: 1.5,
-              py: 0.5,
-              fontSize: '0.75rem'
-            }}
-          >
-            Зберегти
-          </Button>
-        </Box>
+        />
       )}
     </Box>
   );
@@ -1390,6 +1507,7 @@ const ConditionAssessmentCellEditor: React.FC<{
   const currentInitial = canonicalInitial || initialValue;
   const [open, setOpen] = useState(true);
   const [value, setValue] = useState(currentInitial);
+  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const valueRef = useRef(currentInitial);
   const dirty = value !== currentInitial;
 
@@ -1434,7 +1552,7 @@ const ConditionAssessmentCellEditor: React.FC<{
   };
 
   return (
-    <Box sx={{ position: 'relative' }} onKeyDown={handleKeyDown}>
+    <Box ref={setAnchorEl} sx={{ position: 'relative' }} onKeyDown={handleKeyDown}>
       <FormControl size="small" fullWidth>
         <Select
           value={value}
@@ -1459,46 +1577,7 @@ const ConditionAssessmentCellEditor: React.FC<{
       </FormControl>
 
       {dirty && (
-        <Box
-          data-editing-actions
-          sx={{
-            position: 'absolute',
-            top: '100%',
-            left: 0,
-            right: 0,
-            zIndex: 1000,
-            backgroundColor: 'background.paper',
-            border: '1px solid',
-            borderColor: 'divider',
-            borderRadius: '4px',
-            p: 0.5,
-            display: 'flex',
-            justifyContent: 'center',
-            gap: 0.5,
-            boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-            mt: 0.5
-          }}
-        >
-          <Button
-            variant="contained"
-            size="small"
-            onClick={(e) => {
-              e.stopPropagation();
-              onSave(valueRef.current);
-            }}
-            onMouseDown={(e) => {
-              e.stopPropagation();
-            }}
-            sx={{
-              minWidth: 'auto',
-              px: 1.5,
-              py: 0.5,
-              fontSize: '0.75rem'
-            }}
-          >
-            Зберегти
-          </Button>
-        </Box>
+        <CellEditActions anchorEl={anchorEl} onSave={() => onSave(valueRef.current)} />
       )}
     </Box>
   );
@@ -1999,6 +2078,42 @@ const CatalogPageContent = () => {
     setSelectedParts(computedSelectedParts);
     setSelectedPartsData(computedSelectedPartsData);
   }, [computedSelectedParts, computedSelectedPartsData]);
+
+  const partShareFileRef = useRef<File | null>(null);
+
+  useEffect(() => {
+    partShareFileRef.current = null;
+    const imageUrl = selectedPart?.images?.[0];
+    if (!imageUrl || !navigator.canShare) return;
+
+    let canShareFiles = false;
+    try {
+      canShareFiles = navigator.canShare({ files: [new File([], 'test.jpg', { type: 'image/jpeg' })] });
+    } catch {
+      canShareFiles = false;
+    }
+    if (!canShareFiles) return;
+
+    const controller = new AbortController();
+    let cancelled = false;
+    const partNumber = selectedPart?.manufacturerNumber || '';
+    const fileName = `${selectedPart?.itemNumber || 'part'}${partNumber ? `_${partNumber}` : ''}.jpg`;
+
+    fetch(`/api/image-proxy?url=${encodeURIComponent(imageUrl)}`, { signal: controller.signal })
+      .then(async (response) => {
+        if (cancelled || !response.ok) return;
+        const blob = await response.blob();
+        if (!cancelled) {
+          partShareFileRef.current = new File([blob], fileName, { type: blob.type || 'image/jpeg' });
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [selectedPart]);
   
   // Очищення таймера довгого натискання при розмонтуванні
   useEffect(() => {
@@ -6205,77 +6320,46 @@ const CatalogPageContent = () => {
                         const partInfo = partNumber 
                           ? `${partName}${brandModel ? ` ${brandModel}` : ''} (${partNumber}) #${selectedPart.itemNumber}`
                           : `${partName}${brandModel ? ` ${brandModel}` : ''} #${selectedPart.itemNumber}`;
-                        
-                        let shared = false;
-                        
-                        // Спроба поділитися з фото, якщо воно є (використовуємо логіку з ImageGallery)
-                        if (selectedPart.images && selectedPart.images.length > 0 && navigator.canShare) {
+                        const shareData = {
+                          title: partInfo,
+                          text: partInfo,
+                          url: shareUrl
+                        };
+                        const shareFile = partShareFileRef.current;
+
+                        if (shareFile && navigator.canShare) {
                           try {
-                            // Перевіряємо, чи можна поділитися файлами
-                            let canShareFiles = false;
-                            try {
-                              canShareFiles = navigator.canShare({ files: [new File([], 'test')] });
-                            } catch (checkError) {
-                              // Якщо перевірка не вдалася, продовжуємо без фото
-                              canShareFiles = false;
+                            if (navigator.canShare({ files: [shareFile] })) {
+                              await navigator.share({ ...shareData, files: [shareFile] });
+                              showNotification(`Посилання створено! ${partInfo}`, 'success');
+                              return;
                             }
-                            
-                            if (canShareFiles) {
-                              const imageUrl = selectedPart.images[0];
-                              const proxyUrl = `/api/image-proxy?url=${encodeURIComponent(imageUrl)}`;
-                              const response = await fetch(proxyUrl);
-                              
-                              if (response.ok) {
-                                const blob = await response.blob();
-                                const fileName = `${selectedPart.itemNumber}${partNumber ? `_${partNumber}` : ''}.jpg`;
-                                const file = new File([blob], fileName, { type: blob.type || 'image/jpeg' });
-                                
-                                await navigator.share({
-                                  files: [file],
-                                  title: partInfo,
-                                  text: partInfo,
-                                  url: shareUrl
-                                });
-                                shared = true;
-                                showNotification(`Посилання створено! ${partInfo}`, 'success');
-                              }
-                            }
-                          } catch (imageError: any) {
-                            // Якщо не вдалося завантажити фото або поділитися, продовжуємо без нього
-                            if (imageError.name === 'AbortError') {
-                              return; // Користувач скасував поділ
+                          } catch (shareFileError: any) {
+                            if (shareFileError.name === 'AbortError') {
+                              return;
                             }
                           }
                         }
-                        
-                        // Fallback: поділ без фото (якщо ще не поділилися)
-                        if (!shared && navigator.share) {
+
+                        if (navigator.share) {
                           try {
-                            await navigator.share({
-                              title: partInfo,
-                              text: partInfo,
-                              url: shareUrl
-                            });
-                            shared = true;
+                            await navigator.share(shareData);
                             showNotification(`Посилання створено! ${partInfo}`, 'success');
                           } catch (err: any) {
                             if (err.name === 'AbortError') {
-                              return; // Користувач скасував поділ
+                              return;
                             }
-                            // Якщо помилка інша, копіюємо в буфер обміну
-                            await navigator.clipboard.writeText(shareUrl);
+                            await copyTextToClipboard(shareUrl);
                             showNotification(`Посилання скопійовано! ${partInfo}`, 'success');
                           }
-                        } else if (!shared) {
-                          // Якщо Web Share API недоступний, копіюємо в буфер обміну
-                          await navigator.clipboard.writeText(shareUrl);
+                        } else {
+                          await copyTextToClipboard(shareUrl);
                           showNotification(`Посилання скопійовано! ${partInfo}`, 'success');
                         }
                       } catch (error) {
-                        // У випадку будь-якої помилки все одно намагаємося скопіювати посилання
                         try {
                           const shareUrl = generatePartShareUrl(selectedPart.itemNumber);
-                          await navigator.clipboard.writeText(shareUrl);
+                          await copyTextToClipboard(shareUrl);
                           showNotification('Посилання скопійовано в буфер обміну', 'success');
                         } catch (clipboardError) {
                           showNotification('Помилка при створенні посилання', 'error');
@@ -8691,142 +8775,37 @@ const CatalogPageContent = () => {
           );
         }
 
+        const cancelCellEdit = () => {
+          setActiveCell(null);
+          setActiveCellValue('');
+          if (partKey && localChanges[partKey] && localChanges[partKey][column.field] !== undefined) {
+            setLocalChanges(prev => {
+              const newChanges = { ...prev };
+              if (newChanges[partKey]) {
+                delete newChanges[partKey][column.field];
+                if (Object.keys(newChanges[partKey]).length === 0) {
+                  delete newChanges[partKey];
+                }
+              }
+              return newChanges;
+            });
+          }
+        };
+
         return (
-          <Box
-            sx={{ position: 'relative' }}
-            onClick={(e) => {
-              // Зупиняємо поширення кліку на Box, щоб не спрацьовував TableRow onClick
-              e.stopPropagation();
+          <CellTextEditor
+            value={activeCellValue !== undefined && activeCellValue !== null ? activeCellValue : (value !== undefined && value !== null ? String(value) : '')}
+            fieldType={fieldType}
+            onChange={handleChange}
+            onSave={(valueToSave) => {
+              if (partKey) {
+                savePartField(partKey, column.field, valueToSave);
+              }
+              setActiveCell(null);
+              setActiveCellValue('');
             }}
-            onMouseDown={(e) => {
-              // Зупиняємо поширення кліку на Box
-              e.stopPropagation();
-            }}
-            data-editing-cell="true"
-          >
-            <TextField
-              type={fieldType}
-              size="small"
-              variant="outlined"
-              value={activeCellValue !== undefined && activeCellValue !== null ? activeCellValue : (value !== undefined && value !== null ? String(value) : '')}
-              onChange={(e) => {
-                const newValue = e.target.value;
-                handleChange(newValue);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  if (activeCell) {
-                    const valueToSave = activeCellValue !== undefined && activeCellValue !== null ? activeCellValue : String(value);
-                    savePartField(activeCell.partId, activeCell.field, valueToSave);
-                    setActiveCell(null);
-                    setActiveCellValue('');
-                  }
-                } else if (e.key === 'Escape') {
-                  e.preventDefault();
-                  setActiveCell(null);
-                  setActiveCellValue('');
-                  // Відновлюємо оригінальне значення
-                  if (partKey && localChanges[partKey] && localChanges[partKey][column.field] !== undefined) {
-                    setLocalChanges(prev => {
-                      const newChanges = { ...prev };
-                      if (newChanges[partKey]) {
-                        delete newChanges[partKey][column.field];
-                        if (Object.keys(newChanges[partKey]).length === 0) {
-                          delete newChanges[partKey];
-                        }
-                      }
-                      return newChanges;
-                    });
-                  }
-                }
-                e.stopPropagation();
-              }}
-              onClick={(e) => {
-                e.stopPropagation();
-              }}
-              onMouseDown={(e) => {
-                e.stopPropagation();
-              }}
-              onFocus={(e) => {
-                e.stopPropagation();
-              }}
-              onBlur={(e) => {
-                // Не закриваємо автоматично при blur, щоб користувач міг клікнути на кнопку "Зберегти"
-                e.stopPropagation();
-              }}
-              autoFocus={true}
-              inputProps={{
-                ...(column.field === 'price' && {
-                  inputMode: 'decimal',
-                  step: '0.01',
-                  min: '0'
-                })
-              }}
-              sx={{
-                '& .MuiOutlinedInput-root': {
-                  height: '34px',
-                  fontSize: '0.875rem',
-                  backgroundColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#f5f5f5',
-                  '& input[type=number]': {
-                    MozAppearance: 'textfield',
-                    WebkitAppearance: 'none',
-                  },
-                  '& input[type=number]::-webkit-outer-spin-button, & input[type=number]::-webkit-inner-spin-button': {
-                    WebkitAppearance: 'none',
-                    margin: 0,
-                  },
-                  '& input[type=number]::-moz-number-spin-box': {
-                    MozAppearance: 'textfield',
-                  }
-                }
-              }}
-            />
-            
-            <Box 
-              data-editing-actions
-              sx={{
-                position: 'absolute',
-                top: '100%',
-                left: 0,
-                right: 0,
-                zIndex: 1000,
-                backgroundColor: 'background.paper',
-                border: '1px solid',
-                borderColor: 'divider',
-                borderRadius: '4px',
-                p: 0.5,
-                display: 'flex',
-                justifyContent: 'center',
-                gap: 0.5,
-                boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-                mt: 0.5
-              }}
-            >
-              <Button
-                variant="contained"
-                size="small"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const valueToSave = activeCellValue !== undefined && activeCellValue !== null ? activeCellValue : String(value);
-                  savePartField(part._id!, column.field, valueToSave);
-                  setActiveCell(null);
-                  setActiveCellValue('');
-                }}
-                onMouseDown={(e) => {
-                  e.stopPropagation();
-                }}
-                sx={{
-                  minWidth: 'auto',
-                  px: 1.5,
-                  py: 0.5,
-                  fontSize: '0.75rem'
-                }}
-              >
-                Зберегти
-              </Button>
-            </Box>
-          </Box>
+            onCancel={cancelCellEdit}
+          />
         );
       }
       

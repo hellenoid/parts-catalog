@@ -118,6 +118,10 @@ export interface ValuesRunContext {
    * Повертає true → кидається FeedCancelledError.
    */
   isCancelled?: () => Promise<boolean>;
+  /** Per-key зміни поточного diff — для patch-рендеру stale-чанків. */
+  chunkChanges?: Map<string, ChunkKeyChanges>;
+  /** Чанки без baseline (немає coveredAt) — тільки повний рендер. */
+  fullChunks?: Set<string>;
 }
 
 export interface ValuesGenerateResult extends ChunkedGenerateResult {
@@ -298,6 +302,25 @@ async function fetchPartsDocs(
   return docs;
 }
 
+function tupleForPart(
+  part: any,
+  fields: string[],
+  oePartsMap: Map<string, any> | null
+): ValuesItemTuple {
+  const oePart = findOePart(part, oePartsMap);
+  const values = resolveSourceFieldValues(part, oePart, fields);
+  const valueArray = fields.map((f) => values[f]);
+  const createdMs = part.createdAt ? new Date(part.createdAt).getTime() : 0;
+  return [
+    keyOf(part),
+    createdMs,
+    typeof part.price === 'number' ? part.price : 0,
+    typeof part.availability?.free === 'number' ? part.availability.free : 0,
+    part.manufacturerNumber != null ? String(part.manufacturerNumber) : '',
+    valueArray,
+  ];
+}
+
 async function renderValuesChunk(
   db: Db,
   memberKeys: string[],
@@ -312,23 +335,50 @@ async function renderValuesChunk(
   const keys: string[] = [];
 
   for (const part of docs) {
-    const key = keyOf(part);
-    const oePart = findOePart(part, oePartsMap);
-    const values = resolveSourceFieldValues(part, oePart, fields);
-    const valueArray = fields.map((f) => values[f]);
-    const createdMs = part.createdAt ? new Date(part.createdAt).getTime() : 0;
-    items.push([
-      key,
-      createdMs,
-      typeof part.price === 'number' ? part.price : 0,
-      typeof part.availability?.free === 'number' ? part.availability.free : 0,
-      part.manufacturerNumber != null ? String(part.manufacturerNumber) : '',
-      valueArray,
-    ]);
-    keys.push(key);
+    items.push(tupleForPart(part, fields, oePartsMap));
+    keys.push(keyOf(part));
   }
 
   return { doc: { items }, keys };
+}
+
+interface ChunkKeyChanges {
+  added: string[];
+  updated: string[];
+  removed: string[];
+}
+
+/**
+ * Патчить існуючий values-чанк замість повного рендеру: видаляє tuple'и
+ * змінених/видалених ключів і додає нові, фетчачи з Mongo лише змінені
+ * документи. Повертає null, якщо baseline blob недоступний — тоді
+ * викликач робить повний рендер чанка.
+ */
+async function patchValuesChunk(
+  db: Db,
+  chunkId: string,
+  changes: ChunkKeyChanges,
+  projection: Document,
+  fields: string[],
+  oePartsMap: Map<string, any> | null
+): Promise<{ doc: ValuesChunkDoc; keys: string[] } | null> {
+  const prevDoc = await loadJsonBlob<ValuesChunkDoc>(valuesChunkPath(chunkId));
+  if (!prevDoc || !Array.isArray(prevDoc.items)) return null;
+
+  const changed = new Set([...changes.added, ...changes.updated, ...changes.removed]);
+  const kept = prevDoc.items.filter((tuple) => !changed.has(tuple[0]));
+
+  const fetchKeys = [...changes.added, ...changes.updated];
+  const docs = fetchKeys.length
+    ? await fetchPartsDocs(db, fetchKeys, projection)
+    : [];
+  docs.sort(compareByCreatedAtDesc);
+
+  const items = [
+    ...kept,
+    ...docs.map((part) => tupleForPart(part, fields, oePartsMap)),
+  ];
+  return { doc: { items }, keys: items.map((tuple) => tuple[0]) };
 }
 
 /**
@@ -401,19 +451,35 @@ export async function ensureValuesChunks(
     };
 
     const stale = new Set<string>();
+    // Per-key зміни по чанках — для patch-рендеру (фетчимо лише змінені
+    // документи замість усіх ~1800 у чанку).
+    const chunkChanges = new Map<string, ChunkKeyChanges>();
+    const fullChunks = new Set<string>();
+    const changesFor = (chunkId: string): ChunkKeyChanges => {
+      let c = chunkChanges.get(chunkId);
+      if (!c) {
+        c = { added: [], updated: [], removed: [] };
+        chunkChanges.set(chunkId, c);
+      }
+      return c;
+    };
     let updatedHits = 0;
     for (const entry of index.entries) {
       const chunkId = chunkIdFor(entry.key);
       const prev = prevChunks[chunkId];
       if (!prev || !prev.coveredAt) {
+        // Немає baseline — лише повний рендер, per-key diff неможливий
+        fullChunks.add(chunkId);
         stale.add(chunkId);
         continue;
       }
       if (!keySetFor(chunkId).has(entry.key)) {
+        changesFor(chunkId).added.push(entry.key);
         stale.add(chunkId);
         continue;
       }
       if (entry.updatedAtMs > coveredMsFor(chunkId)) {
+        changesFor(chunkId).updated.push(entry.key);
         stale.add(chunkId);
         updatedHits++;
       }
@@ -424,17 +490,21 @@ export async function ensureValuesChunks(
       const set = keySetFor(chunkId);
       for (const key of set) {
         if (!allKeys.has(key)) {
+          changesFor(chunkId).removed.push(key);
           stale.add(chunkId);
           deletedHits++;
-          break;
         }
       }
     }
 
     staleChunkIds = Array.from(stale).sort();
+    const patchable = staleChunkIds.filter((id) => !fullChunks.has(id)).length;
     console.log(
-      `[values] catalog diff: ${staleChunkIds.length} stale chunks (${updatedHits} updated parts, ${deletedHits} chunks with deletions)`
+      `[values] catalog diff: ${staleChunkIds.length} stale chunks (${updatedHits} updated parts, ${deletedHits} removed parts, ${patchable} patchable)`
     );
+    // Доступно для render-циклу нижче
+    ctx.chunkChanges = chunkChanges;
+    ctx.fullChunks = fullChunks;
   }
 
   // Групуємо ключі по чанках для рендеру
@@ -482,12 +552,33 @@ export async function ensureValuesChunks(
     : null;
 
   const coveredAt = ctx.scanStartedAt.toISOString();
+  let patchedCount = 0;
   for (const chunkId of staleChunkIds) {
     if (await ctx.isCancelled?.()) throw new FeedCancelledError();
-    const memberKeys = keysByChunk.get(chunkId) || [];
-    const { doc, keys } = await renderValuesChunk(
-      db, memberKeys, projection, ctx.unionSourceFields, oePartsMap
-    );
+
+    // Patch-режим: якщо відомо per-key зміни і є baseline — фетчимо лише
+    // змінені документи замість усіх memberKeys чанка.
+    const changes = ctx.chunkChanges?.get(chunkId);
+    const canPatch =
+      !fullRegen &&
+      Boolean(changes) &&
+      !ctx.fullChunks?.has(chunkId) &&
+      Boolean(ctx.catalogManifest?.chunks[chunkId]?.coveredAt);
+
+    let result: { doc: ValuesChunkDoc; keys: string[] } | null = null;
+    if (canPatch && changes) {
+      result = await patchValuesChunk(
+        db, chunkId, changes, projection, ctx.unionSourceFields, oePartsMap
+      );
+      if (result) patchedCount++;
+    }
+    if (!result) {
+      const memberKeys = keysByChunk.get(chunkId) || [];
+      result = await renderValuesChunk(
+        db, memberKeys, projection, ctx.unionSourceFields, oePartsMap
+      );
+    }
+    const { doc, keys } = result;
 
     await putBlob(valuesChunkPath(chunkId), JSON.stringify(doc));
 
@@ -521,7 +612,7 @@ export async function ensureValuesChunks(
   await saveJsonBlob(valuesManifestPath(), newManifest);
   ctx.catalogManifest = newManifest;
 
-  console.log(`[values] catalog ready: revision ${newManifest.revision}, ${staleChunkIds.length} chunks rendered`);
+  console.log(`[values] catalog ready: revision ${newManifest.revision}, ${staleChunkIds.length} chunks rendered (${patchedCount} patched)`);
   return { ready: true, manifest: newManifest };
 }
 

@@ -122,7 +122,6 @@ export async function GET(request: NextRequest) {
       // Фільтри для загального списку (тільки коли немає фільтра за ID)
       const includeArchived = searchParams.get('includeArchived') === 'true';
       const includeAll = searchParams.get('includeAll') === 'true';
-      const includeLastCreatedOnTheBasisNumber = searchParams.get('includeLastCreatedOnTheBasisNumber') === 'true';
       // Використовуємо простий фільтр: для архівованих - isArchived: true, для активних - isArchived: { $ne: true }
       // Це працює надійніше, ніж $or умови
       if (includeAll) {
@@ -136,6 +135,9 @@ export async function GET(request: NextRequest) {
         filter.isArchived = { $ne: true };
       }
     }
+
+    // Тимчасові накладні (CreatedOnTheBasis / переадресація / повернення) — за замовчуванням ховаємо
+    const includeLastCreatedOnTheBasisNumber = searchParams.get('includeLastCreatedOnTheBasisNumber') === 'true';
     
     if (senderId) {
       // Підтримка кількох senderId через getAll параметр
@@ -175,6 +177,43 @@ export async function GET(request: NextRequest) {
     // Фільтр за номером ЕН (точне співпадіння або часткове)
     if (documentNumber) {
       filter.documentNumber = { $regex: documentNumber, $options: 'i' };
+    }
+
+    // Фільтр за OwnerDocumentNumber у сирих даних NP (для переадресованих/пов'язаних накладних)
+    const ownerDocumentNumber = searchParams.get('ownerDocumentNumber');
+    if (ownerDocumentNumber) {
+      filter['additionalData.OwnerDocumentNumber'] = { $regex: ownerDocumentNumber, $options: 'i' };
+    }
+
+    // Приховуємо тимчасові прив'язані накладні зі загального списку:
+    // 1) мають OwnerDocumentNumber (дочірня ЕН NP)
+    // 2) їхній номер є lastCreatedOnTheBasisNumber іншої накладної
+    // Не застосовуємо, якщо явно просять include, шукають за ownerDocumentNumber / ids / конкретним documentNumber
+    if (
+      !includeLastCreatedOnTheBasisNumber &&
+      !ownerDocumentNumber &&
+      !ids &&
+      !documentNumber
+    ) {
+      const linkedNumbers = await Shipment.distinct('lastCreatedOnTheBasisNumber', {
+        lastCreatedOnTheBasisNumber: { $exists: true, $nin: [null, ''] }
+      });
+
+      const temporaryFilters: any[] = [
+        {
+          $or: [
+            { 'additionalData.OwnerDocumentNumber': { $exists: false } },
+            { 'additionalData.OwnerDocumentNumber': null },
+            { 'additionalData.OwnerDocumentNumber': '' }
+          ]
+        }
+      ];
+
+      if (linkedNumbers.length > 0) {
+        temporaryFilters.push({ documentNumber: { $nin: linkedNumbers } });
+      }
+
+      filter.$and = [...(filter.$and || []), ...temporaryFilters];
     }
     
     const recipientFullName = searchParams.get('recipientFullName');

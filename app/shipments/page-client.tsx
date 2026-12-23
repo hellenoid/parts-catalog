@@ -148,6 +148,7 @@ interface Shipment {
     name: string;
   };
   isReplacement?: boolean; // Чи використана накладна для замін
+  additionalData?: Record<string, any>; // Сирі дані з API Нової Пошти
 }
 
 interface Stats {
@@ -263,6 +264,8 @@ export default function ShipmentsPage() {
   const [userPermissions, setUserPermissions] = useState<any>(null);
   // Стан для зберігання статусів нових накладних (тільки статус, не повні дані)
   const [newShipmentsStatuses, setNewShipmentsStatuses] = useState<Map<string, { status: string; statusCode: number; recipientDateTime?: string }>>(new Map());
+  // Повні дані прив'язаних (CreatedOnTheBasis) накладних для підстановки в картки при «Змінено адресу»
+  const [linkedBasisShipmentsCache, setLinkedBasisShipmentsCache] = useState<Map<string, Shipment>>(new Map());
   // Ref для відстеження синхронізації, щоб уникнути подвійного завантаження через useEffect
   const isSyncingRef = useRef(false);
   const filtersHydratedRef = useRef(false);
@@ -321,6 +324,18 @@ export default function ShipmentsPage() {
   const [selectedOrderNumber, setSelectedOrderNumber] = useState<string | null>(null);
   const [orderItems, setOrderItems] = useState<any[]>([]);
   const [loadingOrderItems, setLoadingOrderItems] = useState(false);
+  // Товари накладної для діалогу деталей відправлення
+  const [shipmentDetailItems, setShipmentDetailItems] = useState<any[]>([]);
+  const [loadingShipmentDetailItems, setLoadingShipmentDetailItems] = useState(false);
+  // Дані нових накладних (CreatedOnTheBasis) для діалогу деталей
+  const [newBasisShipments, setNewBasisShipments] = useState<Record<string, Shipment | null>>({});
+  const [loadingNewBasisShipments, setLoadingNewBasisShipments] = useState(false);
+  const [linkedBasisNumber, setLinkedBasisNumber] = useState<string | null>(null);
+  const basisResyncRef = useRef<string | null>(null);
+  const basisMergeRef = useRef<string | null>(null);
+  // Товари накладної для діалогу повернення
+  const [returnOrderItems, setReturnOrderItems] = useState<any[]>([]);
+  const [loadingReturnItems, setLoadingReturnItems] = useState(false);
   const [returnAddresses, setReturnAddresses] = useState<any[]>([]);
   const [selectedReturnAddress, setSelectedReturnAddress] = useState<string>('');
   const [loadingAddresses, setLoadingAddresses] = useState(false);
@@ -687,6 +702,7 @@ export default function ShipmentsPage() {
       params.append('limit', '1000');
       params.append('sortBy', 'dateCreated');
       params.append('sortOrder', 'desc');
+      params.append('includeAll', 'true');
 
       const singleDate = dateKey ? parseReportDateKey(dateKey) : null;
       if (singleDate) {
@@ -870,6 +886,7 @@ export default function ShipmentsPage() {
 
     if (refreshed.length > 0) {
       mergeUpdatedShipments(refreshed);
+      hydrateLinkedBasisForShipments(refreshed).catch(() => {});
     }
   };
 
@@ -950,9 +967,8 @@ export default function ShipmentsPage() {
         params.append('includeArchived', 'true');
       }
       
-      // Показуємо всі відправки, включаючи ті, що є lastCreatedOnTheBasisNumber
-      // Це потрібно для відображення відправок зі статусом "Відмова від отримання"
-      params.append('includeLastCreatedOnTheBasisNumber', 'true');
+      // Тимчасові CreatedOnTheBasis-накладні не включаємо в загальний список
+      // (бекенд ховає їх, якщо немає includeLastCreatedOnTheBasisNumber=true)
 
       const response = await fetch(`/api/shipments?${params}`);
       if (response.status === 401) {
@@ -966,9 +982,6 @@ export default function ShipmentsPage() {
           return;
         }
         let allLoadedShipments = data.shipments || [];
-        
-        // Фільтрація відправлень, які є lastCreatedOnTheBasisNumber, тепер виконується на бекенді
-        // Тому тут просто обробляємо отримані дані
 
         // Для вхідних відправок фільтрація виконується через API за номерами телефонів всіх відправників
         // Тому тут просто обробляємо отримані дані без додаткової фільтрації
@@ -1027,39 +1040,9 @@ export default function ShipmentsPage() {
         setHasLoadedOnce(true);
         setLoading(false);
         
-        // Якщо це перша сторінка, синхронізуємо нові накладні в фоні
+        // Підставляємо дані тимчасових CreatedOnTheBasis у картки (спочатку з БД, інакше NP)
         if (currentPage === 0) {
-          // Збираємо всі унікальні номери нових накладних з їх відправниками
-          const newShipmentNumbersWithSenders = new Map<string, string>(); // номер -> senderId
-          
-          newShipments.forEach((s: Shipment) => {
-            if (s.lastCreatedOnTheBasisNumber) {
-              // Перевіряємо, чи вже синхронізовано або є в списку
-              const alreadySynced = newShipmentsStatuses.has(s.lastCreatedOnTheBasisNumber);
-              const alreadyInList = newShipments.some((existing: Shipment) => existing.documentNumber === s.lastCreatedOnTheBasisNumber);
-              
-              if (!alreadySynced && !alreadyInList) {
-                newShipmentNumbersWithSenders.set(s.lastCreatedOnTheBasisNumber, s.senderId);
-              }
-            }
-          });
-          
-          // Синхронізуємо нові накладні в фоні (не блокуємо UI)
-          if (newShipmentNumbersWithSenders.size > 0) {
-            // Додаємо невелику затримку перед синхронізацією, щоб не перевантажити API
-            setTimeout(() => {
-              let delay = 0;
-              newShipmentNumbersWithSenders.forEach((senderId, number) => {
-                setTimeout(() => {
-                  syncNewShipmentStatus(number, senderId).catch((error: any) => {
-                    if (process.env.NODE_ENV === 'development') {
-                    }
-                  });
-                }, delay);
-                delay += 500; // Затримка 500мс між синхронізаціями
-              });
-            }, 1000);
-          }
+          hydrateLinkedBasisForShipments(newShipments).catch(() => {});
         }
       }
     } catch (error) {
@@ -1210,7 +1193,6 @@ export default function ShipmentsPage() {
             const params = new URLSearchParams();
             params.append('senderId', senderId);
             params.append('limit', '100');
-            params.append('includeLastCreatedOnTheBasisNumber', 'true');
             if (!showArchive) {
               if (shipmentType === 'outgoing') {
                 params.append('outgoingShipments', 'true');
@@ -1333,7 +1315,6 @@ export default function ShipmentsPage() {
         try {
           const params = new URLSearchParams();
           params.append('limit', '200');
-          params.append('includeLastCreatedOnTheBasisNumber', 'true');
 
           // Застосовуємо поточні фільтри
           if (selectedSender) {
@@ -1507,6 +1488,7 @@ export default function ShipmentsPage() {
                 setSelectedShipment(updatedShipment);
               }
               showNotification(`Відправку оновлено: ${updatedShipment.status}`, 'info');
+              hydrateLinkedBasisForShipments([updatedShipment]).catch(() => {});
               return;
             }
 
@@ -1521,6 +1503,8 @@ export default function ShipmentsPage() {
               setSelectedShipment(updatedShipment);
             }
             showNotification(`Відправку оновлено: ${updatedShipment.status}`, 'success');
+            // Після sync основної ЕН підтягуємо CreatedOnTheBasis у кеш картки
+            hydrateLinkedBasisForShipments([updatedShipment]).catch(() => {});
           };
 
           if (updateResponse.ok) {
@@ -1612,9 +1596,6 @@ export default function ShipmentsPage() {
           if (dateToFilter) {
             params.append('dateTo', dateToFilter);
           }
-          
-          // Показуємо всі відправки, включаючи ті, що є lastCreatedOnTheBasisNumber
-          params.append('includeLastCreatedOnTheBasisNumber', 'true');
           
           const updateResponse = await fetch(`/api/shipments?${params}`);
           if (updateResponse.status === 401) {
@@ -2125,13 +2106,424 @@ export default function ShipmentsPage() {
     }
   };
 
+  // Завантаження товарів накладної для діалогу деталей відправлення
+  useEffect(() => {
+    if (!shipmentDetailsOpen || !selectedShipment) {
+      setShipmentDetailItems([]);
+      setLoadingShipmentDetailItems(false);
+      return;
+    }
+
+    const orderNumbers = selectedShipment.orderNumbers || [];
+    if (orderNumbers.length === 0) {
+      setShipmentDetailItems([]);
+      setLoadingShipmentDetailItems(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingShipmentDetailItems(true);
+
+    (async () => {
+      try {
+        const responses = await Promise.all(
+          orderNumbers.map((orderNumber) =>
+            fetch(`/api/shipments/order-items?saleNumber=${encodeURIComponent(orderNumber)}`, {
+              credentials: 'include',
+            })
+          )
+        );
+
+        const mergedItems: any[] = [];
+        const seenKeys = new Set<string>();
+
+        for (const response of responses) {
+          if (!response.ok) continue;
+          const data = await response.json();
+          (data.items || []).forEach((item: any) => {
+            const key = item.itemNumber || `${item.name || ''}-${mergedItems.length}`;
+            if (!seenKeys.has(key)) {
+              seenKeys.add(key);
+              mergedItems.push(item);
+            }
+          });
+        }
+
+        if (!cancelled) {
+          setShipmentDetailItems(mergedItems);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setShipmentDetailItems([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingShipmentDetailItems(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [shipmentDetailsOpen, selectedShipment]);
+
+  // Отримання списку нових накладних (CreatedOnTheBasis + lastCreatedOnTheBasisNumber)
+  const getCreatedOnTheBasisEntries = (shipment: Shipment | null): { Number?: string; DateTime?: string }[] => {
+    if (!shipment) return [];
+    const entries: { Number?: string; DateTime?: string }[] = [];
+    const seen = new Set<string>();
+
+    const raw = shipment.additionalData?.CreatedOnTheBasis;
+    if (Array.isArray(raw)) {
+      raw.forEach((entry: any) => {
+        if (entry?.Number && !seen.has(entry.Number)) {
+          seen.add(entry.Number);
+          entries.push(entry);
+        }
+      });
+    }
+
+    const fallbackNumbers = [
+      shipment.lastCreatedOnTheBasisNumber,
+      shipment.additionalData?.LastCreatedOnTheBasisNumber
+    ];
+    fallbackNumbers.forEach((number: any) => {
+      if (number && !seen.has(number)) {
+        seen.add(number);
+        entries.push({ Number: number });
+      }
+    });
+
+    return entries;
+  };
+
+  const isAddressChangedStatus = (status?: string): boolean => {
+    const statusLower = (status || '').toLowerCase();
+    return statusLower.includes('змінено адресу') || statusLower.includes('переадрес');
+  };
+
+  const getLinkedBasisDocumentNumber = (shipment: Shipment | null): string | null => {
+    if (!shipment) return null;
+    const fromEntries = getCreatedOnTheBasisEntries(shipment)[0]?.Number;
+    return (
+      shipment.lastCreatedOnTheBasisNumber ||
+      shipment.additionalData?.LastCreatedOnTheBasisNumber ||
+      fromEntries ||
+      null
+    );
+  };
+
+  // Поля ідентичності / суми основної накладної — не підміняємо з прив'язаної
+  const REDIRECT_DISPLAY_PRESERVE_KEYS = new Set([
+    '_id', 'documentNumber', 'documentRef', 'senderId', 'senderName',
+    'createdAt', 'updatedAt', 'orderNumbers', 'responsibleUser',
+    'isArchived', 'manuallyUnarchivedAt', 'lastCreatedOnTheBasisNumber',
+    'isReplacement', 'additionalData', 'dateCreated',
+    // У тимчасової ЕН часто 0 — залишаємо оголошену вартість з основної
+    'announcedPrice'
+  ]);
+
+  const isShipmentFieldEmpty = (value: unknown): boolean =>
+    value === undefined ||
+    value === null ||
+    value === '' ||
+    (Array.isArray(value) && value.length === 0);
+
+  const mergeShipmentWithBasisDisplay = (primary: Shipment, basis: Shipment): Shipment => {
+    const merged: Record<string, unknown> = { ...primary };
+    Object.entries(basis).forEach(([key, value]) => {
+      if (REDIRECT_DISPLAY_PRESERVE_KEYS.has(key)) return;
+      if (!isShipmentFieldEmpty(value)) {
+        merged[key] = value;
+      }
+    });
+    merged.documentNumber = primary.documentNumber;
+    return merged as unknown as Shipment;
+  };
+
+  const getLinkedBasisShipment = (shipment: Shipment): Shipment | null => {
+    const number = getLinkedBasisDocumentNumber(shipment);
+    if (!number) return null;
+
+    const fromList = shipments.find((s: Shipment) => s.documentNumber === number);
+    if (fromList) return fromList;
+
+    const fromDialog = newBasisShipments[number];
+    if (fromDialog) return fromDialog;
+
+    return linkedBasisShipmentsCache.get(number) || null;
+  };
+
+  // Для статусу «Змінено адресу» підставляємо непорожні поля з прив'язаної накладної (відображення)
+  const getCardDisplayShipment = (shipment: Shipment): Shipment => {
+    if (!isAddressChangedStatus(shipment.status)) return shipment;
+
+    const basis = getLinkedBasisShipment(shipment);
+    if (basis) {
+      return mergeShipmentWithBasisDisplay(shipment, basis);
+    }
+
+    const number = getLinkedBasisDocumentNumber(shipment);
+    if (!number) return shipment;
+
+    const syncedStatus = newShipmentsStatuses.get(number);
+    if (!syncedStatus) return shipment;
+
+    return {
+      ...shipment,
+      status: syncedStatus.status,
+      statusCode: syncedStatus.statusCode,
+      recipientDateTime: syncedStatus.recipientDateTime || shipment.recipientDateTime
+    };
+  };
+
+  const cacheLinkedBasisShipment = (shipment: Shipment | null | undefined) => {
+    if (!shipment?.documentNumber) return;
+    setLinkedBasisShipmentsCache((prev) => {
+      if (prev.get(shipment.documentNumber) === shipment) return prev;
+      const updated = new Map(prev);
+      updated.set(shipment.documentNumber, shipment);
+      return updated;
+    });
+  };
+
+  // Завантаження даних нових накладних (CreatedOnTheBasis) для діалогу деталей
+  useEffect(() => {
+    const entries = getCreatedOnTheBasisEntries(selectedShipment);
+    const numbers = entries.map((entry) => entry.Number).filter(Boolean) as string[];
+
+    if (!shipmentDetailsOpen || !selectedShipment) {
+      setNewBasisShipments({});
+      setLoadingNewBasisShipments(false);
+      return;
+    }
+
+    // Якщо статус вказує на переадресацію, але зв'язок із новою накладною ще не
+    // збережено в additionalData — один раз оновлюємо відправку з NP і перечитуємо її
+    const statusLower = (selectedShipment.status || '').toLowerCase();
+    const isRedirectStatus = statusLower.includes('змінено адресу') || statusLower.includes('переадрес');
+    if (numbers.length === 0 && isRedirectStatus && basisResyncRef.current !== selectedShipment._id) {
+      basisResyncRef.current = selectedShipment._id;
+      setLoadingNewBasisShipments(true);
+      (async () => {
+        try {
+          if (selectedShipment.senderId) {
+            await fetch('/api/np-shipments', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify({
+                senderId: selectedShipment.senderId,
+                documentNumbers: [selectedShipment.documentNumber]
+              })
+            });
+          }
+          const freshResponse = await fetch(`/api/shipments/${selectedShipment._id}?includeAll=true`, {
+            credentials: 'include'
+          });
+          if (freshResponse.ok) {
+            const freshShipment = await freshResponse.json();
+            if (freshShipment?._id) {
+              setSelectedShipment(freshShipment);
+            }
+          }
+        } catch (error) {
+          // ігноруємо — нижче покажемо що є
+        } finally {
+          setLoadingNewBasisShipments(false);
+        }
+      })();
+      return;
+    }
+
+    if (numbers.length === 0) {
+      // Fallback: шукаємо прив'язані накладні через additionalData.OwnerDocumentNumber
+      // (працює навіть якщо CreatedOnTheBasis не повертається API)
+      if (isRedirectStatus) {
+        let cancelledFallback = false;
+        setLoadingNewBasisShipments(true);
+        (async () => {
+          try {
+            const childResponse = await fetch(
+              `/api/shipments?ownerDocumentNumber=${encodeURIComponent(selectedShipment.documentNumber)}&limit=50&includeAll=true`,
+              { credentials: 'include' }
+            );
+            if (childResponse.ok) {
+              const childData = await childResponse.json();
+              const children = (childData.shipments || []).filter(
+                (s: Shipment) => s.documentNumber && s.documentNumber !== selectedShipment.documentNumber
+              );
+              if (!cancelledFallback) {
+                if (children.length > 0) {
+                  const map: Record<string, Shipment | null> = {};
+                  children.forEach((s: Shipment) => { map[s.documentNumber] = s; });
+                  setNewBasisShipments(map);
+                } else {
+                  setNewBasisShipments({});
+                }
+                setLoadingNewBasisShipments(false);
+              }
+              return;
+            }
+          } catch (error) {
+            // ігноруємо
+          }
+          if (!cancelledFallback) {
+            setNewBasisShipments({});
+            setLoadingNewBasisShipments(false);
+          }
+        })();
+        return () => {
+          cancelledFallback = true;
+        };
+      }
+      setNewBasisShipments({});
+      setLoadingNewBasisShipments(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingNewBasisShipments(true);
+
+    const fetchBasisShipment = async (number: string): Promise<Shipment | null> => {
+      try {
+        const response = await fetch(
+          `/api/shipments?documentNumber=${encodeURIComponent(number)}&limit=1&includeAll=true`,
+          { credentials: 'include' }
+        );
+        if (response.ok) {
+          const data = await response.json();
+          return data.shipments?.[0] || null;
+        }
+      } catch (error) {
+        // ігноруємо
+      }
+      return null;
+    };
+
+    (async () => {
+      const results: Record<string, Shipment | null> = {};
+      await Promise.all(numbers.map(async (number) => {
+        results[number] = await fetchBasisShipment(number);
+      }));
+
+      // Якщо нова накладна ще не синхронізована в БД — дозавантажуємо її з NP
+      const missing = numbers.filter((number) => !results[number]);
+      if (missing.length > 0 && selectedShipment.senderId) {
+        await Promise.all(
+          missing.map((number) =>
+            fetch('/api/np-shipments', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify({
+                senderId: selectedShipment.senderId,
+                documentNumbers: [number]
+              })
+            }).catch(() => {})
+          )
+        );
+        await Promise.all(
+          missing.map(async (number) => {
+            results[number] = await fetchBasisShipment(number);
+          })
+        );
+      }
+
+      if (!cancelled) {
+        setNewBasisShipments(results);
+        setLoadingNewBasisShipments(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [shipmentDetailsOpen, selectedShipment]);
+
+  // Кешуємо завантажені basis-накладні з діалогу — щоб картки в списку теж їх бачили
+  useEffect(() => {
+    Object.values(newBasisShipments).forEach((basis) => {
+      if (basis) cacheLinkedBasisShipment(basis);
+    });
+  }, [newBasisShipments]);
+
+  // Для накладних зі статусом "Змінено адресу" підставляємо непорожні поля
+  // з прив'язаної (redirected) накладної — тільки на рівні відображення в діалозі
+  useEffect(() => {
+    if (!shipmentDetailsOpen) {
+      setLinkedBasisNumber(null);
+      basisMergeRef.current = null;
+      return;
+    }
+
+    if (!selectedShipment || !isAddressChangedStatus(selectedShipment.status)) return;
+
+    const basis =
+      Object.values(newBasisShipments).find((s): s is Shipment => s !== null) ??
+      getLinkedBasisShipment(selectedShipment);
+
+    if (!basis) return;
+
+    const mergeKey = `${selectedShipment.documentNumber}:${basis.documentNumber}`;
+    if (basisMergeRef.current === mergeKey) return;
+    basisMergeRef.current = mergeKey;
+
+    setLinkedBasisNumber(basis.documentNumber);
+    setSelectedShipment(mergeShipmentWithBasisDisplay(selectedShipment, basis));
+  }, [newBasisShipments, shipmentDetailsOpen, selectedShipment, linkedBasisShipmentsCache]);
+
   // Функція для відкриття діалогу повернення
   const handleOpenReturnDialog = (shipment: Shipment) => {
     setShipmentForReturn(shipment);
     setReturnCheckData(null);
     setReturnDialogOpen(true);
+    setReturnOrderItems([]);
+    handleLoadReturnItems(shipment);
     // Автоматично перевіряємо можливість повернення
     handleCheckReturnPossibility(shipment);
+  };
+
+  // Завантаження товарів накладної для діалогу повернення
+  const handleLoadReturnItems = async (shipment: Shipment) => {
+    const orderNumbers = shipment.orderNumbers || [];
+    if (orderNumbers.length === 0) {
+      setReturnOrderItems([]);
+      return;
+    }
+
+    setLoadingReturnItems(true);
+    try {
+      const responses = await Promise.all(
+        orderNumbers.map((orderNumber) =>
+          fetch(`/api/shipments/order-items?saleNumber=${encodeURIComponent(orderNumber)}`, {
+            credentials: 'include',
+          })
+        )
+      );
+
+      const mergedItems: any[] = [];
+      const seenKeys = new Set<string>();
+
+      for (const response of responses) {
+        if (!response.ok) continue;
+        const data = await response.json();
+        (data.items || []).forEach((item: any) => {
+          const key = item.itemNumber || `${item.name || ''}-${mergedItems.length}`;
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
+            mergedItems.push(item);
+          }
+        });
+      }
+
+      setReturnOrderItems(mergedItems);
+    } catch (error) {
+      setReturnOrderItems([]);
+    } finally {
+      setLoadingReturnItems(false);
+    }
   };
 
   // Функція для перевірки можливості повернення
@@ -2349,6 +2741,8 @@ export default function ShipmentsPage() {
     setWarehouseOptions([]);
     setShowAddressSelection(false);
     setReturnPrice(null);
+    setReturnOrderItems([]);
+    setLoadingReturnItems(false);
   };
 
   // Функція для створення заявки на повернення
@@ -2727,7 +3121,6 @@ export default function ShipmentsPage() {
               const params = new URLSearchParams();
               params.append('senderId', currentAddSenderId);
               params.append('limit', '100');
-              params.append('includeLastCreatedOnTheBasisNumber', 'true');
 
               // Застосовуємо поточні фільтри
               if (selectedSender) {
@@ -2976,7 +3369,6 @@ export default function ShipmentsPage() {
                 const params = new URLSearchParams();
                 params.append('senderId', senderId);
                 params.append('limit', '100');
-                params.append('includeLastCreatedOnTheBasisNumber', 'true');
                 
                 // Застосовуємо поточні фільтри
                 if (selectedSender) {
@@ -3185,6 +3577,25 @@ export default function ShipmentsPage() {
     }
   };
 
+  // Функція для визначення, чи відправлення зараз на платному зберіганні
+  const isPaidStorageActive = (shipment: Shipment): boolean => {
+    if (shipment.storagePrice !== undefined && shipment.storagePrice !== null && shipment.storagePrice > 0) {
+      return true;
+    }
+    if (!shipment.datePayedKeeping) return false;
+
+    try {
+      const storageDate = new Date(shipment.datePayedKeeping);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      storageDate.setHours(0, 0, 0, 0);
+      // Платне зберігання йде лише коли дата вже минула (сьогодні покривають error/warning)
+      return storageDate.getTime() < today.getTime();
+    } catch (error) {
+      return false;
+    }
+  };
+
   // Функція для визначення, чи відправка наближається до дати платного зберігання, співпадає з нею або перетинає її
   const isNearOrPastPaidStorageDate = (datePayedKeeping?: string): boolean => {
     if (!datePayedKeeping) return false;
@@ -3227,69 +3638,100 @@ export default function ShipmentsPage() {
     return false;
   };
 
-  // Функція для синхронізації нових накладних (тільки для отримання статусу)
+  const rememberLinkedBasisShipment = (shipment: Shipment) => {
+    setNewShipmentsStatuses((prev) => {
+      const updated = new Map(prev);
+      updated.set(shipment.documentNumber, {
+        status: shipment.status,
+        statusCode: shipment.statusCode,
+        recipientDateTime: shipment.recipientDateTime
+      });
+      return updated;
+    });
+    cacheLinkedBasisShipment(shipment);
+  };
+
+  const fetchLinkedBasisFromDb = async (documentNumber: string): Promise<Shipment | null> => {
+    try {
+      const response = await fetch(
+        `/api/shipments?documentNumber=${encodeURIComponent(documentNumber)}&limit=1&includeLastCreatedOnTheBasisNumber=true&includeAll=true`,
+        { credentials: 'include' }
+      );
+      if (!response.ok) return null;
+      const data = await response.json();
+      return data.shipments?.[0] || null;
+    } catch {
+      return null;
+    }
+  };
+
+  // Синхронізація прив'язаних накладних (статус + повні дані для карток переадресації)
   const syncNewShipmentStatus = async (newShipmentNumber: string, senderId: string): Promise<void> => {
-    // Якщо вже синхронізовано і статус є, не синхронізуємо знову
-    if (newShipmentsStatuses.has(newShipmentNumber)) {
+    if (newShipmentsStatuses.has(newShipmentNumber) && linkedBasisShipmentsCache.has(newShipmentNumber)) {
       return;
     }
-    
-    // Якщо вже є в списку відправлень, не синхронізуємо
+
     const existingInList = shipments.find((s: Shipment) => s.documentNumber === newShipmentNumber);
     if (existingInList) {
-      // Якщо знайдено в списку, зберігаємо його статус
-      setNewShipmentsStatuses(prev => {
-        const updated = new Map(prev);
-        updated.set(existingInList.documentNumber, {
-          status: existingInList.status,
-          statusCode: existingInList.statusCode,
-          recipientDateTime: existingInList.recipientDateTime
-        });
-        return updated;
-      });
+      rememberLinkedBasisShipment(existingInList);
       return;
     }
-    
+
+    // Спочатку пробуємо вже збережений у БД запис (після sync основної ЕН)
+    const fromDb = await fetchLinkedBasisFromDb(newShipmentNumber);
+    if (fromDb) {
+      rememberLinkedBasisShipment(fromDb);
+      return;
+    }
+
     try {
-      // Синхронізуємо номер ЕН
       const syncResponse = await fetch('/api/np-shipments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           senderId,
           documentNumbers: [newShipmentNumber]
         })
       });
-      
+
       if (syncResponse.ok) {
-        // Після синхронізації завантажуємо дані з БД для отримання статусу
-        // Використовуємо includeLastCreatedOnTheBasisNumber=true, щоб отримати відправлення, яке є lastCreatedOnTheBasisNumber
-        try {
-          const shipmentsResponse = await fetch(`/api/shipments?documentNumber=${newShipmentNumber}&limit=1&includeLastCreatedOnTheBasisNumber=true`);
-          if (shipmentsResponse.ok) {
-            const shipmentsData = await shipmentsResponse.json();
-            const syncedShipments = shipmentsData.shipments || [];
-            
-            if (syncedShipments.length > 0) {
-              const shipment = syncedShipments[0];
-              // Оновлюємо статус нової накладної
-              setNewShipmentsStatuses(prev => {
-                const updated = new Map(prev);
-                updated.set(shipment.documentNumber, {
-                  status: shipment.status,
-                  statusCode: shipment.statusCode,
-                  recipientDateTime: shipment.recipientDateTime
-                });
-                return updated;
-              });
-            }
-          }
-        } catch (error: any) {
-          // Ігноруємо помилки завантаження статусу (не критично)
+        const synced = await fetchLinkedBasisFromDb(newShipmentNumber);
+        if (synced) {
+          rememberLinkedBasisShipment(synced);
         }
       }
     } catch (error: any) {
       // Ігноруємо помилки синхронізації нових накладних (не критично)
+    }
+  };
+
+  // Для карток: підтягнути CreatedOnTheBasis з БД одразу, без відкриття «Детальніше»
+  const hydrateLinkedBasisForShipments = async (shipmentsList: Shipment[]) => {
+    const pending = new Map<string, string>(); // linkedNumber -> senderId
+
+    shipmentsList.forEach((shipment) => {
+      const linkedNumber = getLinkedBasisDocumentNumber(shipment);
+      if (!linkedNumber || !shipment.senderId) return;
+      if (!isAddressChangedStatus(shipment.status) && !shipment.lastCreatedOnTheBasisNumber) return;
+      if (linkedBasisShipmentsCache.has(linkedNumber) && newShipmentsStatuses.has(linkedNumber)) return;
+      pending.set(linkedNumber, shipment.senderId);
+    });
+
+    if (pending.size === 0) return;
+
+    await Promise.all(
+      Array.from(pending.keys()).map(async (linkedNumber) => {
+        const fromDb = await fetchLinkedBasisFromDb(linkedNumber);
+        if (fromDb) {
+          rememberLinkedBasisShipment(fromDb);
+          pending.delete(linkedNumber);
+        }
+      })
+    );
+
+    // Чого немає в БД — дотягуємо з NP (під час sync основної ЕН вони теж зберігаються)
+    for (const [linkedNumber, senderId] of pending) {
+      await syncNewShipmentStatus(linkedNumber, senderId);
     }
   };
 
@@ -3340,17 +3782,26 @@ export default function ShipmentsPage() {
   // Функція для визначення кольору підсвічування блоку
   const getCardHighlightColor = (shipment: Shipment): string | undefined => {
     const statusLower = shipment.status?.toLowerCase() || '';
+    const isAtBranch = statusLower.includes('прибув') || statusLower.includes('у відділенні') || statusLower.includes('на відділенні');
+    // Отримання визначаємо за текстом статусу — statusCode/recipientDateTime можуть бути заповнені передчасно
+    const isReceivedStatus = statusLower.includes('отримано') || statusLower.includes('доставлено') || statusLower.includes('видано');
 
-    // Перевіряємо, чи це платне зберігання (storagePrice > 0)
-    // Підсвічуємо платне зберігання за аналогією з відмовою від отримання
-    if (shipment.storagePrice !== undefined && shipment.storagePrice !== null && shipment.storagePrice > 0) {
+    // Перевіряємо, чи це платне зберігання (storagePrice > 0 або дата платного зберігання вже минула)
+    // Показуємо лише для статусу "Прибув у відділення" — отримані відправлення
+    // та інші статуси не підсвічуємо
+    if (isAtBranch && !isReceivedStatus && isPaidStorageActive(shipment)) {
       return 'storage'; // Червоний для платного зберігання
     }
 
-    // Перевіряємо, чи це повернення (наявність lastCreatedOnTheBasisNumber означає створення повернення)
-    // ПРІОРИТЕТ: повернення перевіряється першим, щоб нова відправка завжди підсвічувалась зеленим
+    // Перевіряємо, чи це створення на основі іншої накладної (LastCreatedOnTheBasisNumber)
+    // ПРІОРИТЕТ: перевіряється першим, щоб нова відправка завжди підсвічувалась
+    // Для переадресації ("Змінено адресу") це НЕ повернення — окремий тон
+    // Переадресація: навіть якщо lastCreatedOnTheBasisNumber ще не збережено, але є CreatedOnTheBasis
+    if (isAddressChangedStatus(shipment.status) && getLinkedBasisDocumentNumber(shipment)) {
+      return 'redirect';
+    }
     if (shipment.lastCreatedOnTheBasisNumber) {
-      return 'return'; // Світло-зелений для повернень
+      return 'return'; // Зелений для повернень
     }
 
     // Перевіряємо, чи це відмова від отримання
@@ -3378,8 +3829,8 @@ export default function ShipmentsPage() {
       return 'refusal'; // Помаранчевий для відмови з поверненням
     }
     
-    // Перевіряємо, чи статус "Прибув у відділення"
-    if (!statusLower.includes('прибув') && !statusLower.includes('у відділенні') && !statusLower.includes('на відділенні')) {
+    // Перевіряємо, чи статус "Прибув у відділення" (отримані відправлення ігноруємо)
+    if (!isAtBranch || isReceivedStatus) {
       return undefined;
     }
     
@@ -3397,6 +3848,50 @@ export default function ShipmentsPage() {
     }
     
     return undefined;
+  };
+
+  // Мапа кольорів для тонкої акцентної смужки на картці
+  const getHighlightToneColor = (tone: string): string => {
+    switch (tone) {
+      case 'error':
+        return 'error.main';
+      case 'warning':
+        return '#f57f17';
+      case 'return':
+        return 'success.main';
+      case 'redirect':
+        return 'info.main';
+      case 'refusal':
+        return '#ff9800';
+      case 'storage':
+        return 'error.main';
+      default:
+        return 'transparent';
+    }
+  };
+
+  // Формує дані для бейджа-індикатора на картці
+  const getCardBadge = (shipment: Shipment): { label: string; color: 'error' | 'warning' | 'success' | 'info' | 'default' } | null => {
+    const tone = getCardHighlightColor(shipment);
+    if (!tone) return null;
+
+    if (tone === 'error' || tone === 'warning') {
+      const daysUntil = getDaysUntilPaidStorage(shipment.datePayedKeeping);
+      if (tone === 'error') {
+        return {
+          label: daysUntil === 0 ? 'Платне зберігання сьогодні' : daysUntil === 1 ? 'Платне зберігання завтра' : 'Платне зберігання',
+          color: 'error',
+        };
+      }
+      return {
+        label: daysUntil !== null ? `Платне зберігання через ${daysUntil} дн.` : 'Платне зберігання',
+        color: 'warning',
+      };
+    }
+    if (tone === 'redirect') return { label: 'Переадресація', color: 'info' };
+    if (tone === 'storage') return { label: 'Платне зберігання', color: 'error' };
+    if (tone === 'return') return { label: 'Повернення', color: 'success' };
+    return { label: 'Відмова', color: 'warning' };
   };
 
   // Функція для форматування чисел з пробілами для відображення
@@ -4302,7 +4797,18 @@ export default function ShipmentsPage() {
                     </Grid>
                     
                     {/* Відправлення для цієї дати */}
-                    {group.shipments.map((shipment) => (
+                    {group.shipments.map((shipment) => {
+                      const highlightTone = getCardHighlightColor(shipment);
+                      const cardBadge = getCardBadge(shipment);
+                      // Поки основна ЕН у статусі «Змінено адресу» — показуємо непорожні поля з прив'язаної
+                      const display = getCardDisplayShipment(shipment);
+                      const linkedBasisNumberForCard = getLinkedBasisDocumentNumber(shipment);
+                      const showLinkedBasisNumber = Boolean(
+                        linkedBasisNumberForCard &&
+                        (isAddressChangedStatus(shipment.status) ||
+                          (shipment.status || '').toLowerCase().includes('відмова від отримання'))
+                      );
+                      return (
                       <Grid item xs={12} sm={6} md={4} lg={3} key={shipment._id}>
                         <Card 
                           sx={{ 
@@ -4310,17 +4816,9 @@ export default function ShipmentsPage() {
                             display: 'flex', 
                             flexDirection: 'column',
                             transition: 'transform 0.2s, box-shadow 0.2s',
-                            border: getCardHighlightColor(shipment) ? `2px solid` : 'none',
-                            borderColor: getCardHighlightColor(shipment) === 'error' ? 'error.main' :
-                                        getCardHighlightColor(shipment) === 'warning' ? '#fdd835' :
-                                        getCardHighlightColor(shipment) === 'return' ? '#81c784' :
-                                        getCardHighlightColor(shipment) === 'refusal' ? '#ff9800' :
-                                        getCardHighlightColor(shipment) === 'storage' ? '#d32f2f' : 'transparent',
-                            bgcolor: getCardHighlightColor(shipment) === 'error' ? 'error.light' :
-                                     getCardHighlightColor(shipment) === 'warning' ? 'warning.light' :
-                                     getCardHighlightColor(shipment) === 'return' ? 'success.light' :
-                                     getCardHighlightColor(shipment) === 'refusal' ? 'warning.light' :
-                                     getCardHighlightColor(shipment) === 'storage' ? '#ffcdd2' : 'background.paper',
+                            borderLeft: highlightTone ? '3px solid' : 'none',
+                            borderLeftColor: highlightTone ? getHighlightToneColor(highlightTone) : 'transparent',
+                            bgcolor: 'background.paper',
                             '&:hover': {
                               transform: 'translateY(-4px)',
                               boxShadow: 4
@@ -4369,6 +4867,14 @@ export default function ShipmentsPage() {
                                       }}
                                     />
                                   )}
+                                  {cardBadge && (
+                                    <Chip
+                                      size="small"
+                                      color={cardBadge.color}
+                                      label={cardBadge.label}
+                                      sx={{ fontWeight: 600, fontSize: '0.7rem', height: 20, ml: 1.5 }}
+                                    />
+                                  )}
                                 </Box>
                                 <IconButton
                                   size="small"
@@ -4381,8 +4887,8 @@ export default function ShipmentsPage() {
                                 </IconButton>
                               </Box>
                               
-                              {/* Нова накладка (тільки для "Відмова від отримання") */}
-                              {shipment.status && shipment.status.toLowerCase().includes('відмова від отримання') && shipment.lastCreatedOnTheBasisNumber && (
+                              {/* Прив'язана накладка (відмова / переадресація) */}
+                              {showLinkedBasisNumber && linkedBasisNumberForCard && (
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
                                   <ImportExportIcon fontSize="small" sx={{ color: 'text.secondary' }} />
                                   <Typography 
@@ -4393,11 +4899,11 @@ export default function ShipmentsPage() {
                                     }}
                                     onClick={async () => {
                                       try {
-                                        await navigator.clipboard.writeText(shipment.lastCreatedOnTheBasisNumber || '');
+                                        await navigator.clipboard.writeText(linkedBasisNumberForCard);
                                         showNotification('Номер нової накладної скопійовано!', 'success');
                                       } catch (error) {
                                         const textArea = document.createElement('textarea');
-                                        textArea.value = shipment.lastCreatedOnTheBasisNumber || '';
+                                        textArea.value = linkedBasisNumberForCard;
                                         document.body.appendChild(textArea);
                                         textArea.select();
                                         document.execCommand('copy');
@@ -4406,11 +4912,11 @@ export default function ShipmentsPage() {
                                       }
                                     }}
                                   >
-                                    {formatDocumentNumber(shipment.lastCreatedOnTheBasisNumber)}
+                                    {formatDocumentNumber(linkedBasisNumberForCard)}
                                   </Typography>
                                   {/* Індикатор статусу нової накладної */}
                                   {(() => {
-                                    const newShipmentStatus = getNewShipmentStatus(shipment.lastCreatedOnTheBasisNumber);
+                                    const newShipmentStatus = getNewShipmentStatus(linkedBasisNumberForCard);
                                     const statusColor = newShipmentStatus 
                                       ? getStatusColor(newShipmentStatus.statusCode, newShipmentStatus.status)
                                       : 'default';
@@ -4427,7 +4933,8 @@ export default function ShipmentsPage() {
                                             if (statusColor === 'info') return theme.palette.info.main;
                                             return theme.palette.grey[400];
                                           },
-                                          flexShrink: 0
+                                          flexShrink: 0,
+                                          ml: 0.75
                                         }}
                                       />
                                     );
@@ -4439,50 +4946,50 @@ export default function ShipmentsPage() {
                             {/* Статус */}
                             <Box sx={{ mb: 1.5 }}>
                               <Chip
-                                label={shipment.status}
-                                color={getStatusColor(shipment.statusCode, shipment.status)}
+                                label={display.status}
+                                color={getStatusColor(display.statusCode, display.status)}
                                 size="small"
                               />
                             </Box>
 
                             {/* Відправник */}
                             <Typography variant="body2" sx={{ mb: 1 }}>
-                              <strong>Відправник:</strong> <span style={{ color: 'inherit' }}>{shipment.senderName || '-'}</span>
+                              <strong>Відправник:</strong> <span style={{ color: 'inherit' }}>{display.senderName || '-'}</span>
                             </Typography>
 
                             {/* Отримувач */}
                             <Typography variant="body2" sx={{ mb: 1 }}>
-                              <strong>Отримувач:</strong> <span style={{ color: 'inherit' }}>{shipment.recipientFullName || '-'}</span>
+                              <strong>Отримувач:</strong> <span style={{ color: 'inherit' }}>{display.recipientFullName || '-'}</span>
                             </Typography>
 
                             {/* Телефон */}
-                            {shipment.recipientPhone && (
+                            {display.recipientPhone && (
                               <Typography variant="body2" component="div" sx={{ mb: 1 }}>
                                 <strong>Телефон:</strong>{' '}
                                 <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>
                                   <Box
                                     component="a"
-                                    href={`tel:+${shipment.recipientPhone.replace(/\s/g, '').replace(/^\+/, '')}`}
+                                    href={`tel:+${display.recipientPhone.replace(/\s/g, '').replace(/^\+/, '')}`}
                                     onClick={(e) => e.stopPropagation()}
                                     sx={{
                                       color: 'inherit',
                                       textDecoration: 'none'
                                     }}
                                   >
-                                    {formatPhoneNumber(shipment.recipientPhone)}
+                                    {formatPhoneNumber(display.recipientPhone)}
                                   </Box>
                                   <IconButton
                                     size="small"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      handleCopyPhone(shipment.recipientPhone!);
+                                      handleCopyPhone(display.recipientPhone!);
                                     }}
                                     title="Скопіювати номер телефону"
                                     sx={{ p: 0.25 }}
                                   >
                                     <ContentCopyIcon sx={{ fontSize: 16 }} />
                                   </IconButton>
-                                  {renderPhoneMessengerButtons(shipment.recipientPhone!, 16)}
+                                  {renderPhoneMessengerButtons(display.recipientPhone!, 16)}
                                 </Box>
                               </Typography>
                             )}
@@ -4491,18 +4998,18 @@ export default function ShipmentsPage() {
                             <Typography variant="body2" sx={{ mb: 1 }}>
                               <strong>Місто та відділення:</strong>{' '}
                               <span style={{ color: 'inherit' }}>
-                                {shipment.cityRecipient || '-'}
-                                {shipment.warehouseRecipientNumber && `, ${shipment.warehouseRecipientNumber}`}
+                                {display.cityRecipient || '-'}
+                                {display.warehouseRecipientNumber && `, ${display.warehouseRecipientNumber}`}
                               </span>
                             </Typography>
 
                             {/* Оголошена вартість */}
-                            {shipment.announcedPrice !== undefined && shipment.announcedPrice !== null && (
+                            {display.announcedPrice !== undefined && display.announcedPrice !== null && (
                               <Typography variant="body2" sx={{ mb: 1 }}>
                                 <strong>Оголошена вартість:</strong>{' '}
                                 <span 
                                   style={{ color: 'inherit' }}
-                                  data-original-value={shipment.announcedPrice}
+                                  data-original-value={display.announcedPrice}
                                   onCopy={(e) => {
                                     const originalValue = e.currentTarget.getAttribute('data-original-value');
                                     if (originalValue) {
@@ -4511,7 +5018,7 @@ export default function ShipmentsPage() {
                                     }
                                   }}
                                 >
-                                  {formatNumber(shipment.announcedPrice)} грн
+                                  {formatNumber(display.announcedPrice)} грн
                                 </span>
                               </Typography>
                             )}
@@ -4522,10 +5029,10 @@ export default function ShipmentsPage() {
                               <span 
                                 style={{ color: 'inherit' }}
                                 data-original-value={
-                                  shipment.redeliverySum !== undefined && shipment.redeliverySum !== null && shipment.redeliverySum !== 0
-                                    ? shipment.redeliverySum
-                                    : shipment.afterpaymentOnGoodsCost !== undefined && shipment.afterpaymentOnGoodsCost !== null && shipment.afterpaymentOnGoodsCost !== 0
-                                      ? shipment.afterpaymentOnGoodsCost
+                                  display.redeliverySum !== undefined && display.redeliverySum !== null && display.redeliverySum !== 0
+                                    ? display.redeliverySum
+                                    : display.afterpaymentOnGoodsCost !== undefined && display.afterpaymentOnGoodsCost !== null && display.afterpaymentOnGoodsCost !== 0
+                                      ? display.afterpaymentOnGoodsCost
                                       : 0
                                 }
                                 onCopy={(e) => {
@@ -4536,21 +5043,21 @@ export default function ShipmentsPage() {
                                   }
                                 }}
                               >
-                                {shipment.redeliverySum !== undefined && shipment.redeliverySum !== null && shipment.redeliverySum !== 0
-                                  ? `${formatNumber(shipment.redeliverySum)} грн`
-                                  : shipment.afterpaymentOnGoodsCost !== undefined && shipment.afterpaymentOnGoodsCost !== null && shipment.afterpaymentOnGoodsCost !== 0
-                                    ? `${formatNumber(shipment.afterpaymentOnGoodsCost)} грн`
+                                {display.redeliverySum !== undefined && display.redeliverySum !== null && display.redeliverySum !== 0
+                                  ? `${formatNumber(display.redeliverySum)} грн`
+                                  : display.afterpaymentOnGoodsCost !== undefined && display.afterpaymentOnGoodsCost !== null && display.afterpaymentOnGoodsCost !== 0
+                                    ? `${formatNumber(display.afterpaymentOnGoodsCost)} грн`
                                     : '0 грн'}
                               </span>
                             </Typography>
 
                             {/* Вартість доставки */}
-                            {shipment.documentCost !== undefined && shipment.documentCost !== null && shipment.documentCost > 0 && (
+                            {display.documentCost !== undefined && display.documentCost !== null && display.documentCost > 0 && (
                               <Typography variant="body2" sx={{ mb: 1 }}>
                                 <strong>Вартість доставки:</strong>{' '}
                                 <span 
                                   style={{ color: 'inherit' }}
-                                  data-original-value={shipment.documentCost}
+                                  data-original-value={display.documentCost}
                                   onCopy={(e) => {
                                     const originalValue = e.currentTarget.getAttribute('data-original-value');
                                     if (originalValue) {
@@ -4559,7 +5066,7 @@ export default function ShipmentsPage() {
                                     }
                                   }}
                                 >
-                                  {formatNumber(shipment.documentCost)} грн
+                                  {formatNumber(display.documentCost)} грн
                                 </span>
                               </Typography>
                             )}
@@ -4568,41 +5075,41 @@ export default function ShipmentsPage() {
                             <Typography variant="body2" sx={{ mb: 1 }}>
                               <strong>Дата створення:</strong>{' '}
                               <span style={{ color: 'inherit' }}>
-                                {shipment.dateCreated && shipment.dateCreated !== null
-                                  ? formatDate(shipment.dateCreated)
-                                  : shipment.createdAt
-                                    ? formatDate(shipment.createdAt)
+                                {display.dateCreated && display.dateCreated !== null
+                                  ? formatDate(display.dateCreated)
+                                  : display.createdAt
+                                    ? formatDate(display.createdAt)
                                     : '-'}
                               </span>
                             </Typography>
 
                             {/* Дата отримання */}
-                            {shipment.recipientDateTime && (
+                            {display.recipientDateTime && (
                               <Typography variant="body2" sx={{ mb: 1 }}>
                                 <strong>Дата отримання:</strong>{' '}
                                 <span style={{ color: 'inherit' }}>
-                                  {formatDate(shipment.recipientDateTime)}
+                                  {formatDate(display.recipientDateTime)}
                                 </span>
                               </Typography>
                             )}
 
                             {/* Платне зберігання з */}
-                            {shipment.datePayedKeeping && (
+                            {display.datePayedKeeping && (
                               <Typography variant="body2" sx={{ mb: 1 }}>
                                 <strong>Платне зберігання з:</strong>{' '}
                                 <span style={{ color: 'inherit' }}>
-                                  {formatDate(shipment.datePayedKeeping)}
+                                  {formatDate(display.datePayedKeeping)}
                                 </span>
                               </Typography>
                             )}
 
                             {/* Вартість зберігання */}
-                            {shipment.storagePrice !== undefined && shipment.storagePrice !== null && shipment.storagePrice > 0 && (
+                            {display.storagePrice !== undefined && display.storagePrice !== null && display.storagePrice > 0 && (
                               <Typography variant="body2" sx={{ mb: 1 }}>
                                 <strong>Вартість зберігання:</strong>{' '}
                                 <span 
                                   style={{ color: 'inherit' }}
-                                  data-original-value={shipment.storagePrice}
+                                  data-original-value={display.storagePrice}
                                   onCopy={(e) => {
                                     const originalValue = e.currentTarget.getAttribute('data-original-value');
                                     if (originalValue) {
@@ -4611,15 +5118,15 @@ export default function ShipmentsPage() {
                                     }
                                   }}
                                 >
-                                  {formatNumber(shipment.storagePrice)} грн
+                                  {formatNumber(display.storagePrice)} грн
                                 </span>
                               </Typography>
                             )}
 
                             {/* Автоповернення */}
-                            {shipment.redelivery !== undefined && (
+                            {display.redelivery !== undefined && (
                               <Typography variant="body2" sx={{ mb: 1 }}>
-                                <strong>Автоповернення:</strong> <span style={{ color: 'inherit' }}>{shipment.redelivery ? 'Так' : 'Ні'}</span>
+                                <strong>Автоповернення:</strong> <span style={{ color: 'inherit' }}>{display.redelivery ? 'Так' : 'Ні'}</span>
                               </Typography>
                             )}
 
@@ -4748,7 +5255,8 @@ export default function ShipmentsPage() {
                           </CardContent>
                         </Card>
                       </Grid>
-                    ))}
+                      );
+                    })}
                   </React.Fragment>
                 ))}
               </Grid>
@@ -4861,58 +5369,73 @@ export default function ShipmentsPage() {
                 />
               </Box>
               
-              {/* Нова накладка (тільки для "Відмова від отримання") */}
-              {selectedShipment.status && selectedShipment.status.toLowerCase().includes('відмова від отримання') && selectedShipment.lastCreatedOnTheBasisNumber && (
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
-                  <ImportExportIcon fontSize="small" sx={{ color: 'text.secondary' }} />
-                  <Typography 
-                    variant="body2" 
-                    sx={{ 
-                      cursor: 'pointer',
-                      color: 'inherit'
-                    }}
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(selectedShipment.lastCreatedOnTheBasisNumber || '');
-                        showNotification('Номер нової накладної скопійовано!', 'success');
-                      } catch (error) {
-                        const textArea = document.createElement('textarea');
-                        textArea.value = selectedShipment.lastCreatedOnTheBasisNumber || '';
-                        document.body.appendChild(textArea);
-                        textArea.select();
-                        document.execCommand('copy');
-                        document.body.removeChild(textArea);
-                        showNotification('Номер нової накладної скопійовано!', 'success');
-                      }
-                    }}
-                  >
-                    {formatDocumentNumber(selectedShipment.lastCreatedOnTheBasisNumber)}
-                  </Typography>
-                  {/* Індикатор статусу нової накладної */}
-                  {(() => {
-                    const newShipmentStatus = getNewShipmentStatus(selectedShipment.lastCreatedOnTheBasisNumber);
-                    const statusColor = newShipmentStatus 
-                      ? getStatusColor(newShipmentStatus.statusCode, newShipmentStatus.status)
-                      : 'default';
-                    return (
-                      <Box
-                        sx={{
-                          width: 10,
-                          height: 10,
-                          borderRadius: '50%',
-                          bgcolor: (theme) => {
-                            if (statusColor === 'error') return theme.palette.error.main;
-                            if (statusColor === 'warning') return theme.palette.warning.main;
-                            if (statusColor === 'success') return theme.palette.success.main;
-                            if (statusColor === 'info') return theme.palette.info.main;
-                            return theme.palette.grey[400];
-                          },
-                          flexShrink: 0
-                        }}
-                      />
-                    );
-                  })()}
-                </Box>
+              {/* Прив'язана накладка (відмова / переадресація) */}
+              {(() => {
+                const detailsLinkedNumber =
+                  linkedBasisNumber ||
+                  getLinkedBasisDocumentNumber(selectedShipment);
+                const showLinked =
+                  detailsLinkedNumber &&
+                  (isAddressChangedStatus(selectedShipment.status) ||
+                    Boolean(linkedBasisNumber) ||
+                    (selectedShipment.status || '').toLowerCase().includes('відмова від отримання'));
+                if (!showLinked || !detailsLinkedNumber) return null;
+                return (
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
+                    <ImportExportIcon fontSize="small" sx={{ color: 'text.secondary' }} />
+                    <Typography 
+                      variant="body2" 
+                      sx={{ 
+                        cursor: 'pointer',
+                        color: 'inherit'
+                      }}
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(detailsLinkedNumber);
+                          showNotification('Номер нової накладної скопійовано!', 'success');
+                        } catch (error) {
+                          const textArea = document.createElement('textarea');
+                          textArea.value = detailsLinkedNumber;
+                          document.body.appendChild(textArea);
+                          textArea.select();
+                          document.execCommand('copy');
+                          document.body.removeChild(textArea);
+                          showNotification('Номер нової накладної скопійовано!', 'success');
+                        }
+                      }}
+                    >
+                      {formatDocumentNumber(detailsLinkedNumber)}
+                    </Typography>
+                    {(() => {
+                      const newShipmentStatus = getNewShipmentStatus(detailsLinkedNumber);
+                      const statusColor = newShipmentStatus 
+                        ? getStatusColor(newShipmentStatus.statusCode, newShipmentStatus.status)
+                        : 'default';
+                      return (
+                        <Box
+                          sx={{
+                            width: 10,
+                            height: 10,
+                            borderRadius: '50%',
+                            bgcolor: (theme) => {
+                              if (statusColor === 'error') return theme.palette.error.main;
+                              if (statusColor === 'warning') return theme.palette.warning.main;
+                              if (statusColor === 'success') return theme.palette.success.main;
+                              if (statusColor === 'info') return theme.palette.info.main;
+                              return theme.palette.grey[400];
+                            },
+                            flexShrink: 0
+                          }}
+                        />
+                      );
+                    })()}
+                  </Box>
+                );
+              })()}
+              {linkedBasisNumber && (
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                  Переадресовано на накладну {formatDocumentNumber(linkedBasisNumber)}
+                </Typography>
               )}
             </Box>
           )}
@@ -4920,6 +5443,196 @@ export default function ShipmentsPage() {
         <DialogContent sx={{ pt: 3, pb: 3, px: { xs: 2, sm: 3 } }}>
           {selectedShipment && (
             <Box>
+              {/* Товари накладної */}
+              {(selectedShipment.orderNumbers?.length ?? 0) > 0 && (
+                <Box sx={{ mb: 3 }}>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 2, color: 'primary.main' }}>
+                    Товари накладної
+                  </Typography>
+                  {loadingShipmentDetailItems ? (
+                    <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
+                      <CircularProgress size={24} />
+                    </Box>
+                  ) : shipmentDetailItems.length > 0 ? (
+                    <Table size="small">
+                      <TableHead>
+                        <TableRow sx={{ bgcolor: 'action.disabledBackground' }}>
+                          <TableCell sx={{ fontWeight: 'bold' }}>Назва</TableCell>
+                          <TableCell align="right" sx={{ fontWeight: 'bold' }}>Сума</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {shipmentDetailItems.map((item, index) => {
+                          const itemPrice = (item.price1 ?? item.price ?? 0) + (item.price2 ?? 0);
+                          const itemTotal = itemPrice * (item.quantity || 0);
+                          const itemName = item.itemNumber
+                            ? `${item.itemNumber} ${item.name || ''}`.trim()
+                            : (item.name || '-');
+
+                          return (
+                            <TableRow
+                              key={index}
+                              hover
+                              sx={{ '&:last-child td': { borderBottom: 0 } }}
+                            >
+                              <TableCell>
+                                <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
+                                  {itemName}
+                                </Typography>
+                                {item.brandModel && (
+                                  <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.7rem' }}>
+                                    {item.brandModel}
+                                  </Typography>
+                                )}
+                              </TableCell>
+                              <TableCell align="right" sx={{ fontWeight: 'bold', color: 'primary.main' }}>
+                                {formatNumber(itemTotal)} $
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  ) : (
+                    <Typography variant="body2" color="text.secondary">
+                      Товари не знайдено
+                    </Typography>
+                  )}
+                </Box>
+              )}
+
+              {/* Нова накладка (створена на основі) */}
+              {(() => {
+                const createdOnTheBasis = getCreatedOnTheBasisEntries(selectedShipment);
+                if (createdOnTheBasis.length === 0) return null;
+                return (
+                  <Box sx={{
+                    mb: 3,
+                    p: 2,
+                    border: '1px solid',
+                    borderColor: 'warning.main',
+                    borderRadius: 1,
+                    bgcolor: 'warning.50'
+                  }}>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1, color: 'warning.dark' }}>
+                      Нова накладка
+                    </Typography>
+                    {createdOnTheBasis.map((entry: any, index: number) => {
+                      const basisShipment = entry.Number ? newBasisShipments[entry.Number] : null;
+                      const basisStatus = basisShipment
+                        ? { status: basisShipment.status, statusCode: basisShipment.statusCode }
+                        : getNewShipmentStatus(entry.Number);
+                      const basisAddress = basisShipment
+                        ? [basisShipment.cityRecipient, basisShipment.recipientAddress || basisShipment.warehouseRecipient]
+                            .filter(Boolean)
+                            .join(', ')
+                        : '';
+                      const basisWeight = basisShipment?.additionalData
+                        ? (() => {
+                            const factual = basisShipment.additionalData.FactualWeight ?? basisShipment.weight;
+                            const volumetric = basisShipment.additionalData.VolumeWeight;
+                            const formatW = (v: any) => (v === undefined || v === null ? '-' : `${v} кг`);
+                            return factual === undefined && volumetric === undefined
+                              ? ''
+                              : `${formatW(factual)} / ${formatW(volumetric)}`;
+                          })()
+                        : '';
+
+                      return (
+                        <Box key={index} sx={{ mb: 1.5 }}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+                            {entry.Number && (
+                              <Typography
+                                variant="body2"
+                                sx={{ fontWeight: 600, cursor: 'pointer' }}
+                                onClick={async () => {
+                                  try {
+                                    await navigator.clipboard.writeText(entry.Number);
+                                    showNotification('Номер накладної скопійовано!', 'success');
+                                  } catch (error) {
+                                    const textArea = document.createElement('textarea');
+                                    textArea.value = entry.Number;
+                                    document.body.appendChild(textArea);
+                                    textArea.select();
+                                    document.execCommand('copy');
+                                    document.body.removeChild(textArea);
+                                    showNotification('Номер накладної скопійовано!', 'success');
+                                  }
+                                }}
+                              >
+                                {formatDocumentNumber(entry.Number)}
+                              </Typography>
+                            )}
+                            {entry.Number && (() => {
+                              const statusColor = basisStatus
+                                ? getStatusColor(basisStatus.statusCode, basisStatus.status)
+                                : 'default';
+                              return (
+                                <Box
+                                  sx={{
+                                    width: 10,
+                                    height: 10,
+                                    borderRadius: '50%',
+                                    bgcolor: (theme) => {
+                                      if (statusColor === 'error') return theme.palette.error.main;
+                                      if (statusColor === 'warning') return theme.palette.warning.main;
+                                      if (statusColor === 'success') return theme.palette.success.main;
+                                      if (statusColor === 'info') return theme.palette.info.main;
+                                      return theme.palette.grey[400];
+                                    },
+                                    flexShrink: 0
+                                  }}
+                                />
+                              );
+                            })()}
+                            {entry.DateTime && (
+                              <Typography variant="body2" color="text.secondary">
+                                {formatDate(new Date(String(entry.DateTime).replace(' ', 'T')))}
+                              </Typography>
+                            )}
+                          </Box>
+
+                          {loadingNewBasisShipments ? (
+                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, pl: 1 }}>
+                              Завантаження даних накладної...
+                            </Typography>
+                          ) : basisShipment ? (
+                            <Box sx={{ mt: 0.5, pl: 1.5, borderLeft: '2px solid', borderColor: 'warning.main' }}>
+                              {basisShipment.status && (
+                                <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                                  {basisShipment.status}
+                                </Typography>
+                              )}
+                              {(basisShipment.recipientFullName || basisShipment.recipientPhone) && (
+                                <Typography variant="body2" color="text.secondary">
+                                  Отримувач: {basisShipment.recipientFullName || '-'}
+                                  {basisShipment.recipientPhone ? ` • ${formatPhoneNumber(basisShipment.recipientPhone)}` : ''}
+                                </Typography>
+                              )}
+                              {basisAddress && (
+                                <Typography variant="body2" color="text.secondary">
+                                  {basisAddress}
+                                </Typography>
+                              )}
+                              <Typography variant="body2" color="text.secondary">
+                                {basisShipment.dateCreated ? `Створено: ${formatDate(basisShipment.dateCreated)}` : ''}
+                                {basisShipment.estimatedDeliveryDate ? ` • Доставка: ${formatDate(basisShipment.estimatedDeliveryDate)}` : ''}
+                              </Typography>
+                              {((basisShipment.announcedPrice ?? 0) > 0 || basisWeight) && (
+                                <Typography variant="body2" color="text.secondary">
+                                  {(basisShipment.announcedPrice ?? 0) > 0 ? `Оголошена вартість: ${formatNumber(basisShipment.announcedPrice)} грн` : ''}
+                                  {basisWeight ? `${(basisShipment.announcedPrice ?? 0) > 0 ? ' • ' : ''}Вага: ${basisWeight}` : ''}
+                                </Typography>
+                              )}
+                            </Box>
+                          ) : null}
+                        </Box>
+                      );
+                    })}
+                  </Box>
+                );
+              })()}
+
               {/* Основна інформація */}
               <Box sx={{ mb: 3 }}>
                 <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 2, color: 'primary.main' }}>
@@ -5044,6 +5757,35 @@ export default function ShipmentsPage() {
                       </Typography>
                     </Box>
                   )}
+
+                  {/* Опис вантажу */}
+                  <Box sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' } }}>
+                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                      Опис вантажу
+                    </Typography>
+                    <Typography variant="body2">
+                      {selectedShipment.cargoDescription || selectedShipment.additionalData?.CargoDescriptionString || '-'}
+                    </Typography>
+                  </Box>
+
+                  {/* Вага (фактична/об'ємна) */}
+                  <Box>
+                    <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
+                      Вага (фактична/об'ємна)
+                    </Typography>
+                    <Typography variant="body2">
+                      {(() => {
+                        const factual = selectedShipment.additionalData?.FactualWeight
+                          ?? (selectedShipment.weight !== undefined && selectedShipment.weight !== null && selectedShipment.weight !== 0
+                            ? selectedShipment.weight
+                            : undefined);
+                        const volumetric = selectedShipment.additionalData?.VolumeWeight;
+                        if (factual === undefined && volumetric === undefined) return '-';
+                        const formatWeight = (v: any) => v === undefined || v === null ? '-' : `${v} кг`;
+                        return `${formatWeight(factual)} / ${formatWeight(volumetric)}`;
+                      })()}
+                    </Typography>
+                  </Box>
                 </Box>
               </Box>
                 {/* Інформація про отримувача та відправника */}
@@ -5467,7 +6209,67 @@ export default function ShipmentsPage() {
               <Typography variant="body2" color="text.secondary">
                 <strong>Отримувач:</strong> {shipmentForReturn.recipientFullName || '-'}
               </Typography>
-              
+
+              {/* Товари в накладній */}
+              <Box sx={{ mt: 1 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 'bold', mb: 0.5 }}>
+                  Товари в накладній:
+                </Typography>
+                {loadingReturnItems ? (
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 1 }}>
+                    <CircularProgress size={16} sx={ANIMATIONS.fadeIn} />
+                    <Typography variant="body2" color="text.secondary">
+                      Завантаження товарів...
+                    </Typography>
+                  </Box>
+                ) : returnOrderItems.length > 0 ? (
+                  <TableContainer sx={{ maxHeight: 260 }}>
+                    <Table size="small" stickyHeader>
+                      <TableHead>
+                        <TableRow sx={{ bgcolor: 'action.disabledBackground' }}>
+                          <TableCell sx={{ fontWeight: 'bold' }}>Товар</TableCell>
+                          <TableCell align="right" sx={{ fontWeight: 'bold' }}>К-сть</TableCell>
+                          <TableCell align="right" sx={{ fontWeight: 'bold' }}>Ціна</TableCell>
+                          <TableCell align="right" sx={{ fontWeight: 'bold' }}>Сума</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {returnOrderItems.map((item, index) => {
+                          const itemPrice = (item.price1 ?? item.price ?? 0) + (item.price2 ?? 0);
+                          const itemQuantity = item.quantity || 0;
+                          const itemTotal = itemPrice * itemQuantity;
+                          const itemName = item.itemNumber
+                            ? `${item.itemNumber} ${item.name || ''}`.trim()
+                            : (item.name || '-');
+
+                          return (
+                            <TableRow key={index}>
+                              <TableCell>
+                                <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
+                                  {itemName}
+                                </Typography>
+                                {item.brandModel && (
+                                  <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.7rem' }}>
+                                    {item.brandModel}
+                                  </Typography>
+                                )}
+                              </TableCell>
+                              <TableCell align="right">{itemQuantity}</TableCell>
+                              <TableCell align="right">{formatNumber(itemPrice)} $</TableCell>
+                              <TableCell align="right" sx={{ fontWeight: 'bold' }}>{formatNumber(itemTotal)} $</TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                ) : (
+                  <Typography variant="body2" color="text.secondary">
+                    {shipmentForReturn.cargoDescription || 'Інформація про товари відсутня'}
+                  </Typography>
+                )}
+              </Box>
+
               <Divider sx={{ my: 2 }} />
               
               {checkingReturn ? (
@@ -6281,7 +7083,7 @@ export default function ShipmentsPage() {
                             <Typography variant="body2" sx={{ width: '25%', fontWeight: 'bold', color: 'primary.main' }}>
                               {senderName}
                             </Typography>
-                            <Typography variant="body2" sx={{ width: '25%', textAlign: 'center' }}>
+                            <Typography variant="body2" component="div" sx={{ width: '25%', textAlign: 'center' }}>
                               <Chip 
                                 label={totals.shipments} 
                                 size="small" 
@@ -6529,7 +7331,24 @@ export default function ShipmentsPage() {
               <TableBody>
                 {shipmentDetailsDialog.shipments.map((shipment: any) => (
                   <TableRow key={shipment._id} hover>
-                    <TableCell>{shipment.documentNumber}</TableCell>
+                    <TableCell>
+                      <Typography
+                        variant="body2"
+                        onClick={() => {
+                          setSelectedShipment(shipment);
+                          setShipmentDetailsOpen(true);
+                        }}
+                        sx={{
+                          cursor: 'pointer',
+                          '&:hover': {
+                            bgcolor: 'action.hover',
+                            borderRadius: 1
+                          }
+                        }}
+                      >
+                        {formatDocumentNumber(shipment.documentNumber)}
+                      </Typography>
+                    </TableCell>
                     <TableCell>{shipment.status}</TableCell>
                     <TableCell align="right">{formatNumber(shipment.announcedPrice)} грн</TableCell>
                     <TableCell align="right">

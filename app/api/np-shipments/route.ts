@@ -86,6 +86,112 @@ function isShipmentDataValid(shipmentData: any): boolean {
   );
 }
 
+/** Номери тимчасових накладних CreatedOnTheBasis / LastCreatedOnTheBasis з відповіді NP */
+function extractLinkedBasisNumbersFromApiDoc(shipmentData: any): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (value: any) => {
+    const number = typeof value === 'string' ? value.trim() : '';
+    if (number && !seen.has(number)) {
+      seen.add(number);
+      out.push(number);
+    }
+  };
+
+  add(shipmentData?.LastCreatedOnTheBasisNumber);
+  add(shipmentData?.lastCreatedOnTheBasisNumber);
+  const createdOnTheBasis = shipmentData?.CreatedOnTheBasis;
+  if (Array.isArray(createdOnTheBasis)) {
+    createdOnTheBasis.forEach((entry: any) => add(entry?.Number));
+  }
+  return out;
+}
+
+/** Завантаження статусів ЕН через TrackingDocument.getStatusDocuments */
+async function fetchTrackingDocumentsByNumbers(sender: any, numbers: string[]): Promise<any[]> {
+  const uniqueNumbers = Array.from(new Set(numbers.map((n) => (n || '').trim()).filter(Boolean)));
+  if (uniqueNumbers.length === 0) return [];
+
+  const results: any[] = [];
+  const phoneNumber = sender.phoneNumber || '';
+  const BATCH_SIZE = 100;
+  const DELAY_BETWEEN_BATCHES = 500;
+
+  for (let batchStart = 0; batchStart < uniqueNumbers.length; batchStart += BATCH_SIZE) {
+    const batch = uniqueNumbers.slice(batchStart, batchStart + BATCH_SIZE);
+    const trackingBody = {
+      apiKey: sender.apiKey,
+      modelName: 'TrackingDocument',
+      calledMethod: 'getStatusDocuments',
+      methodProperties: {
+        Documents: batch.map((docNumber: string) => ({
+          DocumentNumber: docNumber,
+          ...(phoneNumber ? { Phone: phoneNumber } : {})
+        }))
+      }
+    };
+
+    try {
+      let trackingRes = await fetch('https://api.novaposhta.ua/v2.0/json/', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        },
+        body: JSON.stringify(trackingBody)
+      });
+
+      let trackingText = await trackingRes.text();
+      if (trackingText.trim().startsWith('<')) {
+        console.error('[NP-SHIPMENTS] getStatusDocuments (linked) повернув HTML');
+        continue;
+      }
+
+      let trackingData = JSON.parse(trackingText);
+
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (trackingData.success || !trackingData.errorCodes?.includes('20000401501')) {
+          break;
+        }
+        const waitTime = trackingData.info?.find((i: string) => i.includes('after'))?.match(/(\d+)\s*seconds?/i)?.[1] || '2';
+        const waitSeconds = parseInt(waitTime, 10) + 1 + attempt;
+        await new Promise((resolve) => setTimeout(resolve, waitSeconds * 1000));
+
+        trackingRes = await fetch('https://api.novaposhta.ua/v2.0/json/', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify(trackingBody)
+        });
+        trackingText = await trackingRes.text();
+        if (!trackingText.trim().startsWith('<')) {
+          trackingData = JSON.parse(trackingText);
+        }
+      }
+
+      if (trackingData.success && Array.isArray(trackingData.data)) {
+        for (const trackingDoc of trackingData.data) {
+          const status = trackingDoc.Status || trackingDoc.StatusName || '';
+          const isNotFound = status.includes('Номер не знайдено') || status.includes('не знайдено');
+          if (!isNotFound) {
+            results.push(trackingDoc);
+          }
+        }
+      }
+    } catch (err: any) {
+      console.error('[NP-SHIPMENTS] Помилка завантаження прив\'язаних ЕН:', err?.message || err);
+    }
+
+    if (batchStart + BATCH_SIZE < uniqueNumbers.length) {
+      await new Promise((resolve) => setTimeout(resolve, DELAY_BETWEEN_BATCHES));
+    }
+  }
+
+  return results;
+}
+
 // Оновлення статусу та дат від існуючого запису (навіть якщо API повернув неповні дані отримувача)
 async function applyTrackingFieldsFromApi(existingShipment: any, shipmentData: any): Promise<void> {
   if (shipmentData.Status || shipmentData.StatusName) {
@@ -109,6 +215,10 @@ async function applyTrackingFieldsFromApi(existingShipment: any, shipmentData: a
   }
   if (shipmentData.LastCreatedOnTheBasisNumber) {
     existingShipment.lastCreatedOnTheBasisNumber = shipmentData.LastCreatedOnTheBasisNumber;
+  }
+  // Оновлюємо сирі дані NP, щоб актуальні CreatedOnTheBasis та інші поля не застарівали
+  if (shipmentData && typeof shipmentData === 'object') {
+    existingShipment.additionalData = shipmentData;
   }
   if (shipmentData.LastTransactionStatusGM) {
     existingShipment.lastTransactionStatusGM = shipmentData.LastTransactionStatusGM;
@@ -177,13 +287,44 @@ async function findExistingShipmentForSender(sender: any, docNumber: string, fin
 }
 
 // Функція для обробки та збереження відправлень
-async function processShipments(allShipments: any[], sender: any) {
+async function processShipments(
+  allShipments: any[],
+  sender: any,
+  options: { doNotRegisterNumbers?: Set<string>; skipLinkedFetch?: boolean } = {}
+) {
   const savedShipments = [];
   const updatedShipments = [];
   let senderNeedsSave = false;
   const discoveredNumbers = new Set<string>();
+  const doNotRegisterNumbers = new Set<string>(options.doNotRegisterNumbers || []);
 
-  for (const shipmentData of allShipments) {
+  // Під час оновлення основної ЕН одразу підтягуємо тимчасові CreatedOnTheBasis у БД
+  let shipmentsToProcess = allShipments;
+  if (!options.skipLinkedFetch && allShipments.length > 0) {
+    const alreadyInBatch = new Set(
+      allShipments
+        .map((s: any) => (s.Number || s.DocumentNumber || s.IntDocNumber || '').trim())
+        .filter(Boolean)
+    );
+    const linkedToFetch = new Set<string>();
+    for (const shipmentData of allShipments) {
+      for (const linkedNumber of extractLinkedBasisNumbersFromApiDoc(shipmentData)) {
+        if (!alreadyInBatch.has(linkedNumber)) {
+          linkedToFetch.add(linkedNumber);
+        }
+      }
+    }
+
+    if (linkedToFetch.size > 0) {
+      const linkedDocs = await fetchTrackingDocumentsByNumbers(sender, Array.from(linkedToFetch));
+      if (linkedDocs.length > 0) {
+        shipmentsToProcess = [...allShipments, ...linkedDocs];
+      }
+      linkedToFetch.forEach((number) => doNotRegisterNumbers.add(number));
+    }
+  }
+
+  for (const shipmentData of shipmentsToProcess) {
     // Витягуємо дані з TrackingDocument API
     const docNumber = shipmentData.Number || shipmentData.DocumentNumber || shipmentData.IntDocNumber || '';
     const docRef = shipmentData.DocumentRef || shipmentData.Ref || '';
@@ -239,6 +380,53 @@ async function processShipments(allShipments: any[], sender: any) {
       ) {
         await applyTrackingFieldsFromApi(earlyExisting, shipmentData);
         updatedShipments.push(earlyExisting);
+      } else if (!earlyExisting) {
+        // NP може повертати неповні дані для прив'язаної накладної
+        // (напр. "посилка не належить користувачу кабінету" після переадресації).
+        // Створюємо мінімальний запис зі статусом та additionalData, щоб основна
+        // накладна могла підтягнути статус/поля прив'язаної при відображенні.
+        const statusText = (shipmentData.Status || shipmentData.StatusName || shipmentData.StateName || '').trim();
+        const isNotFound = statusText.toLowerCase().includes('не знайдено');
+        if (statusText && !isNotFound) {
+          try {
+            const minimalDoc: any = {
+              senderId: sender._id,
+              senderName: sender.name,
+              documentNumber: docNumber,
+              documentRef: finalDocRef,
+              status: statusText,
+              statusCode: shipmentData.StatusCode || shipmentData.StateId || 0,
+              isActual: true,
+              recipientFullName: shipmentData.RecipientContactPerson || shipmentData.RecipientFullName || shipmentData.RecipientDescription || '',
+              recipientPhone: shipmentData.RecipientsPhone || shipmentData.RecipientContactPhone || shipmentData.PhoneRecipient || shipmentData.RecipientPhone || '',
+              cityRecipient: shipmentData.CityRecipientDescription || shipmentData.CityRecipient || '',
+              recipientAddress: shipmentData.RecipientAddressDescription || shipmentData.RecipientAddress || '',
+              warehouseRecipient: shipmentData.RecipientAddressDescription || shipmentData.WarehouseRecipient || '',
+              warehouseRecipientNumber: shipmentData.SettlmentAddressData?.RecipientWarehouseNumber || shipmentData.RecipientWarehouseNumber || shipmentData.WarehouseRecipientNumber || '',
+              senderFullName: shipmentData.SenderFullNameEW || shipmentData.SenderFullName || '',
+              senderPhone: shipmentData.SendersPhone || shipmentData.SenderPhone || '',
+              citySender: shipmentData.CitySenderDescription || shipmentData.CitySender || '',
+              announcedPrice: parseFloat(shipmentData.AnnouncedPrice || shipmentData.Cost || shipmentData.CostOnSite) || 0,
+              cargoDescription: shipmentData.CargoDescription || shipmentData.CargoDescriptionString || '',
+              weight: shipmentData.Weight || shipmentData.DocumentWeight || 0,
+              seatsAmount: shipmentData.SeatsAmount || 1,
+              dateCreated: parseDate(dateCreatedValue),
+              estimatedDeliveryDate: parseDate(shipmentData.EstimatedDeliveryDate),
+              additionalData: shipmentData
+            };
+
+            const createdShipment = await Shipment.create(minimalDoc);
+            savedShipments.push(createdShipment);
+            console.log('[NP-SHIPMENTS] Створено мінімальний запис для неповних даних:', {
+              documentNumber: docNumber,
+              status: statusText,
+              senderId: sender._id?.toString()
+            });
+          } catch (createError: any) {
+            // Можливі дублі/валідаційні помилки — не критично, пропускаємо
+            console.warn('[NP-SHIPMENTS] Не вдалося створити мінімальний запис:', docNumber, createError?.message);
+          }
+        }
       }
       continue;
     }
@@ -804,12 +992,16 @@ async function processShipments(allShipments: any[], sender: any) {
     }
   }
 
-  // Додаємо знайдені номери ЕН до списку відправника, щоб «Синхронізувати всі ЕН» і лічильник працювали
+  // Додаємо знайдені номери ЕН до списку відправника, щоб «Синхронізувати всі ЕН» і лічильник працювали.
+  // Тимчасові CreatedOnTheBasis (переадресація/повернення) у documentNumbers НЕ додаємо.
   if (discoveredNumbers.size > 0) {
     const excludedSet = new Set(sender.excludedDocumentNumbers || []);
     const existingSet = new Set(sender.documentNumbers || []);
     const newNumbers = Array.from(discoveredNumbers).filter(
-      (num: string) => !existingSet.has(num) && !excludedSet.has(num)
+      (num: string) =>
+        !existingSet.has(num) &&
+        !excludedSet.has(num) &&
+        !doNotRegisterNumbers.has(num)
     );
     if (newNumbers.length > 0) {
       sender.documentNumbers = [...(sender.documentNumbers || []), ...newNumbers];
@@ -822,10 +1014,10 @@ async function processShipments(allShipments: any[], sender: any) {
 
   return NextResponse.json({
     success: true,
-    message: `Завантажено ${allShipments.length} відправлень`,
+    message: `Завантажено ${shipmentsToProcess.length} відправлень`,
     saved: savedShipments.length,
     updated: updatedShipments.length,
-    total: allShipments.length
+    total: shipmentsToProcess.length
   });
 }
 

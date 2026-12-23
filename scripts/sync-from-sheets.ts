@@ -277,8 +277,10 @@ async function syncCollection<T extends { [key: string]: any }>(
     }
   }
 
+  // Видаляємо лише ключі, якими sync керує (є hash-запис). Товари, створені
+  // через сайт/адмінку, у Sheets відсутні й hash не мають — їх не чіпаємо.
   const staleKeys = [...existingKeys].filter(
-    key => !newMap.has(key) && !preservedKeys?.has(key)
+    key => !newMap.has(key) && !preservedKeys?.has(key) && hashMap.has(key)
   );
 
   logger.info(`Unchanged: ${unchangedCount}, plan: insert ${toInsert.length}, update ${toUpdate.length}, delete ${staleKeys.length}.`);
