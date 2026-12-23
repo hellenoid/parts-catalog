@@ -505,7 +505,8 @@ const PartReferencesPage = () => {
     return outOfStockNumbers.length;
   }, [outOfStockNumbers]);
 
-  // Мемоізовані опції та індекс для пошуку назв запчастин (пошук за всіма словами, включно з альтернативною назвою)
+  // Мемоізовані опції та індекс для пошуку назв запчастин (пошук за всіма словами,
+  // включно з альтернативними назвами та назвами російською мовою)
   // Опції містять _id, бо однакова назва може існувати в різних компонентах класифікації
   const partNameOptions = useMemo(() => {
     return partNames.map(name => ({ label: name.nameUA, id: name._id }));
@@ -514,7 +515,7 @@ const PartReferencesPage = () => {
   const partNameSearchIndex = useMemo(() => {
     const map = new Map<string, string>();
     partNames.forEach(name => {
-      map.set(name._id, `${name.nameUA} ${name.alternativeNameUA ?? ''}`.toLowerCase());
+      map.set(name._id, `${name.nameUA} ${name.alternativeNameUA ?? ''} ${name.nameRU ?? ''} ${name.alternativeNameRU ?? ''}`.toLowerCase());
     });
     return map;
   }, [partNames]);
@@ -1250,13 +1251,13 @@ const PartReferencesPage = () => {
     setSelectedPartIds(new Set());
   };
 
-  const handleCopy = async (part: PartReference) => {
+  const handleCopy = async (part: PartReference, extraExistingParts: PartReference[] = []) => {
     setCopying(part._id);
     
     try {
       // Отримуємо всі існуючі основні номери для перевірки
       const existingPartNumbers = new Set<string>();
-      partReferences.filter(p => p != null).forEach(p => {
+      [...partReferences.filter(p => p != null), ...extraExistingParts].forEach(p => {
         existingPartNumbers.add(normalizePartNumber(p.partNumber));
       });
       
@@ -1964,7 +1965,8 @@ const PartReferencesPage = () => {
   }, [brandModels]);
 
   // Обробка збереження
-  const handleSave = async () => {
+  const handleSave = async (options?: { andCopy?: boolean }) => {
+    const andCopy = options?.andCopy === true;
     setSaving(true);
     try {
       // Перевіряємо тільки наявність номера запчастини
@@ -2157,6 +2159,12 @@ const PartReferencesPage = () => {
         resetForm();
         // Перезавантажуємо дані з урахуванням поточних фільтрів
         fetchPartReferences();
+
+        // Якщо потрібно — одразу копіюємо щойно збережену запчастину
+        // (та сама логіка, що й дія "Копіювати" в розширеному меню рядка)
+        if (andCopy && responseData?._id) {
+          await handleCopy(responseData as PartReference, [responseData as PartReference]);
+        }
       } else {
         const errorData = await response.json();
         throw new Error(errorData.error || 'Failed to save');
@@ -4092,13 +4100,21 @@ const PartReferencesPage = () => {
             <Button onClick={handleRequestCloseEditDialog} startIcon={<CancelIcon />}>
               Скасувати
             </Button>
-            <Button 
-              onClick={handleSave} 
-              variant="contained" 
+            <Button
+              onClick={() => handleSave()}
+              variant="contained"
               startIcon={saving ? <CircularProgress size={20} color="inherit" /> : <SaveIcon />}
               disabled={saving || uploading}
             >
               {saving ? 'Збереження...' : 'Зберегти'}
+            </Button>
+            <Button
+              onClick={() => handleSave({ andCopy: true })}
+              variant="outlined"
+              startIcon={saving ? <CircularProgress size={20} color="inherit" /> : <CopyIcon />}
+              disabled={saving || uploading}
+            >
+              {saving ? 'Збереження...' : 'Зберегти і копіювати'}
             </Button>
           </DialogActions>
         </Dialog>
