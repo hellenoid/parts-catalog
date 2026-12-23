@@ -5838,7 +5838,7 @@ export default function ShipmentsPage() {
                   }}>
                     <Box sx={{ 
                       p: 1.5, 
-                      bgcolor: 'grey.50', 
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'), 
                       borderRadius: 1,
                       border: '2px solid',
                       borderColor: 'primary.main',
@@ -5940,7 +5940,7 @@ export default function ShipmentsPage() {
                     <Card 
                       variant="outlined" 
                       sx={{ 
-                        bgcolor: 'grey.50', 
+                        bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'), 
                         borderRadius: 2,
                         border: '2px solid',
                         borderColor: 'primary.main',
@@ -6254,7 +6254,7 @@ export default function ShipmentsPage() {
                             border: '1px solid',
                             borderColor: 'action.hover',
                             '&:hover': {
-                              bgcolor: 'grey.50'
+                              bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50')
                             },
                             fontSize: '0.875rem'
                           }}>
@@ -6337,7 +6337,7 @@ export default function ShipmentsPage() {
                     <Box sx={{ 
                       mb: 2, 
                       p: 1.5, 
-                      bgcolor: 'grey.50', 
+                      bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'), 
                       borderRadius: 2,
                       border: '1px solid',
                       borderColor: 'action.hover'

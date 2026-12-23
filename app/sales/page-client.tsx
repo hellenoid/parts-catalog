@@ -216,6 +216,8 @@ type PaymentInfoSnapshot = {
   fopSenderId?: string;
   fopSenderName?: string;
   fopAmount?: number;
+  paidAt?: string;
+  codSenderName?: string;
   cashAmountUAH?: number;
   cashAmountUSD?: number;
   transferAmount?: number;
@@ -249,6 +251,8 @@ const normalizePaymentInfoSnapshot = (raw: unknown): PaymentInfoSnapshot | null 
     fopSenderId: paymentInfoAny.fopSenderId as string | undefined,
     fopSenderName: paymentInfoAny.fopSenderName as string | undefined,
     fopAmount: paymentInfoAny.fopAmount as number | undefined,
+    paidAt: paymentInfoAny.paidAt as string | undefined,
+    codSenderName: paymentInfoAny.codSenderName as string | undefined,
     cashAmountUAH: paymentInfoAny.cashAmountUAH as number | undefined,
     cashAmountUSD: paymentInfoAny.cashAmountUSD as number | undefined,
     transferAmount: paymentInfoAny.transferAmount as number | undefined,
@@ -921,6 +925,8 @@ interface Sale {
     fopSenderId?: string;
     fopSenderName?: string;
     fopAmount?: number;
+    paidAt?: string;
+    codSenderName?: string;
     cashCurrency?: 'USD' | 'UAH' | string;
   };
   notes?: string;
@@ -1403,6 +1409,8 @@ export default function SalesPage() {
     fopSenderId?: string;
     fopSenderName?: string;
     fopAmount?: number;
+    paidAt?: string;
+    codSenderName?: string;
     cashAmountUAH?: number;
     cashAmountUSD?: number;
     transferAmount?: number;
@@ -2026,8 +2034,16 @@ export default function SalesPage() {
     !((controlAmount ?? 0) > 0)
   );
 
+  // Коли обрано COD без передоплати (тільки контроль) — сума ФОП не заповнюється автоматично
+  const isFopAmountEmpty = Boolean(
+    paymentTypes.includes('fop') &&
+    paymentTypes.includes('cod') &&
+    !isFopCodPrepaymentMode
+  );
+
   // Автозаповнення суми «Оплата на ФОП» (для зручності, значення можна редагувати):
   // - якщо є передоплата за накладеним платежем — у поле ФОП пишеться сума передоплати;
+  // - якщо накладений платіж обрано, але передоплати немає (тільки контроль) — поле лишається порожнім;
   // - інакше — вся сума угоди в грн (з накладної або розрахована за курсом)
   useEffect(() => {
     if (!paymentTypes.includes('fop')) {
@@ -2038,11 +2054,15 @@ export default function SalesPage() {
     }
 
     const orderTotalUAH = declaredValue || (totalAmount * (usdRate || 1));
-    const nextAmount = isFopCodPrepaymentMode ? (prepaymentAmount || 0) : orderTotalUAH;
+    const nextAmount = isFopCodPrepaymentMode
+      ? (prepaymentAmount || 0)
+      : isFopAmountEmpty
+        ? 0
+        : orderTotalUAH;
     if (fopAmount !== nextAmount) {
       setFopAmount(nextAmount);
     }
-  }, [paymentTypes, isFopCodPrepaymentMode, prepaymentAmount, declaredValue, totalAmount, usdRate, fopAmount]);
+  }, [paymentTypes, isFopCodPrepaymentMode, isFopAmountEmpty, prepaymentAmount, declaredValue, totalAmount, usdRate, fopAmount]);
 
   // У режимі ФОП + накладений платіж джерело передоплати автоматично позначається як ФОП
   useEffect(() => {
@@ -3651,6 +3671,8 @@ export default function SalesPage() {
               fopSenderId: paymentInfoAny.fopSenderId,
               fopSenderName: paymentInfoAny.fopSenderName,
               fopAmount: paymentInfoAny.fopAmount,
+              paidAt: paymentInfoAny.paidAt,
+              codSenderName: paymentInfoAny.codSenderName,
               cashAmountUAH: paymentInfoAny.cashAmountUAH,
               cashAmountUSD: paymentInfoAny.cashAmountUSD,
               transferAmount: paymentInfoAny.transferAmount,
@@ -4237,6 +4259,8 @@ export default function SalesPage() {
               fopSenderId: paymentInfoAny.fopSenderId,
               fopSenderName: paymentInfoAny.fopSenderName,
               fopAmount: paymentInfoAny.fopAmount,
+              paidAt: paymentInfoAny.paidAt,
+              codSenderName: paymentInfoAny.codSenderName,
               cashAmountUAH: paymentInfoAny.cashAmountUAH,
               cashAmountUSD: paymentInfoAny.cashAmountUSD,
               transferAmount: paymentInfoAny.transferAmount,
@@ -4330,6 +4354,8 @@ export default function SalesPage() {
             fopSenderId: paymentInfoAny.fopSenderId,
             fopSenderName: paymentInfoAny.fopSenderName,
             fopAmount: paymentInfoAny.fopAmount,
+            paidAt: paymentInfoAny.paidAt,
+            codSenderName: paymentInfoAny.codSenderName,
             cashAmountUAH: paymentInfoAny.cashAmountUAH,
             cashAmountUSD: paymentInfoAny.cashAmountUSD,
             transferAmount: paymentInfoAny.transferAmount,
@@ -4760,6 +4786,8 @@ export default function SalesPage() {
             fopSenderId: paymentInfoAny.fopSenderId,
             fopSenderName: paymentInfoAny.fopSenderName,
             fopAmount: paymentInfoAny.fopAmount,
+            paidAt: paymentInfoAny.paidAt,
+            codSenderName: paymentInfoAny.codSenderName,
             cashAmountUAH: paymentInfoAny.cashAmountUAH,
             cashAmountUSD: paymentInfoAny.cashAmountUSD,
             transferAmount: paymentInfoAny.transferAmount,
@@ -5149,6 +5177,8 @@ export default function SalesPage() {
             fopSenderId: paymentInfoAny.fopSenderId,
             fopSenderName: paymentInfoAny.fopSenderName,
             fopAmount: paymentInfoAny.fopAmount,
+            paidAt: paymentInfoAny.paidAt,
+            codSenderName: paymentInfoAny.codSenderName,
             cashAmountUAH: paymentInfoAny.cashAmountUAH,
             cashAmountUSD: paymentInfoAny.cashAmountUSD,
             transferAmount: paymentInfoAny.transferAmount,
@@ -5481,6 +5511,8 @@ export default function SalesPage() {
             fopSenderId: paymentInfoAny.fopSenderId,
             fopSenderName: paymentInfoAny.fopSenderName,
             fopAmount: paymentInfoAny.fopAmount,
+            paidAt: paymentInfoAny.paidAt,
+            codSenderName: paymentInfoAny.codSenderName,
             cashAmountUAH: paymentInfoAny.cashAmountUAH,
             cashAmountUSD: paymentInfoAny.cashAmountUSD,
             transferAmount: paymentInfoAny.transferAmount,
@@ -5781,6 +5813,8 @@ export default function SalesPage() {
             fopSenderId: paymentInfoAny.fopSenderId,
             fopSenderName: paymentInfoAny.fopSenderName,
             fopAmount: paymentInfoAny.fopAmount,
+            paidAt: paymentInfoAny.paidAt,
+            codSenderName: paymentInfoAny.codSenderName,
             cashAmountUAH: paymentInfoAny.cashAmountUAH,
             cashAmountUSD: paymentInfoAny.cashAmountUSD,
             transferAmount: paymentInfoAny.transferAmount,
@@ -11806,8 +11840,9 @@ export default function SalesPage() {
                           }}
                     size="small"
                     margin="dense"
+                    sx={{ width: { xs: '100%', sm: 240 }, maxWidth: '100%' }}
                   />
-                  
+
                   {/* Відправник ФОП для передоплати не показується —
                       він автоматично збігається з відправником «Оплата на ФОП» */}
 
@@ -11835,6 +11870,7 @@ export default function SalesPage() {
                     }}
                     size="small"
                     margin="dense"
+                    sx={{ width: { xs: '100%', sm: 240 }, maxWidth: '100%' }}
                   />
                 </Box>
               )}
@@ -11894,7 +11930,7 @@ export default function SalesPage() {
                   <TextField
                     label={isFopCodPrepaymentMode ? 'Передоплата (грн)' : 'Сума (грн)'}
                     type="number"
-                    value={getPaymentAmountInputValue('fop', fopAmount, focusedPaymentAmountField)}
+                    value={isFopAmountEmpty && fopAmount === 0 ? '' : getPaymentAmountInputValue('fop', fopAmount, focusedPaymentAmountField)}
                     onFocus={() => setFocusedPaymentAmountField('fop')}
                     onBlur={() => setFocusedPaymentAmountField(null)}
                     onChange={(e) => setFopAmount(parsePaymentAmountInput(e.target.value))}
@@ -12163,6 +12199,7 @@ export default function SalesPage() {
                   types: isCodBlockedByFop
                     ? paymentTypes.filter(t => t !== 'cod')
                     : [...paymentTypes],
+                  paidAt: new Date().toISOString(), // Дата фактичного внесення оплати для звіту
                 };
 
                 if (paymentTypes.includes('cod') && !isCodBlockedByFop) {
@@ -12178,6 +12215,15 @@ export default function SalesPage() {
                   }
                   if (controlAmount && controlAmount > 0) {
                     savedPaymentInfo.controlAmount = controlAmount;
+                  }
+                  // Відправник(и) накладної для звіту по оплатах (від кого надійшов накладений платіж)
+                  const codSenderNames = Array.from(new Set(
+                    (selectedInvoiceData || [])
+                      .map((invoice) => (invoice.senderName || '').trim())
+                      .filter((name) => name.length > 0)
+                  ));
+                  if (codSenderNames.length > 0) {
+                    savedPaymentInfo.codSenderName = codSenderNames.join(', ');
                   }
                 }
                 

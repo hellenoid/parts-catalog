@@ -284,6 +284,46 @@ async function syncCollection<T extends { [key: string]: any }>(
 
   logger.info(`Unchanged: ${unchangedCount}, plan: insert ${toInsert.length}, update ${toUpdate.length}, delete ${staleKeys.length}.`);
 
+  // Діагностика масового update: якщо оновлюється підозріло багато записів,
+  // показуємо які поля реально різняться між CSV і БД — це виявляє
+  // "нестабільні" поля, що ламають hash-детекцію змін.
+  if (toUpdate.length > 1000) {
+    try {
+      const excludeSet = new Set(options.hashExcludeFields ?? []);
+      const sample = toUpdate.slice(0, 30);
+      const sampleKeys = sample.map(i => i.key);
+      const docs = await collection
+        .find({ [identifierKey]: { $in: sampleKeys } } as any)
+        .toArray();
+      const docMap = new Map<string, any>(
+        docs.map(doc => [String((doc as any)[identifierKey]), doc])
+      );
+      const fieldHits = new Map<string, number>();
+      const examples: string[] = [];
+      for (const item of sample) {
+        const doc = docMap.get(item.key);
+        if (!doc) continue;
+        const diffs: string[] = [];
+        for (const [field, value] of Object.entries(item.data as any)) {
+          if (excludeSet.has(field)) continue;
+          const docValue = (doc as any)[field];
+          if (JSON.stringify(docValue) !== JSON.stringify(value)) {
+            diffs.push(field);
+            fieldHits.set(field, (fieldHits.get(field) || 0) + 1);
+          }
+        }
+        if (diffs.length && examples.length < 5) {
+          examples.push(`${item.key}: ${diffs.join(', ')}`);
+        }
+      }
+      const top = [...fieldHits.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+      logger.warn(`[sync-diff] Update count підозріло великий (${toUpdate.length}). Поля, що різняться (з 30 зразків): ${top.map(([f, n]) => `${f}:${n}`).join(', ')}`);
+      for (const ex of examples) logger.warn(`[sync-diff]   ${ex}`);
+    } catch (diagError) {
+      logger.warn('[sync-diff] Diagnostics failed:', diagError);
+    }
+  }
+
   const runInChunks = async <X>(items: X[], chunkSize: number, op: (chunk: X[]) => Promise<unknown>, label: string, hashItems?: (chunk: X[]) => { key: string; hash: string }[]) => {
     for (let i = 0; i < items.length; i += chunkSize) {
       const chunk = items.slice(i, i + chunkSize);

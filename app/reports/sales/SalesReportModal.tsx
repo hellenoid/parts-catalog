@@ -27,6 +27,8 @@ import {
   Card,
   CardContent,
   Tooltip,
+  Tabs,
+  Tab,
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import CloseIcon from '@mui/icons-material/Close';
@@ -41,6 +43,7 @@ import {
   sumExtraAndPercentPartsFromItems,
 } from '../../../lib/sales-calculations';
 import GoogleSheetCalcModal from './GoogleSheetCalcModal';
+import PaymentsReportView, { PaymentReportSale } from './PaymentsReportView';
 
 interface Sale {
   _id: string;
@@ -72,6 +75,11 @@ interface Sale {
   /** Розподіл у звіті: суми продажів — на «Сайт», екстра та заробіток — на відповідального */
   websiteSalesSplit?: boolean;
   saleDate: string;
+  customerName?: string;
+  customerPhone?: string;
+  declaredValue?: number;
+  usdRate?: number;
+  paymentInfo?: PaymentReportSale['paymentInfo'];
 }
 
 interface User {
@@ -139,6 +147,7 @@ export default function SalesReportModal({ open, onClose }: SalesReportModalProp
   const [responsibleFilter, setResponsibleFilter] = useState<string>('all');
   const [useDateRange, setUseDateRange] = useState<boolean>(false);
   const [googleCalcOpen, setGoogleCalcOpen] = useState<boolean>(false);
+  const [reportTab, setReportTab] = useState<'sales' | 'payments'>('sales');
 
   useEffect(() => {
     loadUsers();
@@ -431,7 +440,7 @@ export default function SalesReportModal({ open, onClose }: SalesReportModalProp
         pb: 2
       }}>
         <Typography variant="h5" component="div" sx={{ fontWeight: 'bold' }}>
-          Звіт по продажах
+          {reportTab === 'payments' ? 'Звіт по оплатах' : 'Звіт по продажах'}
           {(dateFrom || dateTo || selectedMonth) && (
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
               {useDateRange && dateFrom ? (
@@ -455,7 +464,7 @@ export default function SalesReportModal({ open, onClose }: SalesReportModalProp
       </DialogTitle>
       
       {/* Фільтри для звіту */}
-      <Box sx={{ px: 3, py: 2, bgcolor: 'grey.50', borderBottom: '1px solid', borderColor: 'divider' }}>
+      <Box sx={{ px: 3, py: 2, bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'action.hover' : 'grey.50'), borderBottom: '1px solid', borderColor: 'divider' }}>
         <Grid container spacing={2}>
           <Grid item xs={12} sm={6} md={2}>
             <FormControl fullWidth>
@@ -559,7 +568,7 @@ export default function SalesReportModal({ open, onClose }: SalesReportModalProp
                   <IconButton
                     color="primary"
                     onClick={() => setGoogleCalcOpen(true)}
-                    disabled={loading || reportData.length === 0}
+                    disabled={loading || reportData.length === 0 || reportTab === 'payments'}
                     sx={{ border: '1px solid', borderColor: 'primary.main' }}
                   >
                     <DescriptionIcon />
@@ -572,11 +581,21 @@ export default function SalesReportModal({ open, onClose }: SalesReportModalProp
       </Box>
       
       <DialogContent sx={{ p: 3 }}>
+        <Tabs
+          value={reportTab}
+          onChange={(_, value) => setReportTab(value)}
+          sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
+        >
+          <Tab label="Продажі" value="sales" />
+          <Tab label="Оплати" value="payments" />
+        </Tabs>
         {loading ? (
           <Box display="flex" justifyContent="center" alignItems="center" py={8}>
             <CircularProgress />
             <Typography sx={{ ml: 2 }}>Завантаження даних звіту...</Typography>
           </Box>
+        ) : reportTab === 'payments' ? (
+          <PaymentsReportView sales={filteredSalesForReport} />
         ) : (
           <>
             {reportData.length === 0 ? (

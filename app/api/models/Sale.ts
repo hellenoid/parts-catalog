@@ -60,6 +60,8 @@ export interface ISale extends Document {
     fopSenderId?: string;
     fopSenderName?: string;
     fopAmount?: number;
+    paidAt?: string; // ISO-дата внесення оплати
+    codSenderName?: string; // Відправник(и) накладної для накладеного платежу
     cashCurrency?: string;
   };
   notes?: string;

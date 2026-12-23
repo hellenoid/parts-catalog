@@ -296,7 +296,13 @@ const PartComponentsPage = () => {
     try {
       const response = await fetch('/api/groups');
       const data = await response.json();
-      setGroupOptions(data.groups || []);
+      const sortedGroups = ((data.groups || []) as NameOption[])
+        .slice()
+        .sort((a, b) =>
+          fixEncoding(a.nameUA || '').localeCompare(fixEncoding(b.nameUA || ''), 'uk') ||
+          fixEncoding(a.nameRU || '').localeCompare(fixEncoding(b.nameRU || ''), 'uk')
+        );
+      setGroupOptions(sortedGroups);
     } catch (error) {
     }
   };
@@ -305,7 +311,13 @@ const PartComponentsPage = () => {
     try {
       const response = await fetch('/api/subgroups');
       const data = await response.json();
-      setSubgroupsList(data.subgroups || []);
+      const sortedSubgroups = ((data.subgroups || []) as NameOption[])
+        .slice()
+        .sort((a, b) =>
+          fixEncoding(a.nameUA || '').localeCompare(fixEncoding(b.nameUA || ''), 'uk') ||
+          fixEncoding(a.nameRU || '').localeCompare(fixEncoding(b.nameRU || ''), 'uk')
+        );
+      setSubgroupsList(sortedSubgroups);
     } catch (error) {
     }
   };
