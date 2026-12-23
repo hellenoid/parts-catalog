@@ -145,6 +145,7 @@ shipmentSchema.index({ senderId: 1, isArchived: 1 });
 // documentNumber індекс не потрібен - він вже створюється через index: true в схемі
 shipmentSchema.index({ status: 1 });
 shipmentSchema.index({ dateCreated: -1 });
+shipmentSchema.index({ recipientDateTime: -1 });
 shipmentSchema.index({ createdAt: -1 });
 
 const Shipment = mongoose.models.Shipment || mongoose.model<IShipment>('Shipment', shipmentSchema);

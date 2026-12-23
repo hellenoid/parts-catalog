@@ -1539,6 +1539,9 @@ export default function SalesPage() {
     const params = new URLSearchParams();
     params.append('limit', '10000');
     params.append('hasInvoices', 'true');
+    // Легка проєкція: для картки використаних накладних потрібні тільки ці поля,
+    // інакше API повертає повні документи продажів (saleItems, paymentInfo тощо) — дуже повільно
+    params.append('fields', '_id,saleNumber,invoiceIds');
 
     const response = await fetch(`/api/sales?${params}`, { credentials: 'include' });
     if (!response.ok) {
@@ -1793,8 +1796,10 @@ export default function SalesPage() {
   }, []);
 
   // Завантаження першої сторінки та загальної кількості
-  const loadSales = useCallback(async () => {
-    setLoading(true);
+  const loadSalesImpl = useCallback(async (silent: boolean) => {
+    if (!silent) {
+      setLoading(true);
+    }
     try {
       const params = new URLSearchParams();
       if (statusFilter !== 'all') {
@@ -1872,11 +1877,14 @@ export default function SalesPage() {
         showNotification(`Помилка при завантаженні продажів: ${errorMessage}`, 'error');
       }
     } finally {
-      if (isMountedRef.current) {
+      if (!silent && isMountedRef.current) {
         setLoading(false);
       }
     }
   }, [statusFilter, responsibleFilter, dateFromFilter, dateToFilter, paymentMethodFilter, deliveryMethodFilter, debouncedSearchTerm, showNotification, loadInvoiceDataForSales, isMountedRef]);
+
+  const loadSales = useCallback(() => loadSalesImpl(false), [loadSalesImpl]);
+  const loadSalesSilent = useCallback(() => loadSalesImpl(true), [loadSalesImpl]);
 
   // Debounce пошуку для API-запитів
   useEffect(() => {
@@ -1891,6 +1899,27 @@ export default function SalesPage() {
       void refreshUsedInvoiceIds(false).catch(() => {});
     }
   }, [isAuthenticated, userPermissions, loadSales, refreshUsedInvoiceIds]);
+
+  // Оновлюємо список при поверненні на вкладку (як на /admin/part-names та /admin/part-references)
+  useEffect(() => {
+    if (!(isAuthenticated && userPermissions && (userPermissions.sales || userPermissions.salesView))) {
+      return;
+    }
+
+    const refreshSales = () => {
+      if (document.visibilityState === 'visible') {
+        void loadSalesSilent();
+        void refreshUsedInvoiceIds(true).catch(() => {});
+      }
+    };
+
+    window.addEventListener('focus', refreshSales);
+    document.addEventListener('visibilitychange', refreshSales);
+    return () => {
+      window.removeEventListener('focus', refreshSales);
+      document.removeEventListener('visibilitychange', refreshSales);
+    };
+  }, [isAuthenticated, userPermissions, loadSalesSilent, refreshUsedInvoiceIds]);
 
   // Helper to revert optimistic updates on error
   const revertOptimisticUpdate = () => {

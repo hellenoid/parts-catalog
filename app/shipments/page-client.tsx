@@ -663,20 +663,39 @@ export default function ShipmentsPage() {
     }
   };
 
+  // Парсинг ключа дати звіту формату "2 лютого 2026 р." у YYYY-MM-DD
+  const parseReportDateKey = (dateKey: string): string | null => {
+    const monthNames = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня',
+                         'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
+    const parts = dateKey.split(' ');
+    if (parts.length < 3) return null;
+    const day = parseInt(parts[0], 10);
+    const month = monthNames.indexOf(parts[1]);
+    const year = parseInt(parts[2], 10);
+    if (Number.isNaN(day) || month < 0 || Number.isNaN(year)) return null;
+    return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  };
+
   // Завантаження деталей відправок для конкретного відправника
-  const loadShipmentDetails = async (senderName: string, date: string) => {
+  const loadShipmentDetails = async (senderName: string, dateKey?: string) => {
     try {
-      // Завантажуємо всі відправки для цього відправника за весь період звіту
       const params = new URLSearchParams();
       const senderId = senders.find(s => s.name === senderName)?._id;
       if (senderId) {
         params.append('senderId', senderId);
       }
-      params.append('startDate', reportDateRange.start);
-      params.append('endDate', reportDateRange.end);
       params.append('limit', '1000');
       params.append('sortBy', 'dateCreated');
       params.append('sortOrder', 'desc');
+
+      const singleDate = dateKey ? parseReportDateKey(dateKey) : null;
+      if (singleDate) {
+        params.append('dateFrom', singleDate);
+        params.append('dateTo', singleDate);
+      } else {
+        if (reportDateRange.start) params.append('dateFrom', reportDateRange.start);
+        if (reportDateRange.end) params.append('dateTo', reportDateRange.end);
+      }
       
       const response = await fetch(`/api/shipments?${params}`, {
         credentials: 'include',
@@ -3381,7 +3400,8 @@ export default function ShipmentsPage() {
   };
 
   // Функція для форматування чисел з пробілами для відображення
-  const formatNumber = (num: number): string => {
+  const formatNumber = (num: number | null | undefined): string => {
+    if (num === undefined || num === null || !Number.isFinite(num)) return '0';
     return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   };
 
@@ -6262,7 +6282,21 @@ export default function ShipmentsPage() {
                               {senderName}
                             </Typography>
                             <Typography variant="body2" sx={{ width: '25%', textAlign: 'center' }}>
-                              {totals.shipments}
+                              <Chip 
+                                label={totals.shipments} 
+                                size="small" 
+                                color="primary" 
+                                variant="outlined"
+                                onClick={() => loadShipmentDetails(senderName)}
+                                sx={{ 
+                                  cursor: totals.shipments > 0 ? 'pointer' : 'default',
+                                  '&:hover': totals.shipments > 0 ? {
+                                    backgroundColor: 'primary.light',
+                                    transform: 'scale(1.05)'
+                                  } : {},
+                                  transition: 'all 0.2s ease-in-out'
+                                }}
+                              />
                             </Typography>
                             <Typography variant="body2" sx={{ width: '25%', textAlign: 'center', color: 'success.main', fontWeight: 'bold' }}>
                               {formatNumber(totals.declaredValue)} грн
@@ -6397,23 +6431,7 @@ export default function ShipmentsPage() {
                                   color="primary" 
                                   variant="outlined"
                                   onClick={() => {
-                                    // Знаходимо дату для цього відправника
-                                    const date = Object.keys(reportData).find(dateKey => 
-                                      reportData[dateKey][senderName]?.shipments === data.shipments
-                                    );
-                                    if (date) {
-                                      // Перевіряємо, чи дата розгорнута
-                                      if (expandedDates.has(date)) {
-                                        loadShipmentDetails(senderName, date);
-                                      } else {
-                                        // Якщо дата не розгорнута, розгортаємо її і завантажуємо деталі
-                                        toggleDateExpansion(date);
-                                        loadShipmentDetails(senderName, date);
-                                      }
-                                    } else {
-                                      // Якщо дату не знайдено, завантажуємо за весь період
-                                      loadShipmentDetails(senderName, '');
-                                    }
+                                    loadShipmentDetails(senderName, dateKeyA);
                                   }} 
                                   sx={{ 
                                     cursor: data.shipments > 0 ? 'pointer' : 'default',
@@ -6482,7 +6500,8 @@ export default function ShipmentsPage() {
       <Dialog 
         open={shipmentDetailsDialog.open}
         onClose={() => setShipmentDetailsDialog({ open: false, senderName: '', shipments: [] })}
-        maxWidth="md"
+        maxWidth="xl"
+        fullWidth
       >
         <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ fontSize: '1.25rem', fontWeight: 600 }}>
@@ -6497,7 +6516,7 @@ export default function ShipmentsPage() {
         </DialogTitle>
         <DialogContent>
           <TableContainer>
-            <Table size="small">
+            <Table size="small" sx={{ '& .MuiTableCell-root': { whiteSpace: 'nowrap' } }}>
               <TableHead>
                 <TableRow>
                   <TableCell>Номер</TableCell>
@@ -6512,7 +6531,7 @@ export default function ShipmentsPage() {
                   <TableRow key={shipment._id} hover>
                     <TableCell>{shipment.documentNumber}</TableCell>
                     <TableCell>{shipment.status}</TableCell>
-                    <TableCell align="right">{formatNumber(shipment.declaredValue)} грн</TableCell>
+                    <TableCell align="right">{formatNumber(shipment.announcedPrice)} грн</TableCell>
                     <TableCell align="right">
                     {formatNumber(
                       shipment.redeliverySum !== undefined && shipment.redeliverySum !== null && shipment.redeliverySum !== 0

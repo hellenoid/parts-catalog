@@ -5,6 +5,7 @@ export interface IConditionAssessment extends Document {
   nameRU?: string; // Переклад російською (опціонально)
   isActive: boolean;
   sequenceNumber: number;
+  isAutoImported?: boolean; // true — створено автоматично з каталогу (Google Sheets), не користувачем
 
   // Метадані
   createdBy?: string;
@@ -31,6 +32,10 @@ const ConditionAssessmentSchema = new Schema<IConditionAssessment>({
     type: Number,
     required: true,
     default: 0
+  },
+  isAutoImported: {
+    type: Boolean,
+    default: false
   },
   createdBy: {
     type: String,

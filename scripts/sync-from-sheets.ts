@@ -79,17 +79,16 @@ function translateConditionAssessmentFromCSV(value: string): string {
   return translateConditionAssessment(value, true);
 }
 
-// Функція для парсингу дати з формату DD.MM.YYYY або YYYY-MM-DD HH:MM:SS
-// Час у Google Sheets записано за московським часом (UTC+3, фіксований)
-// JavaScript автоматично конвертує в локальний час з урахуванням DST
+// Парсинг дати з Google Sheets (DD.MM.YYYY або YYYY-MM-DD[ HH:MM:SS]).
+// Час у таблиці — московський (UTC+3, фіксований). Результат завжди в UTC,
+// щоб один і той самий рядок з CSV давав однаковий Date на Vercel і локально
+// (раніше `new Date(y, m, d)` залежав від TZ хоста → різний hash/ISO).
 function parseDateFromDDMMYYYY(value: string): Date | null {
   if (!value) return null;
   const trimmed = value.trim();
 
-  // Спробуємо формат ISO (YYYY-MM-DD HH:MM:SS або YYYY-MM-DD)
+  // ISO / Sheets datetime: YYYY-MM-DD або YYYY-MM-DD HH:MM:SS
   if (trimmed.includes('-')) {
-    // Додаємо +03:00 (московський час) до рядка дати
-    // JavaScript автоматично конвертує в локальний час користувача з урахуванням DST
     const dateStr = trimmed.replace(' ', 'T') + '+03:00';
     const date = new Date(dateStr);
 
@@ -98,12 +97,12 @@ function parseDateFromDDMMYYYY(value: string): Date | null {
     }
   }
 
-  // Спробуємо формат DD.MM.YYYY
+  // DD.MM.YYYY — лише календарна дата, без часу → UTC midnight
   const parts = trimmed.split('.');
   if (parts.length === 3) {
     const [day, month, year] = parts.map(Number);
     if (!isNaN(day) && !isNaN(month) && !isNaN(year)) {
-      return new Date(year, month - 1, day);
+      return new Date(Date.UTC(year, month - 1, day));
     }
   }
 
@@ -338,9 +337,15 @@ async function syncCollection<T extends { [key: string]: any }>(
       toInsert,
       SYNC_INSERT_CHUNK_SIZE,
       chunk => collection.insertMany(
-        chunk.map(item =>
-          (stampUpdatedAt ? { ...item.data, updatedAt: new Date() } : item.data) as any
-        )
+        chunk.map(item => {
+          if (!stampUpdatedAt) return item.data;
+          // createdAt з Sheets — для сортування у фіді; updatedAt — лише наш stamp.
+          const createdAt =
+            item.data.createdAt instanceof Date && !isNaN(item.data.createdAt.getTime())
+              ? item.data.createdAt
+              : new Date();
+          return { ...item.data, createdAt, updatedAt: new Date() } as any;
+        })
       ),
       'Inserted',
       chunk => chunk.map(item => ({ key: item.key, hash: item.hash }))
@@ -354,14 +359,28 @@ async function syncCollection<T extends { [key: string]: any }>(
       async chunk => {
         await options.prepareUpdateChunk?.(chunk);
         await collection.bulkWrite(
-          chunk.map(item => ({
-            updateOne: {
-              filter: { [identifierKey]: item.key } as any,
-              update: {
-                $set: (stampUpdatedAt ? { ...item.data, updatedAt: new Date() } : item.data) as any,
+          chunk.map(item => {
+            if (!stampUpdatedAt) {
+              return {
+                updateOne: {
+                  filter: { [identifierKey]: item.key } as any,
+                  update: { $set: item.data } as any,
+                },
+              };
+            }
+            // Не перезаписуємо createdAt з Sheets при update: дата з таблиці
+            // може «стрибати» через формат/TZ і інакше виглядала б як зміна
+            // каталогу. Нові товари отримують createdAt лише на insert.
+            const { createdAt: _sheetCreatedAt, ...dataWithoutCreatedAt } = item.data;
+            return {
+              updateOne: {
+                filter: { [identifierKey]: item.key } as any,
+                update: {
+                  $set: { ...dataWithoutCreatedAt, updatedAt: new Date() } as any,
+                },
               },
-            },
-          })) as any[]
+            };
+          }) as any[]
         );
       },
       'Updated',
@@ -602,9 +621,12 @@ async function main() {
     const preservedKeys = await getPreservedPartKeys(client);
     logger.info(`Preserved keys: ${preservedKeys.size}`);
     await syncCollection(client, 'parts', partsDataWithAvailability, 'itemNumber', preservedKeys, {
-      // conditionAssessment не входить у хеш — захист застосовується
-      // лише для реально записуваних чанків (prepareUpdateChunk).
-      hashExcludeFields: ['conditionAssessment'],
+      // Не входять у хеш:
+      // - conditionAssessment — захист від перезапису (prepareUpdateChunk)
+      // - createdAt / priceChangedAt з Sheets — дати таблиці нестабільні
+      //   (формат/TZ) і інакше давали б «зміну» → stamp updatedAt →
+      //   повний/зайвий перерахунок XML на кожній синхронізації
+      hashExcludeFields: ['conditionAssessment', 'createdAt', 'priceChangedAt'],
       prepareUpdateChunk: async (chunk) => {
         const keys = chunk.map(item => item.key);
         const docs = await client.db('parts-catalog').collection('parts')

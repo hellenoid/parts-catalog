@@ -18,7 +18,11 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search')?.trim() || '';
     const includeInactive = searchParams.get('includeInactive') === 'true';
 
-    const filters: Record<string, unknown> = {};
+    const filters: Record<string, unknown> = {
+      // На сторінці управління — лише значення, додані користувачем.
+      // Автоімпортовані з каталогу (Google Sheets) лишаються в довіднику для перекладів.
+      isAutoImported: { $ne: true },
+    };
     if (!includeInactive) {
       filters.isActive = true;
     }
@@ -64,6 +68,16 @@ export async function POST(request: NextRequest) {
 
     const existing = await ConditionAssessment.findOne({ nameUA });
     if (existing) {
+      // Якщо запис створено автоімпортом із каталогу — «привласнюємо» його
+      // користувачу, щоб він з'явився на сторінці управління.
+      if (existing.isAutoImported) {
+        existing.isAutoImported = false;
+        existing.nameRU = nameRU || undefined;
+        existing.isActive = body.isActive !== false;
+        Object.assign(existing, await getRequestAuthor(request));
+        await existing.save();
+        return NextResponse.json(existing.toObject(), { status: 200 });
+      }
       return NextResponse.json(
         { error: `Оцінка "${nameUA}" вже існує` },
         { status: 409 }

@@ -11,6 +11,7 @@ const DICTIONARY_TTL_MS = 10 * 60 * 1000; // 10 хвилин
 interface AssessmentEntry {
   nameUA: string;
   nameRU: string;
+  isAuto?: boolean; // true — запис автоімпортований з каталогу, ручні записи мають пріоритет
 }
 
 interface Dictionary {
@@ -48,25 +49,40 @@ export async function ensureConditionAssessmentDictionary(db: Db): Promise<void>
 
   dictionaryPromise = (async () => {
     try {
-      let docs = await db
-        .collection('conditionAssessments')
+      const assessmentsCol = db.collection('conditionAssessments');
+
+      // Міграція: позначаємо записи без createdBy як автоімпортовані,
+      // щоб admin-сторінка показувала лише створені користувачем значення.
+      await assessmentsCol.updateMany(
+        { isAutoImported: { $exists: false }, createdBy: { $in: [null, ''] } },
+        { $set: { isAutoImported: true } }
+      );
+      await assessmentsCol.updateMany(
+        { isAutoImported: { $exists: false } },
+        { $set: { isAutoImported: false } }
+      );
+
+      let docs = await assessmentsCol
         .find({ isActive: { $ne: false } })
-        .project({ nameUA: 1, nameRU: 1 })
+        .project({ nameUA: 1, nameRU: 1, isAutoImported: 1 })
         .toArray();
 
       // Первинне наповнення довідника відомими варіантами
       if (docs.length === 0) {
         const seed = [
-          { nameUA: 'Має дефекти', nameRU: 'С дефектами', isActive: true, sequenceNumber: 1 },
-          { nameUA: 'Потребує ремонту', nameRU: 'Требует ремонта', isActive: true, sequenceNumber: 2 },
+          { nameUA: 'Має дефекти', nameRU: 'С дефектами', isActive: true, sequenceNumber: 1, isAutoImported: true },
+          { nameUA: 'Потребує ремонту', nameRU: 'Требует ремонта', isActive: true, sequenceNumber: 2, isAutoImported: true },
         ];
         await db.collection('conditionAssessments').insertMany(seed);
         docs = await db
           .collection('conditionAssessments')
           .find({ isActive: { $ne: false } })
-          .project({ nameUA: 1, nameRU: 1 })
+          .project({ nameUA: 1, nameRU: 1, isAutoImported: 1 })
           .toArray();
       }
+
+      // Автоімпортовані записи йдуть першими, щоб ручні перекривали їх у мапах
+      docs.sort((a, b) => Number(Boolean(a.isAutoImported)) - Number(Boolean(b.isAutoImported)));
 
       const byUA = new Map<string, AssessmentEntry>();
       const byRU = new Map<string, AssessmentEntry>();
@@ -77,6 +93,7 @@ export async function ensureConditionAssessmentDictionary(db: Db): Promise<void>
         const entry: AssessmentEntry = {
           nameUA,
           nameRU: String(doc.nameRU ?? '').trim() || nameUA,
+          isAuto: Boolean(doc.isAutoImported),
         };
         byUA.set(normalizeKey(nameUA), entry);
         if (entry.nameRU && entry.nameRU !== nameUA) {
@@ -110,6 +127,7 @@ export async function ensureConditionAssessmentDictionary(db: Db): Promise<void>
           const entry: AssessmentEntry = {
             nameUA: ua,
             nameRU: ru !== ua ? ru : ua,
+            isAuto: true,
           };
 
           try {
@@ -121,6 +139,7 @@ export async function ensureConditionAssessmentDictionary(db: Db): Promise<void>
                   nameRU: entry.nameRU === entry.nameUA ? undefined : entry.nameRU,
                   isActive: true,
                   sequenceNumber: ++nextSequence,
+                  isAutoImported: true,
                 },
               },
               { upsert: true }
@@ -166,18 +185,26 @@ function fallbackTranslate(value: string, toUA: boolean): string {
   const lower = value.toLowerCase();
   if (toUA) {
     if (lower === 'с дефектами') return 'Має дефекти';
-    if (lower === 'требует ремонта' || lower === 'требует ремонту') return 'Потребує ремонту';
+    if (lower === 'без дефектов' || lower === 'без дефектів') return 'Без дефектів';
+    if (lower === 'требует ремонта' || lower === 'требует ремонту' || lower === 'требует ремонт') return 'Потребує ремонту';
     return value;
   }
   if (lower === 'має дефекти' || lower === 'мае дефекты') return 'С дефектами';
-  if (lower === 'потребує ремонту' || lower === 'потребует ремонта') return 'Требует ремонта';
+  if (lower === 'без дефектів' || lower === 'без дефектов') return 'Без дефектов';
+  if (lower === 'потребує ремонту' || lower === 'потребует ремонта' || lower === 'потребует ремонт') return 'Требует ремонт';
   return value;
 }
 
 function lookupEntry(value: string): AssessmentEntry | undefined {
   if (!dictionaryCache) return undefined;
   const key = normalizeKey(value);
-  return dictionaryCache.byUA.get(key) ?? dictionaryCache.byRU.get(key);
+  const candidates = [
+    dictionaryCache.byUA.get(key),
+    dictionaryCache.byRU.get(key),
+  ].filter((e): e is AssessmentEntry => Boolean(e));
+  if (candidates.length === 0) return undefined;
+  // Ручні записи (створені користувачем) мають пріоритет над автоімпортованими
+  return candidates.find((e) => !e.isAuto) ?? candidates[0];
 }
 
 /**

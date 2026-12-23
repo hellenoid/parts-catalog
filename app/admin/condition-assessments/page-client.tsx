@@ -41,6 +41,7 @@ interface ConditionAssessment {
   nameRU?: string;
   isActive: boolean;
   sequenceNumber: number;
+  isAutoImported?: boolean;
 }
 
 interface UserPermissions {
@@ -55,6 +56,9 @@ interface VerifyResponse {
 }
 
 const EMPTY_FORM = { nameUA: '', nameRU: '', isActive: true };
+
+const compareAssessments = (a: ConditionAssessment, b: ConditionAssessment) =>
+  a.sequenceNumber - b.sequenceNumber || a.nameUA.localeCompare(b.nameUA, 'uk');
 
 const ConditionAssessmentsPage = () => {
   const router = useRouter();
@@ -106,8 +110,8 @@ const ConditionAssessmentsPage = () => {
     fetchUserPermissions();
   }, [router]);
 
-  const fetchItems = useCallback(async () => {
-    setLoading(true);
+  const fetchItems = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set('search', search.trim());
@@ -119,7 +123,7 @@ const ConditionAssessmentsPage = () => {
       console.error('Error loading condition assessments:', error);
       showNotification('Не вдалося завантажити оцінки стану', 'error');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [search, showNotification]);
 
@@ -177,9 +181,18 @@ const ConditionAssessmentsPage = () => {
         throw new Error(data.error || 'Помилка збереження');
       }
 
+      const saved = (await response.json()) as ConditionAssessment;
+      setItems((prev) => {
+        if (editingItem) {
+          return prev.map((item) => (item._id === editingItem._id ? { ...item, ...saved } : item));
+        }
+        return [...prev, saved].sort(compareAssessments);
+      });
+      // Якщо активний пошук — тихо синхронізуємо список із серверним фільтром
+      if (search.trim()) fetchItems(true);
+
       showNotification(editingItem ? 'Оцінку оновлено' : 'Оцінку додано', 'success');
       setOpenDialog(false);
-      fetchItems();
     } catch (error) {
       showNotification(error instanceof Error ? error.message : 'Помилка збереження', 'error');
     } finally {
@@ -195,9 +208,10 @@ const ConditionAssessmentsPage = () => {
         method: 'DELETE',
       });
       if (!response.ok) throw new Error('Failed to delete');
+      setItems((prev) => prev.filter((item) => item._id !== deleteTarget._id));
+      if (search.trim()) fetchItems(true);
       showNotification('Оцінку видалено', 'success');
       setDeleteTarget(null);
-      fetchItems();
     } catch (error) {
       console.error('Error deleting condition assessment:', error);
       showNotification('Не вдалося видалити оцінку', 'error');

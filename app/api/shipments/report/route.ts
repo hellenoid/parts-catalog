@@ -3,123 +3,208 @@ import { connectToDatabase } from '@/app/lib/mongodb';
 import Shipment from '@/app/api/models/Shipment';
 import Sender from '@/app/api/models/Sender';
 
+const MONTH_NAMES = [
+  'січня', 'лютого', 'березня', 'квітня', 'травня', 'червня',
+  'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'
+];
+
+type ReportCell = {
+  shipments: number;
+  declaredValue: number;
+  moneyTransfer: number;
+  originalDate?: Date;
+};
+
+type ReportData = {
+  [date: string]: {
+    [senderName: string]: ReportCell;
+  };
+};
+
+const getServerTimeZone = () => {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+};
+
+const formatReportDateKey = (dateKey: string) => {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  const monthName = MONTH_NAMES[month - 1];
+
+  if (!monthName || Number.isNaN(year) || Number.isNaN(day)) {
+    return dateKey;
+  }
+
+  return `${day} ${monthName} ${year} р.`;
+};
+
+const getSenderKeyExpression = () => ({
+  $cond: {
+    if: {
+      $gt: [
+        { $strLenCP: { $ifNull: ['$senderName', ''] } },
+        0
+      ]
+    },
+    then: '$senderName',
+    else: '$documentNumber'
+  }
+});
+
+const getDateKeyExpression = (field: string, timeZone: string) => ({
+  $dateToString: {
+    format: '%Y-%m-%d',
+    date: field,
+    timezone: timeZone
+  }
+});
+
+const isEarlierDate = (candidate: Date, current?: Date) => {
+  if (!current) return true;
+  return new Date(candidate).getTime() < new Date(current).getTime();
+};
+
 export async function GET(request: NextRequest) {
   try {
     await connectToDatabase();
-    
+
     const { searchParams } = new URL(request.url);
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
-    
+
     if (!startDate || !endDate) {
       return NextResponse.json(
         { error: 'Потрібно вказати startDate та endDate' },
         { status: 400 }
       );
     }
-    
-    // Виправляємо endDate - додаємо час кінця дня
+
+    const timeZone = getServerTimeZone();
+    const senderKeyExpression = getSenderKeyExpression();
+
+    // Extend endDate to the end of the day
     const endDateTime = new Date(endDate + 'T23:59:59.999Z');
-    
-    // Отримуємо відправлення за період (для кількості та оголошеної вартості)
+
+    // Shipments for the period (count and declared value)
     const shipmentsFilter = {
       dateCreated: { $gte: new Date(startDate), $lte: endDateTime },
-      status: { $ne: 'Відмова від отримання' } // Виключаємо відмови
+      status: { $ne: 'Відмова від отримання' }
     };
-    
-    const shipments = await Shipment.find(shipmentsFilter)
-      .sort({ dateCreated: 1 })
-      .lean();
-    
-    // Отримуємо грошові перекази за період (для сум переказів)
+
+    // Money transfers for the period (recipient date)
     const transfersFilter = {
       recipientDateTime: { $gte: new Date(startDate), $lte: endDateTime },
       afterpaymentOnGoodsCost: { $gt: 0 },
-      status: { $ne: 'Відмова від отримання' } // Виключаємо відмови
+      status: { $ne: 'Відмова від отримання' }
     };
-    
-    const transfers = await Shipment.find(transfersFilter)
-      .sort({ recipientDateTime: 1 })
-      .lean();
-    
-    // Отримуємо унікальні senderId та їх імена
-    const uniqueSenderIds = [...new Set(shipments.map(s => s.senderId).filter(Boolean))];
-    const senders = await Sender.find({ _id: { $in: uniqueSenderIds } }).lean();
-    const senderMap = senders.reduce((acc, sender) => {
+
+    const [shipmentGroups, transferGroups] = await Promise.all([
+      Shipment.aggregate([
+        { $match: shipmentsFilter },
+        {
+          $group: {
+            _id: {
+              dateKey: getDateKeyExpression('$dateCreated', timeZone),
+              senderId: '$senderId',
+              senderKey: senderKeyExpression
+            },
+            shipments: { $sum: 1 },
+            declaredValue: { $sum: { $ifNull: ['$announcedPrice', 0] } },
+            originalDate: { $min: '$dateCreated' }
+          }
+        }
+      ]),
+      Shipment.aggregate([
+        { $match: transfersFilter },
+        {
+          $group: {
+            _id: {
+              dateKey: getDateKeyExpression('$recipientDateTime', timeZone),
+              senderId: '$senderId',
+              senderKey: senderKeyExpression
+            },
+            moneyTransfer: { $sum: { $ifNull: ['$afterpaymentOnGoodsCost', 0] } },
+            originalDate: { $min: '$recipientDateTime' }
+          }
+        }
+      ])
+    ]);
+
+    const senderIdByKey = new Map<string, any>();
+    const collectSenderId = (senderId: any) => {
+      if (!senderId) return;
+      const key = senderId.toString();
+      if (!senderIdByKey.has(key)) {
+        senderIdByKey.set(key, senderId);
+      }
+    };
+
+    shipmentGroups.forEach((group: any) => collectSenderId(group._id.senderId));
+
+    const senders = senderIdByKey.size > 0
+      ? await Sender.find({ _id: { $in: Array.from(senderIdByKey.values()) } })
+          .select('name')
+          .lean()
+      : [];
+
+    const senderMap = senders.reduce((acc, sender: any) => {
       acc[sender._id.toString()] = sender.name;
       return acc;
     }, {} as { [key: string]: string });
-    
-    // Групуємо дані за датами та відправниками
-    const reportData: { [date: string]: { [senderName: string]: { shipments: number; declaredValue: number; moneyTransfer: number; originalDate: Date } } } = {};
-    
-    // Обробляємо відправки (для кількості та оголошеної вартості)
-    shipments.forEach((shipment: any) => {
-      const shipmentDate = new Date(shipment.dateCreated);
-      
-      // Формуємо ключ дати для звіту (за датою створення відправки)
-      const day = shipmentDate.getDate();
-      const monthNames = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 
-                         'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
-      const month = monthNames[shipmentDate.getMonth()];
-      const year = shipmentDate.getFullYear();
-      const dateKey = `${day} ${month} ${year} р.`;
-      
-      const senderName = senderMap[shipment.senderId?.toString()] || shipment.senderName || shipment.documentNumber || 'Невідомий відправник';
-      
+
+    const resolveSenderName = (senderId: any, senderKey?: string) => {
+      const senderIdKey = senderId == null ? '' : senderId.toString();
+      return senderMap[senderIdKey] || senderKey || 'Невідомий відправник';
+    };
+
+    const reportData: ReportData = {};
+    const ensureCell = (dateKey: string, senderName: string) => {
       if (!reportData[dateKey]) {
         reportData[dateKey] = {};
       }
-      
       if (!reportData[dateKey][senderName]) {
         reportData[dateKey][senderName] = {
           shipments: 0,
           declaredValue: 0,
-          moneyTransfer: 0,
-          originalDate: shipmentDate
+          moneyTransfer: 0
         };
       }
-      
-      reportData[dateKey][senderName].shipments++;
-      reportData[dateKey][senderName].declaredValue += shipment.announcedPrice || 0;
-    });
-    
-    // Обробляємо грошові перекази (для сум переказів)
-    transfers.forEach((transfer: any) => {
-      const transferDate = new Date(transfer.recipientDateTime);
-      
-      // Формуємо ключ дати для звіту (за датою отримання переказу)
-      const day = transferDate.getDate();
-      const monthNames = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 
-                         'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
-      const month = monthNames[transferDate.getMonth()];
-      const year = transferDate.getFullYear();
-      const dateKey = `${day} ${month} ${year} р.`;
-      
-      const senderName = senderMap[transfer.senderId?.toString()] || transfer.senderName || transfer.documentNumber || 'Невідомий відправник';
-      
-      if (!reportData[dateKey]) {
-        reportData[dateKey] = {};
+      return reportData[dateKey][senderName];
+    };
+
+    let totalShipments = 0;
+
+    shipmentGroups.forEach((group: any) => {
+      const senderName = resolveSenderName(group._id.senderId, group._id.senderKey);
+      const cell = ensureCell(formatReportDateKey(group._id.dateKey), senderName);
+
+      cell.shipments += group.shipments || 0;
+      cell.declaredValue += group.declaredValue || 0;
+      totalShipments += group.shipments || 0;
+
+      if (group.originalDate && isEarlierDate(group.originalDate, cell.originalDate)) {
+        cell.originalDate = group.originalDate;
       }
-      
-      if (!reportData[dateKey][senderName]) {
-        reportData[dateKey][senderName] = {
-          shipments: 0,
-          declaredValue: 0,
-          moneyTransfer: 0,
-          originalDate: transferDate
-        };
-      }
-      
-      reportData[dateKey][senderName].moneyTransfer += transfer.afterpaymentOnGoodsCost || 0;
     });
-    
+
+    transferGroups.forEach((group: any) => {
+      const senderName = resolveSenderName(group._id.senderId, group._id.senderKey);
+      const cell = ensureCell(formatReportDateKey(group._id.dateKey), senderName);
+
+      cell.moneyTransfer += group.moneyTransfer || 0;
+
+      // If shipments already exist for this day/sender, originalDate should stay
+      // tied to the shipment creation date rather than the transfer receipt date.
+      if (group.originalDate && cell.shipments === 0 && isEarlierDate(group.originalDate, cell.originalDate)) {
+        cell.originalDate = group.originalDate;
+      } else if (group.originalDate && !cell.originalDate) {
+        cell.originalDate = group.originalDate;
+      }
+    });
+
     return NextResponse.json({
       success: true,
       data: reportData,
-      totalShipments: shipments.length
+      totalShipments
     });
-    
   } catch (error) {
     console.error('Помилка в API звіту:', error);
     return NextResponse.json(
