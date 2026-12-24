@@ -303,7 +303,7 @@ async function syncLinkedSalesControlPayments(shipmentIds: Array<string | { toSt
         { invoiceIds: { $in: uniqueIds } },
         ...(objectIds.length > 0 ? [{ invoiceIds: { $in: objectIds } }] : []),
       ],
-    })
+    } as any)
       .select('_id invoiceIds paymentInfo')
       .lean();
 

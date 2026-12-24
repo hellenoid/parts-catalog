@@ -7863,10 +7863,14 @@ export default function SalesPage() {
                                   const senderName = (sale.paymentInfo.fopSenderName || '').trim();
                                   const fopAmountValue = (sale.paymentInfo as any).fopAmount || 0;
                                   // Якщо fopAmount не збережений (legacy), але передоплата
-                                  // з джерелом ФОП від того самого відправника — це сума ФОП
+                                  // з джерелом ФОП від того самого відправника — це сума ФОП.
+                                  // Для чистої оплати на ФОП (без накладеного платежу) це повна
+                                  // оплата — беремо оголошену вартість замовлення
                                   const effectiveFopAmount = fopAmountValue > 0
                                     ? fopAmountValue
-                                    : (isPrepaymentDuplicateOfFop ? (sale.paymentInfo.prepaymentAmount || 0) : 0);
+                                    : (isPrepaymentDuplicateOfFop
+                                        ? (sale.paymentInfo.prepaymentAmount || 0)
+                                        : (!hasCod ? (sale.declaredValue || 0) : 0));
                                   if (hasCod) {
                                     // У режимі ФОП + НП сума ФОП — це передоплата, показуємо окремим рядком
                                     fopPrepaymentLabel = `${senderName || 'ФОП'}${effectiveFopAmount > 0 ? `: ${formatUah(effectiveFopAmount)} грн` : ''}`;
@@ -7882,7 +7886,7 @@ export default function SalesPage() {
                                   }
                                   if (sale.paymentInfo.controlAmount && sale.paymentInfo.controlAmount > 0) {
                                     const invoiceSenderNames = Array.from(new Set(
-                                      (sale.invoiceData || [])
+                                      ((sale.invoiceData || []) as Array<{ senderName?: string }>)
                                         .map((invoice) => (invoice.senderName || '').trim())
                                         .filter((name) => name.length > 0)
                                     ));

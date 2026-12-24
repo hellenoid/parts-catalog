@@ -134,7 +134,13 @@ function buildPaymentLines(sale: PaymentReportSale): PaymentLine[] {
       (!prepaymentSender || !fopSenderName || prepaymentSender === fopSenderName)
         ? info.prepaymentAmount || 0
         : 0;
-    const amount = (info.fopAmount || 0) > 0 ? info.fopAmount! : fopAmountFallback;
+    // Повна оплата на ФОП без збереженої суми (legacy) — це оголошена вартість накладної
+    const declaredFallback = !isCodActive ? (sale.declaredValue || 0) : 0;
+    const amount = (info.fopAmount || 0) > 0
+      ? info.fopAmount!
+      : fopAmountFallback > 0
+        ? fopAmountFallback
+        : declaredFallback;
     if (amount > 0) {
       lines.push({
         method: 'fop',

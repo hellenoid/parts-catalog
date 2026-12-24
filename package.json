@@ -1,6 +1,6 @@
 {
   "name": "catalog",
-  "version": "2.17.102",
+  "version": "2.17.103",
   "private": true,
   "scripts": {
     "dev": "npx next dev",
@@ -31,7 +31,8 @@
     "pull": "powershell -ExecutionPolicy Bypass -File scripts/pull.ps1",
     "generate-xml-feeds": "ts-node scripts/generate-xml-feeds.ts",
     "import-currency-rates": "ts-node scripts/import-currency-rates.ts",
-    "backfill-control-payments": "ts-node scripts/backfill-sale-control-payments.ts"
+    "backfill-control-payments": "ts-node scripts/backfill-sale-control-payments.ts",
+    "backfill-fop-amount": "ts-node scripts/backfill-sale-fop-amount.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.982.0",
