@@ -353,8 +353,9 @@ export default function PaymentsReportView({ sales }: PaymentsReportViewProps) {
       .map((sale) => {
         const lines = buildPaymentLines(sale);
         if (lines.length === 0) return null;
-        const paidAt = sale.paymentInfo?.paidAt ? new Date(sale.paymentInfo.paidAt) : null;
-        const paymentDate = paidAt && !isNaN(paidAt.getTime()) ? paidAt : new Date(sale.saleDate);
+        // Оплати групуються за датою замовлення — paidAt не враховується,
+        // бо він перезаписується при кожному редагуванні оплати
+        const paymentDate = new Date(sale.saleDate);
         const totalUAH = lines.reduce((sum, l) => sum + (l.amountUSD && l.amountUSD > 0 ? 0 : l.amountUAH), 0);
         const totalUSD = lines.reduce((sum, l) => sum + (l.amountUSD || 0), 0);
         return { sale, paymentDate, lines, totalUAH, totalUSD };

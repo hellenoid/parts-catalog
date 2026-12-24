@@ -251,6 +251,27 @@ const appendSaleDateFilters = (
   }
 };
 
+// Поля відправки, потрібні для діалогу вибору накладної та логіки на сторінці.
+// Використовується у запиті /api/shipments?fields=..., щоб не тягнути важкі additionalData.
+const SHIPMENT_LIST_FIELDS = [
+  '_id',
+  'documentNumber',
+  'dateCreated',
+  'createdAt',
+  'recipientFullName',
+  'recipientPhone',
+  'cityRecipient',
+  'warehouseRecipientNumber',
+  'announcedPrice',
+  'afterpaymentOnGoodsCost',
+  'recipientDateTime',
+  'senderName',
+  'senderFullName',
+  'status',
+  'isArchived',
+  'lastCreatedOnTheBasisNumber'
+].join(',');
+
 const shipmentMatchesInvoiceDateFilter = (shipment: any, dateFilter: string): boolean => {
   if (!dateFilter) return true;
   const [year, month, day] = dateFilter.split('-').map(Number);
@@ -1424,6 +1445,7 @@ export default function SalesPage() {
   const [cashAmountUSD, setCashAmountUSD] = useState<number>(0); // Сума готівки в USD
   const [transferAmount, setTransferAmount] = useState<number>(0); // Сума грошового переказу
   const [focusedPaymentAmountField, setFocusedPaymentAmountField] = useState<string | null>(null);
+  const fopAmountTouchedRef = useRef(false); // Користувач вручну змінив суму ФОП — не перезаписувати автоматично
   const [tooltipUsdRate, setTooltipUsdRate] = useState<number | null>(null); // Курс USD для підказок
   // Мобільний layout - активний таб
   const [mobileTab, setMobileTab] = useState<'items' | 'details' | 'payment'>('items');
@@ -1465,6 +1487,7 @@ export default function SalesPage() {
   const dateToFilterRef = useRef<HTMLInputElement>(null); // Ref для фільтра "Дата до"
   const invoiceDateFilterRef = useRef<HTMLInputElement>(null); // Ref для фільтра дати в діалозі накладних
   const autoInvoiceDateFilterRef = useRef<string>(''); // Дата, автоматично підставлена з дати замовлення
+  const shipmentsLoadInFlightRef = useRef(false); // Чи триває фонове дозавантаження відправок для діалогу накладних
 
   const openDatePicker = (input: HTMLInputElement | null) => {
     if (!input) return;
@@ -1617,6 +1640,7 @@ export default function SalesPage() {
     setCashAmountUSD(0);
     setTransferAmount(0);
     setFocusedPaymentAmountField(null);
+    fopAmountTouchedRef.current = false;
   }, []);
 
   // Позначає зміни від дій користувача
@@ -2148,12 +2172,18 @@ export default function SalesPage() {
   // - якщо накладений платіж обрано, але передоплати немає (тільки контроль) — поле лишається порожнім;
   // - якщо в накладній немає передоплати, але є контроль оплати — поле теж лишається порожнім
   //   (оплата не могла надійти на рахунок ФОП), навіть коли «Накладений платіж» не відмічено;
-  // - інакше — вся сума угоди в грн (з накладної або розрахована за курсом)
+  // - інакше — вся сума угоди в грн (з накладної або розрахована за курсом);
+  // - після ручного введення суму не чіпаємо — користувач може вносити будь-яке значення самостійно
   useEffect(() => {
     if (!paymentTypes.includes('fop')) {
       if (fopAmount !== 0) {
         setFopAmount(0);
       }
+      fopAmountTouchedRef.current = false;
+      return;
+    }
+
+    if (fopAmountTouchedRef.current) {
       return;
     }
 
@@ -2614,7 +2644,7 @@ export default function SalesPage() {
   
   // Завантаження відправок для вибору накладної (базовий список: активні + архівні)
   const loadShipments = async () => {
-    if (!invoiceDialogOpen) {
+    if (!invoiceDialogOpen || shipmentsLoadInFlightRef.current) {
       return;
     }
 
@@ -2623,63 +2653,83 @@ export default function SalesPage() {
     try {
       const SHIPMENTS_PAGE_SIZE = 500;
       const MAX_PAGES_TO_LOAD = 20;
+      const PAGES_BATCH_SIZE = 4; // Обмежуємо паралельні запити, щоб не перевантажувати API/БД
       const cacheTimestamp = Date.now();
       const shouldUseCache = shipmentsCache && (cacheTimestamp - shipmentsCache.timestamp) < SHIPMENTS_CACHE_DURATION;
 
-      let baseShipments: any[] = [];
-
       if (shouldUseCache) {
-        baseShipments = shipmentsCache.data || [];
-      } else {
-        const params = new URLSearchParams();
-        params.append('outgoingShipments', 'true');
-        params.append('includeAll', 'true');
-        const queryString = params.toString();
+        setAllShipments(shipmentsCache.data || []);
+        return;
+      }
 
-        const firstPageResponse = await fetch(`/api/shipments?limit=${SHIPMENTS_PAGE_SIZE}&${queryString}`, {
+      const params = new URLSearchParams();
+      params.append('outgoingShipments', 'true');
+      params.append('includeAll', 'true');
+      params.append('fields', SHIPMENT_LIST_FIELDS);
+      params.append('skipEnrichment', 'true');
+      const queryString = params.toString();
+
+      const fetchPage = (page: number) =>
+        fetch(`/api/shipments?limit=${SHIPMENTS_PAGE_SIZE}&skip=${(page - 1) * SHIPMENTS_PAGE_SIZE}&${queryString}`, {
           credentials: 'include',
         });
+
+      shipmentsLoadInFlightRef.current = true;
+      try {
+        const firstPageResponse = await fetchPage(1);
         if (!firstPageResponse.ok) {
           throw new Error(`HTTP error! status: ${firstPageResponse.status}`);
         }
         const firstPageData = await firstPageResponse.json();
-        baseShipments = firstPageData.shipments || [];
+        const mergedShipments: any[] = firstPageData.shipments || [];
 
-        const total = firstPageData.pagination?.total || firstPageData.total || baseShipments.length;
+        // Першу сторінку показуємо одразу, решту догружаємо у фоні —
+        // інакше діалог довго висить на спінері «Завантаження»
+        setAllShipments(mergedShipments);
+        setLoadingShipments(false);
+
+        const total = firstPageData.pagination?.total || firstPageData.total || mergedShipments.length;
         const totalPages = Math.min(Math.ceil(total / SHIPMENTS_PAGE_SIZE), MAX_PAGES_TO_LOAD);
-        if (total && total > SHIPMENTS_PAGE_SIZE && totalPages > 1) {
-          const seenIds = new Set<string>();
-          baseShipments.forEach((shipment: any) => {
-            const id = shipment?._id ? normalizeId(shipment._id) : '';
-            if (id) seenIds.add(id);
-          });
 
-          const remainingPages = [];
-          for (let page = 2; page <= totalPages; page++) {
-            remainingPages.push(
-              fetch(`/api/shipments?limit=${SHIPMENTS_PAGE_SIZE}&skip=${(page - 1) * SHIPMENTS_PAGE_SIZE}&${queryString}`, {
-                credentials: 'include',
-              })
-            );
-          }
+        const seenIds = new Set<string>();
+        mergedShipments.forEach((shipment: any) => {
+          const id = shipment?._id ? normalizeId(shipment._id) : '';
+          if (id) seenIds.add(id);
+        });
 
-          const remainingResponses = await Promise.all(remainingPages);
-          for (const response of remainingResponses) {
-            if (!response.ok) continue;
-            const pageData = await response.json();
-            (pageData.shipments || []).forEach((shipment: any) => {
-              const id = shipment?._id ? normalizeId(shipment._id) : '';
-              if (!id || seenIds.has(id)) return;
-              seenIds.add(id);
-              baseShipments.push(shipment);
-            });
+        let allPagesLoaded = totalPages <= 1;
+        if (totalPages > 1) {
+          try {
+            for (let batchStart = 2; batchStart <= totalPages; batchStart += PAGES_BATCH_SIZE) {
+              const batchEnd = Math.min(batchStart + PAGES_BATCH_SIZE - 1, totalPages);
+              const responses = await Promise.all(
+                Array.from({ length: batchEnd - batchStart + 1 }, (_, i) => fetchPage(batchStart + i))
+              );
+              for (const response of responses) {
+                if (!response.ok) continue;
+                const pageData = await response.json();
+                (pageData.shipments || []).forEach((shipment: any) => {
+                  const id = shipment?._id ? normalizeId(shipment._id) : '';
+                  if (!id || seenIds.has(id)) return;
+                  seenIds.add(id);
+                  mergedShipments.push(shipment);
+                });
+              }
+              setAllShipments([...mergedShipments]);
+            }
+            allPagesLoaded = true;
+          } catch (backgroundError) {
+            // Залишаємо вже завантажені сторінки, але не кешуємо неповний список
+            console.error('Помилка при дозавантаженні решти відправок:', backgroundError);
           }
         }
 
-        setShipmentsCache({ data: baseShipments, timestamp: cacheTimestamp });
+        if (allPagesLoaded) {
+          setShipmentsCache({ data: mergedShipments, timestamp: cacheTimestamp });
+        }
+      } finally {
+        shipmentsLoadInFlightRef.current = false;
       }
-
-      setAllShipments(baseShipments);
     } catch (error) {
       console.error('Помилка при завантаженні відправок:', error);
       showNotification('Помилка при завантаженні відправок', 'error');
@@ -7909,7 +7959,7 @@ export default function SalesPage() {
                                 if (codPaymentLabel) paymentLabels.push(codPaymentLabel);
                               }
 
-                              paymentLabel = paymentLabels.length > 0 ? paymentLabels.join(', ') : '-';
+                              paymentLabel = paymentLabels.length > 0 ? paymentLabels.join('\n') : '-';
                             } else if (sale.paymentMethod) {
                               // Зворотна сумісність - перевіряємо старий формат
                               if (sale.paymentMethod === 'cash') {
@@ -11762,7 +11812,10 @@ export default function SalesPage() {
                     value={isFopAmountEmpty && fopAmount === 0 ? '' : getPaymentAmountInputValue('fop', fopAmount, focusedPaymentAmountField)}
                     onFocus={() => setFocusedPaymentAmountField('fop')}
                     onBlur={() => setFocusedPaymentAmountField(null)}
-                    onChange={(e) => setFopAmount(parsePaymentAmountInput(e.target.value))}
+                    onChange={(e) => {
+                      fopAmountTouchedRef.current = true;
+                      setFopAmount(parsePaymentAmountInput(e.target.value));
+                    }}
                     size="small"
                     margin="dense"
                     sx={{ width: { xs: '100%', sm: 240 }, maxWidth: '100%' }}
@@ -11774,6 +11827,7 @@ export default function SalesPage() {
                               size="small"
                               aria-label="Заповнити сумою угоди в гривнях"
                               onClick={() => {
+                                fopAmountTouchedRef.current = true;
                                 setFopAmount(declaredValue || (totalAmount * (usdRate || 1)));
                                 setFocusedPaymentAmountField(null);
                               }}

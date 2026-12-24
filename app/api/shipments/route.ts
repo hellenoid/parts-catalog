@@ -82,6 +82,10 @@ export async function GET(request: NextRequest) {
     const limit = parseInt(searchParams.get('limit') || '100');
     const sortBy = searchParams.get('sortBy') || 'dateCreated';
     const sortOrder = searchParams.get('sortOrder') || 'desc';
+    // Необов'язкова проєкція полів (через кому) — для легких списків без важких полів (additionalData тощо)
+    const fieldsParam = searchParams.get('fields');
+    // Пропуск збагачення orderNumbers/responsibleUser/isReplacement (Sale+User join) для легких списків
+    const skipEnrichment = searchParams.get('skipEnrichment') === 'true';
     
     // Обчислюємо skip
     let skip = 0;
@@ -424,10 +428,15 @@ export async function GET(request: NextRequest) {
         pipeline.push({ $limit: limit });
       }
       
+      // При inclusion-проєкції sortDate не потрапляє у вибірку автоматично
       pipeline.push({
-        $project: {
-          sortDate: 0 // Видаляємо тимчасове поле з результату
-        }
+        $project: fieldsParam
+          ? fieldsParam.split(',').reduce((acc: Record<string, number>, field) => {
+              const key = field.trim();
+              if (key) acc[key] = 1;
+              return acc;
+            }, {})
+          : { sortDate: 0 } // Видаляємо тимчасове поле з результату
       });
       
       shipments = await Shipment.aggregate(pipeline);
@@ -438,6 +447,9 @@ export async function GET(request: NextRequest) {
       sort._id = 1; // стабільний tiebreaker для пагінації
       
       const query = Shipment.find(filter).sort(sort).lean();
+      if (fieldsParam) {
+        query.select(fieldsParam);
+      }
       
       // Додаємо пагінацію тільки якщо потрібно
       if (usePagination) {
@@ -450,7 +462,7 @@ export async function GET(request: NextRequest) {
     const currentPage = Math.floor(skip / limit) + 1;
     
     // Додаємо інформацію про замовлення та відповідальних для кожного відправлення
-    if (shipments && shipments.length > 0) {
+    if (!skipEnrichment && shipments && shipments.length > 0) {
       const shipmentIds = shipments.map((s: any) => s._id.toString());
       const shipmentObjectIds = shipments.map((s: any) => {
         try {
