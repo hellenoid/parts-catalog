@@ -224,6 +224,33 @@ const normalizeSaleDateForCompare = (saleDate: string | undefined | null): strin
   return trimmed;
 };
 
+const getLocalDateBoundaryIso = (dateValue: string, endOfDay: boolean): string | null => {
+  const [year, month, day] = dateValue.split('-').map(Number);
+  if (!year || !month || !day) return null;
+
+  const boundary = endOfDay
+    ? new Date(year, month - 1, day, 23, 59, 59, 999)
+    : new Date(year, month - 1, day, 0, 0, 0, 0);
+
+  return Number.isNaN(boundary.getTime()) ? null : boundary.toISOString();
+};
+
+const appendSaleDateFilters = (
+  params: URLSearchParams,
+  dateFromFilter: string,
+  dateToFilter: string
+) => {
+  const startDate = dateFromFilter ? getLocalDateBoundaryIso(dateFromFilter, false) : null;
+  const endDate = dateToFilter ? getLocalDateBoundaryIso(dateToFilter, true) : null;
+
+  if (startDate) {
+    params.append('startDate', startDate);
+  }
+  if (endDate) {
+    params.append('endDate', endDate);
+  }
+};
+
 const shipmentMatchesInvoiceDateFilter = (shipment: any, dateFilter: string): boolean => {
   if (!dateFilter) return true;
   const [year, month, day] = dateFilter.split('-').map(Number);
@@ -1423,6 +1450,7 @@ export default function SalesPage() {
   const resetCourseByDateNextRef = useRef(true);
   const prepaymentValueBeforeBlurRef = useRef<number>(0);
   const isMountedRef = useRef(true);
+  const salesRef = useRef<(Sale | null)[]>([]);
   const userEditedSinceBaselineRef = useRef(false);
   const dirtyOverrideRef = useRef(false); // Примусове відстеження змін на короткий час
   const isPaymentDialogInitiatedRef = useRef(false); // Чи оплата була ініційована через діалог (захищає від скидання при завантаженні)
@@ -1455,6 +1483,10 @@ export default function SalesPage() {
       isMountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    salesRef.current = sales;
+  }, [sales]);
 
   const resetOrderBaseline = useCallback(() => {
     userEditedSinceBaselineRef.current = false;
@@ -1810,12 +1842,7 @@ export default function SalesPage() {
       if (responsibleFilter !== 'all') {
         params.append('responsibleUserId', responsibleFilter);
       }
-      if (dateFromFilter) {
-        params.append('startDate', dateFromFilter);
-      }
-      if (dateToFilter) {
-        params.append('endDate', dateToFilter);
-      }
+      appendSaleDateFilters(params, dateFromFilter, dateToFilter);
       if (paymentMethodFilter !== 'all') {
         params.append('paymentMethod', paymentMethodFilter);
       }
@@ -1862,15 +1889,47 @@ export default function SalesPage() {
       const salesWithInvoiceData = await loadInvoiceDataForSales(salesData);
 
       if (isMountedRef.current) {
-        // Створюємо масив правильної довжини для віртуалізації
-        const salesArray: (Sale | null)[] = new Array(total).fill(null);
-        salesWithInvoiceData.forEach((sale, idx) => {
-          if (idx < salesArray.length) {
-            salesArray[idx] = sale;
-          }
-        });
-        setSales(salesArray);
-        setLoadedPages(new Set([0]));
+        const prevSales = salesRef.current;
+        const prevFirstPageIds = prevSales
+          .slice(0, SALES_PAGE_SIZE)
+          .filter((sale): sale is Sale => sale !== null)
+          .map(sale => normalizeId(sale._id));
+        const nextFirstPageIds = salesWithInvoiceData.map((sale: Sale) => normalizeId(sale._id));
+        // Silent refresh keeps already loaded pages when the top slice is unchanged,
+        // so the scroll position and loaded rows are not reset on window focus.
+        const canPreservePages =
+          silent &&
+          prevSales.length === total &&
+          prevFirstPageIds.length === nextFirstPageIds.length &&
+          prevFirstPageIds.every((id, idx) => id === nextFirstPageIds[idx]);
+
+        if (canPreservePages) {
+          setSales(prev => {
+            const nextSales = [...prev];
+            salesWithInvoiceData.forEach((sale, idx) => {
+              if (idx < nextSales.length) {
+                nextSales[idx] = sale;
+              }
+            });
+            return nextSales;
+          });
+          setLoadedPages(prev => {
+            if (prev.has(0)) return prev;
+            const next = new Set(prev);
+            next.add(0);
+            return next;
+          });
+        } else {
+          // Створюємо масив правильної довжини для віртуалізації
+          const salesArray: (Sale | null)[] = new Array(total).fill(null);
+          salesWithInvoiceData.forEach((sale, idx) => {
+            if (idx < salesArray.length) {
+              salesArray[idx] = sale;
+            }
+          });
+          setSales(salesArray);
+          setLoadedPages(new Set([0]));
+        }
       }
     } catch (error) {
       console.error('Error loading sales:', error);
@@ -2049,6 +2108,13 @@ export default function SalesPage() {
     0
   );
 
+  // Сума оголошеної вартості та передоплати з прив'язаних відправок (накладних)
+  const invoiceAnnouncedTotal = (selectedInvoiceData || []).reduce(
+    (sum, invoice) => sum + (invoice.announcedPrice || 0),
+    0
+  );
+  const invoicePrepaymentTotal = Math.max(0, invoiceAnnouncedTotal - invoiceAfterpaymentTotal);
+
   // Якщо обрано ФОП і у відправці немає контрольної суми — накладений платіж не обирається:
   // вся сума йде через ФОП, а передоплата в COD не потрібна
   const isCodUnavailableByFop = Boolean(
@@ -2065,16 +2131,23 @@ export default function SalesPage() {
     !((controlAmount ?? 0) > 0)
   );
 
-  // Коли обрано COD без передоплати (тільки контроль) — сума ФОП не заповнюється автоматично
+  // Коли обрано COD без передоплати (тільки контроль) — сума ФОП не заповнюється автоматично.
+  // Так само не заповнюємо її, якщо в накладній немає передоплати, але є контроль оплати —
+  // за такого сценарію оплата не могла надійти на рахунок ФОП, навіть коли «Накладений платіж» не відмічено
   const isFopAmountEmpty = Boolean(
     paymentTypes.includes('fop') &&
-    paymentTypes.includes('cod') &&
-    !isFopCodPrepaymentMode
+    !isFopCodPrepaymentMode &&
+    (
+      paymentTypes.includes('cod') ||
+      (selectedInvoiceData.length > 0 && invoicePrepaymentTotal <= 0 && invoiceAfterpaymentTotal > 0)
+    )
   );
 
   // Автозаповнення суми «Оплата на ФОП» (для зручності, значення можна редагувати):
   // - якщо є передоплата за накладеним платежем — у поле ФОП пишеться сума передоплати;
   // - якщо накладений платіж обрано, але передоплати немає (тільки контроль) — поле лишається порожнім;
+  // - якщо в накладній немає передоплати, але є контроль оплати — поле теж лишається порожнім
+  //   (оплата не могла надійти на рахунок ФОП), навіть коли «Накладений платіж» не відмічено;
   // - інакше — вся сума угоди в грн (з накладної або розрахована за курсом)
   useEffect(() => {
     if (!paymentTypes.includes('fop')) {
@@ -3065,7 +3138,7 @@ export default function SalesPage() {
 
     try {
       // Завантажуємо всі сторінки паралельно
-      const loadPromises = pagesToLoad.map(async (pageNum) => {
+      const loadPromises = pagesToLoad.map(async (pageNum): Promise<{ pageNum: number; sales: Sale[] | null; error: string | null }> => {
         const params = new URLSearchParams();
         if (statusFilter !== 'all') {
           params.append('status', statusFilter);
@@ -3079,12 +3152,7 @@ export default function SalesPage() {
         if (responsibleFilter !== 'all') {
           params.append('responsibleUserId', responsibleFilter);
         }
-        if (dateFromFilter) {
-          params.append('startDate', dateFromFilter);
-        }
-        if (dateToFilter) {
-          params.append('endDate', dateToFilter);
-        }
+        appendSaleDateFilters(params, dateFromFilter, dateToFilter);
         
         params.append('limit', SALES_PAGE_SIZE.toString());
         params.append('skip', (pageNum * SALES_PAGE_SIZE).toString());
@@ -3094,69 +3162,79 @@ export default function SalesPage() {
           credentials: 'include',
         });
 
-        if (response.ok) {
-          const data = await response.json();
-          const salesData = data.sales || [];
-          const salesWithInvoiceData = await loadInvoiceDataForSales(salesData);
-          
-          return { pageNum, sales: salesWithInvoiceData };
-        } else {
+        if (!response.ok) {
           const errorText = await response.text();
           console.error(`API sales помилка для сторінки ${pageNum}:`, response.status, errorText);
-          return { pageNum, sales: [] };
+          return { pageNum, sales: null, error: `HTTP error! status: ${response.status}: ${errorText}` };
         }
+
+        const data = await response.json();
+        const salesData = data.sales || [];
+        const salesWithInvoiceData = await loadInvoiceDataForSales(salesData);
+        return { pageNum, sales: salesWithInvoiceData as Sale[], error: null };
       });
 
       const results = await Promise.all(loadPromises);
+      const failedResults = results.filter((result) => result.sales === null);
+      const successfulResults = results.filter(
+        (result): result is { pageNum: number; sales: Sale[]; error: string | null } => result.sales !== null
+      );
 
-      // Створюємо карту накладних з завантажених даних
-      const usedIds = new Set<string>();
-      const invoiceMap = new Map<string, { saleNumber?: string; saleId: string }>();
+      if (failedResults.length > 0) {
+        showNotification(
+          `Не вдалося завантажити сторінки продажів: ${failedResults.map((result) => result.pageNum + 1).join(', ')}`,
+          'error'
+        );
+      }
 
-      results.forEach(({ sales: pageSales }) => {
-        pageSales.forEach((sale: Sale) => {
-          if (sale.invoiceIds && sale.invoiceIds.length > 0) {
-            sale.invoiceIds.forEach((id: any) => {
-              const normalizedId = normalizeId(id);
-              usedIds.add(normalizedId);
-              invoiceMap.set(normalizedId, {
-                saleNumber: sale.saleNumber,
-                saleId: sale._id
+      if (successfulResults.length > 0) {
+        // Мерджимо в глобальну мапу використаних накладних, а не перезаписуємо її частковою сторінкою
+        const nextUsedIds = new Set(usedInvoiceIdsRef.current);
+        const nextInvoiceMap = new Map(invoiceToSaleMapRef.current);
+
+        successfulResults.forEach(({ sales: pageSales }) => {
+          pageSales.forEach((sale) => {
+            if (sale.invoiceIds && sale.invoiceIds.length > 0) {
+              sale.invoiceIds.forEach((id: any) => {
+                const normalizedId = normalizeId(id);
+                nextUsedIds.add(normalizedId);
+                nextInvoiceMap.set(normalizedId, {
+                  saleNumber: sale.saleNumber,
+                  saleId: sale._id
+                });
               });
-            });
-          }
-        });
-      });
-
-      setUsedInvoiceIds(usedIds);
-      setInvoiceToSaleMap(invoiceMap);
-      setUsedInvoiceIdsCache({ usedIds, invoiceMap, timestamp: Date.now() });
-
-      // Оновлюємо стан
-      setSales(prevSales => {
-        const newSales = [...prevSales];
-        results.forEach(({ pageNum, sales: pageSales }) => {
-          const startIdx = pageNum * SALES_PAGE_SIZE;
-          pageSales.forEach((sale, idx) => {
-            if (startIdx + idx < newSales.length) {
-              newSales[startIdx + idx] = sale;
-            } else {
-              while (newSales.length < startIdx + idx) {
-                newSales.push(null);
-              }
-              newSales.push(sale);
             }
           });
         });
-        return newSales;
-      });
 
-      // Позначаємо сторінки як завантажені
-      setLoadedPages(prev => {
-        const newSet = new Set(prev);
-        pagesToLoad.forEach(p => newSet.add(p));
-        return newSet;
-      });
+        applyUsedInvoiceMaps(nextUsedIds, nextInvoiceMap);
+
+        // Оновлюємо стан тільки для успішно завантажених сторінок
+        setSales(prevSales => {
+          const newSales = [...prevSales];
+          successfulResults.forEach(({ pageNum, sales: pageSales }) => {
+            const startIdx = pageNum * SALES_PAGE_SIZE;
+            pageSales.forEach((sale, idx) => {
+              if (startIdx + idx < newSales.length) {
+                newSales[startIdx + idx] = sale;
+              } else {
+                while (newSales.length < startIdx + idx) {
+                  newSales.push(null);
+                }
+                newSales.push(sale);
+              }
+            });
+          });
+          return newSales;
+        });
+
+        // Позначаємо як завантажені тільки успішні сторінки, щоб невдалі можна було повторити
+        setLoadedPages(prev => {
+          const newSet = new Set(prev);
+          successfulResults.forEach(({ pageNum }) => newSet.add(pageNum));
+          return newSet;
+        });
+      }
     } catch (error) {
       console.error('Помилка при завантаженні діапазону продажів:', error);
       const errorMessage = error instanceof Error ? error.message : 'Невідома помилка';
@@ -3169,7 +3247,7 @@ export default function SalesPage() {
         return newSet;
       });
     }
-  }, [statusFilter, paymentMethodFilter, deliveryMethodFilter, responsibleFilter, dateFromFilter, dateToFilter, debouncedSearchTerm, loadedPages, loadingPages, loadInvoiceDataForSales, showNotification]);
+  }, [statusFilter, paymentMethodFilter, deliveryMethodFilter, responsibleFilter, dateFromFilter, dateToFilter, debouncedSearchTerm, loadedPages, loadingPages, loadInvoiceDataForSales, applyUsedInvoiceMaps, showNotification]);
 
   // Helper functions for optimistic updates
   const addSaleOptimistically = (newSale: Sale) => {
@@ -7751,31 +7829,81 @@ export default function SalesPage() {
                             if (sale.paymentInfo && 'types' in sale.paymentInfo && Array.isArray((sale.paymentInfo as any).types)) {
                               const paymentLabels: string[] = [];
                               const types = (sale.paymentInfo as any).types as Array<'cod' | 'fop' | 'transfer' | 'cash' | 'noPayment'>;
+                              const hasCod = types.includes('cod');
+                              const hasFop = types.includes('fop');
+                              const fopSenderName = (sale.paymentInfo.fopSenderName || '').trim();
+                              const prepaymentSenderName = (sale.paymentInfo.prepaymentSenderName || '').trim();
+                              // У режимі ФОП + НП передоплата вже врахована в сумі ФОП —
+                              // не показуємо її вдруге в блоці НП (legacy-дані могли містити обидві суми)
+                              const isPrepaymentDuplicateOfFop = hasCod && hasFop &&
+                                sale.paymentInfo.prepaymentSource === 'fop' &&
+                                (!prepaymentSenderName || !fopSenderName || prepaymentSenderName === fopSenderName);
+                              const formatUah = (value: number) =>
+                                Number.isInteger(value) ? value.toFixed(0) : value.toFixed(2);
+                              let codPaymentLabel = '';
+                              let fopPrepaymentLabel = '';
 
                               types.forEach((type: 'cod' | 'fop' | 'transfer' | 'cash' | 'noPayment') => {
                                 if (type === 'cash') {
-                                  paymentLabels.push('Готівка');
+                                  const cashUAH = sale.paymentInfo.cashAmountUAH || 0;
+                                  const cashUSD = sale.paymentInfo.cashAmountUSD || 0;
+                                  const cashEntries: string[] = [];
+                                  if (sale.paymentInfo.cashCurrency === 'USD') {
+                                    if (cashUSD > 0) cashEntries.push(`$${formatUah(cashUSD)}`);
+                                    if (cashUAH > 0) cashEntries.push(`${formatUah(cashUAH)} грн`);
+                                  } else {
+                                    if (cashUAH > 0) cashEntries.push(`${formatUah(cashUAH)} грн`);
+                                    if (cashUSD > 0) cashEntries.push(`$${formatUah(cashUSD)}`);
+                                  }
+                                  paymentLabels.push(cashEntries.length > 0 ? `Готівка: ${cashEntries.join(' + ')}` : 'Готівка');
                                 } else if (type === 'transfer') {
-                                  paymentLabels.push('Переказ');
+                                  const transferAmountValue = sale.paymentInfo.transferAmount || 0;
+                                  paymentLabels.push(transferAmountValue > 0 ? `Переказ: ${formatUah(transferAmountValue)} грн` : 'Переказ');
                                 } else if (type === 'fop') {
-                                  const senderName = sale.paymentInfo.fopSenderName;
-                                  const fopAmountLabel = (sale.paymentInfo as any).fopAmount && (sale.paymentInfo as any).fopAmount > 0
-                                    ? ` (${(sale.paymentInfo as any).fopAmount.toFixed(2)} грн)`
-                                    : '';
-                                  paymentLabels.push(senderName ? `ФОП: ${senderName}${fopAmountLabel}` : `ФОП${fopAmountLabel}`);
+                                  const senderName = (sale.paymentInfo.fopSenderName || '').trim();
+                                  const fopAmountValue = (sale.paymentInfo as any).fopAmount || 0;
+                                  // Якщо fopAmount не збережений (legacy), але передоплата
+                                  // з джерелом ФОП від того самого відправника — це сума ФОП
+                                  const effectiveFopAmount = fopAmountValue > 0
+                                    ? fopAmountValue
+                                    : (isPrepaymentDuplicateOfFop ? (sale.paymentInfo.prepaymentAmount || 0) : 0);
+                                  if (hasCod) {
+                                    // У режимі ФОП + НП сума ФОП — це передоплата, показуємо окремим рядком
+                                    fopPrepaymentLabel = `${senderName || 'ФОП'}${effectiveFopAmount > 0 ? `: ${formatUah(effectiveFopAmount)} грн` : ''}`;
+                                  } else {
+                                    paymentLabels.push(`${senderName || 'ФОП'}${effectiveFopAmount > 0 ? `: ${formatUah(effectiveFopAmount)} грн` : ''}`);
+                                  }
                                 } else if (type === 'cod') {
                                   const codParts: string[] = [];
-                                  if (sale.paymentInfo.prepaymentAmount && sale.paymentInfo.prepaymentAmount > 0) {
-                                    codParts.push(`Передоплата: ${sale.paymentInfo.prepaymentAmount.toFixed(2)} грн`);
+                                  if (sale.paymentInfo.prepaymentAmount && sale.paymentInfo.prepaymentAmount > 0 && !isPrepaymentDuplicateOfFop) {
+                                    const prepaymentSourceLabel = sale.paymentInfo.prepaymentSource === 'fop' ? 'ФОП' : 'Переказ';
+                                    const prepaymentSenderSuffix = sale.paymentInfo.prepaymentSenderName ? ` (${sale.paymentInfo.prepaymentSenderName})` : '';
+                                    codParts.push(`${prepaymentSourceLabel}: ${formatUah(sale.paymentInfo.prepaymentAmount)} грн${prepaymentSenderSuffix}`);
                                   }
                                   if (sale.paymentInfo.controlAmount && sale.paymentInfo.controlAmount > 0) {
-                                    codParts.push(`Контроль: ${sale.paymentInfo.controlAmount.toFixed(2)} грн`);
+                                    const invoiceSenderNames = Array.from(new Set(
+                                      (sale.invoiceData || [])
+                                        .map((invoice) => (invoice.senderName || '').trim())
+                                        .filter((name) => name.length > 0)
+                                    ));
+                                    const codSenderLabel = (sale.paymentInfo.codSenderName || '').trim()
+                                      || invoiceSenderNames.join(', ')
+                                      || 'НП';
+                                    codParts.push(`${codSenderLabel} (Контроль оплати): ${formatUah(sale.paymentInfo.controlAmount)} грн`);
                                   }
-                                  paymentLabels.push(codParts.length > 0 ? `НП (${codParts.join(', ')})` : 'Накладений платіж');
+                                  codPaymentLabel = codParts.length > 0 ? codParts.join('\n') : 'Накладений платіж';
                                 } else if (type === 'noPayment') {
                                   paymentLabels.push('Без оплати');
                                 }
                               });
+
+                              // У режимі ФОП + НП передоплата йде окремим рядком перед контролем оплати
+                              if (fopPrepaymentLabel && codPaymentLabel) {
+                                paymentLabels.push(`${fopPrepaymentLabel}\n${codPaymentLabel}`);
+                              } else {
+                                if (fopPrepaymentLabel) paymentLabels.push(fopPrepaymentLabel);
+                                if (codPaymentLabel) paymentLabels.push(codPaymentLabel);
+                              }
 
                               paymentLabel = paymentLabels.length > 0 ? paymentLabels.join(', ') : '-';
                             } else if (sale.paymentMethod) {
@@ -7808,7 +7936,7 @@ export default function SalesPage() {
 
                             return (
                               <Tooltip title={paymentLabel !== '-' ? paymentLabel : ''} arrow placement="top">
-                                <Box sx={{ py: 1, display: 'block', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', transition: 'all 0.2s ease-in-out' }}>
+                                <Box sx={{ py: 1, display: 'block', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre-line', fontSize: '0.75rem', lineHeight: 1.3, transition: 'all 0.2s ease-in-out' }}>
                                   {paymentLabel}
                                 </Box>
                               </Tooltip>

@@ -286,6 +286,80 @@ async function findExistingShipmentForSender(sender: any, docNumber: string, fin
   return { existingShipment, forceUpdateArchivedLinkedToOrder };
 }
 
+// Після синхронізації відправлень автоматично оновлює paymentInfo.controlAmount
+// та codSenderName у замовленнях, до яких прив'язані ці накладні.
+// Працює лише для замовлень з обраним способом оплати "cod" (накладений платіж).
+async function syncLinkedSalesControlPayments(shipmentIds: Array<string | { toString(): string }>) {
+  try {
+    const uniqueIds = Array.from(new Set(shipmentIds.map((id) => id.toString())));
+    if (uniqueIds.length === 0) return;
+
+    const objectIds = uniqueIds
+      .filter((id) => /^[a-f\d]{24}$/i.test(id))
+      .map((id) => new ObjectId(id));
+
+    const sales = await Sale.find({
+      $or: [
+        { invoiceIds: { $in: uniqueIds } },
+        ...(objectIds.length > 0 ? [{ invoiceIds: { $in: objectIds } }] : []),
+      ],
+    })
+      .select('_id invoiceIds paymentInfo')
+      .lean();
+
+    if (sales.length === 0) return;
+
+    const allInvoiceIdStrings = new Set<string>();
+    sales.forEach((sale: any) => {
+      (sale.invoiceIds || []).forEach((id: any) => allInvoiceIdStrings.add(id.toString()));
+    });
+    const invoiceObjectIds = Array.from(allInvoiceIdStrings)
+      .filter((id) => /^[a-f\d]{24}$/i.test(id))
+      .map((id) => new ObjectId(id));
+    if (invoiceObjectIds.length === 0) return;
+
+    const shipments = await Shipment.find({ _id: { $in: invoiceObjectIds } })
+      .select('_id afterpaymentOnGoodsCost senderName')
+      .lean();
+
+    const shipmentById = new Map<string, any>(
+      shipments.map((s: any) => [s._id.toString(), s])
+    );
+
+    for (const sale of sales as any[]) {
+      const paymentInfo = sale.paymentInfo;
+      const types = Array.isArray(paymentInfo?.types) ? paymentInfo.types : [];
+      if (!types.includes('cod')) continue;
+
+      let controlTotal = 0;
+      const senderNames = new Set<string>();
+      (sale.invoiceIds || []).forEach((id: any) => {
+        const shipment = shipmentById.get(id.toString());
+        if (!shipment) return;
+        controlTotal += shipment.afterpaymentOnGoodsCost || 0;
+        const senderName = (shipment.senderName || '').trim();
+        if (senderName) senderNames.add(senderName);
+      });
+
+      if (controlTotal <= 0) continue;
+
+      const codSenderName = Array.from(senderNames).join(', ');
+      const updates: Record<string, any> = {};
+      if ((paymentInfo.controlAmount || 0) !== controlTotal) {
+        updates['paymentInfo.controlAmount'] = controlTotal;
+      }
+      if (codSenderName && paymentInfo.codSenderName !== codSenderName) {
+        updates['paymentInfo.codSenderName'] = codSenderName;
+      }
+      if (Object.keys(updates).length > 0) {
+        await Sale.updateOne({ _id: sale._id }, { $set: updates });
+      }
+    }
+  } catch (error) {
+    console.error('[NP-SHIPMENTS] Помилка синхронізації controlAmount у замовленнях:', error);
+  }
+}
+
 // Функція для обробки та збереження відправлень
 async function processShipments(
   allShipments: any[],
@@ -1011,6 +1085,12 @@ async function processShipments(
   // Оновлюємо час останньої синхронізації
   sender.lastSyncAt = new Date();
   await sender.save();
+
+  // Автоматично оновлюємо контроль оплати в замовленнях, прив'язаних до цих накладних
+  await syncLinkedSalesControlPayments([
+    ...savedShipments.map((s: any) => s._id),
+    ...updatedShipments.map((s: any) => s._id),
+  ]);
 
   return NextResponse.json({
     success: true,
@@ -2291,6 +2371,12 @@ export async function POST(request: NextRequest) {
       });
     }
     
+    // Автоматично оновлюємо контроль оплати в замовленнях, прив'язаних до цих накладних
+    await syncLinkedSalesControlPayments([
+      ...savedShipments.map((s: any) => s._id),
+      ...updatedShipments.map((s: any) => s._id),
+    ]);
+
     return NextResponse.json({
       success: true,
       message: `Завантажено ${allShipments.length} відправлень`,

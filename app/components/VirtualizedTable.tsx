@@ -24,7 +24,7 @@ interface VirtualizedTableProps {
   handleNumberClick: (value: string, field: string) => (e: React.MouseEvent) => void;
   columnWidths: Record<string, number>;
   renderCell: (part: any | null, column: { field: string; label: string; minWidth: number }, colIndex: number, index: number) => React.ReactNode;
-  onLoadRange: (startIndex: number, stopIndex: number) => void;
+  onLoadRange: (startIndex: number, stopIndex: number) => void | Promise<void>;
   itemsPerPage?: number;
   getRowStyle?: (item: any, index: number) => React.CSSProperties | undefined;
   onColumnResize?: (column: string, newWidth: number) => void;
@@ -89,6 +89,9 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
       }
     }
     loadedPagesRef.current = loadedPages;
+    loadingPagesRef.current = new Set(
+      [...loadingPagesRef.current].filter((pageNum) => !loadedPages.has(pageNum))
+    );
   }, [items, itemsPerPage]);
 
   // Зберігаємо останню версію onLoadRange в ref
@@ -99,12 +102,15 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
 
   // Функція для завантаження діапазону рядків
   const loadRange = useCallback((startIndex: number, stopIndex: number) => {
+    if (totalCount <= 0) return;
+
     const startPage = Math.floor(startIndex / itemsPerPage);
     const stopPage = Math.floor(stopIndex / itemsPerPage);
+    const lastPage = Math.floor((totalCount - 1) / itemsPerPage);
 
     // Завантажуємо сторінки, які ще не завантажені
     const pagesToLoad: number[] = [];
-    for (let p = Math.max(0, startPage - 1); p <= Math.min(stopPage + 1, Math.floor(totalCount / itemsPerPage)); p++) {
+    for (let p = Math.max(0, startPage - 1); p <= Math.min(stopPage + 1, lastPage); p++) {
       if (!loadedPagesRef.current.has(p) && !loadingPagesRef.current.has(p)) {
         pagesToLoad.push(p);
         loadingPagesRef.current.add(p);
@@ -115,7 +121,15 @@ const VirtualizedTable: React.FC<VirtualizedTableProps> = ({
       // Завантажуємо сторінки з затримкою для зменшення "смикання"
       requestAnimationFrame(() => {
         pagesToLoad.forEach((pageNum) => {
-          onLoadRangeRef.current(pageNum * itemsPerPage, Math.min((pageNum + 1) * itemsPerPage - 1, totalCount - 1));
+          const pageStart = pageNum * itemsPerPage;
+          const pageStop = Math.min((pageNum + 1) * itemsPerPage - 1, totalCount - 1);
+          try {
+            Promise.resolve(onLoadRangeRef.current(pageStart, pageStop)).finally(() => {
+              loadingPagesRef.current.delete(pageNum);
+            });
+          } catch {
+            loadingPagesRef.current.delete(pageNum);
+          }
         });
       });
     }
