@@ -411,6 +411,30 @@ GitHub Actions скрипт (`scripts/generate-xml-feeds.ts`) використо
   (manual route, sync-from-sheets, sheets-webhook); Mongoose timestamps
   покривають решту. Індекс `parts.updatedAt` створюється скриптом.
 
+## 🧩 Shared-values пайплайн (актуальний)
+
+`app/api/lib/xml-feed-values.ts` — два етапи на run:
+
+- **ЕТАП 1 (спільний):** для кожного товару один раз обчислюються значення
+  всіх `sourceFields` усіх конфігів (з OE-мапою) → `xml-values/chunk-XX.json`
+  (40 чанків) + `xml-values/manifest.json` (`fieldsHash`, `oeVersion`,
+  per-chunk `keys`/`coveredAt`/`rev`).
+- **ЕТАП 2 (per config):** конфіг фільтрує рядки та компонує значення у свої
+  XML-теги без повторного читання `parts`/OE → моноліт `xml-feeds/{configId}-*.xml`.
+
+Інкрементальність ЕТАПУ 1 — per-chunk diff: чанк stale, якщо містить новий
+ключ, видалений ключ або товар з `updatedAt > coveredAt`. Stale-чанки
+патчаться (`patchValuesChunk`): фетчаться лише змінені документи, kept
+tuple'и беруться зі старого blob.
+
+**OE-інкрементальний diff:** `oeVersion` = `count|max(updatedAt)` по
+`partreferences`. При зміні версії повний реген НЕ запускається — натомість
+`xml-values/oe-deps.json` (partKey → `{m: matchedKey, c: candidates}` +
+`mapKeys` + `coveredAt`) дозволяє обчислити зачеплені товари:
+змінені refs (`updatedAt > coveredAt`) → їх map-ключі → deps-індекс.
+Зачеплені ключі інжектуються в `chunkChanges.updated` відповідних чанків.
+Відсутність `oe-deps.json` (перша міграція) → одноразовий повний реген.
+
 ## 🎯 Подальші оптимізації
 
 ### 1. Edge Functions для віддачі файлу

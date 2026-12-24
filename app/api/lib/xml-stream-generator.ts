@@ -205,15 +205,22 @@ export async function generateXmlStream(
  */
 export async function getOeDataVersion(db: Db): Promise<string> {
   try {
-    const newest = await db.collection('partreferences')
-      .find({}, { projection: { _id: 1, updatedAt: 1 } })
-      .sort({ _id: -1 })
-      .limit(1)
-      .toArray();
-
-    if (newest.length === 0) return 'empty';
-    const doc = newest[0];
-    return `${doc._id}|${doc.updatedAt || 'no-updated'}`;
+    const col = db.collection('partreferences');
+    // count + max(updatedAt): будь-яка правка будь-якого запису (timestamps: true)
+    // змінює версію. Раніший варіант (newest by _id) ловив лише вставки
+    // та правки останнього документа — старіші правки давали stale OE.
+    const [count, newestUpd] = await Promise.all([
+      col.countDocuments(),
+      col
+        .find({ updatedAt: { $exists: true, $ne: null } })
+        .project({ updatedAt: 1 })
+        .sort({ updatedAt: -1 })
+        .limit(1)
+        .toArray(),
+    ]);
+    if (count === 0) return 'empty';
+    const updatedAt = newestUpd[0]?.updatedAt;
+    return `${count}|${updatedAt ? new Date(updatedAt).toISOString() : 'no-updated'}`;
   } catch (error) {
     console.error('[oe-stream] Error getting OE data version:', error);
     return 'error';
@@ -584,27 +591,42 @@ function resolveMappingValue(
   return value == null ? '' : value;
 }
 
-/** Знаходить OE-запис для товару за manufacturerNumber/partNumber/catalogNumber. */
-export function findOePart(part: any, oePartsMap: Map<string, any> | null): any {
-  if (!oePartsMap || oePartsMap.size === 0) return null;
+/** Кандидатні ключі, за якими товар може матчити OE-запис (як у findOePart). */
+export function oeLookupCandidates(part: any): string[] {
   const manufacturerNumber = part.manufacturerNumber || '';
   const partNumber = part.partNumber || '';
   const catalogNumber = part.catalogNumber || '';
 
-  const numbersToTry = [
-    manufacturerNumber,
-    partNumber,
-    catalogNumber,
-    normalizeNumber(manufacturerNumber),
-    normalizeNumber(partNumber),
-    normalizeNumber(catalogNumber),
-  ].filter(Boolean);
+  return [
+    ...new Set(
+      [
+        manufacturerNumber,
+        partNumber,
+        catalogNumber,
+        normalizeNumber(manufacturerNumber),
+        normalizeNumber(partNumber),
+        normalizeNumber(catalogNumber),
+      ].filter(Boolean)
+    ),
+  ];
+}
 
-  for (const num of numbersToTry) {
+/** Знаходить OE-запис і ключ, за яким відбувся матч. */
+export function findOePartEntry(
+  part: any,
+  oePartsMap: Map<string, any> | null
+): { oePart: any; key: string } | null {
+  if (!oePartsMap || oePartsMap.size === 0) return null;
+  for (const num of oeLookupCandidates(part)) {
     const oePart = oePartsMap.get(num);
-    if (oePart) return oePart;
+    if (oePart) return { oePart, key: num };
   }
   return null;
+}
+
+/** Знаходить OE-запис для товару за manufacturerNumber/partNumber/catalogNumber. */
+export function findOePart(part: any, oePartsMap: Map<string, any> | null): any {
+  return findOePartEntry(part, oePartsMap)?.oePart ?? null;
 }
 
 /**

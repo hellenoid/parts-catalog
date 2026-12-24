@@ -21,15 +21,22 @@ interface CacheResult {
  */
 async function getDataVersion(db: any, collectionName: string): Promise<string> {
   try {
-    const newest = await db.collection(collectionName)
-      .find({}, { projection: { _id: 1, updatedAt: 1 } })
-      .sort({ _id: -1 })
-      .limit(1)
-      .toArray();
+    const col = db.collection(collectionName);
+    // count + max(updatedAt) — має збігатися з getOeDataVersion у
+    // xml-stream-generator.ts, бо oePartsCache шукається за цим ключем.
+    const [count, newestUpd] = await Promise.all([
+      col.countDocuments(),
+      col
+        .find({ updatedAt: { $exists: true, $ne: null } })
+        .project({ updatedAt: 1 })
+        .sort({ updatedAt: -1 })
+        .limit(1)
+        .toArray(),
+    ]);
 
-    if (newest.length === 0) return 'empty';
-    const doc = newest[0];
-    return `${doc._id}|${doc.updatedAt || 'no-updated'}`;
+    if (count === 0) return 'empty';
+    const updatedAt = newestUpd[0]?.updatedAt;
+    return `${count}|${updatedAt ? new Date(updatedAt).toISOString() : 'no-updated'}`;
   } catch (error) {
     console.error(`[oe-cache] Error getting data version for ${collectionName}:`, error);
     return 'error';

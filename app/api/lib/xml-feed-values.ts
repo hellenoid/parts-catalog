@@ -24,10 +24,11 @@ import {
   buildPartsProjection,
   collectSourceFields,
   escapeXml,
-  findOePart,
+  findOePartEntry,
   getOeDataVersion,
   loadOePartsMapStreaming,
   needsOeData,
+  oeLookupCandidates,
   resolveSourceFieldValues,
   xmlElement,
 } from './xml-stream-generator';
@@ -73,10 +74,27 @@ interface ValuesManifest {
   version: number;
   fieldsHash: string;
   oeVersion: string;
+  /** Час останнього OE-aware покриття (для інкрементального OE-diff). */
+  oeCoveredAt?: string;
   watermark: string;
   revision: number;
   fields: string[];
   chunks: Record<string, ValuesChunkEntry>;
+}
+
+/** Залежність товару від OE-мапи: matched key (або null) + усі кандидати. */
+interface OeDep {
+  m: string | null;
+  c: string[];
+}
+
+/** Snapshot OE-залежностей для інкрементального diff при зміні references. */
+interface OeDepsBlob {
+  coveredAt: string;
+  refCount: number;
+  /** Усі ключі oePartsMap на момент coveredAt — для детекції видалених ключів. */
+  mapKeys: string[];
+  deps: Record<string, OeDep>;
 }
 
 /** Запис товару в values-чанку: [key, createdAtMs, price, availFree, mfrNumber, values[]] */
@@ -122,6 +140,8 @@ export interface ValuesRunContext {
   chunkChanges?: Map<string, ChunkKeyChanges>;
   /** Чанки без baseline (немає coveredAt) — тільки повний рендер. */
   fullChunks?: Set<string>;
+  /** Залежності OE, що збираються під час рендеру чанків цього run. */
+  oeDeps?: Map<string, OeDep>;
 }
 
 export interface ValuesGenerateResult extends ChunkedGenerateResult {
@@ -144,6 +164,18 @@ function valuesManifestPath(): string {
 
 function configManifestPath(basePath: string): string {
   return `${basePath}/values-manifest.json`;
+}
+
+function oeDepsPath(): string {
+  return `${VALUES_DIR}/oe-deps.json`;
+}
+
+/** Ключі, які ref запис додає в oePartsMap (дзеркалить loadOePartsMapStreaming). */
+function oeMapKeysForRef(ref: any): string[] {
+  const partNumber = ref?.partNumber;
+  if (!partNumber) return [];
+  const normalized = partNumber.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  return [...new Set([normalized, partNumber, partNumber.toLowerCase()].filter(Boolean))];
 }
 
 function allChunkIds(): string[] {
@@ -302,12 +334,17 @@ async function fetchPartsDocs(
   return docs;
 }
 
+function oeDepForPart(part: any, oePartsMap: Map<string, any> | null): OeDep {
+  const entry = findOePartEntry(part, oePartsMap);
+  return { m: entry?.key ?? null, c: oeLookupCandidates(part) };
+}
+
 function tupleForPart(
   part: any,
   fields: string[],
   oePartsMap: Map<string, any> | null
 ): ValuesItemTuple {
-  const oePart = findOePart(part, oePartsMap);
+  const oePart = findOePartEntry(part, oePartsMap)?.oePart ?? null;
   const values = resolveSourceFieldValues(part, oePart, fields);
   const valueArray = fields.map((f) => values[f]);
   const createdMs = part.createdAt ? new Date(part.createdAt).getTime() : 0;
@@ -327,19 +364,22 @@ async function renderValuesChunk(
   projection: Document,
   fields: string[],
   oePartsMap: Map<string, any> | null
-): Promise<{ doc: ValuesChunkDoc; keys: string[] }> {
+): Promise<{ doc: ValuesChunkDoc; keys: string[]; deps: Record<string, OeDep> }> {
   const docs = await fetchPartsDocs(db, memberKeys, projection);
   docs.sort(compareByCreatedAtDesc);
 
   const items: ValuesItemTuple[] = [];
   const keys: string[] = [];
+  const deps: Record<string, OeDep> = {};
 
   for (const part of docs) {
+    const key = keyOf(part);
     items.push(tupleForPart(part, fields, oePartsMap));
-    keys.push(keyOf(part));
+    keys.push(key);
+    if (oePartsMap) deps[key] = oeDepForPart(part, oePartsMap);
   }
 
-  return { doc: { items }, keys };
+  return { doc: { items }, keys, deps };
 }
 
 interface ChunkKeyChanges {
@@ -361,14 +401,14 @@ async function patchValuesChunk(
   projection: Document,
   fields: string[],
   oePartsMap: Map<string, any> | null
-): Promise<{ doc: ValuesChunkDoc; keys: string[] } | null> {
+): Promise<{ doc: ValuesChunkDoc; keys: string[]; deps: Record<string, OeDep> } | null> {
   const prevDoc = await loadJsonBlob<ValuesChunkDoc>(valuesChunkPath(chunkId));
   if (!prevDoc || !Array.isArray(prevDoc.items)) return null;
 
   const changed = new Set([...changes.added, ...changes.updated, ...changes.removed]);
   const kept = prevDoc.items.filter((tuple) => !changed.has(tuple[0]));
 
-  const fetchKeys = [...changes.added, ...changes.updated];
+  const fetchKeys = [...new Set([...changes.added, ...changes.updated])];
   const docs = fetchKeys.length
     ? await fetchPartsDocs(db, fetchKeys, projection)
     : [];
@@ -378,7 +418,63 @@ async function patchValuesChunk(
     ...kept,
     ...docs.map((part) => tupleForPart(part, fields, oePartsMap)),
   ];
-  return { doc: { items }, keys: items.map((tuple) => tuple[0]) };
+  const deps: Record<string, OeDep> = {};
+  if (oePartsMap) {
+    for (const part of docs) deps[keyOf(part)] = oeDepForPart(part, oePartsMap);
+  }
+  return { doc: { items }, keys: items.map((tuple) => tuple[0]), deps };
+}
+
+/**
+ * Визначає partKeys, чиї OE-значення можуть зміститись після оновлення
+ * partreferences: матчений ref змінив дані, ключ зник з мапи, або з'явився
+ * новий кандидат-ключ. Повертає null, якщо oe-deps індекс відсутній —
+ * тоді потрібен повний реген для його побудови.
+ */
+async function computeOeAffectedKeys(
+  db: Db,
+  oePartsMap: Map<string, any>
+): Promise<Set<string> | null> {
+  const depsBlob = await loadJsonBlob<OeDepsBlob>(oeDepsPath());
+  if (!depsBlob || !depsBlob.deps || !depsBlob.coveredAt) return null;
+
+  const coveredMs = Date.parse(depsBlob.coveredAt) || 0;
+  const changedRefs = await db
+    .collection('partreferences')
+    .find({ updatedAt: { $gt: new Date(coveredMs) } })
+    .project({ partNumber: 1 })
+    .toArray();
+
+  const changedKeys = new Set<string>();
+  for (const ref of changedRefs) {
+    for (const key of oeMapKeysForRef(ref)) changedKeys.add(key);
+  }
+
+  // Ключі, що зникли з мапи: ref видалено або partNumber змінився —
+  // частина товарів втратить або змінить свій oePart.
+  const currentKeys = new Set(oePartsMap.keys());
+  const vanishedKeys = depsBlob.mapKeys.filter((k) => !currentKeys.has(k));
+  const suspectKeys = new Set([...changedKeys, ...vanishedKeys]);
+
+  const affected = new Set<string>();
+  for (const [partKey, dep] of Object.entries(depsBlob.deps)) {
+    if (!dep) continue;
+    // Матчений ref змінив дані або зник
+    if (dep.m && suspectKeys.has(dep.m)) {
+      affected.add(partKey);
+      continue;
+    }
+    // Можливий новий/пріоритетніший матч: кандидат збігається з ключем
+    // зміненого ref (номери в refs майже не змінюються, але страховка).
+    if (dep.c?.some((k) => changedKeys.has(k))) {
+      affected.add(partKey);
+    }
+  }
+
+  console.log(
+    `[values] OE deps: ${changedRefs.length} refs changed, ${changedKeys.size} keys, ${vanishedKeys.length} vanished → ${affected.size} parts`
+  );
+  return affected;
 }
 
 /**
@@ -404,11 +500,14 @@ export async function ensureValuesChunks(
     !ctx.catalogManifest ||
     ctx.catalogManifest.fieldsHash !== fieldsHash;
 
+  // OE-зміна більше не означає повний реген: за наявності oe-deps індексу
+  // патчимо лише чанки товарів, чиї OE-залежності реально зачеплені.
+  let oeChanged = false;
   if (ctx.catalogManifest && !fullRegen && usesOe) {
     const oeVersion = await getOeDataVersion(db);
     if (ctx.catalogManifest.oeVersion !== oeVersion) {
-      console.log('[values] OE data changed, full values regen');
-      fullRegen = true;
+      console.log('[values] OE data changed — incremental diff');
+      oeChanged = true;
     }
   }
 
@@ -497,6 +596,34 @@ export async function ensureValuesChunks(
       }
     }
 
+    // Інкрементальний OE-diff: references змінились — знаходимо товари,
+    // чиї OE-залежності зачеплені, і інжектуємо їх у per-key зміни.
+    if (oeChanged) {
+      const oePartsMapForDiff = await getOeMap(ctx, db);
+      const affected = await computeOeAffectedKeys(db, oePartsMapForDiff);
+      if (affected === null) {
+        // oe-deps індекс відсутній — одноразовий повний реген для його побудови.
+        // fullChunks по всіх id → canPatch=false → повний рендер кожного чанка.
+        console.log('[values] OE deps index missing, full values regen');
+        for (const id of allChunkIds()) {
+          fullChunks.add(id);
+          stale.add(id);
+        }
+      } else {
+        let oeChunkHits = 0;
+        for (const key of affected) {
+          const id = chunkIdFor(key);
+          if (fullChunks.has(id)) continue; // чанк і так рендериться повністю
+          changesFor(id).updated.push(key);
+          if (!stale.has(id)) {
+            stale.add(id);
+            oeChunkHits++;
+          }
+        }
+        console.log(`[values] OE diff: ${affected.size} affected parts → ${oeChunkHits} extra chunks`);
+      }
+    }
+
     staleChunkIds = Array.from(stale).sort();
     const patchable = staleChunkIds.filter((id) => !fullChunks.has(id)).length;
     console.log(
@@ -531,7 +658,10 @@ export async function ensureValuesChunks(
   newManifest.fieldsHash = fieldsHash;
   newManifest.fields = ctx.unionSourceFields;
   newManifest.watermark = ctx.scanStartedAt.toISOString();
-  if (usesOe) newManifest.oeVersion = await getOeDataVersion(db);
+  if (usesOe) {
+    newManifest.oeVersion = await getOeDataVersion(db);
+    newManifest.oeCoveredAt = ctx.scanStartedAt.toISOString();
+  }
 
   if (staleChunkIds.length === 0 && ctx.catalogManifest) {
     // Зберігаємо оновлений watermark, щоб наступний diff не сканував старе вікно
@@ -547,9 +677,16 @@ export async function ensureValuesChunks(
   projection.itemNumber = 1;
   projection.catalogNumber = 1;
 
-  const oePartsMap = staleChunkIds.length > 0 && usesOe
-    ? await getOeMap(ctx, db)
-    : null;
+  // oePartsMap потрібна і для deps-блоба (навіть коли staleChunkIds=0
+  // після OE-diff без зачеплених товарів) — кешується в ctx.oeLoadPromise.
+  const oePartsMap = usesOe ? await getOeMap(ctx, db) : null;
+
+  // Ініціалізуємо робочу мапу OE-залежностей: при повному регені — з нуля,
+  // інакше — з попереднього снапшота (kept tuple'и зберігають свої deps).
+  if (usesOe) {
+    const prevDepsBlob = fullRegen ? null : await loadJsonBlob<OeDepsBlob>(oeDepsPath());
+    ctx.oeDeps = new Map(Object.entries(prevDepsBlob?.deps ?? {}));
+  }
 
   const coveredAt = ctx.scanStartedAt.toISOString();
   let patchedCount = 0;
@@ -565,7 +702,7 @@ export async function ensureValuesChunks(
       !ctx.fullChunks?.has(chunkId) &&
       Boolean(ctx.catalogManifest?.chunks[chunkId]?.coveredAt);
 
-    let result: { doc: ValuesChunkDoc; keys: string[] } | null = null;
+    let result: { doc: ValuesChunkDoc; keys: string[]; deps: Record<string, OeDep> } | null = null;
     if (canPatch && changes) {
       result = await patchValuesChunk(
         db, chunkId, changes, projection, ctx.unionSourceFields, oePartsMap
@@ -579,10 +716,22 @@ export async function ensureValuesChunks(
       );
     }
     const { doc, keys } = result;
+    const prev = ctx.catalogManifest?.chunks[chunkId];
+
+    // Мерджимо OE-залежності: видаляємо deps зниклих ключів, додаємо нові.
+    // У patched-чанках result.deps покриває лише фетчнуті доки — deps kept
+    // tuple'ів уже є в ctx.oeDeps зі снапшота.
+    if (usesOe && ctx.oeDeps) {
+      const newKeySet = new Set(keys);
+      for (const oldKey of prev?.keys ?? []) {
+        if (!newKeySet.has(oldKey)) ctx.oeDeps.delete(oldKey);
+      }
+      for (const [depKey, dep] of Object.entries(result.deps)) {
+        ctx.oeDeps.set(depKey, dep);
+      }
+    }
 
     await putBlob(valuesChunkPath(chunkId), JSON.stringify(doc));
-
-    const prev = ctx.catalogManifest?.chunks[chunkId];
     const chunkJson = JSON.stringify(doc);
     newManifest.chunks[chunkId] = {
       bytes: Buffer.byteLength(chunkJson),
@@ -606,6 +755,20 @@ export async function ensureValuesChunks(
     if (!newManifest.chunks[chunkId]) {
       await deleteBlobQuiet(valuesChunkPath(chunkId));
     }
+  }
+
+  // Зберігаємо OE-deps індекс для наступного інкрементального diff.
+  // Пишеться лише коли values-дані реально рендерились (staleChunkIds>0).
+  if (usesOe && oePartsMap && ctx.oeDeps && staleChunkIds.length > 0) {
+    const depsBlob: OeDepsBlob = {
+      coveredAt,
+      refCount: await db.collection('partreferences').countDocuments().catch(() => 0),
+      mapKeys: [...oePartsMap.keys()],
+      deps: Object.fromEntries(ctx.oeDeps),
+    };
+    await saveJsonBlob(oeDepsPath(), depsBlob).catch((e) =>
+      console.warn('[values] Failed to persist oe-deps:', e)
+    );
   }
 
   newManifest.revision = (ctx.catalogManifest?.revision ?? 0) + 1;
