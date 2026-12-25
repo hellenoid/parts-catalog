@@ -1,39 +1,40 @@
 import Sale from '@/app/api/models/Sale';
 import SystemConfig from '@/app/api/models/SystemConfig';
 
-function parsePrtNumber(itemNumber: string | undefined | null): number | null {
-  if (!itemNumber) {
-    return null;
-  }
-  const match = itemNumber.match(/^PRT-(\d+)$/i);
-  if (!match) {
-    return null;
-  }
-  return parseInt(match[1], 10);
-}
+const PRT_REGEX = '^PRT-\\d+$';
 
 export async function getMaxPrtNumberFromAllSales(): Promise<number> {
-  const sales = await Sale.find({
-    $or: [
-      { 'saleItems.itemNumber': { $regex: /^PRT-\d+$/i } },
-      { 'manualItems.itemNumber': { $regex: /^PRT-\d+$/i } },
-    ],
-  })
-    .select('saleItems.itemNumber manualItems.itemNumber')
-    .lean();
+  // Агрегація в MongoDB: рахуємо maximum прямо в базі, не вивантажуючи документи в Node.js
+  const result = await Sale.aggregate([
+    {
+      $match: {
+        $or: [
+          { 'saleItems.itemNumber': { $regex: PRT_REGEX, $options: 'i' } },
+          { 'manualItems.itemNumber': { $regex: PRT_REGEX, $options: 'i' } },
+        ],
+      },
+    },
+    {
+      $project: {
+        itemNumbers: {
+          $concatArrays: [
+            { $ifNull: ['$saleItems.itemNumber', []] },
+            { $ifNull: ['$manualItems.itemNumber', []] },
+          ],
+        },
+      },
+    },
+    { $unwind: '$itemNumbers' },
+    { $match: { itemNumbers: { $regex: PRT_REGEX, $options: 'i' } } },
+    {
+      $project: {
+        num: { $toInt: { $arrayElemAt: [{ $split: ['$itemNumbers', '-'] }, 1] } },
+      },
+    },
+    { $group: { _id: null, max: { $max: '$num' } } },
+  ]);
 
-  let max = 0;
-  for (const sale of sales) {
-    const items = [...(sale.saleItems || []), ...(sale.manualItems || [])];
-    for (const item of items) {
-      const num = parsePrtNumber(item.itemNumber);
-      if (num !== null) {
-        max = Math.max(max, num);
-      }
-    }
-  }
-
-  return max;
+  return result[0]?.max ?? 0;
 }
 
 export async function getGlobalMaxPrtNumber(): Promise<number> {

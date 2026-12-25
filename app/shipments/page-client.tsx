@@ -3884,7 +3884,7 @@ export default function ShipmentsPage() {
         };
       }
       return {
-        label: daysUntil !== null ? `Платне зберігання через ${daysUntil} дн.` : 'Платне зберігання',
+        label: daysUntil !== null ? `Платне через ${daysUntil} дн.` : 'Платне зберігання',
         color: 'warning',
       };
     }

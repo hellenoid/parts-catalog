@@ -606,7 +606,7 @@ function EditableNumber({ value, onChange, sx, disabled = false, min = 1, max = 
 }
 
 // Компонент для редагування ціни
-const EditablePrice = React.memo(function EditablePrice({ value, onChange, sx, showPercent = false, roundToInteger = false, disabled = false, itemForTooltip = null, usdRate = null, originalUsdRate = null, priceType = 'total', selectedInvoiceData = null, saleItems = null, highlightError = false }: {
+const EditablePrice = React.memo(function EditablePrice({ value, onChange, sx, showPercent = false, roundToInteger = false, disabled = false, itemForTooltip = null, usdRate = null, originalUsdRate = null, priceType = 'total', selectedInvoiceData = null, saleItems = null, highlightError = false, highlightWarning = false }: {
   value: number;
   onChange: (value: number) => void;
   sx?: any;
@@ -620,6 +620,7 @@ const EditablePrice = React.memo(function EditablePrice({ value, onChange, sx, s
   selectedInvoiceData?: any[] | null;
   saleItems?: any[] | null;
   highlightError?: boolean;
+  highlightWarning?: boolean;
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(value.toString());
@@ -897,7 +898,7 @@ const EditablePrice = React.memo(function EditablePrice({ value, onChange, sx, s
           component="span"
           sx={{
             p: isMobile ? 1.5 : 1,
-            color: highlightError && value !== 0 ? 'error.main' : value === 0 ? 'text.disabled' : 'text.primary',
+            color: highlightWarning && value !== 0 ? 'warning.main' : highlightError && value !== 0 ? 'error.main' : value === 0 ? 'text.disabled' : 'text.primary',
             fontSize: isMobile ? '1rem' : '0.875rem'
           }}
         >
@@ -1416,6 +1417,7 @@ export default function SalesPage() {
   const [hasChanges, setHasChanges] = useState(false); // Відстеження змін для показу кнопки "Зберегти"
   const [hasInitialLoad, setHasInitialLoad] = useState(false); // Відстеження початкового завантаження
   const [isUsdRateManual, setIsUsdRateManual] = useState(false); // Чи курс USD встановлено вручну
+  const [usdRateNeedsReview, setUsdRateNeedsReview] = useState(false); // Чи потрібно підтвердити ручний курс після зміни дати замовлення
   const [isDeclaredValueManual, setIsDeclaredValueManual] = useState(false); // Чи declaredValue встановлено вручну
 
   useEffect(() => {
@@ -1690,6 +1692,7 @@ export default function SalesPage() {
       if (isMountedRef.current) {
         setUsdRate(rate); // Встановлюємо rate (може бути null або число)
         setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
+        setUsdRateNeedsReview(false);
       }
       // Не показуємо попередження - курс не є обов'язковим для створення замовлення
     } catch (error) {
@@ -1697,6 +1700,7 @@ export default function SalesPage() {
       if (isMountedRef.current) {
         setUsdRate(null);
         setIsUsdRateManual(false);
+        setUsdRateNeedsReview(false);
       }
       // Не показуємо помилку - користувач зможе встановити курс пізніше
     }
@@ -3043,6 +3047,7 @@ export default function SalesPage() {
             const roundedRate = Math.round(calculatedRate * 100) / 100;
             setUsdRate(roundedRate);
             setIsUsdRateManual(false);
+            setUsdRateNeedsReview(false);
           }
         }
         
@@ -3450,6 +3455,7 @@ export default function SalesPage() {
       setUsdRate(null);
       setIsDeclaredValueManual(false);
       setIsUsdRateManual(false);
+      setUsdRateNeedsReview(false);
       setWebsiteSalesSplit(false);
       setWebsiteOrderNumber('');
       setOriginalSaleData(null); // Скидаємо оригінальні дані попереднього замовлення
@@ -4279,6 +4285,7 @@ export default function SalesPage() {
       setIsOrderJustLoaded(false); // Для нового замовлення не встановлюємо прапорець
       setOriginalUsdRate(null);
       setIsUsdRateManual(false);
+      setUsdRateNeedsReview(false);
       setUsdRate(null);
       resetCourseByDateNextRef.current = true; // Для нової угоди перший клік "Скинути курс" завантажує курс на дату
 
@@ -4327,6 +4334,7 @@ export default function SalesPage() {
     setDeclaredValue(null);
     setOriginalDeclaredValue(null);
     setIsUsdRateManual(false);
+    setUsdRateNeedsReview(false);
     setIsLoadingOrder(false); // Скидаємо прапорець завантаження при закритті
     setIsFullOrderLoad(false); // Скидаємо прапорець повного завантаження при закритті
     setIsOrderJustLoaded(false); // Скидаємо прапорець завантаження при закритті
@@ -8383,6 +8391,7 @@ export default function SalesPage() {
                                 if (isMountedRef.current) {
                                   setUsdRate(rate);
                                   setIsUsdRateManual(false); // Скидаємо прапорець ручного встановлення
+                                  setUsdRateNeedsReview(false); // Скидаємо попередження про ручний курс
                                   resetCourseByDateNextRef.current = false; // Скидаємо референс
                                   // Показуємо «Зберегти» одразу після зміни
                                   markOrderDirty();
@@ -8408,14 +8417,28 @@ export default function SalesPage() {
                       </Box>
                       {/* Завжди показуємо поле для введення курсу - можна редагувати для всіх замовлень */}
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        {usdRateNeedsReview && (
+                          <Tooltip title="Підтвердити, що курс перевірено для нової дати" arrow>
+                            <IconButton
+                              size="small"
+                              color="warning"
+                              onClick={() => setUsdRateNeedsReview(false)}
+                              sx={{ p: 0.25 }}
+                            >
+                              <CheckCircleIcon sx={{ fontSize: '1rem' }} />
+                            </IconButton>
+                          </Tooltip>
+                        )}
                         <EditablePrice
                           value={usdRate || 0} // Якщо null, показуємо 0
                           disabled={false} // Завжди дозволено редагувати курс
+                          highlightWarning={usdRateNeedsReview}
                           onChange={(newValue) => {
                             // Округлюємо до 2 знаків після коми (соті)
                             const roundedValue = Math.round(newValue * 100) / 100;
                             setUsdRate(roundedValue);
                             setIsUsdRateManual(true);
+                            setUsdRateNeedsReview(false);
                             setIsOrderJustLoaded(false); // Скидаємо прапорець завантаження при ручній зміні курсу
                             markOrderDirty();
 
@@ -8632,7 +8655,37 @@ export default function SalesPage() {
                                       }, 0);
                                       const totalSum = sum1 + sum2 + totalExtra;
 
-                                      if (usdRate && usdRate > 0) {
+                                      // Якщо сума угоди внесена вручну і накладної немає —
+                                      // вважаємо її «істинною» (як значення з накладної) і не скидаємо.
+                                      // Працюємо за тим самим принципом, що й з накладною:
+                                      // для Нової Пошти Екстра = 0, курс = сума ÷ (price1 + price2 + priceExtraPlus)
+                                      if (isDeclaredValueManual && declaredValue !== null && declaredValue > 0) {
+                                        if (deliveryMethod === 'nova-poshta') {
+                                          // Екстра = 0 для всіх товарів
+                                          setSaleItems(prev => prev.map(item => ({
+                                            ...item,
+                                            priceExtra: 0
+                                          })));
+
+                                          // Розраховуємо загальну суму товарів БЕЗ Екстра
+                                          const totalAmountWithoutExtra = saleItems.reduce((sum, item) => {
+                                            const price1 = item.price1 ?? item.price ?? 0;
+                                            const price2 = item.price2 ?? 0;
+                                            const priceExtraPlus = item.priceExtraPlus ?? 0;
+                                            const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
+                                            return sum + ((price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity));
+                                          }, 0);
+
+                                          // Курс $ = "Сума угоди (грн)" ÷ (price1 + price2 + priceExtraPlus)
+                                          if (totalAmountWithoutExtra > 0) {
+                                            const newRate = Math.round((declaredValue / totalAmountWithoutExtra) * 100) / 100;
+                                            setUsdRate(newRate);
+                                            setIsUsdRateManual(true);
+                                            setUsdRateNeedsReview(false);
+                                          }
+                                        }
+                                        // Для інших способів доставки сума вже залишається «істинною»
+                                      } else if (usdRate && usdRate > 0) {
                                         const calculatedValue = Math.round(totalSum * usdRate);
                                         setDeclaredValue(calculatedValue);
                                         setIsDeclaredValueManual(false);
@@ -9135,11 +9188,15 @@ export default function SalesPage() {
                         markOrderDirty();
                       }
 
-                      if (newDate) {
+                      // Ручний курс не перезаписується при зміні дати — лише показуємо попередження
+                      if (newDate && isUsdRateManual) {
+                        setUsdRateNeedsReview(true);
+                      } else if (newDate) {
                         const rate = await fetchUsdRateByDate(newDate, true);
                         if (isMountedRef.current) {
                           setUsdRate(rate);
                           setIsUsdRateManual(false);
+                          setUsdRateNeedsReview(false);
                           if (rate) {
                             showNotification(`Курс валют оновлено: ${rate}`, 'info');
                           } else {
@@ -10255,17 +10312,60 @@ export default function SalesPage() {
                   <CardContent sx={{ p: 2 }}>
                     <Grid container spacing={2}>
                       <Grid item xs={6}>
-                        <Typography variant="caption" color="text.secondary">
-                          Курс $
-                        </Typography>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 0.5 }}>
+                          <Typography variant="caption" color="text.secondary">
+                            Курс $
+                          </Typography>
+                          {formData.saleDate && (
+                            <IconButton
+                              size="small"
+                              onClick={async () => {
+                                if (formData.saleDate) {
+                                  const rate = await fetchUsdRateByDate(formData.saleDate, false);
+                                  if (isMountedRef.current) {
+                                    setUsdRate(rate);
+                                    setIsUsdRateManual(false);
+                                    setUsdRateNeedsReview(false);
+                                    markOrderDirty();
+                                  }
+                                  if (declaredValue && declaredValue > 0 && rate && rate > 0) {
+                                    setSaleItems(prevItems => {
+                                      const recalculated = recalculateExtra(prevItems, rate, declaredValue);
+                                      return recalculated;
+                                    });
+                                  }
+                                  showNotification(`Курс скинуто до ${rate || 'значення за замовчуванням'}`, 'info');
+                                }
+                              }}
+                              sx={{ p: 0.25, '&:hover': { bgcolor: 'action.hover' } }}
+                              title="Скинути курс до значення з бази даних"
+                            >
+                              <UndoIcon sx={{ fontSize: '0.875rem' }} />
+                            </IconButton>
+                          )}
+                        </Box>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                          {usdRateNeedsReview && (
+                            <Tooltip title="Підтвердити, що курс перевірено для нової дати" arrow>
+                              <IconButton
+                                size="small"
+                                color="warning"
+                                onClick={() => setUsdRateNeedsReview(false)}
+                                sx={{ p: 0.25 }}
+                              >
+                                <CheckCircleIcon sx={{ fontSize: '1rem' }} />
+                              </IconButton>
+                            </Tooltip>
+                          )}
                           <EditablePrice
                             value={usdRate || 0}
                             disabled={false}
+                            highlightWarning={usdRateNeedsReview}
                             onChange={(newValue) => {
                               const roundedValue = Math.round(newValue * 100) / 100;
                               setUsdRate(roundedValue);
                               setIsUsdRateManual(true);
+                              setUsdRateNeedsReview(false);
                               setIsOrderJustLoaded(false);
                               markOrderDirty();
                               setSaleItems(prevItems => {
@@ -10405,9 +10505,24 @@ export default function SalesPage() {
                       type="date"
                       value={formData.saleDate}
                       inputRef={saleDateMobileInputRef}
-                      onChange={(e) => {
-                        setFormData({ ...formData, saleDate: e.target.value });
-                        markOrderDirty();
+                      onChange={async (e) => {
+                        const newDate = e.target.value;
+                        if (newDate !== formData.saleDate) {
+                          setFormData({ ...formData, saleDate: newDate });
+                          markOrderDirty();
+                        }
+
+                        // Ручний курс не перезаписується при зміні дати — лише показуємо попередження
+                        if (newDate && isUsdRateManual) {
+                          setUsdRateNeedsReview(true);
+                        } else if (newDate) {
+                          const rate = await fetchUsdRateByDate(newDate, true);
+                          if (isMountedRef.current) {
+                            setUsdRate(rate);
+                            setIsUsdRateManual(false);
+                            setUsdRateNeedsReview(false);
+                          }
+                        }
                       }}
                       size="small"
                       sx={{ mb: 2 }}
@@ -11019,6 +11134,7 @@ export default function SalesPage() {
                           const roundedRate = Math.round(calculatedRate * 100) / 100;
                           setUsdRate(roundedRate);
                           setIsUsdRateManual(false);
+                          setUsdRateNeedsReview(false);
                         }
                       }
                     } else {
@@ -12839,6 +12955,7 @@ function AddItemToSaleDialog({
   const [manualItems, setManualItems] = useState<Array<{
     itemNumber: string;
     name: string;
+    donorNumber: string;
     quantity: number;
     price: number;
     priceDisplay: string;
@@ -12850,6 +12967,7 @@ function AddItemToSaleDialog({
   const [serverMaxPrtNumber, setServerMaxPrtNumber] = useState<number>(0);
   const [prtCounterReady, setPrtCounterReady] = useState(false);
   const nextPrtNumberRef = useRef(0);
+  const serverMaxPrtRef = useRef<number | null>(null); // Кеш максимального PRT на час життя діалогу
 
   const getMaxPrtNumber = useCallback((items: typeof existingItems = existingItems) => {
     let max = 0;
@@ -12873,6 +12991,10 @@ function AddItemToSaleDialog({
   }, [getMaxPrtNumber]);
 
   const fetchServerMaxPrtNumber = useCallback(async () => {
+    // Повертаємо закешоване значення — не дублюємо запит при кожному відкритті вкладки
+    if (serverMaxPrtRef.current !== null) {
+      return serverMaxPrtRef.current;
+    }
     try {
       const response = await fetch('/api/sales?maxPrtNumber=true', {
         credentials: 'include'
@@ -12881,6 +13003,7 @@ function AddItemToSaleDialog({
       if (response.ok) {
         const data = await response.json();
         const max = data.maxPrtNumber || 0;
+        serverMaxPrtRef.current = max;
         setServerMaxPrtNumber(max);
         syncPrtCounter(max);
         return max;
@@ -12914,6 +13037,7 @@ function AddItemToSaleDialog({
     setManualItems([{
       itemNumber: autoNumber,
       name: '',
+      donorNumber: '',
       quantity: 1,
       price: 0,
       priceDisplay: ''
@@ -12921,6 +13045,7 @@ function AddItemToSaleDialog({
     setNameSearchQueries({});
     setPartNames([]);
     setFocusedFields({});
+    setDonorHints({});
   }, [generateAutoItemNumber]);
 
   // Завантажуємо максимальний номер PRT з сервера при відкритті діалогу
@@ -12954,6 +13079,7 @@ function AddItemToSaleDialog({
     setManualItems([{
       itemNumber: generateAutoItemNumber(),
       name: '',
+      donorNumber: '',
       quantity: 1,
       price: 0,
       priceDisplay: ''
@@ -13243,32 +13369,106 @@ function AddItemToSaleDialog({
     }
   };
 
-  const handleAddManual = () => {
+  // Кеш інформації про донорів за номером (щоб не дублювати запити)
+  const donorInfoCacheRef = useRef<Map<string, { brand?: string; modelName?: string; year?: any } | null>>(new Map());
+
+  const fetchDonorInfo = useCallback(async (donorNumber: string) => {
+    const key = donorNumber.trim();
+    if (!key) return null;
+    if (donorInfoCacheRef.current.has(key)) {
+      return donorInfoCacheRef.current.get(key) ?? null;
+    }
+    try {
+      const response = await fetch(`/api/donors?donorNumber=${encodeURIComponent(key)}`, {
+        credentials: 'include'
+      });
+      if (response.ok) {
+        const data = await response.json();
+        const info = data?.data
+          ? { brand: data.data.brand, modelName: data.data.modelName, year: data.data.year }
+          : null;
+        donorInfoCacheRef.current.set(key, info);
+        return info;
+      }
+    } catch (error) {
+      console.error('Помилка завантаження інформації про донора:', error);
+    }
+    donorInfoCacheRef.current.set(key, null);
+    return null;
+  }, []);
+
+  const [donorHints, setDonorHints] = useState<{[key: number]: string}>({});
+
+  // Підказка з інформацією про авто донора після вводу номера
+  useEffect(() => {
+    if (tabValue !== 1) {
+      return;
+    }
+    const timeoutId = setTimeout(async () => {
+      const hints: {[key: number]: string} = {};
+      await Promise.all(manualItems.map(async (item, index) => {
+        const num = (item.donorNumber || '').trim();
+        if (!num) return;
+        const info = await fetchDonorInfo(num);
+        hints[index] = info
+          ? [info.brand, info.modelName, info.year].filter(Boolean).join(' ')
+          : 'Донор не знайдено';
+      }));
+      // Оновлюємо стан лише якщо підказки реально змінилися
+      setDonorHints(prev => {
+        const prevKeys = Object.keys(prev);
+        const nextKeys = Object.keys(hints);
+        if (prevKeys.length === nextKeys.length && nextKeys.every(k => prev[Number(k)] === hints[Number(k)])) {
+          return prev;
+        }
+        return hints;
+      });
+    }, 400);
+    return () => clearTimeout(timeoutId);
+  }, [manualItems, fetchDonorInfo, tabValue]);
+
+  const handleAddManual = async () => {
     const validItems = manualItems.filter(item => item.name);
-    
+
     if (validItems.length === 0) {
       return;
     }
-    
-    const itemsWithNumbers = validItems.map((item) => {
+
+    const itemsWithNumbers = await Promise.all(validItems.map(async (item) => {
       let itemNumber = item.itemNumber;
-      
+
       if (!itemNumber || itemNumber.trim() === '') {
         itemNumber = generateAutoItemNumber();
       }
-      
-      const lastItemBrandModel = existingItems.length > 0 
+
+      const donorNumber = (item.donorNumber || '').trim();
+      let name = normalizeFirstLetter(item.name);
+      let brandModel = '';
+
+      if (donorNumber) {
+        // Додаємо номер донора в кінець назви у форматі (vin-номер), як для товарів з каталогу
+        if (!name.includes(`(${donorNumber})`) && !name.includes(`(vin-${donorNumber})`)) {
+          name = `${name} (vin-${donorNumber})`;
+        }
+        // Заповнюємо «Авто» за даними донора
+        const donorInfo = await fetchDonorInfo(donorNumber);
+        if (donorInfo) {
+          brandModel = `${donorInfo.brand || ''} ${donorInfo.modelName || ''}`.trim();
+        }
+      }
+
+      const lastItemBrandModel = existingItems.length > 0
         ? (existingItems[existingItems.length - 1] as any).brandModel || ''
         : '';
-      
+
       return {
         itemNumber,
-        name: normalizeFirstLetter(item.name),
-        brandModel: lastItemBrandModel,
+        name,
+        brandModel: brandModel || lastItemBrandModel,
         quantity: item.quantity,
         price: item.price
       };
-    });
+    }));
 
     if (itemsWithNumbers.some((item) => isPrtNumberInvalid(item.itemNumber))) {
       return;
@@ -13294,6 +13494,7 @@ function AddItemToSaleDialog({
     setManualItems([...manualItems, {
       itemNumber: autoNumber,
       name: '',
+      donorNumber: '',
       quantity: 1,
       price: 0,
       priceDisplay: ''
@@ -13330,6 +13531,17 @@ function AddItemToSaleDialog({
         }
       });
       setFocusedFields(newFocusedFields);
+      // Переіндексуємо підказки донора
+      const newDonorHints: {[key: number]: string} = {};
+      Object.keys(donorHints).forEach(key => {
+        const oldIndex = parseInt(key);
+        if (oldIndex > index) {
+          newDonorHints[oldIndex - 1] = donorHints[oldIndex];
+        } else if (oldIndex < index) {
+          newDonorHints[oldIndex] = donorHints[oldIndex];
+        }
+      });
+      setDonorHints(newDonorHints);
     }
   };
 
@@ -13677,7 +13889,7 @@ function AddItemToSaleDialog({
                       : ''}
           />
                 </Grid>
-                <Grid item xs={7}>
+                <Grid item xs={5.5}>
                   <Autocomplete
                     freeSolo
                     options={partNames}
@@ -13709,6 +13921,31 @@ function AddItemToSaleDialog({
                     noOptionsText="Немає варіантів"
                     forcePopupIcon
                   />
+                </Grid>
+                <Grid item xs={1.5}>
+                  <Tooltip title={donorHints[index] || ''} arrow placement="top">
+                    <TextField
+                      fullWidth
+                      label="# донора"
+                      value={item.donorNumber || ''}
+                      onChange={(e) => {
+                        const value = e.target.value.replace(/\D/g, '');
+                        handleUpdateItem(index, 'donorNumber', value);
+                      }}
+                      onPaste={(e) => {
+                        e.preventDefault();
+                        const pastedText = e.clipboardData.getData('text');
+                        const value = pastedText.replace(/\D/g, '');
+                        handleUpdateItem(index, 'donorNumber', value);
+                      }}
+                      size="small"
+                      error={donorHints[index] === 'Донор не знайдено'}
+                      inputProps={{
+                        inputMode: 'numeric',
+                        pattern: '[0-9]*'
+                      }}
+                    />
+                  </Tooltip>
                 </Grid>
                 <Grid item xs={1.25}>
               <TextField
