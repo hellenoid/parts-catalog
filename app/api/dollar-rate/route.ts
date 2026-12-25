@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import fetch from 'node-fetch';
-import * as cheerio from 'cheerio';
+import { JSDOM } from 'jsdom';
 
 // Кешуємо курс на 10 хвилин
 let cachedRate: number | null = null;
@@ -18,15 +18,15 @@ export async function GET() {
     // Отримуємо дані з rulya-bank.com.ua
     const res = await fetch('https://rulya-bank.com.ua/index.php');
     const html = await res.text();
-    const $ = cheerio.load(html);
+    const { document } = new JSDOM(html).window;
     
     // Знаходимо курс USD в таблиці (значення продажу)
-    const sellRate = $('img[src="img/usd.gif"]')
-      .closest('tr')
-      .find('td')
-      .eq(3)
-      .text()
-      .trim()
+    const sellRate = document
+      .querySelector('img[src="img/usd.gif"]')
+      ?.closest('tr')
+      ?.querySelectorAll('td')[3]
+      ?.textContent
+      ?.trim()
       .split(' ')[0];
 
     if (!sellRate) {

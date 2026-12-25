@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import * as cheerio from 'cheerio';
+import { JSDOM } from 'jsdom';
 import connect from '../../lib/mongodb';
 import CurrencyRate from '../../models/CurrencyRate';
 
@@ -107,10 +107,10 @@ export async function POST(request: NextRequest) {
     
     console.log('Отримано HTML, розмір:', html.length, 'символів');
     
-    // Парсимо HTML за допомогою cheerio (набагато швидше та легше ніж jsdom)
-    let $: cheerio.CheerioAPI;
+    // Парсимо HTML за допомогою jsdom
+    let document: Document;
     try {
-      $ = cheerio.load(html);
+      document = new JSDOM(html).window.document;
     } catch (error: any) {
       console.error('Помилка парсингу HTML:', error);
       return NextResponse.json(
@@ -122,10 +122,10 @@ export async function POST(request: NextRequest) {
     // Парсимо дату з center елемента
     let rateDate: Date | null = null;
     try {
-      const dateElement = $(SELECTORS.date);
-      if (dateElement.length > 0) {
+      const dateElement = document.querySelector(SELECTORS.date);
+      if (dateElement) {
         // Отримуємо весь текст з елемента та шукаємо дату
-        const dateText = dateElement.text();
+        const dateText = dateElement.textContent ?? '';
         rateDate = parseDate(dateText);
       }
     } catch (error) {
@@ -145,14 +145,14 @@ export async function POST(request: NextRequest) {
     }> = [];
     
     // Отримуємо таблицю
-    const table = $(SELECTORS.table);
+    const table = document.querySelector(SELECTORS.table);
     
     // Функція для отримання значення за селектором
     const getValue = (selector: string): string | null => {
       try {
-        const element = table.find(selector);
-        if (element.length > 0) {
-          return element.text().trim();
+        const element = table?.querySelector(selector);
+        if (element) {
+          return element.textContent?.trim() ?? null;
         }
         return null;
       } catch (error) {

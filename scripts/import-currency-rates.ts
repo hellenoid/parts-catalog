@@ -1,4 +1,4 @@
-import * as cheerio from 'cheerio';
+import { JSDOM } from 'jsdom';
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
 
@@ -157,14 +157,14 @@ async function importCurrencyRates(): Promise<void> {
   console.log('Отримано HTML, розмір:', html.length, 'символів');
   
   // Парсимо HTML
-  const $ = cheerio.load(html);
+  const { document } = new JSDOM(html).window;
   
   // Парсимо дату
   let rateDate: Date | null = null;
   try {
-    const dateElement = $(SELECTORS.date);
-    if (dateElement.length > 0) {
-      const dateText = dateElement.text();
+    const dateElement = document.querySelector(SELECTORS.date);
+    if (dateElement) {
+      const dateText = dateElement.textContent ?? '';
       rateDate = parseDate(dateText);
     }
   } catch (error) {
@@ -182,13 +182,13 @@ async function importCurrencyRates(): Promise<void> {
     sellRate: number;
   }> = [];
   
-  const table = $(SELECTORS.table);
+  const table = document.querySelector(SELECTORS.table);
   
   const getValue = (selector: string): string | null => {
     try {
-      const element = table.find(selector);
-      if (element.length > 0) {
-        return element.text().trim();
+      const element = table?.querySelector(selector);
+      if (element) {
+        return element.textContent?.trim() ?? null;
       }
       return null;
     } catch (error) {
