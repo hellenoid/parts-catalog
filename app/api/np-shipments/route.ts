@@ -1493,16 +1493,17 @@ export async function POST(request: NextRequest) {
       isFullSync = numbersToSync.length === allSenderNumbers.length && 
                    numbersToSync.every(num => allSenderNumbers.includes(num));
     } else {
-      // Базовий список — усі ЕН відправника мінус excluded
+      // Base list: all sender ENs minus excluded numbers.
+      // Active (non-archived) shipments are always synced, even if their numbers
+      // are missing from sender.documentNumbers.
+      // Temporary CreatedOnTheBasis documents are not scanned separately because
+      // they are updated through the main EN.
       const excluded = sender.excludedDocumentNumbers || [];
       const excludedSet = new Set(excluded);
       const baseNumbers = Array.from(new Set<string>(
         (sender.documentNumbers || []).filter((num: string) => num && !excludedSet.has(num))
       ));
 
-      // Активні (неархівовані) відправки цього відправника завжди синхронізуємо,
-      // навіть якщо їх номерів немає в sender.documentNumbers.
-      // Тимчасові CreatedOnTheBasis-накладні не скануємо окремо — вони оновлюються через основну ЕН.
       const [activeShipmentNumbers, archivedShipmentNumbers, linkedBasisNumbers] = await Promise.all([
         Shipment.distinct('documentNumber', {
           senderId: sender._id,
@@ -1533,7 +1534,7 @@ export async function POST(request: NextRequest) {
         Array.from(allActiveNumberSet).filter((num: string) => !linkedBasisNumberSet.has(num))
       );
 
-      // Номери, які існують лише як архівовані — пропускаємо, щоб не смикати API
+      // Numbers that exist only as archived shipments are skipped to avoid extra API calls
       const archivedOnlyNumbers = new Set(
         archivedShipmentNumbers.filter(
           (num): num is string => typeof num === 'string' && num.length > 0 && !allActiveNumberSet.has(num)
@@ -1545,11 +1546,11 @@ export async function POST(request: NextRequest) {
         ...activeNumberSet
       ]));
 
-      isFullSync = true; // Якщо не передано documentNumbers, це завжди повна синхронізація
+      isFullSync = true; // Without explicit documentNumbers this is always a full sync
     }
 
-    // Автосинхронізація без useAutoFetch не повинна падати у fallback за датами:
-    // якщо після фільтрації активних/архівних немає номерів, просто фіксуємо успіх.
+    // Auto-sync without useAutoFetch must not fall back to date-range sync:
+    // if no active/non-archived numbers remain after filtering, record success.
     if (numbersToSync.length === 0 && isAutoSync && !useAutoFetch) {
       if (isFullSync) {
         sender.lastSyncAt = new Date();

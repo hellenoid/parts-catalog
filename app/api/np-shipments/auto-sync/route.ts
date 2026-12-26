@@ -28,19 +28,19 @@ function getPublicBaseUrl(request: NextRequest): string {
 }
 
 /**
- * Автоматична синхронізація всіх активних відправників
- * Цей endpoint викликається планувальником (cron) для синхронізації відправлень
- * 
- * Перевіряє кожного активного відправника і синхронізує його, якщо:
- * - Відправник активний і має API ключ
- * - Є номери документів або увімкнено useAutoFetch
- * - Пройшло достатньо часу з останньої синхронізації (відповідно до syncIntervalMinutes)
+ * Automatic synchronization for all active senders.
+ * This endpoint is called by the scheduler (cron) to synchronize shipments.
+ *
+ * Checks each active sender and synchronizes it when:
+ * - The sender is active and has an API key
+ * - It has document numbers or useAutoFetch is enabled
+ * - Enough time has passed since the last synchronization (syncIntervalMinutes)
  */
 export async function GET(request: NextRequest) {
   try {
     await connectToDatabase();
     
-    // Перевірка секретного ключа для захисту від несанкціонованих викликів
+    // Validate the secret key to protect internal calls
     const authHeader = request.headers.get('authorization');
     const cronSecret = process.env.CRON_SECRET;
 
@@ -52,8 +52,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Неавторизовано' }, { status: 401 });
     }
     
-    // Отримуємо всіх активних відправників, готових до автосинхронізації:
-    // зі списком ЕН або з увімкненим автоматичним отриманням через getDocumentList
+    // Load active senders that are ready for auto-sync:
+    // they have document numbers or automatic getDocumentList fetching enabled
     const senders = await Sender.find({
       isActive: true,
       apiKey: { $exists: true, $ne: '' },
@@ -79,16 +79,16 @@ export async function GET(request: NextRequest) {
       details: [] as SyncDetail[]
     };
     
-    // Синхронізуємо кожного відправника, якщо потрібно
+    // Synchronize each sender when its interval has elapsed
     for (const sender of senders) {
       const intervalMinutes = sender.syncIntervalMinutes || 30;
       const intervalMs = intervalMinutes * 60 * 1000;
       
-      // Перевіряємо, чи потрібна синхронізація
+      // Check whether this sender needs synchronization now
       let shouldSync = false;
       
       if (!sender.lastSyncAt) {
-        // Якщо ніколи не синхронізували, синхронізуємо
+        // Never synchronized before, so sync immediately
         shouldSync = true;
         console.log(`[AutoSync] Відправник ${sender.name}: немає lastSyncAt, синхронізуємо одразу`);
       } else {
@@ -98,7 +98,7 @@ export async function GET(request: NextRequest) {
         console.log(`[AutoSync] Відправник ${sender.name}: інтервал ${intervalMinutes} хв, з останньої синхронізації пройшло ${timeSinceLastSyncMinutes} хв`);
         
         if (timeSinceLastSync >= intervalMs) {
-          // Пройшло достатньо часу
+          // Enough time has passed since the last sync
           shouldSync = true;
           console.log(`[AutoSync] Відправник ${sender.name}: пройшло достатньо часу, синхронізуємо`);
         }
@@ -119,9 +119,9 @@ export async function GET(request: NextRequest) {
         continue;
       }
       
-      // Виконуємо синхронізацію
+      // Run the synchronization request
       try {
-        // Викликаємо внутрішній API через fetch (з базовим URL)
+        // Call the internal API through fetch using the public base URL
         const syncUrl = `${getPublicBaseUrl(request)}/api/np-shipments`;
         
         console.log(`[AutoSync] Викликаємо синхронізацію для ${sender.name}: ${syncUrl}`);
@@ -130,7 +130,7 @@ export async function GET(request: NextRequest) {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            // Додаємо секретний ключ для автентифікації внутрішніх викликів
+            // Secret key for authenticating internal requests
             'X-Internal-Request': 'true',
             'X-Auto-Sync': 'true',
             'Authorization': `Bearer ${cronSecret}`
@@ -168,7 +168,7 @@ export async function GET(request: NextRequest) {
         });
       }
       
-      // Додаємо невелику затримку між синхронізаціями, щоб не перевантажувати API
+      // Small delay between sender syncs to avoid overloading the API
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
     

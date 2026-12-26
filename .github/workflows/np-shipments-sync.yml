@@ -2,9 +2,9 @@ name: NP Shipments Auto Sync
 
 on:
   schedule:
-    # Ендпоінт сам перевіряє syncIntervalMinutes для кожного відправника
+    # The endpoint checks syncIntervalMinutes for each sender
     - cron: '*/15 * * * *'
-  workflow_dispatch: # Можна запустити вручну
+  workflow_dispatch: # Can be triggered manually
 
 jobs:
   sync:

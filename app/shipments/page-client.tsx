@@ -93,7 +93,6 @@ interface Sender {
   syncIntervalMinutes?: number; // Інтервал автоматичної синхронізації в хвилинах
   lastSyncAt?: string;
   useAutoFetch?: boolean; // Використовувати автоматичне отримання відправок через getDocumentList
-  autoFetchDays?: number; // Кількість днів для автоматичного отримання відправок
 }
 
 interface Shipment {
@@ -2983,8 +2982,7 @@ export default function ShipmentsPage() {
           documentNumbers: updatedNumbers,
           isActive: sender.isActive,
           syncIntervalMinutes: sender.syncIntervalMinutes || 30,
-          useAutoFetch: sender.useAutoFetch || false,
-          autoFetchDays: sender.autoFetchDays || 7
+          useAutoFetch: sender.useAutoFetch || false
         })
       });
 
