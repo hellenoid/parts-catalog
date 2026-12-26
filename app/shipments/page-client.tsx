@@ -487,66 +487,6 @@ export default function ShipmentsPage() {
     }
   }, [isAuthenticated, isLoading]);
   
-  // Автоматична синхронізація з індивідуальними інтервалами для кожного відправника
-  useEffect(() => {
-    if (!isAuthenticated || senders.length === 0) return;
-    
-    const timeouts: NodeJS.Timeout[] = [];
-    
-    // Створюємо окремий інтервал для кожного відправника
-    senders.forEach(sender => {
-      // Синхронізація працює для відправників з documentNumbers або з useAutoFetch
-      const shouldSync = sender.isActive && (
-        (sender.documentNumbers && sender.documentNumbers.length > 0) ||
-        sender.useAutoFetch
-      );
-
-      if (shouldSync) {
-        const intervalMinutes = sender.syncIntervalMinutes || 30; // За замовчуванням 30 хвилин
-        const intervalMs = intervalMinutes * 60 * 1000;
-
-        // Функція для запуску синхронізації та встановлення наступного інтервалу
-        const scheduleNextSync = () => {
-          handleSync(sender._id, undefined, true, true); // silent + skipUpdate — один reload після всіх sync
-
-          // Встановлюємо наступну синхронізацію через інтервал
-          const timeout = setTimeout(() => {
-            scheduleNextSync();
-          }, intervalMs);
-
-          timeouts.push(timeout);
-        };
-
-        // Визначаємо, коли запустити наступну синхронізацію
-        const now = new Date();
-        const lastSync = sender.lastSyncAt ? new Date(sender.lastSyncAt) : null;
-
-        if (!lastSync) {
-          scheduleNextSync();
-        } else {
-          const timeSinceLastSync = now.getTime() - lastSync.getTime();
-
-          if (timeSinceLastSync >= intervalMs * 2) {
-            scheduleNextSync();
-          } else if (timeSinceLastSync >= intervalMs) {
-            scheduleNextSync();
-          } else {
-            const timeUntilNextSync = intervalMs - timeSinceLastSync;
-            const timeout = setTimeout(() => {
-              scheduleNextSync();
-            }, timeUntilNextSync);
-
-            timeouts.push(timeout);
-          }
-        }
-      }
-    });
-    
-    return () => {
-      timeouts.forEach(timeout => clearTimeout(timeout));
-    };
-  }, [isAuthenticated, senders]);
-
   // Завантаження відправників при автентифікації
   useEffect(() => {
     if (isAuthenticated && userPermissions) {
@@ -4625,7 +4565,13 @@ export default function ShipmentsPage() {
                       <Box sx={{ flex: 1 }}>
                         <Typography variant="subtitle1">{sender.name}</Typography>
                         <Typography variant="caption" color="text.secondary" display="block">
-                          ЕН номерів: {sender.documentNumbers?.length || 0}
+                          Номерів у списку: {sender.documentNumbers?.length || 0}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          Режим: {sender.useAutoFetch ? 'Авто API' : 'Список ЕН + активні'}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          Автосинхронізація: {sender.isActive ? `кожні ${sender.syncIntervalMinutes || 30} хв` : 'вимкнена'}
                         </Typography>
                         <Typography variant="caption" color="text.secondary" display="block">
                           Остання синхронізація: {sender.lastSyncAt 
@@ -4655,13 +4601,13 @@ export default function ShipmentsPage() {
                           </Tooltip>
                         )}
                         {(userPermissions?.shipmentsView || userPermissions?.shipmentsEdit || userPermissions?.shipments) && (
-                          <Tooltip title="Синхронізувати всі ЕН">
+                          <Tooltip title="Синхронізувати активні ЕН">
                             <span>
                               <IconButton
                                 onClick={() => {
                                   handleSync(sender._id);
                                 }}
-                                disabled={syncingAll || syncing === sender._id || !sender.isActive || !sender.documentNumbers || sender.documentNumbers.length === 0}
+                                disabled={syncingAll || syncing === sender._id || !sender.isActive}
                                 color="primary"
                                 size="small"
                               >
@@ -5940,7 +5886,7 @@ export default function ShipmentsPage() {
               placeholder="380YYXXXXXXX"
             />
             <TextField
-              label="Інтервал автоматичної синхронізації (хвилин)"
+              label="Інтервал серверної автосинхронізації (хвилин)"
               type="number"
               value={senderForm.syncIntervalMinutes}
               onChange={(e) => {
@@ -5951,7 +5897,7 @@ export default function ShipmentsPage() {
               }}
               fullWidth
               inputProps={{ min: 1, max: 1440 }}
-              helperText="Інтервал автоматичної синхронізації в хвилинах (1-1440). За замовчуванням: 30 хвилин"
+              helperText="Використовується серверною автосинхронізацією (1-1440 хв). За замовчуванням: 30 хвилин"
             />
             <FormControlLabel
               control={
@@ -5960,7 +5906,7 @@ export default function ShipmentsPage() {
                   onChange={(e) => setSenderForm({ ...senderForm, useAutoFetch: e.target.checked })}
                 />
               }
-              label="Автоматичне отримання відправок через API"
+              label="Автоматично підвантажувати нові відправки (getDocumentList)"
               sx={{ mt: 1 }}
             />
             <FormControlLabel
@@ -5970,8 +5916,11 @@ export default function ShipmentsPage() {
                   onChange={(e) => setSenderForm({ ...senderForm, isActive: e.target.checked })}
                 />
               }
-              label="Активний"
+              label="Активний відправник"
             />
+            <Typography variant="caption" color="text.secondary">
+              Автосинхронізація виконується на сервері. Список ЕН оновлює активні, неархівні відправки; архівні номери не скануються.
+            </Typography>
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -6076,7 +6025,7 @@ export default function ShipmentsPage() {
 59001500599822
 59001500593093
 59001501119992`}
-               helperText="Введіть номери ЕН, розділені комою або новим рядком. Ці номери будуть додані до списку відправника."
+               helperText="Введіть номери ЕН, розділені комою або новим рядком. Автосинхронізація сканує лише активні, неархівні відправки."
              />
           </Stack>
         </DialogContent>

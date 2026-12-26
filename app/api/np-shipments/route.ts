@@ -1496,40 +1496,73 @@ export async function POST(request: NextRequest) {
       // Базовий список — усі ЕН відправника мінус excluded
       const excluded = sender.excludedDocumentNumbers || [];
       const excludedSet = new Set(excluded);
-      const baseNumbers = (sender.documentNumbers || []).filter((num: string) => !excludedSet.has(num));
+      const baseNumbers = Array.from(new Set<string>(
+        (sender.documentNumbers || []).filter((num: string) => num && !excludedSet.has(num))
+      ));
 
       // Активні (неархівовані) відправки цього відправника завжди синхронізуємо,
-      // навіть якщо їх номерів немає в sender.documentNumbers
-      const activeShipments = await Shipment.find({
-        senderId: sender._id,
-        isArchived: { $ne: true },
-        documentNumber: { $exists: true, $ne: '' }
-      }).select('documentNumber').lean();
+      // навіть якщо їх номерів немає в sender.documentNumbers.
+      // Тимчасові CreatedOnTheBasis-накладні не скануємо окремо — вони оновлюються через основну ЕН.
+      const [activeShipmentNumbers, archivedShipmentNumbers, linkedBasisNumbers] = await Promise.all([
+        Shipment.distinct('documentNumber', {
+          senderId: sender._id,
+          isArchived: { $ne: true },
+          documentNumber: { $exists: true, $ne: '' }
+        }),
+        baseNumbers.length > 0
+          ? Shipment.distinct('documentNumber', {
+              senderId: sender._id,
+              isArchived: true,
+              documentNumber: { $in: baseNumbers }
+            })
+          : Promise.resolve([]),
+        Shipment.distinct('lastCreatedOnTheBasisNumber', {
+          senderId: sender._id,
+          lastCreatedOnTheBasisNumber: { $exists: true, $nin: [null, ''] }
+        })
+      ]);
 
-      const activeNumbers = activeShipments
-        .map((s: any) => s.documentNumber as string)
-        .filter((num: string) => num && !excludedSet.has(num));
-      const activeNumberSet = new Set(activeNumbers);
+      const linkedBasisNumberSet = new Set(
+        linkedBasisNumbers.filter((num): num is string => typeof num === 'string' && num.length > 0)
+      );
+      const allActiveNumberSet = new Set(
+        activeShipmentNumbers
+          .filter((num): num is string => typeof num === 'string' && num.length > 0 && !excludedSet.has(num))
+      );
+      const activeNumberSet = new Set(
+        Array.from(allActiveNumberSet).filter((num: string) => !linkedBasisNumberSet.has(num))
+      );
 
       // Номери, які існують лише як архівовані — пропускаємо, щоб не смикати API
-      const archivedCandidates = await Shipment.find({
-        senderId: sender._id,
-        isArchived: true,
-        documentNumber: { $in: baseNumbers }
-      }).select('documentNumber').lean();
-
       const archivedOnlyNumbers = new Set(
-        archivedCandidates
-          .map((s: any) => s.documentNumber as string)
-          .filter((num: string) => num && !activeNumberSet.has(num))
+        archivedShipmentNumbers.filter(
+          (num): num is string => typeof num === 'string' && num.length > 0 && !allActiveNumberSet.has(num)
+        )
       );
 
       numbersToSync = Array.from(new Set<string>([
-        ...baseNumbers.filter((num: string) => !archivedOnlyNumbers.has(num)),
-        ...activeNumbers
+        ...baseNumbers.filter((num: string) => !archivedOnlyNumbers.has(num) && !linkedBasisNumberSet.has(num)),
+        ...activeNumberSet
       ]));
 
       isFullSync = true; // Якщо не передано documentNumbers, це завжди повна синхронізація
+    }
+
+    // Автосинхронізація без useAutoFetch не повинна падати у fallback за датами:
+    // якщо після фільтрації активних/архівних немає номерів, просто фіксуємо успіх.
+    if (numbersToSync.length === 0 && isAutoSync && !useAutoFetch) {
+      if (isFullSync) {
+        sender.lastSyncAt = new Date();
+        await sender.save();
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: 'Немає активних ЕН для синхронізації',
+        saved: 0,
+        updated: 0,
+        total: 0
+      });
     }
     
     // Якщо є номери документів, використовуємо TrackingDocument.getStatusDocuments

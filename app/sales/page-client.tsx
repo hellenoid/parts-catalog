@@ -8655,37 +8655,7 @@ export default function SalesPage() {
                                       }, 0);
                                       const totalSum = sum1 + sum2 + totalExtra;
 
-                                      // Якщо сума угоди внесена вручну і накладної немає —
-                                      // вважаємо її «істинною» (як значення з накладної) і не скидаємо.
-                                      // Працюємо за тим самим принципом, що й з накладною:
-                                      // для Нової Пошти Екстра = 0, курс = сума ÷ (price1 + price2 + priceExtraPlus)
-                                      if (isDeclaredValueManual && declaredValue !== null && declaredValue > 0) {
-                                        if (deliveryMethod === 'nova-poshta') {
-                                          // Екстра = 0 для всіх товарів
-                                          setSaleItems(prev => prev.map(item => ({
-                                            ...item,
-                                            priceExtra: 0
-                                          })));
-
-                                          // Розраховуємо загальну суму товарів БЕЗ Екстра
-                                          const totalAmountWithoutExtra = saleItems.reduce((sum, item) => {
-                                            const price1 = item.price1 ?? item.price ?? 0;
-                                            const price2 = item.price2 ?? 0;
-                                            const priceExtraPlus = item.priceExtraPlus ?? 0;
-                                            const effectiveQuantity = (item.quantity || 1) - (item.returnedQuantity || 0);
-                                            return sum + ((price1 + price2 + priceExtraPlus) * Math.max(0, effectiveQuantity));
-                                          }, 0);
-
-                                          // Курс $ = "Сума угоди (грн)" ÷ (price1 + price2 + priceExtraPlus)
-                                          if (totalAmountWithoutExtra > 0) {
-                                            const newRate = Math.round((declaredValue / totalAmountWithoutExtra) * 100) / 100;
-                                            setUsdRate(newRate);
-                                            setIsUsdRateManual(true);
-                                            setUsdRateNeedsReview(false);
-                                          }
-                                        }
-                                        // Для інших способів доставки сума вже залишається «істинною»
-                                      } else if (usdRate && usdRate > 0) {
+                                      if (usdRate && usdRate > 0) {
                                         const calculatedValue = Math.round(totalSum * usdRate);
                                         setDeclaredValue(calculatedValue);
                                         setIsDeclaredValueManual(false);
@@ -10777,7 +10747,7 @@ export default function SalesPage() {
                 const existingItemNumbers = new Set(prev.map(item => item.itemNumber));
 
                 const newItems = itemsToAdd
-                  .filter((item: { partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number }) => {
+                  .filter((item: { partId?: string; itemNumber: string; name: string; brandModel?: string; donorNumber?: string; quantity?: number; price?: number; available?: number }) => {
                     if (item.partId && existingPartIds.has(item.partId)) {
                       return false;
                     }
@@ -10786,9 +10756,11 @@ export default function SalesPage() {
                     }
                     return true;
                   })
-                  .map((item: { partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number }, index) => {
+                  .map((item: { partId?: string; itemNumber: string; name: string; brandModel?: string; donorNumber?: string; quantity?: number; price?: number; available?: number }, index) => {
                     const itemPrice = item.price || 0;
                     const uniqueId = `${generateStableId('sale-item')}-${Date.now()}-${index}`;
+                    // Товар без донора → ціна в колонку #2 (Наша), з донором → в #1 (Романа)
+                    const hasDonor = !!(item.donorNumber && String(item.donorNumber).trim() !== '');
                     return {
                       id: uniqueId,
                       partId: item.partId,
@@ -10797,7 +10769,8 @@ export default function SalesPage() {
                       brandModel: item.brandModel || '',
                       quantity: item.quantity || 1,
                       price: itemPrice,
-                      price1: itemPrice,
+                      price1: hasDonor ? itemPrice : 0,
+                      price2: hasDonor ? 0 : itemPrice,
                       pricePercent: 7,
                       available: item.available
                     };
@@ -12933,7 +12906,7 @@ function AddItemToSaleDialog({
   existingItems = [],
   onCloseDialog
 }: { 
-  onAdd: (item: { partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number } | Array<{ partId?: string; itemNumber: string; name: string; brandModel?: string; quantity?: number; price?: number; available?: number }>) => boolean;
+  onAdd: (item: { partId?: string; itemNumber: string; name: string; brandModel?: string; donorNumber?: string; quantity?: number; price?: number; available?: number } | Array<{ partId?: string; itemNumber: string; name: string; brandModel?: string; donorNumber?: string; quantity?: number; price?: number; available?: number }>) => boolean;
   onClose: () => void;
   existingItems?: Array<{ partId?: string; itemNumber: string; name: string; quantity?: number; price?: number; available?: number }>;
   onCloseDialog?: () => void;
@@ -12948,6 +12921,7 @@ function AddItemToSaleDialog({
   const [catalogLimit] = useState(20);
   const [hasMore, setHasMore] = useState(true);
   const [selectedParts, setSelectedParts] = useState<any[]>([]); // Мультивибір
+  const [catalogPriceOverrides, setCatalogPriceOverrides] = useState<{[key: string]: string}>({}); // Відредаговані ціни з каталогу як рядки (key: partId або itemNumber)
   const isLoadingRef = useRef(false);
   const catalogPageRef = useRef(0);
   const hasMoreRef = useRef(true);
@@ -13300,6 +13274,11 @@ function AddItemToSaleDialog({
     }
   }, [nameSearchQueries, tabValue]);
 
+  // Ключ для перевизначених цін каталогу
+  const getCatalogPartKey = useCallback((part: any): string => {
+    return part?._id?.toString?.() ?? part?._id ?? part?.itemNumber ?? '';
+  }, []);
+
   // Обробка вибору/зняття вибору запчастини
   const handleTogglePartSelection = useCallback((part: any) => {
     const partId = part?._id?.toString?.() ?? part?._id;
@@ -13310,11 +13289,19 @@ function AddItemToSaleDialog({
     setSelectedParts(prev => {
       const isSelected = prev.some(p => (p._id?.toString?.() ?? p._id) === partId);
       if (isSelected) {
+        // При знятті вибору очищаємо перевизначену ціну
+        setCatalogPriceOverrides(prevOverrides => {
+          const key = getCatalogPartKey(part);
+          if (!(key in prevOverrides)) return prevOverrides;
+          const next = { ...prevOverrides };
+          delete next[key];
+          return next;
+        });
         return prev.filter(p => (p._id?.toString?.() ?? p._id) !== partId);
       }
       return [...prev, part];
     });
-  }, []);
+  }, [getCatalogPartKey]);
 
   // Додавання вибраних запчастин до списку
   const handleAddSelectedParts = () => {
@@ -13346,8 +13333,13 @@ function AddItemToSaleDialog({
       itemNumber: part.itemNumber,
         name: nameWithChina,
         brandModel: brandModelWithChina,
+        donorNumber: part.donorNumber || '',
       quantity: 1,
-      price: part.price || 0,
+      price: (() => {
+        const override = catalogPriceOverrides[getCatalogPartKey(part)];
+        const parsed = override !== undefined ? parseFloat(override) : NaN;
+        return !Number.isNaN(parsed) && parsed >= 0 ? parsed : (part.price ?? 0);
+      })(),
       available: availableQuantity > 0 ? availableQuantity : undefined
       };
     });
@@ -13366,6 +13358,7 @@ function AddItemToSaleDialog({
     // Додаємо всі товари одночасно
     if (onAdd(itemsToAdd)) {
       setSelectedParts([]);
+      setCatalogPriceOverrides({});
     }
   };
 
@@ -13465,6 +13458,7 @@ function AddItemToSaleDialog({
         itemNumber,
         name,
         brandModel: brandModel || lastItemBrandModel,
+        donorNumber,
         quantity: item.quantity,
         price: item.price
       };
@@ -13655,21 +13649,59 @@ function AddItemToSaleDialog({
             {part.model}
           </Typography>
         );
-      case 'price':
+      case 'price': {
+        if (isAdded) {
+          return (
+            <Typography
+              variant="body2"
+              fontWeight={600}
+              align="right"
+              sx={{ textDecoration: 'line-through', opacity: 0.6, color: 'text.disabled' }}
+            >
+              {part.price} {part.currency || 'USD'}
+            </Typography>
+          );
+        }
+        // Ціна редагована: можна змінити її для замовлення перед додаванням
+        const partKey = getCatalogPartKey(part);
+        const overridePrice = catalogPriceOverrides[partKey];
         return (
-          <Typography 
-            variant="body2" 
-            fontWeight={600} 
-            align="right"
-            sx={isAdded ? { textDecoration: 'line-through', opacity: 0.6, color: 'text.disabled' } : {}}
-          >
-            {part.price} {part.currency || 'USD'}
-          </Typography>
+          <TextField
+            size="small"
+            value={overridePrice ?? (part.price ?? '')}
+            onChange={(e) => {
+              // Дозволяємо тільки цифри та одну крапку (кома → крапка)
+              let input = e.target.value.replace(/,/g, '.').replace(/[^\d.]/g, '');
+              const parts = input.split('.');
+              if (parts.length > 2) {
+                input = parts[0] + '.' + parts.slice(1).join('');
+              }
+              setCatalogPriceOverrides(prev => {
+                const next = { ...prev };
+                if (input === '') {
+                  delete next[partKey];
+                } else {
+                  next[partKey] = input;
+                }
+                return next;
+              });
+            }}
+            onClick={(e) => e.stopPropagation()}
+            inputProps={{
+              inputMode: 'decimal',
+              style: { textAlign: 'right', padding: '2px 6px', fontSize: '0.8rem' }
+            }}
+            sx={{
+              width: 90,
+              '& .MuiInputBase-input': { fontWeight: 600 }
+            }}
+          />
         );
+      }
       default:
         return null;
     }
-  }, [selectedParts, isPartAdded, handleTogglePartSelection, getNameUa]);
+  }, [selectedParts, isPartAdded, handleTogglePartSelection, getNameUa, catalogPriceOverrides, getCatalogPartKey]);
 
   return (
     <>

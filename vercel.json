@@ -5,6 +5,12 @@
     },
     "app/api/sync/manual/route.ts": {
       "maxDuration": 300
+    },
+    "app/api/np-shipments/auto-sync/route.ts": {
+      "maxDuration": 300
+    },
+    "app/api/np-shipments/route.ts": {
+      "maxDuration": 300
     }
   }
 }

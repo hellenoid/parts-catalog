@@ -2,13 +2,38 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/app/api/lib/mongodb';
 import Sender from '@/app/api/models/Sender';
 
+interface SyncDetail {
+  sender: string;
+  status: 'success' | 'skipped' | 'error';
+  reason?: string;
+  intervalMinutes?: number;
+  lastSyncAt?: Date | string | null;
+  saved?: number;
+  updated?: number;
+  synced?: number;
+  errors?: number;
+  error?: string;
+}
+
+function getPublicBaseUrl(request: NextRequest): string {
+  const configuredUrl = process.env.NEXT_PUBLIC_BASE_URL || process.env.VERCEL_URL;
+
+  if (configuredUrl) {
+    return configuredUrl.startsWith('http')
+      ? configuredUrl.replace(/\/$/, '')
+      : `https://${configuredUrl.replace(/\/$/, '')}`;
+  }
+
+  return request.url.split('/api')[0].replace(/\/$/, '');
+}
+
 /**
  * Автоматична синхронізація всіх активних відправників
  * Цей endpoint викликається планувальником (cron) для синхронізації відправлень
  * 
  * Перевіряє кожного активного відправника і синхронізує його, якщо:
- * - Відправник активний
- * - Є номери документів для синхронізації
+ * - Відправник активний і має API ключ
+ * - Є номери документів або увімкнено useAutoFetch
  * - Пройшло достатньо часу з останньої синхронізації (відповідно до syncIntervalMinutes)
  */
 export async function GET(request: NextRequest) {
@@ -17,20 +42,25 @@ export async function GET(request: NextRequest) {
     
     // Перевірка секретного ключа для захисту від несанкціонованих викликів
     const authHeader = request.headers.get('authorization');
-    const cronSecret = process.env.CRON_SECRET || 'default-secret-change-in-production';
-    
-    // Якщо передано секретний ключ, перевіряємо його
-    if (authHeader) {
-      const token = authHeader.replace('Bearer ', '');
-      if (token !== cronSecret) {
-        return NextResponse.json({ error: 'Неавторизовано' }, { status: 401 });
-      }
+    const cronSecret = process.env.CRON_SECRET;
+
+    if (!cronSecret) {
+      return NextResponse.json({ error: 'CRON_SECRET not configured' }, { status: 500 });
+    }
+
+    if (authHeader !== `Bearer ${cronSecret}`) {
+      return NextResponse.json({ error: 'Неавторизовано' }, { status: 401 });
     }
     
-    // Отримуємо всіх активних відправників з номерами документів
+    // Отримуємо всіх активних відправників, готових до автосинхронізації:
+    // зі списком ЕН або з увімкненим автоматичним отриманням через getDocumentList
     const senders = await Sender.find({
       isActive: true,
-      documentNumbers: { $exists: true, $ne: [], $not: { $size: 0 } }
+      apiKey: { $exists: true, $ne: '' },
+      $or: [
+        { documentNumbers: { $exists: true, $ne: [], $not: { $size: 0 } } },
+        { useAutoFetch: true }
+      ]
     });
     
     if (senders.length === 0) {
@@ -46,7 +76,7 @@ export async function GET(request: NextRequest) {
       synced: 0,
       skipped: 0,
       errors: [] as string[],
-      details: [] as any[]
+      details: [] as SyncDetail[]
     };
     
     // Синхронізуємо кожного відправника, якщо потрібно
@@ -92,13 +122,7 @@ export async function GET(request: NextRequest) {
       // Виконуємо синхронізацію
       try {
         // Викликаємо внутрішній API через fetch (з базовим URL)
-        const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 
-                       process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 
-                       request.url.split('/api')[0];
-        
-        // Видаляємо трейлінг слеш з baseUrl, якщо він є
-        const cleanBaseUrl = baseUrl.replace(/\/$/, '');
-        const syncUrl = `${cleanBaseUrl}/api/np-shipments`;
+        const syncUrl = `${getPublicBaseUrl(request)}/api/np-shipments`;
         
         console.log(`[AutoSync] Викликаємо синхронізацію для ${sender.name}: ${syncUrl}`);
         
@@ -108,6 +132,7 @@ export async function GET(request: NextRequest) {
             'Content-Type': 'application/json',
             // Додаємо секретний ключ для автентифікації внутрішніх викликів
             'X-Internal-Request': 'true',
+            'X-Auto-Sync': 'true',
             'Authorization': `Bearer ${cronSecret}`
           },
           body: JSON.stringify({
